@@ -929,7 +929,7 @@ wheels = [
 
 [[package]]
 name = "exp-gateway-native"
-version = "0.3.214"
+version = "0.3.215"
 source = { directory = "exp/runtime/gateway/native" }
 
 [[package]]
