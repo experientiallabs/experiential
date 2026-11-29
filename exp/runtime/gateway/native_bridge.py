@@ -136,6 +136,7 @@ from exp.runtime.gateway.request_policy import attempt_policy
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
 from exp.runtime.gateway.surfaces import reasoning_carrier_parameter
+from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.backend import WebSearchBackend, default_web_search_backend
 from exp.runtime.gateway.web_search.plan import plan_web_search
@@ -203,6 +204,7 @@ class NativeControlPlane(
         automatic_cache: AutomaticCacheHost | None = None,
         background_recovery: bool = True,
         fleet_lane_gate: FleetLaneGate | None = None,
+        system_prompt_defaults: SystemPromptDefaults | None = None,
     ) -> None:
         """Bind loaded gateway components for serving.
 
@@ -233,10 +235,13 @@ class NativeControlPlane(
                 lets a host schedule serialized recover_accounting calls, including
                 after native execution stops until accounting_drained is true.
             fleet_lane_gate: Host fleet-wide lane admission (``fleet_lanes``).
+            system_prompt_defaults: Default instructions keyed by granted alias authority.
+                Applied before inspection and input accounting; caller instructions win.
         """
         if request_timeout_seconds <= 0:
             raise ValueError("request_timeout_seconds must be positive")
         self._components = components
+        self._system_prompt_defaults = system_prompt_defaults
         self._background_recovery = background_recovery
         validate_guardrail_engine(guardrails)
         self._automatic_cache = automatic_cache
@@ -349,6 +354,11 @@ class NativeControlPlane(
                 )
             except OpenAIProtocolError as exc:
                 raise NativeBridgeError(exc) from exc
+        request = with_system_prompt_default(
+            request,
+            (authorization.alias, authorization.alias_revision_id, authorization.catalog_sha256),
+            self._system_prompt_defaults,
+        )
         request = signature_affinity.with_thought_signature_issuer(request)
         pinned_reasoning_route: GatewayRoute | None = None
         try:

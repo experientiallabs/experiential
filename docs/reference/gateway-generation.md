@@ -144,6 +144,29 @@ verbatim. The gateway's own Responses stream completes items (`output_item.done`
 in the order `response.completed.output` lists them, so a recorded history matches
 the order the model produced.
 
+## Model system prompt defaults
+
+An embedding host can provide `NativeControlPlane(..., system_prompt_defaults=source)`.
+The source is an in-memory callable accepting the already authorized
+`(alias, alias_revision_id, catalog_sha256)` tuple and returning exact default
+instructions or `None`. Index by the full authority, not by a caller-supplied model
+name: different organizations can own the same alias name.
+
+When the resolved conversation contains no system or developer message, the
+gateway prepends the returned text as one system message. Explicit caller
+instructions override the default. This happens after Responses continuation
+resolution and before inspection, capture, routing and token reservations on
+every generation protocol. Retained conversations keep their original system
+message without adding another copy. The Messages and Gemini token-count routes
+apply the same transformation before their free input-token estimate.
+
+No source or a `None` result preserves the existing request. Blank defaults,
+defaults longer than 20,000 characters, and source failures return a sanitized
+503 `model_system_prompt_unavailable` before acceptance or provider dispatch.
+The source must perform no network or database I/O on the request path; refresh
+its immutable snapshot separately. Server default changes do not change the
+caller request's idempotency identity, so retries replay their original result.
+
 ## Tolerated client fields
 
 - Responses `stream_options` is accepted. The gateway never emits obfuscation
