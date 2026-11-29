@@ -61,6 +61,30 @@ describe("exp-code CLI", () => {
     expect(update.stdout).not.toMatch(/\bpi\b/i);
   });
 
+  it.each(["--help", "help"])("shows complete %s even with a bad wire setting", async (flag) => {
+    const help = await runCli([flag], { EXP_CODE_WIRE: "bogus" });
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("exp-code [options]");
+    expect(help.stdout).toContain("--mode");
+    expect(help.stderr).not.toContain("Unknown wire API");
+  });
+
+  it("does not rewrite the saved default model while showing help", async () => {
+    const expHome = join(home, "help-settings");
+    const agentDir = join(expHome, "agent");
+    const settings = join(agentDir, "settings.json");
+    const original = JSON.stringify({ defaultProvider: "openai", defaultModel: "gpt-4o" });
+    await mkdir(agentDir, { recursive: true });
+    await writeFile(settings, original);
+    const help = await runCli(["--help"], {
+      EXP_CODE_HOME: expHome,
+      EXP_GATEWAY_KEY: "local-key",
+      EXP_CODE_BASE_URL: gateway.baseUrl,
+    });
+    expect(help.code).toBe(0);
+    expect(await readFile(settings, "utf8")).toBe(original);
+  });
+
   it("refuses an unknown subcommand instead of sending it to the model", async () => {
     const env = { EXP_GATEWAY_KEY: "local-key", EXP_CODE_BASE_URL: gateway.baseUrl };
     const before = gateway.completions().length;
