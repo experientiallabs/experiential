@@ -74,13 +74,18 @@ class NativeCountTokensMixin:
         try:
             authorities = self._components.store.granted_alias_authorities(raw_key=data["raw_key"])
             authority = require_granted_authority(authorities, decoded.alias)
+            organization_id = (
+                self._components.store.authenticated_identity(raw_key=data["raw_key"])[0]
+                if self._system_prompt_defaults is not None
+                else ""
+            )
         except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
             raise _authority_error(exc) from exc
         disclosures = dict.fromkeys(
             (*decoded.request.ignored_parameters, COUNT_TOKENS_ESTIMATE_DISCLOSURE)
         )
         request = with_system_prompt_default(
-            decoded.request, authority, self._system_prompt_defaults
+            decoded.request, (organization_id, authority[0]), self._system_prompt_defaults
         )
         counted = counted_input_tokens(request)
         # Google's shape (``totalTokens``) on the Gemini surface, Anthropic's

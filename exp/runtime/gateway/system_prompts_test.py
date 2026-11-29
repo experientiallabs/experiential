@@ -41,8 +41,8 @@ def test_default_reaches_chat_wire_and_count_matches_explicit_system(tmp_path: P
         {"role": "user", "content": "hi"},
     ]
     authority = source.call_args.args[0]
-    assert authority[0] == "coding"
-    assert authority[1] and len(authority[2]) == 64
+    organization_id, _ = control._components.store.authenticated_identity(raw_key=raw_key)  # noqa: SLF001
+    assert authority == (organization_id, "coding")
 
 
 @pytest.mark.parametrize("role", ["system", "developer"])
@@ -113,8 +113,8 @@ def test_ungranted_alias_never_resolves_a_private_prompt(tmp_path: Path) -> None
 
 @pytest.mark.parametrize(
     "prompt",
-    ["", " \n\t", "x" * 20_001, RuntimeError("private prompt canary")],
-    ids=["empty", "blank", "too_long", "source_error"],
+    ["", " \n\t", "x" * 20_001, "\ud800", RuntimeError("private prompt canary")],
+    ids=["empty", "blank", "too_long", "invalid_unicode", "source_error"],
 )
 def test_invalid_or_unavailable_default_fails_before_acceptance(
     tmp_path: Path, prompt: object
@@ -134,9 +134,14 @@ def test_invalid_or_unavailable_default_fails_before_acceptance(
     assert json.loads(control.usage_json("{}"))["totals"]["requests"] == 0
 
 
-def test_continuation_keeps_one_original_default(tmp_path: Path) -> None:
-    """A retained conversation carries its original instructions exactly once."""
-    source = Mock(return_value=_PROMPT)
+@pytest.mark.parametrize("initial_prompt", [_PROMPT, None])
+@pytest.mark.parametrize("next_prompt", [_PROMPT, "A changed default.", None])
+@pytest.mark.parametrize("instructions", [None, "Use my explicit instructions."])
+def test_continuation_resolves_current_default_without_retaining_injected_instructions(
+    tmp_path: Path, initial_prompt: str | None, next_prompt: str | None, instructions: str | None
+) -> None:
+    """Only caller history persists; explicit instructions override even on later turns."""
+    source = Mock(return_value=initial_prompt)
     control, raw_key = _control_plane(tmp_path, system_prompt_defaults=source)
     first = _admit_responses(control, raw_key, _responses_body())
     control.remember(
@@ -149,15 +154,64 @@ def test_continuation_keeps_one_original_default(tmp_path: Path) -> None:
             }
         )
     )
-    source.return_value = "A changed default for new conversations."
-    second = _admit_responses(
-        control,
-        raw_key,
-        _responses_body(previous_response_id=stable_public_id("resp", str(first["request_id"]))),
+    source.return_value = next_prompt
+    body = json.loads(
+        _responses_body(previous_response_id=stable_public_id("resp", str(first["request_id"])))
     )
+    if instructions is not None:
+        body["instructions"] = instructions
+    second = _admit_responses(control, raw_key, json.dumps(body))
     messages = _payload_messages(second)
-    assert [m["content"] for m in messages if m["role"] == "system"] == [_PROMPT]
-    assert source.call_count == 1
+    expected = instructions if instructions is not None else next_prompt
+    assert [m["content"] for m in messages if m["role"] in {"system", "developer"}] == (
+        [expected] if expected is not None else []
+    )
+    assert source.call_count == (1 if instructions is not None else 2)
+
+
+def test_explicit_empty_system_freezes_no_default_during_preflight(tmp_path: Path) -> None:
+    """A caller can pin the absence of default instructions across count and dispatch."""
+    source = Mock(return_value=_PROMPT)
+    control, raw_key = _control_plane(tmp_path, system_prompt_defaults=source)
+    count_body = json.loads(_chat_body()) | {"system": ""}
+    counted = json.loads(
+        control.count_tokens(json.dumps({"raw_key": raw_key, "body": json.dumps(count_body)}))
+    )
+    source.return_value = "A much longer default " * 100
+    body = json.loads(_chat_body())
+    body["messages"].insert(0, {"role": "system", "content": ""})
+    admitted = _admit(control, raw_key, json.dumps(body))
+    assert _payload_messages(admitted) == [
+        {"role": "system", "content": ""},
+        {"role": "user", "content": "hi"},
+    ]
+    source.assert_not_called()
+    assert counted["input_tokens"] < 20
+
+
+def test_http_redaction_keeps_injected_default_provenance_without_exposing_it() -> None:
+    """A serialized classifier replacement cannot turn a default into retained instructions."""
+    from exp.runtime.gateway.contracts import GatewayMessage
+    from exp.runtime.gateway.guardrails.redaction import restored_provider_authority
+
+    original = (
+        GatewayMessage(
+            role="system", content="Default contains private data", model_system_prompt_default=True
+        ),
+        GatewayMessage(role="user", content="Write a post"),
+    )
+    wire = json.loads(json.dumps([message.model_dump(mode="json") for message in original]))
+    assert "model_system_prompt_default" not in json.dumps(wire)
+    wire[0]["content"] = "Default contains [redacted]"
+    replacement = tuple(GatewayMessage.model_validate(message) for message in wire)
+    restored = restored_provider_authority(original, replacement)
+    assert restored is not None
+    assert restored[0].model_system_prompt_default
+    assert restored[0].content == "Default contains [redacted]"
+    assert [message for message in restored if not message.model_system_prompt_default] == [
+        original[1]
+    ]
+    assert restored_provider_authority(original, tuple(reversed(replacement))) is None
 
 
 def test_no_default_preserves_wire_and_replay_stays_caller_scoped(tmp_path: Path) -> None:

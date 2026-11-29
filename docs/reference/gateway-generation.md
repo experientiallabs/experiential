@@ -148,17 +148,22 @@ the order the model produced.
 
 An embedding host can provide `NativeControlPlane(..., system_prompt_defaults=source)`.
 The source is an in-memory callable accepting the already authorized
-`(alias, alias_revision_id, catalog_sha256)` tuple and returning exact default
-instructions or `None`. Index by the full authority, not by a caller-supplied model
-name: different organizations can own the same alias name.
+`(organization_id, alias)` tuple and returning exact default instructions or
+`None`. Both values come from authentication and model grants. Include the
+organization: different organizations can own the same alias name. Catalog
+revision changes do not change this identity.
 
 When the resolved conversation contains no system or developer message, the
 gateway prepends the returned text as one system message. Explicit caller
 instructions override the default. This happens after Responses continuation
 resolution and before inspection, capture, routing and token reservations on
-every generation protocol. Retained conversations keep their original system
-message without adding another copy. The Messages and Gemini token-count routes
-apply the same transformation before their free input-token estimate.
+every generation protocol. Injected defaults are not retained as caller history:
+each Responses continuation resolves the current default, and new explicit
+instructions override it. Guardrail edits preserve this provenance; structurally
+ambiguous rewrites are refused. The Messages and Gemini token-count routes apply
+the same transformation before their free input-token estimate. An explicit empty
+Messages `system` or empty Chat system message suppresses a default, allowing a
+caller to freeze the absence of instructions between counting and generation.
 
 No source or a `None` result preserves the existing request. Blank defaults,
 defaults longer than 20,000 characters, and source failures return a sanitized

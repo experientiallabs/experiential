@@ -376,7 +376,7 @@ def _control_plane(
     root: Path,
     *,
     request_timeout_seconds: float = 120.0,
-    system_prompt_defaults: Callable[[tuple[str, str, str]], str | None] | None = None,
+    system_prompt_defaults: Callable[[tuple[str, str]], str | None] | None = None,
 ) -> tuple[NativeControlPlane, str]:
     """Seed one direct alias and load the native control plane over it."""
     _manager, raw_key = _configured_gateway(root)

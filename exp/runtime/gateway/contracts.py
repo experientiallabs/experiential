@@ -160,6 +160,8 @@ class GatewayMessage(ContractModel):
 
     role: Literal["system", "developer", "user", "assistant", "tool"]
     content: str | None = None
+    model_system_prompt_default: bool = Field(default=False, exclude=True)
+    """Serving-only instructions, excluded from retained Responses conversation history."""
     tool_call_id: str | None = Field(
         default=None, min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS
     )

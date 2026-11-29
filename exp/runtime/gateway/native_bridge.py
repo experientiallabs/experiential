@@ -356,7 +356,7 @@ class NativeControlPlane(
                 raise NativeBridgeError(exc) from exc
         request = with_system_prompt_default(
             request,
-            (authorization.alias, authorization.alias_revision_id, authorization.catalog_sha256),
+            (authorization.organization_id, authorization.alias),
             self._system_prompt_defaults,
         )
         request = signature_affinity.with_thought_signature_issuer(request)
@@ -434,7 +434,13 @@ class NativeControlPlane(
             pinned_reasoning_route = None
         if continuation_context is not None:
             # Execution gets plaintext; the continuation store keeps history sealed.
-            continuation_context.messages = retention_request.messages
+            # Model defaults are serving configuration, not caller instructions.
+            # Resolve them afresh next turn so explicit instructions can override.
+            continuation_context.messages = tuple(
+                message
+                for message in retention_request.messages
+                if not message.model_system_prompt_default
+            )
 
         # Reject replay conflicts before routing can run embeddings or other provider work.
         try:
