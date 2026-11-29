@@ -198,6 +198,8 @@ export function toProviderModel(listed: ListedModel, config: GatewayConfig, wire
 }
 
 export interface FetchModelsOptions {
+  /** Use the cached listing without initiating a network refresh. */
+  cacheOnly?: boolean;
   fetch?: typeof globalThis.fetch;
   /** Directory for the on-disk listing cache; omit to cache in memory only. */
   cacheDir?: string;
@@ -359,8 +361,12 @@ export async function fetchGatewayModels(config: GatewayConfig, options: FetchMo
     memoryCache.set(key, disk!);
     return disk!.models;
   }
+  const stale = memory ?? disk;
+  if (options.cacheOnly) {
+    if (stale !== undefined) return stale.models;
+    throw new ListingError("No cached gateway model listing. Start exp-code online once to load its model list.", false);
+  }
   const fallback = (error: ListingError): ListedModel[] => {
-    const stale = memory ?? disk;
     if (!error.transient || stale === undefined) throw error;
     options.onStaleListing?.(error, Math.max(0, now() - stale.fetchedAt));
     return stale.models;
