@@ -30,10 +30,11 @@ def restored_provider_authority(
             message.role for message in replacement
         ):
             return None
-        replacement = tuple(
-            message.model_copy(update={"model_system_prompt_default": index in default_indexes})
-            for index, message in enumerate(replacement)
-        )
+    # Classifiers cannot author this marker, even when no default was injected.
+    replacement = tuple(
+        message.model_copy(update={"model_system_prompt_default": index in default_indexes})
+        for index, message in enumerate(replacement)
+    )
 
     def has_authority(message: GatewayMessage) -> bool:
         """Identify fields that must replay byte-exact on a provider continuation."""

@@ -115,8 +115,8 @@ from exp.runtime.gateway.native_replay import replay_scope_payload
 from exp.runtime.gateway.native_request_policy import require_route_authority
 from exp.runtime.gateway.native_responses import (
     ContinuationContext,
+    admit_continuation,
     continuation_route_binding,
-    continued_request,
     responses_envelope,
 )
 from exp.runtime.gateway.native_rung_policy import throttle_redial_budgets
@@ -235,8 +235,7 @@ class NativeControlPlane(
                 lets a host schedule serialized recover_accounting calls, including
                 after native execution stops until accounting_drained is true.
             fleet_lane_gate: Host fleet-wide lane admission (``fleet_lanes``).
-            system_prompt_defaults: Default instructions keyed by granted alias authority.
-                Applied before inspection and input accounting; caller instructions win.
+            system_prompt_defaults: Tenant/alias prompt resolver; explicit instructions win.
         """
         if request_timeout_seconds <= 0:
             raise ValueError("request_timeout_seconds must be positive")
@@ -343,17 +342,9 @@ class NativeControlPlane(
                 raise pointer from exc
             raise mapped from exc
 
-        # Resolve continuation after authorization and before any durable acceptance.
-        continuation_context: ContinuationContext | None = None
-        if request.surface == GatewayApiSurface.RESPONSES:
-            try:
-                request, continuation_context = continued_request(
-                    self._continuations,
-                    authorization=authorization,
-                    request=request,
-                )
-            except OpenAIProtocolError as exc:
-                raise NativeBridgeError(exc) from exc
+        request, continuation_context = admit_continuation(
+            self._continuations, authorization=authorization, request=request
+        )
         request = with_system_prompt_default(
             request,
             (authorization.organization_id, authorization.alias),
@@ -433,14 +424,7 @@ class NativeControlPlane(
         if pinned_reasoning_route is not None and not has_active_reasoning_content(request):
             pinned_reasoning_route = None
         if continuation_context is not None:
-            # Execution gets plaintext; the continuation store keeps history sealed.
-            # Model defaults are serving configuration, not caller instructions.
-            # Resolve them afresh next turn so explicit instructions can override.
-            continuation_context.messages = tuple(
-                message
-                for message in retention_request.messages
-                if not message.model_system_prompt_default
-            )
+            continuation_context.record_input(retention_request)
 
         # Reject replay conflicts before routing can run embeddings or other provider work.
         try:

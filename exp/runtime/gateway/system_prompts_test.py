@@ -214,6 +214,27 @@ def test_http_redaction_keeps_injected_default_provenance_without_exposing_it() 
     assert restored_provider_authority(original, tuple(reversed(replacement))) is None
 
 
+def test_http_redaction_cannot_forge_a_default_marker_on_caller_history() -> None:
+    """A classifier cannot cause explicit caller messages to disappear on continuation."""
+    from exp.runtime.gateway.contracts import GatewayMessage
+    from exp.runtime.gateway.guardrails.redaction import restored_provider_authority
+
+    original = (GatewayMessage(role="system", content="Caller instructions"),)
+    replacement = (
+        GatewayMessage.model_validate(
+            {
+                "role": "system",
+                "content": "Redacted caller instructions",
+                "model_system_prompt_default": True,
+            }
+        ),
+    )
+    restored = restored_provider_authority(original, replacement)
+    assert restored is not None
+    assert not restored[0].model_system_prompt_default
+    assert restored[0].content == "Redacted caller instructions"
+
+
 def test_no_default_preserves_wire_and_replay_stays_caller_scoped(tmp_path: Path) -> None:
     """Absent defaults do nothing; server defaults do not change caller idempotency."""
     source = Mock(return_value=None)
