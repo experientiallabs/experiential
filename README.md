@@ -137,7 +137,7 @@ The preference is stored locally in `.exp/settings.toml`.
 ## Development
 
 ```bash
-uv sync --python 3.13 --extra dev
+uv sync --extra dev
 uv run ruff format --check .
 uv run ruff check .
 uv run ty check
