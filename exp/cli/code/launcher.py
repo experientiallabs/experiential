@@ -317,7 +317,7 @@ def child_environment(
 
     Args:
         environment: Process environment.
-        node: The Node.js runtime, whose directory leads ``PATH`` so ``npx`` uses it.
+        node: The Node.js runtime, whose resolved install directory leads ``PATH``.
         target: The chosen gateway, or ``None`` to let exp-code report that none is configured.
 
     Returns:
@@ -325,7 +325,7 @@ def child_environment(
     """
     child = dict(environment)
     child["PATH"] = os.pathsep.join(
-        filter(None, [_node_bin_path(node), environment.get("PATH", "")])
+        filter(None, [str(node.path.resolve().parent), environment.get("PATH", "")])
     )
     child.pop(LAUNCHER_ENV, None)
     if not environment.get(CHECKOUT_ENV):

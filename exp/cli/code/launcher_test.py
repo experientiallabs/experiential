@@ -333,7 +333,44 @@ def test_node_alias_can_use_npx_next_to_the_link_target(tmp_path: Path) -> None:
     command = exp_code_command(node, [], {})
 
     assert command[0] == str(npx)
-    assert child_environment({}, node, None)["PATH"].split(os.pathsep)[:2] == [
-        str(shims),
-        str(installed.resolve()),
-    ]
+    assert child_environment({}, node, None)["PATH"] == str(installed.resolve())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="exercises an executable Unix symlink")
+def test_launch_preserves_virtualenv_tools_before_the_node_alias_directory(tmp_path: Path) -> None:
+    """Keep virtualenv Python ahead of other tools beside the Node symlink."""
+    virtualenv = tmp_path / "venv"
+    venv_bin = virtualenv / "bin"
+    shared_bin = tmp_path / "shared"
+    installed_bin = tmp_path / "installed"
+    for directory in (venv_bin, shared_bin, installed_bin):
+        directory.mkdir(parents=True)
+    for directory, status in ((venv_bin, 7), (shared_bin, 19)):
+        python = directory / "python3"
+        python.write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
+        python.chmod(0o755)
+
+    node = installed_bin / "node"
+    node.write_text(
+        '#!/bin/sh\nif [ "$1" = --version ]; then echo v22.19.0; else exec python3; fi\n',
+        encoding="utf-8",
+    )
+    node.chmod(0o755)
+    alias = shared_bin / "node"
+    alias.symlink_to(node)
+    checkout = tmp_path / "checkout"
+    (checkout / "dist").mkdir(parents=True)
+    (checkout / "dist" / "cli.js").touch()
+
+    status = launch(
+        ["-p", "hello"],
+        {
+            "EXP_CODE_NODE": str(alias),
+            "EXP_CODE_DIR": str(checkout),
+            "PATH": os.pathsep.join((str(venv_bin), str(shared_bin))),
+            "VIRTUAL_ENV": str(virtualenv),
+        },
+        stored_key=_no_stored_key,
+    )
+
+    assert status == 7
