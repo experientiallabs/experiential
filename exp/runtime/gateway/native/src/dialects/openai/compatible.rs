@@ -545,6 +545,18 @@ impl Normalizer {
         Ok(events)
     }
 
+    /// End the DSML guard on a stream the provider cut off at its output
+    /// budget: an open span that cannot parse is dropped rather than failed
+    /// (`DsmlGuard::finish_truncated`), so the turn settles Incomplete.
+    fn finish_dsml_truncated(&mut self) -> Result<Vec<Event>, Failure> {
+        let mut events = Vec::new();
+        if self.dsml.holding() {
+            let released = self.dsml.finish_truncated();
+            self.release_dsml(released, &mut events)?;
+        }
+        Ok(events)
+    }
+
     /// Emit one reasoning fragment. On a replay route (Fireworks, Hunyuan)
     /// it is the sealed `reasoning_content` carrier; otherwise the plaintext
     /// is display copy only: encoders render it on rungs whose reasoning
@@ -648,7 +660,11 @@ impl Normalizer {
                 .saturating_sub(usage.reasoning_tokens.unwrap_or(0))
                 .saturating_sub(usage.image_output_tokens.unwrap_or(0))
         });
-        let mut events = self.finish_dsml()?;
+        let mut events = if self.finish_reason.as_deref() == Some("length") {
+            self.finish_dsml_truncated()?
+        } else {
+            self.finish_dsml()?
+        };
         let finish = self.finish_reason.as_deref();
         let (tool_events, cut_mid_fragment) = if finish == Some("length") {
             (finish_open_tools_truncated(&mut self.tools)?, false)
