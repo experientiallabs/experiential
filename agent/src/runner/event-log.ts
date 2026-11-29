@@ -7,7 +7,7 @@
  * thinking deltas are coalesced and flushed at most every 100 ms.
  */
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { parseRunEvent, type RunEvent, type RunEventBody } from "./protocol.js";
 
 export const TEXT_FLUSH_MS = 100;
@@ -38,8 +38,23 @@ export function currentRun(events: RunEvent[]): { events: RunEvent[]; started: b
   return { events: run, started: true, ended: run.some((event) => event.type === "run_end") };
 }
 
+/** Decide whether the first append needs to finish an unterminated line. */
+function needsLineSeparator(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const fd = openSync(path, "r");
+  try {
+    const { size } = fstatSync(fd);
+    if (size === 0) return false;
+    const last = Buffer.alloc(1);
+    return readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export class EventLog {
   private seqValue: number;
+  private needsSeparator: boolean;
   private pendingText: { type: "text" | "thinking"; delta: string } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly listeners: ((event: RunEvent) => void)[] = [];
@@ -50,6 +65,7 @@ export class EventLog {
     existing: RunEvent[] = readEventLog(path)
   ) {
     this.seqValue = existing.reduce((max, event) => Math.max(max, event.seq), 0);
+    this.needsSeparator = needsLineSeparator(path);
   }
 
   /** The last seq written. */
@@ -88,7 +104,9 @@ export class EventLog {
   private write(body: RunEventBody): void {
     this.seqValue += 1;
     const event = { seq: this.seqValue, ts: this.now(), ...body } as RunEvent;
-    appendFileSync(this.path, `${JSON.stringify(event)}\n`);
+    const separator = this.needsSeparator ? "\n" : "";
+    appendFileSync(this.path, `${separator}${JSON.stringify(event)}\n`);
+    this.needsSeparator = false;
     for (const listener of this.listeners) {
       try {
         listener(event);
