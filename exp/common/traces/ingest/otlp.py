@@ -670,7 +670,7 @@ def _task_from_attributes(attributes: JsonObject) -> str | None:
             role = message.get("role")
             if role not in {"user", "human"}:
                 continue
-            text = _message_content(message.get("content"))
+            text = _message_content(message)
             if text:
                 return text
     prompt = attributes.get("gen_ai.prompt")
@@ -679,22 +679,26 @@ def _task_from_attributes(attributes: JsonObject) -> str | None:
     return None
 
 
-def _message_content(value: JsonValue) -> str | None:
-    """Read plain text from a GenAI message content value."""
-    if isinstance(value, str) and value.strip():
-        return normalize_durable_text(value.strip())
-    if isinstance(value, list):
-        texts = [
-            item["text"].strip()
-            for item in value
-            if isinstance(item, dict)
-            and item.get("type") == "text"
-            and isinstance(item.get("text"), str)
-            and item["text"].strip()
-        ]
-        if texts:
-            return normalize_durable_text("\n".join(texts))
-    return None
+def _message_content(message: JsonObject) -> str | None:
+    """Read plain text from provider content or OpenTelemetry GenAI message parts."""
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        return normalize_durable_text(content.strip())
+    if isinstance(content, list):
+        blocks, text_key = content, "text"
+    else:
+        blocks, text_key = message.get("parts"), "content"
+    if not isinstance(blocks, list):
+        return None
+    texts = [
+        text.strip()
+        for item in blocks
+        if isinstance(item, dict)
+        and item.get("type") == "text"
+        and isinstance(text := item.get(text_key), str)
+        and text.strip()
+    ]
+    return normalize_durable_text("\n".join(texts)) if texts else None
 
 
 def _first_text(attributes: JsonObject, keys: tuple[str, ...]) -> str | None:
