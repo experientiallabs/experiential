@@ -123,3 +123,29 @@ def test_empty_build_source_is_not_published(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="no valid canonical traces"):
         load_build_traces("powerset", root=root, path=source, source="chat-json")
     assert not root.exists()
+
+
+def test_build_reports_the_truncated_trace_document(tmp_path: Path) -> None:
+    """A failed import exposes the document diagnostic without creating a workspace."""
+    source = tmp_path / "traces.json"
+    source.write_text('{\n  "resourceSpans": [')
+    root = tmp_path / "state"
+
+    with pytest.raises(ValueError, match="1 normalization issue") as failure:
+        load_build_traces("powerset", root=root, path=source, source="otlp", dry_run=True)
+
+    assert "document: invalid JSON document:" in str(failure.value)
+    assert not root.exists()
+
+
+def test_build_limits_the_number_of_diagnostics_in_its_error(tmp_path: Path) -> None:
+    """A failed JSONL import reports the count and at most three issue details."""
+    source = tmp_path / "traces.jsonl"
+    source.write_text("{bad-record\n" * 4)
+
+    with pytest.raises(ValueError, match="4 normalization issues") as failure:
+        load_build_traces("powerset", root=tmp_path / "state", path=source, source="otlp")
+
+    error = str(failure.value)
+    assert all(f"line-{line}: " in error for line in (1, 2, 3))
+    assert "line-4: " not in error

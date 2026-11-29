@@ -17,8 +17,33 @@ import ijson
 from pydantic import JsonValue
 
 from exp.common.core.artifacts import SourceIdentity
+from exp.common.traces.ingest.json_strict import is_jsonl_path
 from exp.common.traces.ingest.otlp import TraceNormalizationIssue
 from exp.common.traces.ingest.vendor_records import VendorTraceFormatError
+
+_DIAGNOSTIC_PROBE_BYTES = 64 * 1024
+
+
+def _document_error(snapshot: Path, incremental_error: ijson.JSONError) -> str:
+    """Report syntax without echoing source text or materializing a large export."""
+    with snapshot.open("rb") as source:
+        probe = source.read(_DIAGNOSTIC_PROBE_BYTES + 1)
+    if len(probe) <= _DIAGNOSTIC_PROBE_BYTES:
+        try:
+            json.loads(probe.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            return str(exc)
+        except (RecursionError, ValueError):
+            pass  # The bounded probe is optional when the standard decoder hits a limit.
+
+    # Incremental backends can include arbitrary source excerpts or tokens.
+    # Only use the fixed premature-EOF reason; other failures get a safe summary.
+    if str(incremental_error).partition("\n")[0].strip() in {
+        "parse error: premature EOF",
+        "Incomplete JSON content",
+    }:
+        return "unexpected end of input"
+    return "streaming parser rejected the document"
 
 
 @dataclass(frozen=True)
@@ -112,7 +137,7 @@ class JsonArchive:
         try:
             with snapshot.open("rb") as stream:
                 self._parse(stream)
-        except ijson.JSONError:
+        except ijson.JSONError as document_error:
             self.jsonl = True
             self.duplicate_keys = False
             database.execute("DELETE FROM json_nodes")
@@ -140,11 +165,14 @@ class JsonArchive:
                         )
                     finally:
                         database.execute("RELEASE json_line")
-            if (
-                not self.issues
-                and not database.execute("SELECT 1 FROM json_nodes LIMIT 1").fetchone()
-            ):
-                raise VendorTraceFormatError(f"{vendor} export contains no records") from None
+            if not database.execute("SELECT 1 FROM json_nodes LIMIT 1").fetchone():
+                if not self.issues:
+                    raise VendorTraceFormatError(f"{vendor} export contains no records") from None
+                if not is_jsonl_path(path):
+                    reason = _document_error(snapshot, document_error)
+                    self.issues = [
+                        TraceNormalizationIssue("document", f"invalid JSON document: {reason}")
+                    ]
         database.commit()
 
     def _parse(self, stream: BinaryIO) -> None:

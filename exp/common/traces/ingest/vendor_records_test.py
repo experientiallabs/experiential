@@ -49,6 +49,28 @@ def test_read_vendor_export_retains_malformed_jsonl_lines(tmp_path: Path) -> Non
     assert [issue.source_record for issue in export.issues] == ["line-2"]
 
 
+def test_read_vendor_export_reports_the_truncated_document(tmp_path: Path) -> None:
+    """An undecodable document retains its syntax error instead of JSONL exclusions."""
+    path = tmp_path / "export.json"
+    path.write_text('{\n  "spans": [', encoding="utf-8")
+
+    export = read_vendor_export(path, vendor="langfuse")
+
+    assert export.payloads == ()
+    assert [issue.source_record for issue in export.issues] == ["document"]
+    assert "line 2 column" in export.issues[0].message
+
+
+def test_read_vendor_export_keeps_errors_for_all_invalid_ndjson(tmp_path: Path) -> None:
+    """An explicitly line-delimited export retains every malformed record location."""
+    path = tmp_path / "export.ndjson"
+    path.write_text("{bad\n{broken", encoding="utf-8")
+
+    export = read_vendor_export(path, vendor="langfuse")
+
+    assert [issue.source_record for issue in export.issues] == ["line-1", "line-2"]
+
+
 def test_read_vendor_export_rejects_unreadable_files(tmp_path: Path) -> None:
     """A missing file and an undecodable file both fail loudly."""
     with pytest.raises(VendorTraceFormatError):

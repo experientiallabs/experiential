@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject
@@ -9,6 +11,11 @@ from exp.common.core.artifacts import JsonObject
 
 class DuplicateJsonKeyError(ValueError):
     """Raised when a JSON object repeats a key."""
+
+
+def is_jsonl_path(path: Path) -> bool:
+    """Return whether the filename explicitly names a line-delimited JSON export."""
+    return path.suffix.casefold() in {".jsonl", ".ndjson"}
 
 
 def reject_duplicate_json_keys(pairs: list[tuple[str, JsonValue]]) -> JsonObject:

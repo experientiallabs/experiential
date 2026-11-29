@@ -54,11 +54,20 @@ def load_build_traces(
             )
         staged = normalized_source(source, path.expanduser())
     with staged as normalized:
-        if normalized.summary().trace_count == 0:
-            raise ValueError(
+        summary = normalized.summary()
+        if summary.trace_count == 0:
+            message = (
                 "no valid canonical traces were produced; inspect the input and provide "
                 f"at least one valid {source} trace"
             )
+            if summary.issues:
+                count = len(summary.issues)
+                label = "issue" if count == 1 else "issues"
+                details = "\n".join(
+                    f"{issue.source_record}: {issue.message}" for issue in summary.issues[:3]
+                )
+                message += f"\n{count} normalization {label}:\n{details}"
+            raise ValueError(message)
         storage = (
             TemporaryDirectory(prefix="exp-build-preview-") if dry_run else nullcontext(str(root))
         )

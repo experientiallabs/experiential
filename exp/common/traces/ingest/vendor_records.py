@@ -24,6 +24,7 @@ from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject, SourceIdentity, canonical_json_bytes
 from exp.common.core.text import normalize_durable_text
+from exp.common.traces.ingest.json_strict import is_jsonl_path
 from exp.common.traces.ingest.otlp import TraceNormalizationIssue
 from exp.common.traces.ingest.trace_extensions import json_value as json_value
 from exp.common.traces.ingest.trace_extensions import required_text as _required_extension_text
@@ -90,8 +91,10 @@ def read_vendor_export(
     )
     try:
         document: JsonValue = json.loads(text)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
         payloads, issues = _decode_jsonl(text, vendor=vendor, error_type=error_type)
+        if not payloads and not is_jsonl_path(path):
+            issues = (TraceNormalizationIssue("document", f"invalid JSON document: {exc}"),)
         return VendorExport(source=source, payloads=payloads, issues=issues)
     return VendorExport(source=source, payloads=(document,), issues=())
 

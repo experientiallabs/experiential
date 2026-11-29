@@ -22,7 +22,11 @@ from exp.common.core.text import normalize_durable_text
 from exp.common.models import BillingSource, ModelSnapshot, Usage
 from exp.common.traces import Trace, TraceSource, TraceSpan
 from exp.common.traces.ingest.environment_capture import canonicalize_environment_capture_payloads
-from exp.common.traces.ingest.json_strict import DuplicateJsonKeyError, reject_duplicate_json_keys
+from exp.common.traces.ingest.json_strict import (
+    DuplicateJsonKeyError,
+    is_jsonl_path,
+    reject_duplicate_json_keys,
+)
 from exp.common.traces.ingest.model_identity import (
     TraceModelIdentityEvidence,
     normalized_capabilities_sha256,
@@ -135,11 +139,12 @@ def load_otlp_file(
     )
     try:
         document: JsonValue = json.loads(text)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
         return _normalize_jsonl(
             text,
             source=source,
             semantic_convention_version=semantic_convention_version,
+            document_error=None if is_jsonl_path(path) else exc,
         )
     return normalize_otlp_payload(
         document,
@@ -249,6 +254,7 @@ def _normalize_jsonl(
     *,
     source: SourceIdentity,
     semantic_convention_version: str,
+    document_error: json.JSONDecodeError | None,
 ) -> TraceNormalizationResult:
     """Decode JSONL and admit only an unambiguous complete capture profile.
 
@@ -256,6 +262,7 @@ def _normalize_jsonl(
         text: UTF-8 JSONL source text.
         source: Immutable identity of the original source bytes.
         semantic_convention_version: Pinned GenAI convention used for normalization.
+        document_error: Original document syntax error unless the filename declares JSONL.
 
     Returns:
         Canonical traces plus every retained parse or validation exclusion.
@@ -285,6 +292,8 @@ def _normalize_jsonl(
             profile_eligible = False
     if not payloads and not issues:
         raise OtlpTraceFormatError("OTLP JSONL file contains no records")
+    if not payloads and document_error is not None:
+        issues = [TraceNormalizationIssue("document", f"invalid JSON document: {document_error}")]
     if profile_eligible and not issues:
         canonical_payloads = canonicalize_environment_capture_payloads(profile_payloads)
         if canonical_payloads is not None:

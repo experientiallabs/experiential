@@ -374,6 +374,28 @@ def test_jsonl_preserves_a_malformed_line_as_an_explicit_exclusion(tmp_path: Pat
     assert result.traces[0].source.identity.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def test_truncated_otlp_document_keeps_the_document_error(tmp_path: Path) -> None:
+    """When no JSONL record decodes, report the original document location."""
+    path = tmp_path / "traces.json"
+    path.write_text('{\n  "resourceSpans": [', encoding="utf-8")
+
+    result = load_otlp_file(path)
+
+    assert result.traces == ()
+    assert [issue.source_record for issue in result.issues] == ["document"]
+    assert "line 2 column" in result.issues[0].message
+
+
+def test_otlp_keeps_line_errors_for_an_all_invalid_jsonl_file(tmp_path: Path) -> None:
+    """A declared JSONL filename retains every invalid record location."""
+    path = tmp_path / "traces.jsonl"
+    path.write_text("{bad\n{broken", encoding="utf-8")
+
+    result = load_otlp_file(path)
+
+    assert [issue.source_record for issue in result.issues] == ["line-1", "line-2"]
+
+
 def test_environment_capture_jsonl_normalizes_through_default_otlp_loader(tmp_path: Path) -> None:
     """The exact owned profile loads without a converter or source override.
 
