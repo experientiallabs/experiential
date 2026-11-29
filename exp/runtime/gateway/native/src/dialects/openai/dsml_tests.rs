@@ -361,3 +361,66 @@ fn each_refusal_names_its_parse_step() {
         "the size refusal keeps its code"
     );
 }
+
+/// A span the output budget cut mid-call is dropped whole, never failed:
+/// the held text before it is released and no partial call set survives.
+#[test]
+fn a_span_cut_by_the_output_budget_is_dropped_not_failed() {
+    let mut guard = DsmlGuard::default();
+    let cut = concat!(
+        "<｜DSML｜function_calls>\n",
+        "<｜DSML｜invoke name=\"shell\">\n",
+        "<｜DSML｜parameter name=\"command\" string=\"true\">ls</｜DSML｜parameter>\n",
+        "</｜DSML｜invoke>\n",
+        "<｜DSML｜invoke name=\"shell\">\n",
+        "<｜DSML｜parameter name=\"command\" string=\"true\">cat REA",
+    );
+    let released = guard.push(&format!("Looking.\n\n{cut}")).unwrap();
+    assert_eq!(released.text, "Looking.\n\n");
+    assert!(guard.holding());
+    let released = guard.finish_truncated();
+    assert_eq!(released, Released::default());
+    assert!(!guard.holding());
+}
+
+/// A span whose invokes are all complete still becomes calls at the budget
+/// (only the outer closing tag was cut), and a held `<` is released as text.
+#[test]
+fn a_complete_span_at_the_output_budget_still_becomes_calls() {
+    let mut guard = DsmlGuard::default();
+    let open = CANONICAL.strip_suffix("</｜DSML｜function_calls>").unwrap();
+    guard.push(open).unwrap();
+    let released = guard.finish_truncated();
+    assert_eq!(released.calls, vec![shell_call("ls -la < in.txt")]);
+    let mut guard = DsmlGuard::default();
+    guard.push("a <").unwrap();
+    assert_eq!(guard.finish_truncated().text, "<");
+}
+
+/// A stream that ends with `finish_reason: "length"` inside DSML markup
+/// settles Incomplete (the caller's remedy is a larger budget), never as a
+/// malformed tool call the ladder would regenerate; under any other finish
+/// the same open span keeps failing as malformed.
+#[test]
+fn the_normalizer_settles_dsml_cut_by_the_budget_as_incomplete() {
+    let cut = "<｜DSML｜function_calls>\n<｜DSML｜invoke name=\"shell\">\n<｜DSML｜parameter";
+    let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+    let mut events = normalizer.feed(&content_frame("On it.\n\n")).unwrap();
+    events.extend(normalizer.feed(&content_frame(cut)).unwrap());
+    events.extend(normalizer.feed(&finish_frame("length")).unwrap());
+    events.extend(normalizer.feed(&done()).unwrap());
+    assert_eq!(relayed_text(&events), "On it.\n\n");
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, Event::ToolCallStarted { .. })));
+    assert!(matches!(events.last(), Some(Event::Incomplete)));
+
+    let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+    normalizer.feed(&content_frame(cut)).unwrap();
+    let failure = normalizer
+        .feed(&finish_frame("stop"))
+        .and_then(|_| normalizer.feed(&done()))
+        .expect_err("an open span under a natural stop is malformed");
+    assert_eq!(failure.safe_message, MALFORMED_TOOL_CALL);
+    assert!(failure.malformed_tool_call);
+}
