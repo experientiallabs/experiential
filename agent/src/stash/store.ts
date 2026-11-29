@@ -21,7 +21,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import type { Cursor, StashEntry } from "./machine.js";
@@ -86,14 +86,8 @@ export class StashStore {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const body = `${JSON.stringify({ version: FILE_VERSION, cwd: this.cwd, pid: this.pid, entries: entries.map(persisted) })}\n`;
     const temp = join(this.dir, `${this.prefix()}.${randomBytes(4).toString("hex")}.tmp`);
-    const fd = openSync(temp, "w", 0o600);
     try {
-      writeSync(fd, body);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    try {
+      writeFileSync(temp, body, { mode: 0o600, flush: true });
       renameSync(temp, this.path);
     } catch (error) {
       removeIfPresent(temp);
