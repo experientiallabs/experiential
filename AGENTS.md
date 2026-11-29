@@ -109,9 +109,11 @@ uv run pytest -q
   response types come
   from the official OpenAI SDK. Chat retries use the standard `Idempotency-Key`; Responses
   continuations use `previous_response_id`. Experiential never joins unrelated Chat callers by transcript
-  prefix and requires no proprietary request fields or headers. Durable journaling is the default;
-  ghost mode performs routed calls without saving traffic or replay state. Request-time embedding
-  failure uses the frozen conservative baseline, and neither path mutates policy or evidence.
+  prefix and requires no proprietary request fields or headers. The gateway captures local traffic
+  content by default. `--ghost` disables that capture. Replay uses bounded process-local content,
+  while the durable ledger records content-free request state for replay and accounting.
+  Request-time embedding failure uses the frozen conservative baseline, and neither path mutates
+  policy or evidence.
 
 ## Worker-agent execution
 
