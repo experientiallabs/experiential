@@ -287,3 +287,53 @@ def test_launch_without_a_gateway_still_runs_exp_code() -> None:
     assert all("EXP_CODE_GATEWAY" not in environment for environment in ran)
     assert len(warnings) == 1
     assert "no local gateway answered" in warnings[0]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="exercises an executable Unix symlink")
+def test_launch_uses_the_same_node_shim_name_as_version_discovery(tmp_path: Path) -> None:
+    """The exec path must preserve a version-manager shim's command name."""
+    shim = tmp_path / "runtime-shim"
+    shim.write_text(
+        "#!/bin/sh\n"
+        '[ "${0##*/}" = node ] || exit 19\n'
+        'if [ "$1" = --version ]; then echo v22.19.0; else exit 7; fi\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    node = tmp_path / "node"
+    node.symlink_to(shim)
+    checkout = tmp_path / "checkout"
+    (checkout / "dist").mkdir(parents=True)
+    (checkout / "dist" / "cli.js").touch()
+
+    status = launch(
+        ["--version"],
+        {"EXP_CODE_NODE": str(node), "EXP_CODE_DIR": str(checkout)},
+        stored_key=_no_stored_key,
+    )
+
+    assert status == 7
+
+
+@pytest.mark.skipif(os.name == "nt", reason="exercises executable Unix symlinks")
+def test_node_alias_can_use_npx_next_to_the_link_target(tmp_path: Path) -> None:
+    """Keep npm discovery working when only the linked installation supplies npx."""
+    shims = tmp_path / "shims"
+    installed = tmp_path / "installed"
+    shims.mkdir()
+    installed.mkdir()
+    binary = installed / "node"
+    npx = installed / "npx"
+    for tool in (binary, npx):
+        tool.touch(mode=0o755)
+    alias = shims / "node"
+    alias.symlink_to(binary)
+    node = NodeRuntime(path=alias, version=(22, 19, 0))
+
+    command = exp_code_command(node, [], {})
+
+    assert command[0] == str(npx)
+    assert child_environment({}, node, None)["PATH"].split(os.pathsep)[:2] == [
+        str(shims),
+        str(installed.resolve()),
+    ]
