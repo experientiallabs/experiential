@@ -116,7 +116,20 @@ fn segments(alternative: &Map<String, Value>, text: &str, seconds: f64) -> Vec<V
         .into_iter()
         .enumerate()
         .map(|(id, (start, end, text))| {
-            json!({"id": id, "seek": 0, "start": start, "end": end, "text": text})
+            // Deepgram reports no decoder statistics; the OpenAI segment's
+            // remaining fields carry neutral values so the shape is complete.
+            json!({
+                "id": id,
+                "seek": 0,
+                "start": start,
+                "end": end,
+                "text": text,
+                "tokens": [],
+                "temperature": 0.0,
+                "avg_logprob": 0.0,
+                "compression_ratio": 0.0,
+                "no_speech_prob": 0.0,
+            })
         })
         .collect()
 }

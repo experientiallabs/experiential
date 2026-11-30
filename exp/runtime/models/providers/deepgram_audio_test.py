@@ -140,12 +140,16 @@ def test_transcription_url_carries_model_formatting_and_language() -> None:
     assert _query(url) == {
         "model": ["nova-2-meeting"],
         "smart_format": ["true"],
+        "paragraphs": ["true"],
         "language": ["en-US"],
     }
     verbose = _upload(response_format="verbose_json", timestamp_granularities=("word", "segment"))
     bare = deepgram_transcription_url(_LISTEN, "nova-3", verbose)
     assert isinstance(bare, str)
-    assert _query(bare) == {"model": ["nova-3"], "smart_format": ["true"]}
+    assert _query(bare) == {"model": ["nova-3"], "smart_format": ["true"], "paragraphs": ["true"]}
+    general = deepgram_transcription_url(_LISTEN, "nova-2", _upload(language="es"))
+    assert isinstance(general, str)
+    assert _query(general)["language"] == ["es"]
 
 
 @pytest.mark.parametrize(
@@ -164,3 +168,13 @@ def test_transcription_options_deepgram_cannot_carry_are_refused(
     refused = deepgram_transcription_url(_LISTEN, "nova-3", _upload(**fields))
     assert isinstance(refused, OpenAIProtocolError)
     assert (refused.status_code, refused.detail.param) == (400, param)
+
+
+@pytest.mark.parametrize("model", ["nova-3-medical", "nova-2-meeting", "nova-2-phonecall"])
+def test_a_domain_model_is_refused_a_language_other_than_english(model: str) -> None:
+    """Deepgram's domain models transcribe English only."""
+    english = deepgram_transcription_url(_LISTEN, model, _upload(language="en-US"))
+    assert isinstance(english, str)
+    refused = deepgram_transcription_url(_LISTEN, model, _upload(language="es"))
+    assert isinstance(refused, OpenAIProtocolError)
+    assert (refused.status_code, refused.detail.param) == (400, "language")

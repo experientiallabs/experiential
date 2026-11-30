@@ -390,7 +390,12 @@ def test_transcription_posts_raw_audio_and_bills_metadata_duration(
     assert transcript.text == "Hello world."
     upstream = _last("transcription")
     assert upstream.path == "/v1/listen"
-    assert upstream.query == {"model": ["nova-3"], "smart_format": ["true"], "language": ["en"]}
+    assert upstream.query == {
+        "model": ["nova-3"],
+        "smart_format": ["true"],
+        "paragraphs": ["true"],
+        "language": ["en"],
+    }
     assert upstream.authorization == f"Token {_KEY}"
     assert upstream.content_type == "audio/wav"
     assert upstream.audio == audio
@@ -410,7 +415,11 @@ def test_transcription_renders_text_and_verbose_json(engine: _ServingEngine) -> 
     )
     assert text.status_code == 200
     assert text.text == "Hello world."
-    assert _last("transcription").query == {"model": ["nova-3"], "smart_format": ["true"]}
+    assert _last("transcription").query == {
+        "model": ["nova-3"],
+        "smart_format": ["true"],
+        "paragraphs": ["true"],
+    }
     verbose = httpx.post(
         f"{engine.base}/v1/audio/transcriptions",
         headers=auth,

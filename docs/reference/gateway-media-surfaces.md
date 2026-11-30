@@ -382,13 +382,16 @@ have no gateway route.
   (`encoding=mp3`), opus (Ogg Opus), aac, flac, wav (16-bit PCM in WAV), and pcm (headerless
   16-bit PCM at 24 kHz). `speed` from 0.7 to 1.5 is forwarded for English and Spanish voices.
 - Transcription posts the raw audio (the upload's own content type) to Deepgram's pre-recorded
-  `/listen?model=<lane model id>&smart_format=true`, plus `language` when the caller sends one
+  `/listen?model=<lane model id>&smart_format=true&paragraphs=true`, plus `language` when the
+  caller sends one
   (Deepgram defaults to English; no language detection is requested). Any Nova lane id works the
   same way (`nova-3`, `nova-3-medical`, `nova-2-meeting`). Deepgram answers one JSON shape; the
   gateway renders `json` (the first channel's best transcript plus a duration usage), `text`, and
   `verbose_json` (the language Deepgram detected, else the requested one, else English, its
-  default; the duration; one segment per sentence smart formatting found, else one spanning the
-  audio; and word timestamps spelled as smart formatting printed them).
+  default; the duration; one segment per sentence of Deepgram's paragraphs, else one spanning the
+  audio, whose decoder statistics Deepgram does not report and are zero; and word timestamps
+  spelled as smart formatting printed them). A domain model (`nova-3-medical`,
+  `nova-2-meeting`) transcribes English only, so another language is refused on `language`.
 - An option the Deepgram wire cannot carry is refused on its own field when no rung of the alias
   can serve the request: a voice outside the Aura-2 list (Deepgram answers an unknown voice with
   a permissions error, so one is never sent), any custom voice reference (`{"id": ...}`), text

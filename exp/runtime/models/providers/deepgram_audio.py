@@ -161,6 +161,20 @@ _MULTILINGUAL = "multi"
 """Deepgram's code-switching language, billed above the monolingual rate."""
 
 
+def _english_only(model_id: str) -> bool:
+    """Whether a Deepgram model is a domain variant, which transcribes English only.
+
+    Only the general Nova models (``nova-3``, ``nova-3-general``, ``nova-2``,
+    ``nova-2-general``) take other languages; every domain model
+    (``nova-3-medical``, ``nova-2-meeting``, ...) is English.
+    """
+    family, _, domain = model_id.partition("-")
+    if family != "nova":
+        return False
+    _generation, _, domain = domain.partition("-")
+    return domain not in {"", "general"}
+
+
 def _refusal(param: str, message: str) -> OpenAIProtocolError:
     """Build one field-specific 400 for a request a Deepgram rung cannot serve."""
     return unsupported_field(param, capability=True, message=message)
@@ -245,7 +259,9 @@ def deepgram_transcription_url(
     The audio itself is the request body (the data plane posts the upload's
     bytes under its own content type). Smart formatting is always on, so the
     transcript carries punctuation and capitalization like the OpenAI models,
-    and its sentences become the ``verbose_json`` segments.
+    and paragraphs are requested so its sentences become the ``verbose_json``
+    segments. A domain model (``nova-3-medical``) is refused any language but
+    English.
     Deepgram answers one JSON shape for every caller format (the data plane
     renders ``json``, ``text``, and ``verbose_json`` from it).
 
@@ -262,10 +278,12 @@ def deepgram_transcription_url(
         return _refusal("prompt", "This model does not take a transcription prompt.")
     if request.temperature is not None:
         return _refusal("temperature", "This model does not take a sampling temperature.")
-    query: dict[str, str] = {"model": model_id, "smart_format": "true"}
+    query: dict[str, str] = {"model": model_id, "smart_format": "true", "paragraphs": "true"}
     if request.language is not None:
         language = request.language
         if language.lower() == _MULTILINGUAL or not _LANGUAGE.fullmatch(language):
             return _refusal("language", "This model takes one ISO-639-1 or BCP-47 language code.")
+        if _english_only(model_id) and language.lower().split("-", 1)[0] != "en":
+            return _refusal("language", f"The Deepgram model {model_id} transcribes English only.")
         query["language"] = language
     return f"{transcriptions_url.rstrip('/')}?{urlencode(query)}"

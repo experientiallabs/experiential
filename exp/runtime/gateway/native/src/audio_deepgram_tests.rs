@@ -83,7 +83,9 @@ fn text_and_verbose_json_render_from_the_one_answer() {
     assert_eq!(rendered["duration"], 4.1039376);
     assert_eq!(
         rendered["segments"],
-        json!([{"id": 0, "seek": 0, "start": 0.24, "end": 0.96, "text": "Hello there."}])
+        json!([{"id": 0, "seek": 0, "start": 0.24, "end": 0.96, "text": "Hello there.",
+                "tokens": [], "temperature": 0.0, "avg_logprob": 0.0,
+                "compression_ratio": 0.0, "no_speech_prob": 0.0}])
     );
     assert_eq!(
         rendered["words"],
@@ -122,7 +124,9 @@ fn verbose_json_without_detection_or_formatting_falls_back() {
     assert_eq!(rendered["words"][0]["word"], "hello");
     assert_eq!(
         rendered["segments"],
-        json!([{"id": 0, "seek": 0, "start": 0.0, "end": 4.1039376, "text": "Hello there."}])
+        json!([{"id": 0, "seek": 0, "start": 0.0, "end": 4.1039376, "text": "Hello there.",
+                "tokens": [], "temperature": 0.0, "avg_logprob": 0.0,
+                "compression_ratio": 0.0, "no_speech_prob": 0.0}])
     );
     let (default, _, _) = deepgram_transcription(
         answer_without_detection(),
