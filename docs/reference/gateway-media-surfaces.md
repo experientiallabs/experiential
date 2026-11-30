@@ -363,6 +363,43 @@ completion naming an ElevenLabs alias is refused before dispatch.
   bills `audio_duration_secs` (`audio_second`; Scribe v2 is $0.22 per hour), bounded by the
   admitted upload exactly like the OpenAI duration meter.
 
+## Deepgram audio lanes
+
+A `deepgram` connection (base URL `https://api.deepgram.com/v1`, key in the
+`Authorization: Token <key>` header, default variable `DEEPGRAM_API_KEY`) serves the two audio
+surfaces above on Deepgram's own wire; callers keep the OpenAI request and response shapes.
+Deepgram serves no chat, so a completion naming a Deepgram alias is refused before dispatch. Only
+the buffered surfaces are served: Deepgram's live (WebSocket) transcription and streaming speech
+have no gateway route.
+
+- Speech posts `{"text": input}` to `/speak`. A lane serves the Aura-2 family (model id
+  `aura-2`) and `voice` picks the voice, which Deepgram addresses as the model
+  `aura-2-<voice>-<language>`: a voice name (`thalia`), the name with its language
+  (`celeste-es`), or the full id (`aura-2-thalia-en`), checked against Deepgram's 92 published
+  Aura-2 voices (English, Spanish, German, French, Italian, Japanese, Dutch). The classic OpenAI
+  names map to English voices: alloy to Thalia, echo to Arcas, fable to Draco, onyx to Zeus, nova
+  to Luna, shimmer to Athena. `response_format` becomes Deepgram's output encoding: mp3
+  (`encoding=mp3`), opus (Ogg Opus), aac, flac, wav (16-bit PCM in WAV), and pcm (headerless
+  16-bit PCM at 24 kHz). `speed` from 0.7 to 1.5 is forwarded for English and Spanish voices.
+- Transcription posts the raw audio (the upload's own content type) to Deepgram's pre-recorded
+  `/listen?model=<lane model id>&smart_format=true`, plus `language` when the caller sends one
+  (Deepgram defaults to English; no language detection is requested). Any Nova lane id works the
+  same way (`nova-3`, `nova-3-medical`, `nova-2-meeting`). Deepgram answers one JSON shape; the
+  gateway renders `json` (the first channel's best transcript plus a duration usage), `text`, and
+  `verbose_json` (duration, the detected language when Deepgram reports one, and word timestamps
+  spelled as smart formatting printed them; Deepgram's segments are not rendered).
+- An option the Deepgram wire cannot carry is refused on its own field when no rung of the alias
+  can serve the request: a voice outside the Aura-2 list (Deepgram answers an unknown voice with
+  a permissions error, so one is never sent), a custom voice reference, `instructions`, a speed
+  outside 0.7 to 1.5 or on a voice without speed control, a transcription `prompt` (keyterm
+  prompting is a separately billed add-on), `temperature`, `segment` timestamps, and
+  `language: "multi"` (multilingual transcription bills above the monolingual rate) or a
+  language that is not a plain language tag.
+- Every Deepgram lane is unit-priced (a token-priced one is excluded at startup, since the wire
+  reports no token usage): speech bills the input characters (`character`), and transcription
+  bills `metadata.duration` (`audio_second`), bounded by the admitted upload exactly like the
+  OpenAI duration meter. Deepgram bills pre-recorded audio per second with no rounding.
+
 ## Per-unit pricing
 
 Media priced by what it consumes or produces rather than by tokens carries a unit card on its

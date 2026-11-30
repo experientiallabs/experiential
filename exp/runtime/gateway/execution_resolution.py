@@ -11,6 +11,7 @@ from exp.runtime.gateway.audio_billing import AudioSurface, billing_mode
 from exp.runtime.gateway.video.providers import video_dialect
 from exp.runtime.models import ResolvedModel, RuntimeModelCatalog
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.deepgram_audio import DEEPGRAM_AUDIO_DIALECT
 from exp.runtime.models.providers.elevenlabs_audio import ELEVENLABS_AUDIO_DIALECT
 from exp.runtime.models.providers.errors import ProviderCapabilityError
 from exp.runtime.models.providers.protocol import NativeWireClient
@@ -202,6 +203,13 @@ def alias_native_blockers(
     return tuple(dict.fromkeys(reasons))
 
 
+_UNIT_ONLY_AUDIO_DIALECTS: dict[str, str] = {
+    ELEVENLABS_AUDIO_DIALECT: "ElevenLabs",
+    DEEPGRAM_AUDIO_DIALECT: "Deepgram",
+}
+"""Audio wires that report no token usage, by the provider name a blocker shows."""
+
+
 def _audio_claim_blockers(
     deployment: ExactModelDeployment, profile: GatewayWireProfile
 ) -> tuple[str, ...]:
@@ -210,8 +218,8 @@ def _audio_claim_blockers(
     A claimed surface without its endpoint, or whose price card names no
     single valid meter (``audio_billing.billing_mode``), could only fail after
     a request was durably accepted, so the alias is excluded at startup
-    instead. An ElevenLabs rung must bill a unit card (characters or audio
-    seconds): its wire reports no token usage.
+    instead. An ElevenLabs or Deepgram rung must bill a unit card (characters
+    or audio seconds): neither wire reports token usage.
     """
     capabilities = deployment.gateway.capabilities
     claims: tuple[tuple[AudioSurface, bool, str | None], ...] = (
@@ -233,12 +241,12 @@ def _audio_claim_blockers(
                 "single billable meter"
             )
         elif (
-            profile.dialect == ELEVENLABS_AUDIO_DIALECT
+            profile.dialect in _UNIT_ONLY_AUDIO_DIALECTS
             and billing_mode(deployment, surface) != "units"
         ):
             reasons.append(
-                f"deployment {deployment.deployment_id!r} claims {surface} on ElevenLabs "
-                "without a unit card"
+                f"deployment {deployment.deployment_id!r} claims {surface} on "
+                f"{_UNIT_ONLY_AUDIO_DIALECTS[profile.dialect]} without a unit card"
             )
     return tuple(reasons)
 

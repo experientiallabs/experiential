@@ -384,6 +384,7 @@ def test_every_registry_provider_is_classified_for_admission() -> None:
     assert ADMITTED_TRANSPORT_PROVIDERS <= SUPPORTED_PROVIDERS
     assert SUPPORTED_PROVIDERS - ADMITTED_TRANSPORT_PROVIDERS == {
         "bedrock",
+        "deepgram",
         "elevenlabs",
         "tinker",
         "typesafe",

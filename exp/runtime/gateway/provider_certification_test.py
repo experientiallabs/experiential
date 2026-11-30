@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from exp.common.core.artifacts import assert_secret_free
 from exp.common.models import GATEWAY_EXCLUDED_PROVIDERS
 from exp.runtime.gateway.provider_certification import (
@@ -20,11 +22,12 @@ def test_provider_matrix_is_complete_deterministic_and_secret_free() -> None:
     """Every launch-provider cell is labeled and the artifact round-trips exactly."""
     matrix = PROVIDER_CERTIFICATION_MATRIX
 
-    assert len(matrix.cells) == 10 * len(ProviderCapability)
+    assert len(matrix.cells) == 11 * len(ProviderCapability)
     assert {cell.provider for cell in matrix.cells} == {
         "anthropic",
         "azure",
         "bedrock",
+        "deepgram",
         "elevenlabs",
         "gemini",
         "openai",
@@ -34,7 +37,7 @@ def test_provider_matrix_is_complete_deterministic_and_secret_free() -> None:
         "vertex",
     }
     chat_cells = tuple(
-        cell for cell in matrix.cells if cell.provider not in {"typesafe", "elevenlabs"}
+        cell for cell in matrix.cells if cell.provider not in {"typesafe", "elevenlabs", "deepgram"}
     )
     assert {cell.client_sdk for cell in chat_cells} == {"openai==3.0.0"}
     assert {cell.evaluated_at for cell in chat_cells} == {datetime(2026, 8, 25, tzinfo=UTC)}
@@ -64,6 +67,7 @@ def test_provider_matrix_does_not_claim_unperformed_live_credentials() -> None:
         "anthropic",
         "azure",
         "bedrock",
+        "deepgram",
         "elevenlabs",
         "gemini",
         "openai",
@@ -154,12 +158,15 @@ def test_vertex_cells_name_native_profile_and_shared_stream_fixtures() -> None:
     assert "exp/runtime/gateway/tests/native_dialect_parity_test.py" in cell.evidence
 
 
-def test_elevenlabs_certification_names_the_audio_surfaces_without_claiming_chat() -> None:
+@pytest.mark.parametrize("provider", ["elevenlabs", "deepgram"])
+def test_audio_certification_names_the_audio_surfaces_without_claiming_chat(
+    provider: str,
+) -> None:
     """Audio evidence certifies usage and cancellation, never chat streams or live service."""
     cells = {
         cell.capability: cell
         for cell in PROVIDER_CERTIFICATION_MATRIX.cells
-        if cell.provider == "elevenlabs"
+        if cell.provider == provider
     }
     assert set(cells) == set(ProviderCapability)
     assert all(cell.gateway_api_surfaces == ("speech", "transcription") for cell in cells.values())

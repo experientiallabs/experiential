@@ -60,6 +60,8 @@ from exp.runtime.models.providers.bedrock import (
     BedrockRuntimeFactory,
     BoundedBedrockClient,
 )
+from exp.runtime.models.providers.deepgram import DeepgramClient
+from exp.runtime.models.providers.deepgram_audio import DEEPGRAM_BASE_URL
 from exp.runtime.models.providers.elevenlabs import ElevenLabsClient
 from exp.runtime.models.providers.elevenlabs_audio import ELEVENLABS_BASE_URL
 from exp.runtime.models.providers.gemini import GEMINI_BASE_URL, GeminiClient
@@ -713,7 +715,7 @@ class RuntimeModelCatalog:
             )
         if provider in {"openrouter", "openai-compatible"}:
             http_kwargs["chat_max_tokens_field"] = capabilities.chat_max_tokens_field
-        if provider == "elevenlabs":
+        if provider in {"deepgram", "elevenlabs"}:
             # Audio only: no sampling or reasoning facts apply, but the
             # configured dispatch timeout does.
             http_kwargs["timeout_seconds"] = self._http_timeout_seconds
@@ -866,6 +868,7 @@ class RuntimeModelCatalog:
 
 _HTTP_PROVIDERS: Mapping[str, tuple[_HttpClientFactory, str | None]] = {
     "anthropic": (AnthropicClient, ANTHROPIC_BASE_URL),
+    "deepgram": (DeepgramClient, DEEPGRAM_BASE_URL),
     "elevenlabs": (ElevenLabsClient, ELEVENLABS_BASE_URL),
     "gemini": (GeminiClient, GEMINI_BASE_URL),
     "openai-compatible": (OpenAICompatibleClient, None),

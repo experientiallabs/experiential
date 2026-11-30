@@ -337,13 +337,16 @@ def test_audio_claims_without_an_endpoint_or_a_billable_meter_block_the_alias() 
     assert execution_resolution._audio_claim_blockers(unclaimed, bare) == ()  # noqa: SLF001
 
 
-def test_an_elevenlabs_audio_claim_must_bill_a_unit_card() -> None:
-    """ElevenLabs reports no token usage, so a token-priced ElevenLabs rung is blocked."""
+@pytest.mark.parametrize(
+    ("dialect", "name"), [("elevenlabs_audio", "ElevenLabs"), ("deepgram_audio", "Deepgram")]
+)
+def test_a_unit_only_audio_claim_must_bill_a_unit_card(dialect: str, name: str) -> None:
+    """ElevenLabs and Deepgram report no token usage, so a token-priced rung is blocked."""
     claims = GatewayDeploymentCapabilities(supports_speech=True)
-    elevenlabs = GatewayWireProfile(
-        dialect="elevenlabs_audio",
-        url="https://example.test/v1/text-to-speech",
-        speech_url="https://example.test/v1/text-to-speech",
+    unit_only = GatewayWireProfile(
+        dialect=dialect,
+        url="https://example.test/v1/speak",
+        speech_url="https://example.test/v1/speak",
     )
     tokens = _deployment(None, claims).model_copy(
         update={"capabilities": ModelCapabilities(maximum_output_tokens=2_000)}
@@ -360,8 +363,8 @@ def test_an_elevenlabs_audio_claim_must_bill_a_unit_card() -> None:
             )
         }
     )
-    assert execution_resolution._audio_claim_blockers(tokens, elevenlabs) == (  # noqa: SLF001
-        "deployment 'primary' claims speech on ElevenLabs without a unit card",
+    assert execution_resolution._audio_claim_blockers(tokens, unit_only) == (  # noqa: SLF001
+        f"deployment 'primary' claims speech on {name} without a unit card",
     )
     units = tokens.model_copy(
         update={
@@ -374,4 +377,4 @@ def test_an_elevenlabs_audio_claim_must_bill_a_unit_card() -> None:
             )
         }
     )
-    assert execution_resolution._audio_claim_blockers(units, elevenlabs) == ()  # noqa: SLF001
+    assert execution_resolution._audio_claim_blockers(units, unit_only) == ()  # noqa: SLF001
