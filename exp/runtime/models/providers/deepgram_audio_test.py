@@ -118,6 +118,8 @@ def test_every_openai_format_maps_to_a_deepgram_encoding(
         ({"speed": 2.0}, "speed"),
         ({"voice": "julius", "speed": 1.1}, "speed"),
         ({"instructions": "calm"}, "instructions"),
+        ({"voice": {"id": "thalia"}}, "voice"),
+        ({"input": "a" * 2_001}, "input"),
     ],
 )
 def test_speech_options_deepgram_cannot_carry_are_refused(

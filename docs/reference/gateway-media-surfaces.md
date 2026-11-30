@@ -390,7 +390,8 @@ have no gateway route.
   spelled as smart formatting printed them; Deepgram's segments are not rendered).
 - An option the Deepgram wire cannot carry is refused on its own field when no rung of the alias
   can serve the request: a voice outside the Aura-2 list (Deepgram answers an unknown voice with
-  a permissions error, so one is never sent), a custom voice reference, `instructions`, a speed
+  a permissions error, so one is never sent), any custom voice reference (`{"id": ...}`), text
+  over 2,000 characters (Deepgram's per-request limit), `instructions`, a speed
   outside 0.7 to 1.5 or on a voice without speed control, a transcription `prompt` (keyterm
   prompting is a separately billed add-on), `temperature`, `segment` timestamps, and
   `language: "multi"` (multilingual transcription bills above the monolingual rate) or a

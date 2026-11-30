@@ -15,6 +15,9 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
+import sqlite3
+import struct
 import subprocess
 import sys
 import threading
@@ -57,6 +60,7 @@ _CHARACTER_RATE = 30_000  # $0.030 per thousand characters (Aura-2).
 _SECOND_RATE = 71_667  # $0.0043 per minute (Nova-3 pre-recorded), rounded up per second.
 _ALIASES = ["coding", "dg-nova", "dg-voice"]
 _WAV_HEADER_BYTES = 44
+_STALL = "stall until the caller hangs up"
 
 
 @dataclass
@@ -87,6 +91,8 @@ class _Deepgram(BaseHTTPRequestHandler):
 
     records: list[_Record] = []
     lock = threading.Lock()
+    stall_started = threading.Event()
+    release_stalls = threading.Event()
 
     def _answer(self, status: int, body: bytes, content_type: str) -> None:
         """Send one raw response with an explicit content type and length."""
@@ -112,7 +118,14 @@ class _Deepgram(BaseHTTPRequestHandler):
             record.body = json.loads(raw)
             with self.lock:
                 self.records.append(record)
-            self._answer(200, _MP3, "audio/mpeg")
+            if record.body.get("text") == _STALL:
+                # Hold the answer until the caller hangs up (or the test ends).
+                self.stall_started.set()
+                self.release_stalls.wait(timeout=20.0)
+            try:
+                self._answer(200, _MP3, "audio/mpeg")
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # The gateway closed the provider connection on cancellation.
         elif target.path == "/v1/listen":
             record.route = "transcription"
             record.audio = raw
@@ -455,3 +468,56 @@ def test_chat_on_a_deepgram_alias_is_refused_unbilled(engine: _ServingEngine) ->
     with _Deepgram.lock:
         assert len(_Deepgram.records) == calls
     assert _cost(engine) == before
+
+
+def test_a_caller_disconnect_cancels_the_deepgram_attempt(engine: _ServingEngine) -> None:
+    """A hard socket close mid-dispatch settles the request and attempt as cancelled."""
+    database = GatewayManagement(engine.root).database_path
+    with sqlite3.connect(database) as connection:
+        before = {row[0] for row in connection.execute("SELECT request_id FROM gateway_requests")}
+    _Deepgram.stall_started.clear()
+    _Deepgram.release_stalls.clear()
+    encoded = json.dumps({"model": "dg-voice", "input": _STALL, "voice": "thalia"}).encode()
+    try:
+        with socket.create_connection((_HOST, engine.port), timeout=3.0) as client:
+            client.sendall(
+                (
+                    "POST /v1/audio/speech HTTP/1.1\r\n"
+                    f"Host: {_HOST}:{engine.port}\r\n"
+                    f"Authorization: Bearer {engine.raw_key}\r\n"
+                    "Content-Type: application/json\r\n"
+                    f"Content-Length: {len(encoded)}\r\n\r\n"
+                ).encode()
+                + encoded
+            )
+            assert _Deepgram.stall_started.wait(timeout=5.0)
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        deadline = time.monotonic() + 5.0
+        while True:
+            with sqlite3.connect(database) as connection:
+                rows = [
+                    (
+                        request_id,
+                        state,
+                        [
+                            attempt[0]
+                            for attempt in connection.execute(
+                                "SELECT state FROM gateway_attempts WHERE request_id = ?",
+                                (request_id,),
+                            )
+                        ],
+                    )
+                    for request_id, state in connection.execute(
+                        "SELECT request_id, terminal_state FROM gateway_requests"
+                    )
+                    if request_id not in before
+                ]
+            if rows and rows[0][1] is not None:
+                break
+            assert time.monotonic() < deadline, rows
+            time.sleep(0.05)
+        [(_request_id, state, attempts)] = rows
+        assert state == "cancelled"
+        assert attempts == ["cancelled"]
+    finally:
+        _Deepgram.release_stalls.set()

@@ -131,6 +131,9 @@ DEEPGRAM_SPEED_LANGUAGES = frozenset({"en", "es"})
 MINIMUM_DEEPGRAM_SPEED, MAXIMUM_DEEPGRAM_SPEED = 0.7, 1.5
 """The speech speed range Aura-2 accepts."""
 
+MAXIMUM_DEEPGRAM_SPEECH_CHARACTERS = 2_000
+"""The longest text one Deepgram ``/speak`` request accepts."""
+
 DEEPGRAM_OUTPUT_FORMATS: dict[str, str] = {
     "mp3": "encoding=mp3",
     "opus": "encoding=opus&container=ogg",
@@ -200,8 +203,15 @@ def deepgram_speech_target(
         query) and the JSON body, or the field-specific 400 naming what this
         rung cannot honor.
     """
-    voice = request.voice if isinstance(request.voice, str) else request.voice.id
-    voice_model = deepgram_voice_model(model_id, voice)
+    if not isinstance(request.voice, str):
+        return _refusal("voice", "This model takes a Deepgram voice name, not a custom voice.")
+    if len(request.input) > MAXIMUM_DEEPGRAM_SPEECH_CHARACTERS:
+        return _refusal(
+            "input",
+            f"This model speaks at most {MAXIMUM_DEEPGRAM_SPEECH_CHARACTERS} characters "
+            "per request.",
+        )
+    voice_model = deepgram_voice_model(model_id, request.voice)
     if voice_model is None:
         return _refusal(
             "voice",
