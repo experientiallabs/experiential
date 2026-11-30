@@ -91,6 +91,40 @@ describe("exp-code CLI", () => {
     expect(wire.stderr.trim()).toBe('exp-code: EXP_CODE_WIRE: Unknown wire API "bogus". Use completions, responses, or messages.');
   });
 
+  it.each([
+    { flags: ["--offline"], offlineEnv: {} },
+    { flags: [], offlineEnv: { EXP_CODE_OFFLINE: "1" } }
+  ])("keeps cold offline model listing requests local", async ({ flags, offlineEnv }) => {
+    const before = gateway.requests.length;
+    const result = await runCli(["--list-models", ...flags], {
+      EXP_CODE_HOME: await mkdtemp(join(home, "offline-cold-")),
+      EXP_GATEWAY_KEY: "local-key",
+      EXP_CODE_BASE_URL: gateway.baseUrl,
+      ...offlineEnv
+    });
+    expect(gateway.requests.slice(before).filter((request) => request.path === "/v1/models")).toEqual([]);
+    expect(result.stderr).toContain("No cached gateway model listing");
+  });
+
+  it("still starts on a previously cached alias when the offline model listing is stale", async () => {
+    const expHome = await mkdtemp(join(home, "offline-warm-"));
+    const env = { EXP_CODE_HOME: expHome, EXP_GATEWAY_KEY: "local-key", EXP_CODE_BASE_URL: gateway.baseUrl };
+    expect((await runCli(["--list-models"], env)).code).toBe(0);
+    const cacheDir = join(expHome, "cache");
+    const listing = readdirSync(cacheDir).find((name) => name.startsWith("models-"));
+    expect(listing).toBeDefined();
+    const cache = join(cacheDir, listing!);
+    const stored = JSON.parse(await readFile(cache, "utf8")) as Record<string, unknown>;
+    await writeFile(cache, JSON.stringify({ ...stored, fetchedAt: 0 }));
+
+    const before = gateway.requests.length;
+    expect((await runCli(["--list-models", "--offline"], env)).stdout).toContain("fake-model");
+    gateway.script([{ text: "from cached alias" }]);
+    const prompt = await runCli(["-p", "--offline", "Check the cached alias"], env);
+    expect(prompt.stdout).toContain("from cached alias");
+    expect(gateway.requests.slice(before).filter((request) => request.path === "/v1/models")).toEqual([]);
+  });
+
   it("offers only the gateway's models, whatever vendor keys the environment holds", async () => {
     const env = { EXP_GATEWAY_KEY: "local-key", EXP_CODE_BASE_URL: gateway.baseUrl, GEMINI_API_KEY: "g", OPENAI_API_KEY: "o", ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "r", GROQ_API_KEY: "q" };
     const listed = await runCli(["--list-models"], env);

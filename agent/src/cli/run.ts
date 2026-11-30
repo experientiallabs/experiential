@@ -20,7 +20,7 @@ import { EXP_CODE_VERSION } from "../version.js";
 import { createBrandingExtension } from "./branding.js";
 import { createSupportCommandsExtension, DOCS_URL } from "./commands.js";
 import type { EarlyInput } from "./early-input.js";
-import { expCodeHome } from "./environment.js";
+import { envFlag, expCodeHome } from "./environment.js";
 import {
   directProviderIds,
   gatewayFallback,
@@ -143,6 +143,7 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
     return;
   }
   const cacheDir = join(home, "cache");
+  const offline = parsed.offline === true || envFlag(env.EXP_CODE_OFFLINE);
   const gateway = resolution.config;
   // One-line notes about the start model and the gateway: on stderr, or in the terminal UI, which
   // would cover a line printed before it starts. Each distinct note is shown once.
@@ -158,13 +159,15 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   const onStaleListing = (error: Error, ageMs: number): void =>
     note(`${error.message} Using the model list cached ${describeAge(ageMs)} ago.`);
 
+  const listingOptions = { cacheDir, cacheOnly: offline, onStaleListing };
+
   // The gateway's aliases, listed once and only when a choice below needs them.
   let listing: Promise<string[] | undefined> | undefined;
   const listedIds = (): Promise<string[] | undefined> => {
     listing ??=
       gateway === null
         ? Promise.resolve(undefined)
-        : fetchGatewayModels(gateway, { cacheDir, onStaleListing }).then(
+        : fetchGatewayModels(gateway, listingOptions).then(
             (models) => models.map((model) => model.id),
             (error: unknown) => {
               note((error as Error).message);
@@ -201,11 +204,11 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   process.title = "exp-code";
   // Started now, shown in the UI when it resolves; it never delays startup.
   const updateNotice = interactive
-    ? checkForUpdate({ env, home, currentVersion: EXP_CODE_VERSION, interactive, offline: parsed.offline === true })
+    ? checkForUpdate({ env, home, currentVersion: EXP_CODE_VERSION, interactive, offline })
     : Promise.resolve(undefined);
   if (interactive) {
     markUpstreamChangelogSeen(agentDir);
-    await ensureSearchTools(parsed.offline === true);
+    await ensureSearchTools(offline);
   }
   if (interactive) earlyInput?.handOff();
   else earlyInput?.release();
@@ -220,7 +223,7 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
           gateway: resolution.config,
           gatewayProblem: resolution.problem,
           platformTools: platformToolsEnabled(env),
-          provider: { cacheDir, wire, onStaleListing, onListingError: (error) => note(error.message) }
+          provider: { ...listingOptions, wire, onListingError: (error) => note(error.message) }
         })
       },
       { name: "exp-code-branding", hidden: true, factory: createBrandingExtension(EXP_CODE_VERSION, updateNotice, startNotes) },
