@@ -1,3 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+.e2e-dist/
+.e2e-dist-ux/
+.e2e-dist-sessions/
+.e2e-dist-input/

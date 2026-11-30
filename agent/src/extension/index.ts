@@ -12,13 +12,14 @@ import { type GatewayProviderOptions, registerGatewayProvider } from "../gateway
 import { createPlatformTools, tracesSkillDir } from "../platform/index.js";
 import { createAskUserTool } from "./ask-user.js";
 import { addCoworkSection, addDocsSection, withExpCodePreamble } from "./prompt.js";
+import { registerUsageCommand } from "../usage/command.js";
 import { resolveSkillsDir } from "./skills.js";
 import { createTodoTool } from "./todo.js";
 import { createWebFetchTool } from "./web-fetch.js";
 import { createWebSearchTool } from "./web-search.js";
 
 export interface ExpCodeExtensionOptions {
-  /** The gateway to register as a provider; null runs without it (other Pi providers still work). */
+  /** The gateway to register as a provider; null runs without it (and so without models). */
   gateway: GatewayConfig | null;
   /** Why there is no gateway, shown once in interactive sessions. */
   gatewayProblem?: string;
@@ -57,10 +58,20 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
       addCoworkSection(event.systemPromptOptions);
       addDocsSection(event.systemPromptOptions);
     });
-    pi.on("resources_discover", () => {
-      const skillPaths = [resolveSkillsDir(options.skillsRoot)];
+    pi.on("resources_discover", (_event, ctx) => {
       // The traces skill describes the platform tools, so it is offered only with them.
-      if (platformTools.length > 0) skillPaths.push(tracesSkillDir(options.skillsRoot));
+      const sources = [() => resolveSkillsDir(options.skillsRoot), ...(platformTools.length > 0 ? [() => tracesSkillDir(options.skillsRoot)] : [])];
+      const skillPaths: string[] = [];
+      for (const source of sources) {
+        // One directory that cannot be written or trusted costs only its own skills.
+        try {
+          skillPaths.push(source());
+        } catch (error) {
+          const message = `Some skills are unavailable: ${error instanceof Error ? error.message : String(error)}`;
+          if (ctx.hasUI) ctx.ui.notify(message, "warning");
+          else console.error(message);
+        }
+      }
       return { skillPaths };
     });
     const problem = options.gatewayProblem;
@@ -69,6 +80,7 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
         if (ctx.hasUI) ctx.ui.notify(problem, "warning");
       });
     }
+    registerUsageCommand(pi, { gateway: options.gateway, fetch: options.provider?.fetch });
   };
 }
 

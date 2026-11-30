@@ -449,7 +449,9 @@ class GuardrailEngine:
                     shared = projection
                 elif getattr(projection, "__func__", projection) is not getattr(
                     shared, "__func__", shared
-                ):
+                ) or getattr(projection, "__self__", None) is not getattr(shared, "__self__", None):
+                    # Bound methods can depend on each adapter's mode and budget.
+                    # Sharing their function alone can discard another check's history.
                     return None
         return shared
 
@@ -797,7 +799,9 @@ class GuardrailEngine:
         outcome = GuardrailOutcome.FLAGGED if verdict.flagged else GuardrailOutcome.ALLOW
         classification = (
             classification_record(request_id, policy, check, outcome, verdict, elapsed)
-            if isinstance(verdict, ScoredVerdict) and request_id is not None
+            if self._classification_records is not None
+            and isinstance(verdict, ScoredVerdict)
+            and request_id is not None
             else None
         )
         deferred = (

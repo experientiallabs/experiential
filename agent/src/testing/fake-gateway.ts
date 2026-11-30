@@ -13,9 +13,23 @@ import type { AddressInfo } from "node:net";
 export type ReasoningField = "reasoning" | "reasoning_content";
 
 export type FakeTurn =
-  | { text: string; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; cost?: number; byokListUsd?: number; listUsd?: number }
-  | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number }
-  | { status: number; error: string };
+  | {
+      text: string;
+      reasoning?: string;
+      reasoningField?: ReasoningField;
+      delayMs?: number;
+      cost?: number;
+      byokListUsd?: number;
+      listUsd?: number;
+      /** `length` ends the turn as cut off at the output limit (default `stop`). */
+      finishReason?: "stop" | "length";
+      /** Prompt tokens the usage chunk reports (default 50). */
+      promptTokens?: number;
+      /** Stream the text (and reasoning), then drop the connection before the turn ends. */
+      dropAfterContent?: boolean;
+    }
+  | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; dropAfterContent?: boolean }
+  | { status: number; error: string; headers?: Record<string, string> };
 
 export interface RecordedRequest {
   method: string;
@@ -70,8 +84,8 @@ function turnChunks(turn: Exclude<FakeTurn, { status: number }>, index: number):
     for (const word of words) chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", [field]: word } }] });
   }
   if ("text" in turn) {
-    chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: turn.text } }] });
-    chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+    if (turn.text !== "") chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: turn.text } }] });
+    chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: turn.finishReason ?? "stop" }] });
   } else {
     turn.calls.forEach((call, i) => {
       chunks.push({
@@ -94,7 +108,8 @@ function turnChunks(turn: Exclude<FakeTurn, { status: number }>, index: number):
       : "listUsd" in turn && turn.listUsd !== undefined
         ? { cost_details: { list_cost: turn.listUsd } }
         : {};
-  chunks.push({ ...base, choices: [], usage: { prompt_tokens: 50, completion_tokens: 5, total_tokens: 55, cost, ...byok } });
+  const promptTokens = "promptTokens" in turn && turn.promptTokens !== undefined ? turn.promptTokens : 50;
+  chunks.push({ ...base, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: 5, total_tokens: promptTokens + 5, cost, ...byok } });
   return chunks;
 }
 
@@ -130,8 +145,19 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
         if (closed) return;
       }
       if ("status" in turn) {
-        response.writeHead(turn.status, { "content-type": "application/json" });
+        response.writeHead(turn.status, { "content-type": "application/json", ...turn.headers });
         response.end(JSON.stringify({ error: { message: turn.error, type: "invalid_request_error" } }));
+        return;
+      }
+      if ("dropAfterContent" in turn && turn.dropAfterContent === true) {
+        // The head of the stream, then the connection drops: no finish reason, no usage.
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        const chunks = turnChunks(turn, served).filter((chunk) => {
+          const choice = (chunk as { choices: { finish_reason?: string }[] }).choices[0];
+          return choice !== undefined && choice.finish_reason === undefined;
+        });
+        for (const chunk of chunks) response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+        setTimeout(() => response.socket?.destroy(), 20);
         return;
       }
       sse(response, turnChunks(turn, served));

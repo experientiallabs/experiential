@@ -1,10 +1,11 @@
 //! A blocked input permanently closes every provider-output channel.
 
-use std::sync::{atomic::Ordering, Arc};
+use std::sync::{atomic::AtomicBool, atomic::Ordering, mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{collector, config, drain, request, response};
+use super::{collector, config, drain, request, response, Collector, MemorySink, PausedSink};
 use crate::capture::relay::{Metadata, Relay};
 use crate::events::CompletedToolCall;
 
@@ -19,6 +20,49 @@ fn call() -> CompletedToolCall {
         raw_arguments: "withheld-arguments".into(),
         custom: true,
         thought_signature: None,
+    }
+}
+
+#[test]
+fn rejected_input_never_waits_for_a_stalled_capture_destination() {
+    for settlement_required in [false, true] {
+        let (entered, started) = mpsc::channel();
+        let (records, receiver) = mpsc::channel();
+        let (finished, returned) = mpsc::channel();
+        let released = Arc::new(AtomicBool::new(false));
+        let mut settings = config();
+        settings.settlement_required = settlement_required;
+        settings.asynchronous_delivery = false;
+        let collector = Arc::new(
+            Collector::new(
+                settings,
+                PausedSink {
+                    entered,
+                    released: released.clone(),
+                    records: MemorySink(records),
+                },
+            )
+            .unwrap(),
+        );
+        assert!(collector.begin(request("rejected")));
+        let rejecting = collector.clone();
+        let thread = std::thread::spawn(move || {
+            rejecting.finish_unexposed("rejected");
+            if settlement_required {
+                rejecting.settle("rejected", true, false);
+            }
+            let _ = finished.send(());
+        });
+        let refused_without_waiting = returned.recv_timeout(Duration::from_millis(500)).is_ok();
+        let attempted_delivery = started.recv_timeout(Duration::from_secs(2)).is_ok();
+        released.store(true, Ordering::Release);
+        thread.join().unwrap();
+        assert!(collector.close_until(Instant::now() + Duration::from_secs(2)));
+        assert!(refused_without_waiting);
+        assert!(attempted_delivery);
+        let records: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(records.len(), 1);
+        assert!(records[0].response.is_none());
     }
 }
 
