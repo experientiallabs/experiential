@@ -489,7 +489,7 @@ def _decode(
     forwarded_betas, dropped_beta_disclosures = passthrough_fields.beta_tokens(anthropic_beta)
     messages: list[GatewayMessage] = []
     system_text = _system_text(request.system)
-    if system_text:
+    if system_text is not None:
         messages.append(
             GatewayMessage(
                 role="system",

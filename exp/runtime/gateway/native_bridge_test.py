@@ -376,6 +376,7 @@ def _control_plane(
     root: Path,
     *,
     request_timeout_seconds: float = 120.0,
+    system_prompt_defaults: Callable[[tuple[str, str]], str | None] | None = None,
 ) -> tuple[NativeControlPlane, str]:
     """Seed one direct alias and load the native control plane over it."""
     _manager, raw_key = _configured_gateway(root)
@@ -383,7 +384,11 @@ def _control_plane(
         root,
         environment={"TEST_PROVIDER_KEY": "provider-secret-canary"},
     )
-    control = NativeControlPlane(components, request_timeout_seconds=request_timeout_seconds)
+    control = NativeControlPlane(
+        components,
+        request_timeout_seconds=request_timeout_seconds,
+        system_prompt_defaults=system_prompt_defaults,
+    )
     return control, raw_key
 
 
