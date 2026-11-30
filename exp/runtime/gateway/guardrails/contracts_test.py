@@ -117,6 +117,22 @@ def test_capability_kinds_name_jobs_not_providers() -> None:
     }
 
 
+@pytest.mark.parametrize("parallel,fail_open", [(False, True), (True, False), (False, False)])
+def test_late_streaming_inspection_requires_optional_parallel_input(
+    parallel: bool, fail_open: bool
+) -> None:
+    """Late blocking cannot weaken mandatory predispatch inspection."""
+    with pytest.raises(ValueError, match="streaming input inspection requires"):
+        GuardrailPolicy(
+            policy_id="late-input",
+            protected=True,
+            input_execution="parallel" if parallel else "before_dispatch",
+            fail_open=fail_open,
+            input_streaming_timeout_ms=5000,
+            checks=(_check("input"),),
+        )
+
+
 def test_prompt_injection_is_input_only() -> None:
     """Output-stage prompt injection is rejected at check construction."""
     with pytest.raises(ValueError, match="input-only"):
@@ -128,6 +144,24 @@ def test_prompt_injection_is_input_only() -> None:
             timeout_ms=250,
             adapter_id="hosted-injection",
         )
+
+
+@pytest.mark.parametrize("lifetime_ms", [1, 499, 500, 5000])
+def test_streaming_lifetime_covers_configured_response_wait(lifetime_ms: int) -> None:
+    """An extended inspection lifetime cannot shorten the configured response wait."""
+    values = {
+        "policy_id": "late-input",
+        "protected": True,
+        "input_execution": "parallel",
+        "fail_open": True,
+        "input_max_wait_ms": 500,
+        "input_streaming_timeout_ms": lifetime_ms,
+    }
+    if lifetime_ms < 500:
+        with pytest.raises(ValueError, match="at least input_max_wait_ms"):
+            GuardrailPolicy.model_validate(values)
+    else:
+        assert GuardrailPolicy.model_validate(values).input_streaming_timeout_ms == lifetime_ms
 
 
 def test_policy_allows_repeated_stage_capability_pairs() -> None:

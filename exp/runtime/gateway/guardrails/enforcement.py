@@ -859,12 +859,13 @@ class GuardrailEngine:
             record.policy, record.check, record.check.action, record.outcome, record.latency_seconds
         )
 
-    def record_input_expiry(self, policy: GuardrailPolicy) -> None:
+    def record_input_expiry(
+        self, policy: GuardrailPolicy, *, elapsed_seconds: float | None = None
+    ) -> None:
         """Record skipped optional coverage without adding a serving-path write."""
+        latency = policy.input_max_wait_ms / 1000 if elapsed_seconds is None else elapsed_seconds
         for check in policy.input_checks:
-            self._emit_observation(
-                policy, check, GuardrailOutcome.TIMEOUT, policy.input_max_wait_ms / 1000
-            )
+            self._emit_observation(policy, check, GuardrailOutcome.TIMEOUT, latency)
 
     def _decision(
         self,

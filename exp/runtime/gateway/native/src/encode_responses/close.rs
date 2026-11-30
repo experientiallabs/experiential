@@ -169,3 +169,92 @@ impl ResponsesSseEncoder {
             })
     }
 }
+
+impl ResponsesSseEncoder {
+    /// End a rejected input without flushing provider content into terminal frames.
+    pub(crate) fn reject_input(&mut self, failure: &Failure) -> Result<Vec<String>, PublicError> {
+        self.input_denied = true;
+        self.feed(&Event::Failed(failure.clone()))
+    }
+
+    /// Close open items and emit exactly one Responses terminal lifecycle event.
+    pub(super) fn finish(
+        &mut self,
+        status: &str,
+        failure: Option<&Failure>,
+    ) -> Result<Vec<String>, PublicError> {
+        // A turn holding a custom (freeform) call is never sealed (see
+        // `ReasoningCarrierState::candidate`); its reasoning item serves without
+        // an encrypted carrier, exactly like a tool-free turn.
+        let sealable = !self.tools.values().any(|state| state.custom);
+        if status == "completed" && !self.tools.is_empty() && sealable {
+            if let Some(reasoning) = self.fireworks_reasoning.as_mut() {
+                let carrier = self.reasoning_content_carrier.clone().ok_or_else(|| {
+                    invalid_provider_stream(
+                        "Responses Fireworks reasoning was not sealed by gateway authority.",
+                    )
+                })?;
+                if self.envelope.include_encrypted_reasoning {
+                    reasoning.encrypted_content = Some(carrier);
+                }
+            }
+        }
+        // An input denial must not flush buffered content through item-close frames
+        // or repeat it in the final envelope after output delivery has been stopped.
+        if self.input_denied {
+            self.output_order.clear();
+        }
+        let mut frames = Vec::new();
+        let fallback_status = if status == "completed" {
+            ProviderOutputItemStatus::Completed
+        } else {
+            ProviderOutputItemStatus::Incomplete
+        };
+        for slot in self.output_order.clone() {
+            match slot {
+                OutputSlot::Message(key) if !self.messages[&key].done => {
+                    let item_status = if key == MessageKey::Synthetic {
+                        ProviderOutputItemStatus::Completed
+                    } else {
+                        fallback_status
+                    };
+                    frames.extend(self.close_message(key, item_status));
+                }
+                OutputSlot::Tool(index) if !self.tools[&index].done => {
+                    let item_status = if self.provider_output_starts.contains_key(&index) {
+                        fallback_status
+                    } else {
+                        ProviderOutputItemStatus::Completed
+                    };
+                    frames.extend(self.close_tool(index, item_status));
+                }
+                OutputSlot::Reasoning(index) if !self.reasoning[&index].done => {
+                    let item_status = if self.provider_output_starts.contains_key(&index) {
+                        fallback_status
+                    } else {
+                        ProviderOutputItemStatus::Completed
+                    };
+                    frames.extend(self.close_reasoning(index, item_status));
+                }
+                OutputSlot::HostedTool(index) if !self.hosted[&index].done => {
+                    frames.extend(self.close_hosted(index));
+                }
+                OutputSlot::FireworksReasoning => {
+                    frames.extend(self.close_route_reasoning(fallback_status));
+                }
+                OutputSlot::Message(_)
+                | OutputSlot::Tool(_)
+                | OutputSlot::Reasoning(_)
+                | OutputSlot::HostedTool(_) => {}
+            }
+        }
+        self.terminal = true;
+        let event_name = format!("response.{status}");
+        let frame = self.event(
+            &event_name,
+            json!({"response": self.response(status, failure)}),
+        );
+        frames.push(frame);
+        Ok(frames)
+    }
+}

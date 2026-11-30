@@ -39,9 +39,11 @@ pub(crate) struct InputLatch {
     pub(crate) request_id: String,
     wait: Duration,
     started: OnceLock<Instant>,
+    inspection_deadline: OnceLock<Instant>,
     inspection: Mutex<Inspection>,
     release: Mutex<Release>,
     capture: Mutex<Option<DeferredCapture>>,
+    capture_collector: Option<Arc<Collector>>,
     changed: Notify,
 }
 
@@ -57,12 +59,17 @@ impl InputLatch {
 
     fn inspection(&self) -> Inspection {
         let mut state = self.inspection.lock().unwrap_or_else(|e| e.into_inner());
-        if matches!(*state, Inspection::Pending)
-            && self.elapsed().is_some_and(|elapsed| elapsed >= self.wait)
-        {
+        if matches!(*state, Inspection::Pending) && self.inspection_expired() {
             *state = Inspection::Expired;
         }
         state.clone()
+    }
+
+    fn inspection_expired(&self) -> bool {
+        self.inspection_deadline.get().map_or_else(
+            || self.elapsed().is_some_and(|elapsed| elapsed >= self.wait),
+            |deadline| Instant::now() >= *deadline,
+        )
     }
 
     fn publish(&self, verdict: Inspection) -> bool {
@@ -70,7 +77,7 @@ impl InputLatch {
         if !matches!(*state, Inspection::Pending) {
             return false;
         }
-        *state = if self.elapsed().is_some_and(|elapsed| elapsed >= self.wait) {
+        *state = if self.inspection_expired() {
             Inspection::Expired
         } else {
             verdict
@@ -80,6 +87,7 @@ impl InputLatch {
     }
 
     fn close(&self) {
+        let _ = self.finish_inspection();
         let mut release = self.release.lock().unwrap_or_else(|e| e.into_inner());
         if matches!(*release, Release::Pending | Release::Registering) {
             *release = Release::Closed;
@@ -93,16 +101,68 @@ impl InputLatch {
     }
 
     fn decision_json(&self) -> String {
+        let inspection = self.inspection();
         let release = self.release.lock().unwrap_or_else(|e| e.into_inner());
         match &*release {
             Release::Pending | Release::Registering => json!({"action":"pending"}),
             Release::Closed | Release::Ready(Ok(InputDecision::AdmissionClosed)) => {
                 json!({"action":"closed"})
             }
-            Release::Ready(Ok(InputDecision::Allowed)) => json!({"action":"allow"}),
+            Release::Ready(Ok(InputDecision::Allowed)) => match inspection {
+                Inspection::Denied(failure) => json!({"action":"error", "failure":failure}),
+                _ => json!({"action":"allow"}),
+            },
             Release::Ready(Err(failure)) => json!({"action":"error", "failure":failure}),
         }
         .to_string()
+    }
+
+    /// Seal the completed stream before settlement; an already published block wins.
+    pub(crate) fn finish_inspection(&self) -> Result<(), InputFailure> {
+        let mut state = self.inspection.lock().unwrap_or_else(|e| e.into_inner());
+        if let Inspection::Denied(failure) = &*state {
+            let failure = failure.clone();
+            drop(state);
+            self.seal_denied_capture();
+            return Err(failure);
+        }
+        if matches!(*state, Inspection::Pending) {
+            *state = Inspection::Expired;
+            self.changed.notify_waiters();
+        }
+        Ok(())
+    }
+
+    /// Race a late decision against a provider read, pacing, or subscriber backpressure.
+    pub(crate) async fn blocked(&self) -> InputFailure {
+        loop {
+            let changed = self.changed.notified();
+            match self.inspection() {
+                Inspection::Denied(failure) => {
+                    self.seal_denied_capture();
+                    return failure;
+                }
+                Inspection::Allowed | Inspection::Expired => std::future::pending().await,
+                Inspection::Pending => changed.await,
+            }
+        }
+    }
+
+    pub(crate) fn failure(&self) -> Option<InputFailure> {
+        match self.inspection() {
+            Inspection::Denied(failure) => {
+                self.seal_denied_capture();
+                Some(failure)
+            }
+            _ => None,
+        }
+    }
+
+    /// A committed input denial retains consented input without any provider output.
+    fn seal_denied_capture(&self) {
+        if let Some(collector) = &self.capture_collector {
+            collector.finish_unexposed(&self.request_id);
+        }
     }
 
     /// Optional inspection expires without a Python callback. Required capture does not.
@@ -119,13 +179,16 @@ impl InputLatch {
             if !matches!(state, Inspection::Pending) {
                 break state;
             }
+            if self.elapsed().is_some_and(|elapsed| elapsed >= self.wait) {
+                // Response release is distinct from completion of opted-in inspection.
+                break Inspection::Allowed;
+            }
             let end = self
                 .started
                 .get()
                 .map_or(deadline, |started| deadline.min(*started + self.wait));
             if Instant::now() >= end {
-                self.publish(Inspection::Expired);
-                continue;
+                break Inspection::Expired;
             }
             tokio::select! {
                 _ = changed => {},
@@ -243,12 +306,27 @@ impl PyOptionalInputDecision {
                 request_id,
                 wait: Duration::from_millis(wait_ms),
                 started: OnceLock::new(),
+                inspection_deadline: OnceLock::new(),
                 inspection: Mutex::new(Inspection::Pending),
                 release: Mutex::new(Release::Pending),
+                capture_collector: capture.as_ref().map(|capture| capture.collector.clone()),
                 capture: Mutex::new(capture),
                 changed: Notify::new(),
             }),
         })
+    }
+
+    /// Start one total inspection clock before dispatch, never after the release grace.
+    fn continue_during_stream(&self, timeout_ms: u64) -> PyResult<()> {
+        if timeout_ms == 0 || timeout_ms > 30_000 || self.inner.started.get().is_some() {
+            return Err(PyValueError::new_err(
+                "invalid streaming input inspection lifetime",
+            ));
+        }
+        self.inner
+            .inspection_deadline
+            .set(Instant::now() + Duration::from_millis(timeout_ms))
+            .map_err(|_| PyValueError::new_err("input inspection clock already started"))
     }
 
     /// Publish only a completed optional decision; a deadline or prior result wins forever.
@@ -298,9 +376,11 @@ mod tests {
             request_id: "owned-request".into(),
             wait: Duration::from_millis(250),
             started: OnceLock::new(),
+            inspection_deadline: OnceLock::new(),
             inspection: Mutex::new(Inspection::Pending),
             release: Mutex::new(Release::Pending),
             capture: Mutex::new(None),
+            capture_collector: None,
             changed: Notify::new(),
         }
     }
@@ -329,7 +409,7 @@ mod tests {
             "ttl_seconds":30,"settlement_required":true
         }))
         .unwrap();
-        let input = latch();
+        let mut input = latch();
         *input.capture.lock().unwrap() = Some(DeferredCapture {
             collector: Arc::new(Collector::new(config, DiscardSink).unwrap()),
             bytes: serde_json::to_vec(&json!({
@@ -339,6 +419,12 @@ mod tests {
                 "context":{"schema_version":1,"request":{"messages":[{"role":"user","content":"task"}]}}
             })).unwrap(),
         });
+        input.capture_collector = input
+            .capture
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|capture| capture.collector.clone());
         input
     }
 
@@ -375,6 +461,59 @@ mod tests {
         let mut failure = super::super::input::unavailable();
         failure.failure = crate::errors::Failure::new(FailureClass::Guardrail, "Input rejected.");
         Inspection::Denied(failure)
+    }
+
+    #[tokio::test]
+    async fn streaming_release_keeps_a_late_block_authoritative() {
+        let input = latch();
+        input
+            .inspection_deadline
+            .set(Instant::now() + Duration::from_secs(5))
+            .unwrap();
+        input
+            .started
+            .set(Instant::now() - Duration::from_millis(251))
+            .unwrap();
+        assert!(matches!(
+            input
+                .wait(Instant::now() + Duration::from_secs(10))
+                .await
+                .unwrap(),
+            InputDecision::Allowed
+        ));
+        assert!(matches!(input.inspection(), Inspection::Pending));
+        assert!(input.publish(denial()));
+        assert_eq!(
+            input.blocked().await.failure.failure_class,
+            FailureClass::Guardrail
+        );
+        assert!(input.finish_inspection().is_err());
+        assert!(input.decision_json().contains("guardrail"));
+    }
+
+    #[tokio::test]
+    async fn streaming_deadline_and_completion_cannot_be_reopened() {
+        for completed in [false, true] {
+            let input = latch();
+            input
+                .inspection_deadline
+                .set(if completed {
+                    Instant::now() + Duration::from_secs(5)
+                } else {
+                    Instant::now() - Duration::from_millis(1)
+                })
+                .unwrap();
+            if completed {
+                input.finish_inspection().unwrap();
+            }
+            input.publish(denial());
+            assert!(input.failure().is_none());
+            input.begin();
+            assert!(matches!(
+                input.wait(Instant::now()).await.unwrap(),
+                InputDecision::Allowed
+            ));
+        }
     }
 
     #[tokio::test]
@@ -427,6 +566,7 @@ mod tests {
     async fn timely_denial_remains_denied_after_expiry() {
         let input = latch();
         assert!(input.publish(denial()));
+        assert_eq!(input.decision_json(), r#"{"action":"pending"}"#);
         input
             .started
             .set(Instant::now() - Duration::from_secs(1))

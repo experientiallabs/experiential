@@ -117,7 +117,8 @@ impl InputGate {
     }
 
     pub(crate) async fn wait(&self, bridge: &Bridge) -> Result<InputDecision, InputFailure> {
-        self.decision
+        let decision = self
+            .decision
             .get_or_init(|| async {
                 if let Some(native) = &self.native {
                     return native.wait(self.deadline).await;
@@ -152,7 +153,11 @@ impl InputGate {
                 }
             })
             .await
-            .clone()
+            .clone();
+        match self.native.as_ref().and_then(|native| native.failure()) {
+            Some(failure) => Err(failure),
+            None => decision,
+        }
     }
 }
 
@@ -209,24 +214,13 @@ pub(crate) async fn acquire_guarded_attempt(
             // the admission. Never persist speculative provider output.
             let retains_input = failure.failure.failure_class == FailureClass::Guardrail
                 && ctx.output_less_retention.is_some();
-            let retained = if retains_input {
-                tokio::time::timeout(
-                    remaining(ctx.deadline),
-                    ctx.bridge.call(
-                        "remember",
-                        crate::responses_retention::remember_input_denial_argument(ctx.request_id),
-                    ),
+            let retained = retains_input
+                && crate::responses_retention::remember_input_denial(
+                    ctx.bridge,
+                    ctx.request_id,
+                    ctx.deadline,
                 )
-                .await
-                .unwrap_or_else(|_| Err(unavailable().public_error()))
-                .and_then(|reply| {
-                    serde_json::from_str::<serde_json::Value>(&reply)
-                        .map(|value| value.get("retained") != Some(&serde_json::Value::Bool(false)))
-                        .map_err(|_| unavailable().public_error())
-                })
-            } else {
-                Ok(false)
-            };
+                .await;
             // Dropping acquire/the committed relay closes upstream immediately.
             // The guard retains witnessed usage for our cost, while the host
             // applies the input verdict to customer settlement.
@@ -234,7 +228,6 @@ pub(crate) async fn acquire_guarded_attempt(
             // Retention is best effort after an authoritative denial. A
             // storage failure must not replace content_filter with a retryable
             // availability error or advertise a receipt that was not stored.
-            let retained = retained.unwrap_or(false);
             let mut error = failure.public_error();
             if retained {
                 error =

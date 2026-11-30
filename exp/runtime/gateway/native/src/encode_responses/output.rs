@@ -46,7 +46,11 @@ impl ResponsesSseEncoder {
             .collect();
         let error = if status == "failed" {
             json!({
-                "code": "server_error",
+                "code": if self.input_denied {
+                    "invalid_prompt"
+                } else {
+                    "server_error"
+                },
                 "message": failure
                     .map(|failure| failure.caller_message())
                     .unwrap_or_else(|| "Gateway stream failed.".to_string()),

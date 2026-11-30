@@ -129,6 +129,10 @@ class GuardrailPolicy(ContractModel):
         fail_open: Skip uncertain read-only input checks when explicitly enabled, default False.
         input_max_wait_ms: One parallel response wait budget per request, 0 to 5000 ms,
             default 250 ms.
+        input_streaming_timeout_ms: Optional total input-inspection lifetime from dispatch
+            preparation. Streaming may proceed after input_max_wait_ms while a block can
+            still terminate it. Must be at least input_max_wait_ms. None ends optional
+            inspection at the initial wait boundary.
         mode: Enforce by default, or observe read-only input checks without gating delivery.
         protected: Fail closed on classifier uncertainty; required for platform policies.
         checks: Ordered checks, empty by default.
@@ -144,6 +148,7 @@ class GuardrailPolicy(ContractModel):
     input_execution: Literal["before_dispatch", "parallel"] = "before_dispatch"
     fail_open: bool = False
     input_max_wait_ms: int = Field(default=250, ge=0, le=5000)
+    input_streaming_timeout_ms: int | None = Field(default=None, ge=1, le=30_000)
     mode: Literal["enforce", "observe"] = "enforce"
     protected: bool = False
     checks: tuple[GuardrailCheck, ...] = ()
@@ -175,6 +180,15 @@ class GuardrailPolicy(ContractModel):
             for check in self.checks
         ):
             raise ValueError("fail-open requires read-only input checks")
+        if self.input_streaming_timeout_ms is not None and (
+            not self.fail_open or self.input_execution != "parallel"
+        ):
+            raise ValueError("streaming input inspection requires parallel fail-open checks")
+        if (
+            self.input_streaming_timeout_ms is not None
+            and self.input_streaming_timeout_ms < self.input_max_wait_ms
+        ):
+            raise ValueError("input_streaming_timeout_ms must be at least input_max_wait_ms")
         if self.mode == "observe" and any(
             check.stage is GuardrailCheckStage.OUTPUT or check.action is GuardrailAction.MODIFY
             for check in self.checks

@@ -356,14 +356,14 @@ def test_scope_configuration_is_strict() -> None:
         GuardrailPolicy(policy_id="unprotected-platform")
 
 
-@pytest.mark.parametrize("marker", [None, True, "7", 0, 1, 2, 3, 4, 5, 6])
+@pytest.mark.parametrize("marker", [None, True, "8", 0, 1, 2, 3, 4, 5, 6, 7])
 def test_mismatched_native_contract_fails_at_startup(marker: object) -> None:
     """There is no package-version compatibility path that can omit an approval gate."""
     with patch(
         "exp.runtime.gateway.guardrails.native.importlib.import_module",
         return_value=SimpleNamespace(GUARDRAIL_CONTRACT_VERSION=marker),
     ):
-        with pytest.raises(ValueError, match="GUARDRAIL_CONTRACT_VERSION=7"):
+        with pytest.raises(ValueError, match="GUARDRAIL_CONTRACT_VERSION=8"):
             validate_guardrail_engine(_engine(_Classifier("allow")))
 
 
@@ -375,6 +375,7 @@ def test_replay_revision_covers_identity_policies_and_execution_settings() -> No
     for changes in [
         {"revision": "changed"},
         {"input_execution": "before_dispatch"},
+        {"input_streaming_timeout_ms": 5000, "fail_open": True},
         {"checks": (policy.checks[0].model_copy(update={"timeout_ms": 5}),)},
     ]:
         engine = GuardrailEngine(
@@ -1105,6 +1106,124 @@ def test_cancel_records_a_shorter_pending_policy_before_the_native_ceiling() -> 
             assert record.call_args.args[0].policy_id == shorter.policy_id
     finally:
         classifier.release.set()
+        session.cancel()
+        engine.close(timeout_seconds=2)
+
+
+@pytest.mark.parametrize("outcome", ["pending", "allow", "block"])
+def test_cancel_finishes_pending_streaming_coverage_once(outcome: str) -> None:
+    """Disconnect records unfinished streaming coverage without expiring completed checks."""
+    classifier = _Classifier("block" if outcome == "block" else "allow")
+    policy = _observer_policy().model_copy(
+        update={
+            "mode": "enforce",
+            "input_execution": "parallel",
+            "fail_open": True,
+            "input_streaming_timeout_ms": 1000,
+        }
+    )
+    engine = GuardrailEngine(
+        store=MappingGuardrailStore((policy,)),
+        client=DirectClassifierClient(ClassifierRegistry({"criminal": classifier})),
+        monotonic=time.monotonic,
+    )
+    native = Mock()
+    native.expired.return_value = False
+    native.elapsed_seconds.return_value = 0.001
+    native.decision_json.return_value = '{"action":"allow"}'
+
+    def publish(decision: str) -> bool:
+        """Commit the fixture's completed decision before cleanup reads it."""
+        native.decision_json.return_value = decision
+        return True
+
+    native.publish.side_effect = publish
+    session = _session(engine)
+    session.native_input = native
+    try:
+        with patch.object(engine, "record_input_expiry") as expiry:
+            session.prepare_dispatch(
+                (_request().model_copy(update={"stream": True}),), overlap=True
+            )
+            assert classifier.started.wait(1)
+            if outcome != "pending":
+                classifier.release.set()
+                assert session._input is not None
+                if outcome == "block":
+                    with pytest.raises(GuardrailRejected):
+                        session._input.result(timeout=1)
+                else:
+                    session._input.result(timeout=1)
+            session.cancel()
+            session.cancel()
+            assert expiry.call_count == int(outcome == "pending")
+            assert all(count == 0 for count in session._input_pending_checks.values())
+            if outcome == "pending":
+                assert expiry.call_args.kwargs["elapsed_seconds"] >= 0
+    finally:
+        classifier.release.set()
+        session.cancel()
+        engine.close(timeout_seconds=2)
+
+
+@pytest.mark.parametrize("publication", ["accepted", "expired", "finalized"])
+def test_streaming_block_coverage_waits_for_native_publication(publication: str) -> None:
+    """A block racing terminal delivery is counted only after its native disposition."""
+    policy = _observer_policy().model_copy(
+        update={
+            "mode": "enforce",
+            "input_execution": "parallel",
+            "fail_open": True,
+            "input_streaming_timeout_ms": 1000,
+        }
+    )
+    engine = GuardrailEngine(
+        store=MappingGuardrailStore((policy,)),
+        client=DirectClassifierClient(
+            ClassifierRegistry(
+                {"criminal": ScriptedClassifier(input_verdict=ClassifierVerdict(flagged=True))}
+            )
+        ),
+        monotonic=time.monotonic,
+    )
+    session = _session(engine)
+    native = Mock()
+    native.expired.return_value = False
+    native.elapsed_seconds.return_value = 0.3
+    native.decision_json.return_value = '{"action":"allow"}'
+    session.native_input = native
+    session._streaming_input_started_at = time.monotonic()
+    session._begin_input_subjects(1)
+    future: Future[None] = Future()
+    session._input = future
+
+    def publish(decision: str) -> bool:
+        """Accept a verdict or atomically lose it to expiry or stream completion."""
+        if publication == "accepted":
+            native.decision_json.return_value = decision
+        else:
+            native.expired.return_value = True
+        return publication != "finalized"
+
+    native.publish.side_effect = publish
+    try:
+        with (
+            patch.object(engine, "record_input_expiry") as expiry,
+            patch.object(engine, "record_input_rejection") as rejection,
+        ):
+            with pytest.raises(GuardrailRejected) as raised:
+                asyncio.run(session._inspect_input(_request().model_copy(update={"stream": True})))
+            future.set_exception(raised.value)
+            session._flush_input_rejection()
+            assert not expiry.called
+            assert not rejection.called
+            session._publish_native_input(future)
+            session.cancel()
+            session.cancel()
+            assert expiry.call_count == int(publication != "accepted")
+            assert rejection.call_count == int(publication == "accepted")
+            assert all(count == 0 for count in session._input_pending_checks.values())
+    finally:
         session.cancel()
         engine.close(timeout_seconds=2)
 
