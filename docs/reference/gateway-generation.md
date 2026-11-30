@@ -144,6 +144,34 @@ verbatim. The gateway's own Responses stream completes items (`output_item.done`
 in the order `response.completed.output` lists them, so a recorded history matches
 the order the model produced.
 
+## Model system prompt defaults
+
+An embedding host can provide `NativeControlPlane(..., system_prompt_defaults=source)`.
+The source is an in-memory callable accepting the already authorized
+`(organization_id, alias)` tuple and returning exact default instructions or
+`None`. Both values come from authentication and model grants. Include the
+organization: different organizations can own the same alias name. Catalog
+revision changes do not change this identity.
+
+When the resolved conversation contains no system or developer message, the
+gateway prepends the returned text as one system message. Explicit caller
+instructions override the default. This happens after Responses continuation
+resolution and before inspection, capture, routing and token reservations on
+every generation protocol. Injected defaults are not retained as caller history:
+each Responses continuation resolves the current default, and new explicit
+instructions override it. Guardrail edits preserve this provenance; structurally
+ambiguous rewrites are refused. The Messages and Gemini token-count routes apply
+the same transformation before their free input-token estimate. An explicit empty
+Messages `system` or empty Chat system message suppresses a default, allowing a
+caller to freeze the absence of instructions between counting and generation.
+
+No source or a `None` result preserves the existing request. Blank defaults,
+defaults longer than 20,000 characters, and source failures return a sanitized
+503 `model_system_prompt_unavailable` before acceptance or provider dispatch.
+The source must perform no network or database I/O on the request path; refresh
+its immutable snapshot separately. Server default changes do not change the
+caller request's idempotency identity, so retries replay their original result.
+
 ## Tolerated client fields
 
 - Responses `stream_options` is accepted. The gateway never emits obfuscation

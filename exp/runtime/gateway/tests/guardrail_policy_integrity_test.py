@@ -39,7 +39,9 @@ from exp.runtime.gateway.tests.native_waterfall_test import (
 
 
 @contextmanager
-def _provider(frames: bytes) -> Iterator[tuple[str, list[bytes]]]:
+def _provider(
+    frames: bytes, *, received_event: threading.Event | None = None
+) -> Iterator[tuple[str, list[bytes]]]:
     """Expose a finite provider stream and count actual dispatches."""
     received: list[bytes] = []
 
@@ -49,6 +51,8 @@ def _provider(frames: bytes) -> Iterator[tuple[str, list[bytes]]]:
         def do_POST(self) -> None:  # noqa: N802 - HTTP protocol.
             """Record one request and return the finite configured event stream."""
             received.append(self.rfile.read(int(self.headers["content-length"])))
+            if received_event is not None:
+                received_event.set()
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("content-length", str(len(frames)))

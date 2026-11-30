@@ -115,8 +115,8 @@ from exp.runtime.gateway.native_replay import replay_scope_payload
 from exp.runtime.gateway.native_request_policy import require_route_authority
 from exp.runtime.gateway.native_responses import (
     ContinuationContext,
+    admit_continuation,
     continuation_route_binding,
-    continued_request,
     responses_envelope,
 )
 from exp.runtime.gateway.native_rung_policy import throttle_redial_budgets
@@ -136,6 +136,7 @@ from exp.runtime.gateway.request_policy import attempt_policy
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
 from exp.runtime.gateway.surfaces import reasoning_carrier_parameter
+from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.backend import WebSearchBackend, default_web_search_backend
 from exp.runtime.gateway.web_search.plan import plan_web_search
@@ -203,6 +204,7 @@ class NativeControlPlane(
         automatic_cache: AutomaticCacheHost | None = None,
         background_recovery: bool = True,
         fleet_lane_gate: FleetLaneGate | None = None,
+        system_prompt_defaults: SystemPromptDefaults | None = None,
     ) -> None:
         """Bind loaded gateway components for serving.
 
@@ -233,10 +235,12 @@ class NativeControlPlane(
                 lets a host schedule serialized recover_accounting calls, including
                 after native execution stops until accounting_drained is true.
             fleet_lane_gate: Host fleet-wide lane admission (``fleet_lanes``).
+            system_prompt_defaults: Tenant/alias prompt resolver; explicit instructions win.
         """
         if request_timeout_seconds <= 0:
             raise ValueError("request_timeout_seconds must be positive")
         self._components = components
+        self._system_prompt_defaults = system_prompt_defaults
         self._background_recovery = background_recovery
         validate_guardrail_engine(guardrails)
         self._automatic_cache = automatic_cache
@@ -338,17 +342,14 @@ class NativeControlPlane(
                 raise pointer from exc
             raise mapped from exc
 
-        # Resolve continuation after authorization and before any durable acceptance.
-        continuation_context: ContinuationContext | None = None
-        if request.surface == GatewayApiSurface.RESPONSES:
-            try:
-                request, continuation_context = continued_request(
-                    self._continuations,
-                    authorization=authorization,
-                    request=request,
-                )
-            except OpenAIProtocolError as exc:
-                raise NativeBridgeError(exc) from exc
+        request, continuation_context = admit_continuation(
+            self._continuations, authorization=authorization, request=request
+        )
+        request = with_system_prompt_default(
+            request,
+            (authorization.organization_id, authorization.alias),
+            self._system_prompt_defaults,
+        )
         request = signature_affinity.with_thought_signature_issuer(request)
         pinned_reasoning_route: GatewayRoute | None = None
         try:
@@ -423,8 +424,7 @@ class NativeControlPlane(
         if pinned_reasoning_route is not None and not has_active_reasoning_content(request):
             pinned_reasoning_route = None
         if continuation_context is not None:
-            # Execution gets plaintext; the continuation store keeps history sealed.
-            continuation_context.messages = retention_request.messages
+            continuation_context.record_input(retention_request)
 
         # Reject replay conflicts before routing can run embeddings or other provider work.
         try:

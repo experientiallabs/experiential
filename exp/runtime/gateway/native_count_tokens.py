@@ -27,6 +27,7 @@ from exp.runtime.gateway.native_accounting import (
 from exp.runtime.gateway.native_components import NativeGatewayComponents
 from exp.runtime.gateway.native_decode import NativeDecodeError, decode_native_count_tokens_body
 from exp.runtime.gateway.native_settlement import optional_text
+from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 
 COUNT_TOKENS_ESTIMATE_DISCLOSURE = "input_tokens->estimated(gateway_tokenizer)"
 """Body disclosure telling the caller the count is the gateway's estimate."""
@@ -36,6 +37,7 @@ class NativeCountTokensMixin:
     """Token counting for the Messages surface, without a ledger row."""
 
     _components: NativeGatewayComponents
+    _system_prompt_defaults: SystemPromptDefaults | None = None
 
     def count_tokens(self, argument: str) -> str:
         """Count one Messages request's input tokens for an authenticated key.
@@ -71,13 +73,21 @@ class NativeCountTokensMixin:
             raise NativeBridgeError(exc.error) from exc
         try:
             authorities = self._components.store.granted_alias_authorities(raw_key=data["raw_key"])
-            require_granted_authority(authorities, decoded.alias)
+            authority = require_granted_authority(authorities, decoded.alias)
+            organization_id = (
+                self._components.store.authenticated_identity(raw_key=data["raw_key"])[0]
+                if self._system_prompt_defaults is not None
+                else ""
+            )
         except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
             raise _authority_error(exc) from exc
         disclosures = dict.fromkeys(
             (*decoded.request.ignored_parameters, COUNT_TOKENS_ESTIMATE_DISCLOSURE)
         )
-        counted = counted_input_tokens(decoded.request)
+        request = with_system_prompt_default(
+            decoded.request, (organization_id, authority[0]), self._system_prompt_defaults
+        )
+        counted = counted_input_tokens(request)
         # Google's shape (``totalTokens``) on the Gemini surface, Anthropic's
         # (``input_tokens``) on Messages; the same estimate and disclosure.
         count_field = "totalTokens" if surface == "generate_content" else "input_tokens"
