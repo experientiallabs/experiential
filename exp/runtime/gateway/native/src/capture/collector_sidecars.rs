@@ -5,10 +5,13 @@ use std::sync::{atomic::Ordering, Arc};
 use super::Collector;
 
 impl Collector {
+    /// Whether reasoning the caller did not see is retained.
     pub(crate) fn captures_hidden_reasoning(&self) -> bool {
         self.config.capture_hidden_reasoning
     }
 
+    /// Append only authorized winning-rung reasoning, charging allocated capacity.
+    /// Overflow excludes the exchange instead of silently publishing partial evidence.
     pub(crate) fn reasoning(&self, request_id: &str, delta: &str) {
         if delta.is_empty() {
             return;

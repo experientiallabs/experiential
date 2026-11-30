@@ -751,9 +751,7 @@ impl Collector {
             .ok()
     }
 
-    /// Append only authorized winning-rung reasoning, charging allocated capacity.
-    /// Overflow excludes the exchange instead of silently publishing partial evidence.
-    /// Whether reasoning the caller did not see is retained.
+    /// Release expired pending captures and count their skipped delivery.
     fn expire(&self, pending: &mut Pending) {
         expire_pending(pending, &self.skipped);
     }
