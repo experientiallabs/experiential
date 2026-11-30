@@ -35,6 +35,9 @@ DEEPGRAM_BASE_URL = "https://api.deepgram.com/v1"
 DEEPGRAM_AUDIO_DIALECT = "deepgram_audio"
 """Wire dialect naming a Deepgram audio rung to admission and the data plane."""
 
+DEEPGRAM_SPEECH_MODEL = "aura-2"
+"""The one model family a Deepgram speech lane serves; ``voice`` picks the voice."""
+
 DEEPGRAM_AURA_2_VOICES: dict[str, tuple[str, ...]] = {
     "en": (
         "amalthea",
@@ -176,7 +179,7 @@ def deepgram_voice_model(model_id: str, voice: str) -> str | None:
         The Deepgram voice model (``aura-2-thalia-en``), or None when the voice
         is not a published voice of the lane's family.
     """
-    if model_id != "aura-2":
+    if model_id != DEEPGRAM_SPEECH_MODEL:
         return None
     key = voice.strip().lower()
     key = DEEPGRAM_OPENAI_VOICES.get(key, key)
@@ -241,7 +244,8 @@ def deepgram_transcription_url(
 
     The audio itself is the request body (the data plane posts the upload's
     bytes under its own content type). Smart formatting is always on, so the
-    transcript carries punctuation and capitalization like the OpenAI models.
+    transcript carries punctuation and capitalization like the OpenAI models,
+    and its sentences become the ``verbose_json`` segments.
     Deepgram answers one JSON shape for every caller format (the data plane
     renders ``json``, ``text``, and ``verbose_json`` from it).
 
@@ -258,11 +262,6 @@ def deepgram_transcription_url(
         return _refusal("prompt", "This model does not take a transcription prompt.")
     if request.temperature is not None:
         return _refusal("temperature", "This model does not take a sampling temperature.")
-    if "segment" in request.timestamp_granularities:
-        return _refusal(
-            "timestamp_granularities",
-            "This model returns word timestamps only; request granularity word.",
-        )
     query: dict[str, str] = {"model": model_id, "smart_format": "true"}
     if request.language is not None:
         language = request.language

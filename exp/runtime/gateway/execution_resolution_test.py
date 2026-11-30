@@ -347,6 +347,7 @@ def test_a_unit_only_audio_claim_must_bill_a_unit_card(dialect: str, name: str) 
         dialect=dialect,
         url="https://example.test/v1/speak",
         speech_url="https://example.test/v1/speak",
+        model_id="aura-2",
     )
     tokens = _deployment(None, claims).model_copy(
         update={"capabilities": ModelCapabilities(maximum_output_tokens=2_000)}
@@ -378,3 +379,36 @@ def test_a_unit_only_audio_claim_must_bill_a_unit_card(dialect: str, name: str) 
         }
     )
     assert execution_resolution._audio_claim_blockers(units, unit_only) == ()  # noqa: SLF001
+
+
+def test_a_deepgram_surface_claim_must_match_its_model() -> None:
+    """Deepgram speech serves only ``aura-2``; transcription never serves an Aura model."""
+    units = GatewayTokenPrices(
+        units=GatewayUnitPrices(kind=BilledUnitKind.CHARACTER, rates={"": 30_000})
+    )
+
+    def blockers(model_id: str, claims: GatewayDeploymentCapabilities) -> tuple[str, ...]:
+        """Judge one unit-priced Deepgram deployment serving ``model_id``."""
+        deployment = _deployment(None, claims)
+        deployment = deployment.model_copy(
+            update={"gateway": deployment.gateway.model_copy(update={"prices": units})}
+        )
+        profile = GatewayWireProfile(
+            dialect="deepgram_audio",
+            url="https://example.test/v1/speak",
+            speech_url="https://example.test/v1/speak",
+            transcriptions_url="https://example.test/v1/listen",
+            model_id=model_id,
+        )
+        return execution_resolution._audio_claim_blockers(deployment, profile)  # noqa: SLF001
+
+    speech = GatewayDeploymentCapabilities(supports_speech=True)
+    transcription = GatewayDeploymentCapabilities(supports_transcription=True)
+    assert blockers("aura-2", speech) == ()
+    assert blockers("nova-3", speech) == (
+        "deployment 'primary' claims speech on Deepgram model 'nova-3'; "
+        "Deepgram speech serves 'aura-2'",
+    )
+    assert blockers("aura-2", transcription)[-1] == (
+        "deployment 'primary' claims transcription on Deepgram speech model 'aura-2'"
+    )

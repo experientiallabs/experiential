@@ -703,9 +703,11 @@ async fn dispatch_transcription(
             // no token usage to bill.
             return Err((malformed("Deepgram transcription has no token meter"), true));
         }
+        let language = crate::audio_deepgram::requested_language(&wire.url);
         return crate::audio_deepgram::deepgram_transcription(
             payload,
             admission.response_format.as_deref(),
+            language.as_deref(),
             |seconds| metered_seconds(seconds, admission),
         )
         .map_err(|failure| (failure, true));

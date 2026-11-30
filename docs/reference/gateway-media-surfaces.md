@@ -386,14 +386,15 @@ have no gateway route.
   (Deepgram defaults to English; no language detection is requested). Any Nova lane id works the
   same way (`nova-3`, `nova-3-medical`, `nova-2-meeting`). Deepgram answers one JSON shape; the
   gateway renders `json` (the first channel's best transcript plus a duration usage), `text`, and
-  `verbose_json` (duration, the detected language when Deepgram reports one, and word timestamps
-  spelled as smart formatting printed them; Deepgram's segments are not rendered).
+  `verbose_json` (the language Deepgram detected, else the requested one, else English, its
+  default; the duration; one segment per sentence smart formatting found, else one spanning the
+  audio; and word timestamps spelled as smart formatting printed them).
 - An option the Deepgram wire cannot carry is refused on its own field when no rung of the alias
   can serve the request: a voice outside the Aura-2 list (Deepgram answers an unknown voice with
   a permissions error, so one is never sent), any custom voice reference (`{"id": ...}`), text
   over 2,000 characters (Deepgram's per-request limit), `instructions`, a speed
   outside 0.7 to 1.5 or on a voice without speed control, a transcription `prompt` (keyterm
-  prompting is a separately billed add-on), `temperature`, `segment` timestamps, and
+  prompting is a separately billed add-on), `temperature`, and
   `language: "multi"` (multilingual transcription bills above the monolingual rate) or a
   language that is not a plain language tag.
 - Every Deepgram lane is unit-priced (a token-priced one is excluded at startup, since the wire

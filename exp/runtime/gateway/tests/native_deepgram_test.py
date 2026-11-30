@@ -425,8 +425,9 @@ def test_transcription_renders_text_and_verbose_json(engine: _ServingEngine) -> 
     assert verbose.status_code == 200
     rendered = verbose.json()
     assert rendered["task"] == "transcribe"
-    assert rendered["language"] is None
+    assert rendered["language"] == "en"  # Deepgram's default when none is named.
     assert rendered["duration"] == 1.0
+    assert [segment["text"] for segment in rendered["segments"]] == ["Hello world."]
     assert [word["word"] for word in rendered["words"]] == ["Hello", "world."]
 
 

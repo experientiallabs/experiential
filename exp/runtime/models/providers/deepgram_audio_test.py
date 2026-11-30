@@ -142,7 +142,7 @@ def test_transcription_url_carries_model_formatting_and_language() -> None:
         "smart_format": ["true"],
         "language": ["en-US"],
     }
-    verbose = _upload(response_format="verbose_json", timestamp_granularities=("word",))
+    verbose = _upload(response_format="verbose_json", timestamp_granularities=("word", "segment"))
     bare = deepgram_transcription_url(_LISTEN, "nova-3", verbose)
     assert isinstance(bare, str)
     assert _query(bare) == {"model": ["nova-3"], "smart_format": ["true"]}
@@ -153,10 +153,6 @@ def test_transcription_url_carries_model_formatting_and_language() -> None:
     [
         ({"prompt": "names"}, "prompt"),
         ({"temperature": 0.2}, "temperature"),
-        (
-            {"response_format": "verbose_json", "timestamp_granularities": ("segment",)},
-            "timestamp_granularities",
-        ),
         ({"language": "multi"}, "language"),
         ({"language": "en&x=1"}, "language"),
     ],
@@ -164,7 +160,7 @@ def test_transcription_url_carries_model_formatting_and_language() -> None:
 def test_transcription_options_deepgram_cannot_carry_are_refused(
     fields: dict[str, object], param: str
 ) -> None:
-    """A prompt, temperature, segments, multilingual mode, or a malformed language is refused."""
+    """A prompt, temperature, multilingual mode, or a malformed language is refused."""
     refused = deepgram_transcription_url(_LISTEN, "nova-3", _upload(**fields))
     assert isinstance(refused, OpenAIProtocolError)
     assert (refused.status_code, refused.detail.param) == (400, param)

@@ -11,7 +11,10 @@ from exp.runtime.gateway.audio_billing import AudioSurface, billing_mode
 from exp.runtime.gateway.video.providers import video_dialect
 from exp.runtime.models import ResolvedModel, RuntimeModelCatalog
 from exp.runtime.models.providers.base import GatewayWireProfile
-from exp.runtime.models.providers.deepgram_audio import DEEPGRAM_AUDIO_DIALECT
+from exp.runtime.models.providers.deepgram_audio import (
+    DEEPGRAM_AUDIO_DIALECT,
+    DEEPGRAM_SPEECH_MODEL,
+)
 from exp.runtime.models.providers.elevenlabs_audio import ELEVENLABS_AUDIO_DIALECT
 from exp.runtime.models.providers.errors import ProviderCapabilityError
 from exp.runtime.models.providers.protocol import NativeWireClient
@@ -248,6 +251,32 @@ def _audio_claim_blockers(
                 f"deployment {deployment.deployment_id!r} claims {surface} on "
                 f"{_UNIT_ONLY_AUDIO_DIALECTS[profile.dialect]} without a unit card"
             )
+    if profile.dialect == DEEPGRAM_AUDIO_DIALECT:
+        reasons.extend(_deepgram_model_blockers(deployment, profile))
+    return tuple(reasons)
+
+
+def _deepgram_model_blockers(
+    deployment: ExactModelDeployment, profile: GatewayWireProfile
+) -> tuple[str, ...]:
+    """Name a Deepgram surface claim its served model cannot answer.
+
+    Deepgram's speech lanes serve the Aura-2 voice family (``aura-2``, a voice
+    picked per request) and its transcription lanes a ``/listen`` model, so a
+    claim on the other surface could only fail after acceptance.
+    """
+    capabilities = deployment.gateway.capabilities
+    reasons: list[str] = []
+    if capabilities.supports_speech and profile.model_id != DEEPGRAM_SPEECH_MODEL:
+        reasons.append(
+            f"deployment {deployment.deployment_id!r} claims speech on Deepgram model "
+            f"{profile.model_id!r}; Deepgram speech serves {DEEPGRAM_SPEECH_MODEL!r}"
+        )
+    if capabilities.supports_transcription and profile.model_id.startswith("aura"):
+        reasons.append(
+            f"deployment {deployment.deployment_id!r} claims transcription on Deepgram "
+            f"speech model {profile.model_id!r}"
+        )
     return tuple(reasons)
 
 

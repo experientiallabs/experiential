@@ -8,8 +8,11 @@
 //! duration meter) and renders the caller's OpenAI `response_format` from the
 //! first channel's best alternative: `json` is the transcript with an
 //! OpenAI-shaped duration usage, `text` the bare transcript, and
-//! `verbose_json` the transcript with its duration and word timestamps
-//! (Deepgram's smart-formatted `punctuated_word` when present).
+//! `verbose_json` the transcript with its language, duration, segments (the
+//! sentences smart formatting found, else the whole transcript as one), and
+//! word timestamps (Deepgram's smart-formatted `punctuated_word` when present).
+//! The language is the one Deepgram detected, else the one the rung requested,
+//! else English (Deepgram's default).
 
 use serde_json::{json, Map, Value};
 
@@ -20,11 +23,24 @@ use crate::route_audio::malformed;
 /// The wire dialect admission names a Deepgram audio rung by.
 pub(crate) const DEEPGRAM_AUDIO_DIALECT: &str = "deepgram_audio";
 
+/// The language Deepgram transcribes when a request names none.
+const DEEPGRAM_DEFAULT_LANGUAGE: &str = "en";
+
+/// The language a Deepgram rung's endpoint requests, if any.
+pub(crate) fn requested_language(url: &str) -> Option<String> {
+    reqwest::Url::parse(url).ok().and_then(|url| {
+        url.query_pairs()
+            .find(|(name, _)| name == "language")
+            .map(|(_, value)| value.into_owned())
+    })
+}
+
 /// Validate one Deepgram transcription answer, bill its metered seconds
 /// through `meter`, and render the caller's response format.
 pub(crate) fn deepgram_transcription(
     payload: Value,
     response_format: Option<&str>,
+    requested_language: Option<&str>,
     meter: impl Fn(f64) -> Result<Usage, Failure>,
 ) -> Result<(Vec<u8>, String, Usage), Failure> {
     let seconds = payload
@@ -55,9 +71,14 @@ pub(crate) fn deepgram_transcription(
         }
         "verbose_json" => json!({
             "task": "transcribe",
-            "language": channel.get("detected_language").cloned().unwrap_or(Value::Null),
+            "language": channel
+                .get("detected_language")
+                .and_then(Value::as_str)
+                .or(requested_language)
+                .unwrap_or(DEEPGRAM_DEFAULT_LANGUAGE),
             "duration": seconds,
             "text": text,
+            "segments": segments(alternative, text, seconds),
             "words": words(alternative),
         }),
         _ => json!({"text": text, "usage": {"type": "duration", "seconds": seconds}}),
@@ -65,6 +86,39 @@ pub(crate) fn deepgram_transcription(
     let body = serde_json::to_vec(&rendered)
         .map_err(|_| malformed("transcription response is not JSON"))?;
     Ok((body, "application/json".to_string(), usage))
+}
+
+/// The alternative's sentences as OpenAI segments: Deepgram's smart-formatted
+/// paragraphs carry each sentence's text and timing. An answer without them
+/// (silence, or no formatting) is one segment spanning the whole audio.
+fn segments(alternative: &Map<String, Value>, text: &str, seconds: f64) -> Vec<Value> {
+    let sentences: Vec<&Value> = alternative
+        .get("paragraphs")
+        .and_then(|paragraphs| paragraphs.get("paragraphs"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|paragraph| paragraph.get("sentences").and_then(Value::as_array))
+        .flatten()
+        .collect();
+    let spans: Vec<(Value, Value, Value)> = if sentences.is_empty() {
+        vec![(json!(0.0), json!(seconds), json!(text))]
+    } else {
+        sentences
+            .into_iter()
+            .map(|sentence| {
+                let field = |name: &str| sentence.get(name).cloned().unwrap_or(Value::Null);
+                (field("start"), field("end"), field("text"))
+            })
+            .collect()
+    };
+    spans
+        .into_iter()
+        .enumerate()
+        .map(|(id, (start, end, text))| {
+            json!({"id": id, "seek": 0, "start": start, "end": end, "text": text})
+        })
+        .collect()
 }
 
 /// The alternative's words as OpenAI word timestamps, spelled as Deepgram's
