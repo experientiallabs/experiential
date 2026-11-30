@@ -2,12 +2,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fake-gateway.js";
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
-import { runOnce, STOPPED_NOTE } from "./runner.js";
+import { RESTART_LIMIT, runOnce, STOPPED_NOTE } from "./runner.js";
 import { freshState, saveState } from "./state.js";
 
 let root: string;
@@ -418,6 +418,32 @@ describe("runner", () => {
     expect(await run([{ text: "never" }])).toBe("error");
     expect(events().find((event) => event.type === "error")).toMatchObject({ code: "interrupted" });
     expect(gateway.completions()).toHaveLength(0);
+  });
+
+  it("finishes as soon as the last completion callback attempt fails", async () => {
+    writeSpec();
+    writeFileSync(join(runDir(), "events.jsonl"), `${JSON.stringify({ seq: 1, ts: 1, type: "run_start", runId, model: "fake-model", prompt: "p", attachments: [], restored: false })}\n`);
+    saveState(join(runDir(), "runner.json"), { ...freshState(runId), restarts: RESTART_LIMIT });
+    const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let completed = false;
+    const done = runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: "cb", fetch }).then((status) => {
+      completed = true;
+      return status;
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(completed).toBe(true);
+      expect(await done).toBe("error");
+    } finally {
+      await vi.runAllTimersAsync();
+      vi.useRealTimers();
+    }
   });
 
   it("ends a run that keeps restarting", async () => {

@@ -508,7 +508,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
 
 async function reportEnd(spec: RunSpec, options: RunnerOptions, status: RunEndStatus): Promise<void> {
   if (spec.callbackUrl === null || !options.callbackToken) return;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const response = await (options.fetch ?? globalThis.fetch)(spec.callbackUrl, {
         method: "POST",
@@ -520,6 +521,8 @@ async function reportEnd(spec: RunSpec, options: RunnerOptions, status: RunEndSt
     } catch {
       // Retry below.
     }
-    await new Promise((resolve) => setTimeout(resolve, 1_000 * (attempt + 1)));
+    if (attempt + 1 < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000 * (attempt + 1)));
+    }
   }
 }
