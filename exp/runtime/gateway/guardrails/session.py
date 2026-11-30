@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
-from threading import Lock
+from threading import RLock
 from typing import TYPE_CHECKING
 
 from exp.common.core.artifacts import JsonObject
@@ -81,6 +81,7 @@ class GuardrailSession:
         _input_pending_checks: Remaining authenticated subjects per optional policy/check.
         _input_outcomes_lock: Serializes check completion against native expiry observation.
         _native_rejection: One content-free terminal record awaiting native release.
+        _native_rejection_published: Whether native delivery has considered that rejection.
         _synchronous_inputs: Fresh synchronous subjects still running after preparation.
         _streaming_input_started_at: Total inspection clock for opted-in native streams.
     """
@@ -104,8 +105,9 @@ class GuardrailSession:
     _input_pending_checks: dict[tuple[str, str], int] = field(
         default_factory=dict, init=False, repr=False
     )
-    _input_outcomes_lock: Lock = field(default_factory=Lock, init=False, repr=False)
+    _input_outcomes_lock: RLock = field(default_factory=RLock, init=False, repr=False)
     _native_rejection: ObservationRecord | None = field(default=None, init=False, repr=False)
+    _native_rejection_published: bool = field(default=False, init=False, repr=False)
     _synchronous_inputs: int = field(default=0, init=False, repr=False)
     _streaming_input_started_at: float | None = field(default=None, init=False, repr=False)
 
@@ -135,17 +137,29 @@ class GuardrailSession:
             decision = {"action": "allow"}
         else:
             decision = {"action": "allow"}
-        native.publish(json.dumps(decision))
+        with self._input_outcomes_lock:
+            native.publish(json.dumps(decision))
+            self._native_rejection_published = True
         self._flush_input_rejection()
 
     def _flush_input_rejection(self, decision: JsonObject | None = None) -> None:
         """Record one terminal action from the input gate that committed its result."""
         if self._native_rejection is None:
             return
-        if decision is None:
-            assert self.native_input is not None
-            decision = json.loads(self.native_input.decision_json())
         with self._input_outcomes_lock:
+            record = self._native_rejection
+            if record is None:
+                return
+            streaming = self._continues_during_stream(record.policy)
+            if streaming and (
+                not self._native_rejection_published
+                and self._input_failure is None
+                and not self._closed
+            ):
+                return
+            if decision is None or streaming:
+                assert self.native_input is not None
+                decision = json.loads(self.native_input.decision_json())
             if self._input_failure is not None:
                 decision = {
                     "action": "error",
@@ -156,6 +170,13 @@ class GuardrailSession:
             if decision["action"] == "pending":
                 return
             record, self._native_rejection = self._native_rejection, None
+            if streaming:
+                assert record is not None
+                rejected = decision["action"] == "error" and (
+                    GatewayFailure.model_validate(decision["failure"]).failure_class
+                    is GatewayFailureClass.GUARDRAIL
+                )
+                self._finish_input_check(record.policy, expired=not rejected)
         if record is not None and decision["action"] == "error":
             failure = GatewayFailure.model_validate(decision["failure"])
             if failure.failure_class is GatewayFailureClass.GUARDRAIL:
@@ -166,6 +187,7 @@ class GuardrailSession:
         with self._input_outcomes_lock:
             if not self._closed:
                 self._native_rejection = record
+                self._native_rejection_published = False
 
     @property
     def enforcing_policies(self) -> tuple[GuardrailPolicy, ...]:
@@ -385,7 +407,6 @@ class GuardrailSession:
                 return request
             except GuardrailRejected:
                 if self._native_decision_current(policy):
-                    self._finish_input_check(policy)
                     raise
                 self._finish_input_check(policy, expired=True)
                 return request

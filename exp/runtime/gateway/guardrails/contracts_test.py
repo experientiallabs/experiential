@@ -146,6 +146,24 @@ def test_prompt_injection_is_input_only() -> None:
         )
 
 
+@pytest.mark.parametrize("lifetime_ms", [1, 499, 500, 5000])
+def test_streaming_lifetime_covers_configured_response_wait(lifetime_ms: int) -> None:
+    """An extended inspection lifetime cannot shorten the configured response wait."""
+    values = {
+        "policy_id": "late-input",
+        "protected": True,
+        "input_execution": "parallel",
+        "fail_open": True,
+        "input_max_wait_ms": 500,
+        "input_streaming_timeout_ms": lifetime_ms,
+    }
+    if lifetime_ms < 500:
+        with pytest.raises(ValueError, match="at least input_max_wait_ms"):
+            GuardrailPolicy.model_validate(values)
+    else:
+        assert GuardrailPolicy.model_validate(values).input_streaming_timeout_ms == lifetime_ms
+
+
 def test_policy_allows_repeated_stage_capability_pairs() -> None:
     """Manual chains may run two classifiers for the same capability and stage."""
     policy = GuardrailPolicy(

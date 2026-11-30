@@ -1131,6 +1131,13 @@ def test_cancel_finishes_pending_streaming_coverage_once(outcome: str) -> None:
     native.expired.return_value = False
     native.elapsed_seconds.return_value = 0.001
     native.decision_json.return_value = '{"action":"allow"}'
+
+    def publish(decision: str) -> bool:
+        """Commit the fixture's completed decision before cleanup reads it."""
+        native.decision_json.return_value = decision
+        return True
+
+    native.publish.side_effect = publish
     session = _session(engine)
     session.native_input = native
     try:
@@ -1155,6 +1162,68 @@ def test_cancel_finishes_pending_streaming_coverage_once(outcome: str) -> None:
                 assert expiry.call_args.kwargs["elapsed_seconds"] >= 0
     finally:
         classifier.release.set()
+        session.cancel()
+        engine.close(timeout_seconds=2)
+
+
+@pytest.mark.parametrize("publication", ["accepted", "expired", "finalized"])
+def test_streaming_block_coverage_waits_for_native_publication(publication: str) -> None:
+    """A block racing terminal delivery is counted only after its native disposition."""
+    policy = _observer_policy().model_copy(
+        update={
+            "mode": "enforce",
+            "input_execution": "parallel",
+            "fail_open": True,
+            "input_streaming_timeout_ms": 1000,
+        }
+    )
+    engine = GuardrailEngine(
+        store=MappingGuardrailStore((policy,)),
+        client=DirectClassifierClient(
+            ClassifierRegistry(
+                {"criminal": ScriptedClassifier(input_verdict=ClassifierVerdict(flagged=True))}
+            )
+        ),
+        monotonic=time.monotonic,
+    )
+    session = _session(engine)
+    native = Mock()
+    native.expired.return_value = False
+    native.elapsed_seconds.return_value = 0.3
+    native.decision_json.return_value = '{"action":"allow"}'
+    session.native_input = native
+    session._streaming_input_started_at = time.monotonic()
+    session._begin_input_subjects(1)
+    future: Future[None] = Future()
+    session._input = future
+
+    def publish(decision: str) -> bool:
+        """Accept a verdict or atomically lose it to expiry or stream completion."""
+        if publication == "accepted":
+            native.decision_json.return_value = decision
+        else:
+            native.expired.return_value = True
+        return publication != "finalized"
+
+    native.publish.side_effect = publish
+    try:
+        with (
+            patch.object(engine, "record_input_expiry") as expiry,
+            patch.object(engine, "record_input_rejection") as rejection,
+        ):
+            with pytest.raises(GuardrailRejected) as raised:
+                asyncio.run(session._inspect_input(_request().model_copy(update={"stream": True})))
+            future.set_exception(raised.value)
+            session._flush_input_rejection()
+            assert not expiry.called
+            assert not rejection.called
+            session._publish_native_input(future)
+            session.cancel()
+            session.cancel()
+            assert expiry.call_count == int(publication != "accepted")
+            assert rejection.call_count == int(publication == "accepted")
+            assert all(count == 0 for count in session._input_pending_checks.values())
+    finally:
         session.cancel()
         engine.close(timeout_seconds=2)
 

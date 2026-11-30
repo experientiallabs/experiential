@@ -131,7 +131,8 @@ class GuardrailPolicy(ContractModel):
             default 250 ms.
         input_streaming_timeout_ms: Optional total input-inspection lifetime from dispatch
             preparation. Streaming may proceed after input_max_wait_ms while a block can
-            still terminate it. None ends optional inspection at the initial wait boundary.
+            still terminate it. Must be at least input_max_wait_ms. None ends optional
+            inspection at the initial wait boundary.
         mode: Enforce by default, or observe read-only input checks without gating delivery.
         protected: Fail closed on classifier uncertainty; required for platform policies.
         checks: Ordered checks, empty by default.
@@ -183,6 +184,11 @@ class GuardrailPolicy(ContractModel):
             not self.fail_open or self.input_execution != "parallel"
         ):
             raise ValueError("streaming input inspection requires parallel fail-open checks")
+        if (
+            self.input_streaming_timeout_ms is not None
+            and self.input_streaming_timeout_ms < self.input_max_wait_ms
+        ):
+            raise ValueError("input_streaming_timeout_ms must be at least input_max_wait_ms")
         if self.mode == "observe" and any(
             check.stage is GuardrailCheckStage.OUTPUT or check.action is GuardrailAction.MODIFY
             for check in self.checks

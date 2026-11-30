@@ -526,7 +526,8 @@ contributes timeout coverage, not an applied block. Classification scores remain
 observations of the classifier.
 
 To keep inspecting an active stream after the first-response allowance, set
-`input_streaming_timeout_ms` to a finite total lifetime, up to 30,000 ms:
+`input_streaming_timeout_ms` to a finite total lifetime, at least `input_max_wait_ms`
+and no more than 30,000 ms:
 
 ```python
 policy = GuardrailPolicy(
