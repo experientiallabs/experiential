@@ -1110,6 +1110,51 @@ def test_cancel_records_a_shorter_pending_policy_before_the_native_ceiling() -> 
         engine.close(timeout_seconds=2)
 
 
+@pytest.mark.parametrize("completed", [False, True])
+def test_cancel_finishes_pending_streaming_coverage_once(completed: bool) -> None:
+    """Disconnect records unfinished streaming coverage without expiring completed checks."""
+    classifier = _Classifier("allow")
+    policy = _observer_policy().model_copy(
+        update={
+            "mode": "enforce",
+            "input_execution": "parallel",
+            "fail_open": True,
+            "input_streaming_timeout_ms": 1000,
+        }
+    )
+    engine = GuardrailEngine(
+        store=MappingGuardrailStore((policy,)),
+        client=DirectClassifierClient(ClassifierRegistry({"criminal": classifier})),
+        monotonic=time.monotonic,
+    )
+    native = Mock()
+    native.expired.return_value = False
+    native.elapsed_seconds.return_value = 0.001
+    native.decision_json.return_value = '{"action":"allow"}'
+    session = _session(engine)
+    session.native_input = native
+    try:
+        with patch.object(engine, "record_input_expiry") as expiry:
+            session.prepare_dispatch(
+                (_request().model_copy(update={"stream": True}),), overlap=True
+            )
+            assert classifier.started.wait(1)
+            if completed:
+                classifier.release.set()
+                assert session._input is not None
+                session._input.result(timeout=1)
+            session.cancel()
+            session.cancel()
+            assert expiry.call_count == int(not completed)
+            assert all(count == 0 for count in session._input_pending_checks.values())
+            if not completed:
+                assert expiry.call_args.kwargs["elapsed_seconds"] >= 0
+    finally:
+        classifier.release.set()
+        session.cancel()
+        engine.close(timeout_seconds=2)
+
+
 @pytest.mark.parametrize("native_present", [False, True])
 @pytest.mark.parametrize("decision_ms", [25, 75])
 def test_shorter_policy_rejection_crossing_native_deadline_keeps_later_check(

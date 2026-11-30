@@ -58,22 +58,15 @@ pub(super) async fn stream_responses(
         macro_rules! fail_stream {
             ($failure:expr) => {{
                 committed.relay.close_transport();
-                let failure = $failure.boundary();
-                if guard
-                    .input_latch
-                    .as_ref()
-                    .and_then(|input| input.failure())
-                    .is_some()
-                {
+                let (failure, input_denied) = delivery.terminal_failure($failure);
+                if input_denied {
                     crate::responses_retention::remember_input_denial(
                         &state.bridge,
                         &request_id,
                         deadline,
                     )
                     .await;
-                    let frames = encoder
-                        .feed(&Event::Failed(failure.clone()))
-                        .unwrap_or_default();
+                    let frames = encoder.reject_input(&failure).unwrap_or_default();
                     if guard
                         .settle("failed", usage.as_ref(), &tool_names, Some(&failure), true)
                         .await

@@ -171,6 +171,12 @@ impl ResponsesSseEncoder {
 }
 
 impl ResponsesSseEncoder {
+    /// End a rejected input without flushing provider content into terminal frames.
+    pub(crate) fn reject_input(&mut self, failure: &Failure) -> Result<Vec<String>, PublicError> {
+        self.input_denied = true;
+        self.feed(&Event::Failed(failure.clone()))
+    }
+
     /// Close open items and emit exactly one Responses terminal lifecycle event.
     pub(super) fn finish(
         &mut self,
@@ -193,11 +199,9 @@ impl ResponsesSseEncoder {
                 }
             }
         }
-        // A moderation terminal must not flush buffered content through item-close frames
+        // An input denial must not flush buffered content through item-close frames
         // or repeat it in the final envelope after output delivery has been stopped.
-        if failure
-            .is_some_and(|failure| failure.failure_class == crate::errors::FailureClass::Guardrail)
-        {
+        if self.input_denied {
             self.output_order.clear();
         }
         let mut frames = Vec::new();

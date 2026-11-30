@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::{aggregate, OutputSlot, ResponsesSseEncoder};
 use crate::encode::compact_json;
-use crate::errors::{Failure, FailureClass};
+use crate::errors::Failure;
 use crate::events::ProviderOutputItemStatus;
 use crate::tool_search::annotate_tool_search_usage_details;
 use crate::web_search::annotate_usage_details;
@@ -46,7 +46,7 @@ impl ResponsesSseEncoder {
             .collect();
         let error = if status == "failed" {
             json!({
-                "code": if failure.is_some_and(|failure| failure.failure_class == FailureClass::Guardrail) {
+                "code": if self.input_denied {
                     "invalid_prompt"
                 } else {
                     "server_error"

@@ -43,6 +43,7 @@ pub(crate) struct InputLatch {
     inspection: Mutex<Inspection>,
     release: Mutex<Release>,
     capture: Mutex<Option<DeferredCapture>>,
+    capture_collector: Option<Arc<Collector>>,
     changed: Notify,
 }
 
@@ -120,7 +121,10 @@ impl InputLatch {
     pub(crate) fn finish_inspection(&self) -> Result<(), InputFailure> {
         let mut state = self.inspection.lock().unwrap_or_else(|e| e.into_inner());
         if let Inspection::Denied(failure) = &*state {
-            return Err(failure.clone());
+            let failure = failure.clone();
+            drop(state);
+            self.seal_denied_capture();
+            return Err(failure);
         }
         if matches!(*state, Inspection::Pending) {
             *state = Inspection::Expired;
@@ -134,7 +138,10 @@ impl InputLatch {
         loop {
             let changed = self.changed.notified();
             match self.inspection() {
-                Inspection::Denied(failure) => return failure,
+                Inspection::Denied(failure) => {
+                    self.seal_denied_capture();
+                    return failure;
+                }
                 Inspection::Allowed | Inspection::Expired => std::future::pending().await,
                 Inspection::Pending => changed.await,
             }
@@ -143,8 +150,18 @@ impl InputLatch {
 
     pub(crate) fn failure(&self) -> Option<InputFailure> {
         match self.inspection() {
-            Inspection::Denied(failure) => Some(failure),
+            Inspection::Denied(failure) => {
+                self.seal_denied_capture();
+                Some(failure)
+            }
             _ => None,
+        }
+    }
+
+    /// A committed input denial retains consented input without any provider output.
+    fn seal_denied_capture(&self) {
+        if let Some(collector) = &self.capture_collector {
+            collector.finish_unexposed(&self.request_id);
         }
     }
 
@@ -292,6 +309,7 @@ impl PyOptionalInputDecision {
                 inspection_deadline: OnceLock::new(),
                 inspection: Mutex::new(Inspection::Pending),
                 release: Mutex::new(Release::Pending),
+                capture_collector: capture.as_ref().map(|capture| capture.collector.clone()),
                 capture: Mutex::new(capture),
                 changed: Notify::new(),
             }),
@@ -362,6 +380,7 @@ mod tests {
             inspection: Mutex::new(Inspection::Pending),
             release: Mutex::new(Release::Pending),
             capture: Mutex::new(None),
+            capture_collector: None,
             changed: Notify::new(),
         }
     }
@@ -390,7 +409,7 @@ mod tests {
             "ttl_seconds":30,"settlement_required":true
         }))
         .unwrap();
-        let input = latch();
+        let mut input = latch();
         *input.capture.lock().unwrap() = Some(DeferredCapture {
             collector: Arc::new(Collector::new(config, DiscardSink).unwrap()),
             bytes: serde_json::to_vec(&json!({
@@ -400,6 +419,12 @@ mod tests {
                 "context":{"schema_version":1,"request":{"messages":[{"role":"user","content":"task"}]}}
             })).unwrap(),
         });
+        input.capture_collector = input
+            .capture
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|capture| capture.collector.clone());
         input
     }
 

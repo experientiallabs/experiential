@@ -12,11 +12,13 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import exp_gateway_native
 import httpx
 import pytest
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models import BillingSource
+from exp.runtime.gateway.contracts import AuthorizationSnapshot
 from exp.runtime.gateway.guardrails.classifiers import ClassifierRegistry
 from exp.runtime.gateway.guardrails.client import DirectClassifierClient
 from exp.runtime.gateway.guardrails.contracts import GuardrailPolicy
@@ -26,6 +28,11 @@ from exp.runtime.gateway.guardrails.store_test import _authorization
 from exp.runtime.gateway.lifecycle import load_gateway_components
 from exp.runtime.gateway.lifecycle_test import _configured_gateway
 from exp.runtime.gateway.native_bridge import NativeControlPlane
+from exp.runtime.gateway.native_capture import (
+    CaptureConfiguration,
+    CaptureController,
+    CaptureRecord,
+)
 from exp.runtime.gateway.tests.guardrail_policy_integrity_test import _body
 from exp.runtime.gateway.tests.mandatory_guardrails_paths_test import _serving
 from exp.runtime.gateway.tests.native_waterfall_test import _content_chunk, _terminal_frames
@@ -88,6 +95,11 @@ def _stream_body(surface: str) -> tuple[str, JsonObject]:
     return _body(surface, True)
 
 
+def _capture_application(_authorization: AuthorizationSnapshot) -> str:
+    """Authorize local capture for the synthetic test identity."""
+    return "capture-fixture"
+
+
 def _stream_engine(classifier: _Classifier, *, wait_ms: int, timeout_ms: int) -> GuardrailEngine:
     """Keep the classifier's total budget while opting into late streaming enforcement."""
     template = _engine(classifier, timeout_ms=timeout_ms)
@@ -119,6 +131,10 @@ def _stream_engine(classifier: _Classifier, *, wait_ms: int, timeout_ms: int) ->
     ]
     + [("chat", outcome, 500, 5000) for outcome in ("block", "timeout")]
     + [(surface, "block-keyed", 100, 1000) for surface in ("chat", "responses")]
+    + [
+        (surface, "block-capture", 100, 1000)
+        for surface in ("chat", "responses", "messages", "google")
+    ]
     + [("responses", "block-no-store", 100, 1000)],
 )
 def test_late_input_decision_owns_stream_lifetime(
@@ -126,20 +142,37 @@ def test_late_input_decision_owns_stream_lifetime(
 ) -> None:
     """After releasing a prefix, block cancels quiet upstream; allow and timeout retain it."""
     keyed = outcome == "block-keyed"
+    capture_enabled = outcome == "block-capture"
     store = outcome != "block-no-store"
     if outcome.startswith("block-"):
         outcome = "block"
     classifier = _Classifier("block" if outcome in ("block", "timeout") else "allow")
     engine = _stream_engine(classifier, wait_ms=wait_ms, timeout_ms=timeout_ms)
+    captures: list[str] = []
+    collector = (
+        exp_gateway_native.CaptureCollector(
+            CaptureConfiguration(settlement_required=False).model_dump_json(), captures.append
+        )
+        if capture_enabled
+        else None
+    )
     finish, disconnected = threading.Event(), threading.Event()
     with _quiet_provider(finish, disconnected) as base:
         _, key = _configured_gateway(
             tmp_path, base_url=base, billing_source=BillingSource.HOST_MANAGED
         )
         components = load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "fixture"})
-        control = NativeControlPlane(components, guardrails=engine)
+        control = NativeControlPlane(
+            components,
+            guardrails=engine,
+            capture=(
+                CaptureController(collector, application_for=_capture_application)
+                if collector is not None
+                else None
+            ),
+        )
         try:
-            with _serving(control) as url, httpx.Client(timeout=8) as client:
+            with _serving(control, capture=collector) as url, httpx.Client(timeout=8) as client:
                 path, body = _stream_body(surface)
                 headers = {"authorization": f"Bearer {key}"}
                 if keyed:
@@ -236,3 +269,12 @@ def test_late_input_decision_owns_stream_lifetime(
             classifier.release.set()
             engine.close(timeout_seconds=2)
             components.write_ledger.close()
+            if collector is not None:
+                assert collector.close(2)
+    if capture_enabled:
+        assert captures
+        for raw in captures:
+            captured = CaptureRecord.model_validate_json(raw)
+            assert captured.response is None
+            assert "prefix-before-decision" not in raw
+            assert "tail-after-decision" not in raw

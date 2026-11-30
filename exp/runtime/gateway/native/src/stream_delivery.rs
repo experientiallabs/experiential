@@ -50,6 +50,14 @@ impl Delivery {
         })
     }
 
+    /// Freeze one terminal failure so output and settlement agree if a block races it.
+    pub(crate) fn terminal_failure(&self, fallback: Failure) -> (Failure, bool) {
+        match self.finish_input() {
+            Err(failure) => (failure.boundary(), true),
+            Ok(()) => (fallback.boundary(), false),
+        }
+    }
+
     /// Pace released output at the committed attempt's rate, if any (set
     /// only on a self-hosted rung under the host's class throttle).
     pub(crate) fn paced(mut self, tokens_per_second: Option<f64>) -> Self {
@@ -148,6 +156,8 @@ async fn blocked(input: &Option<Arc<InputLatch>>) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guardrails::input_latch::PyOptionalInputDecision;
+    use pyo3::prelude::*;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -275,13 +285,9 @@ mod tests {
         assert!(before.elapsed() < Duration::from_millis(600));
     }
 
-    #[tokio::test]
-    async fn block_interrupts_subscriber_backpressure_without_sending_the_held_frame() {
-        use crate::guardrails::input_latch::PyOptionalInputDecision;
-        use pyo3::prelude::*;
-
+    fn streaming_input() -> (Py<PyAny>, Arc<InputLatch>) {
         Python::initialize();
-        let (decision, input) = Python::attach(|py| {
+        Python::attach(|py| {
             let decision = py
                 .get_type::<PyOptionalInputDecision>()
                 .call1(("owned-stream", 0))
@@ -295,7 +301,12 @@ mod tests {
                 .inner
                 .clone();
             (decision.unbind(), input)
-        });
+        })
+    }
+
+    #[tokio::test]
+    async fn block_interrupts_subscriber_backpressure_without_sending_the_held_frame() {
+        let (decision, input) = streaming_input();
         let (sender, mut receiver) = mpsc::channel(1);
         sender
             .send(Ok(Bytes::from_static(b"already queued")))
@@ -319,6 +330,38 @@ mod tests {
         );
         assert_eq!(receiver.try_recv().unwrap().unwrap(), b"already queued"[..]);
         assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn terminal_failure_freezes_the_same_input_decision_for_output_and_settlement() {
+        use crate::errors::FailureClass;
+
+        for denied in [false, true] {
+            let (decision, input) = streaming_input();
+            let publish = || {
+                Python::attach(|py| {
+                    decision.call_method1(py, "publish", (r#"{"action":"error","failure":{"failure_class":"guardrail","safe_message":"Input blocked."}}"#,)).unwrap().extract::<bool>(py).unwrap()
+                })
+            };
+            if denied {
+                assert!(publish());
+            }
+            let (sender, _receiver) = mpsc::channel(1);
+            let delivery = Delivery::new(sender, false).guarded(Some(input.clone()));
+            let (failure, input_denied) = delivery
+                .terminal_failure(Failure::new(FailureClass::Timeout, "Provider timed out."));
+            assert_eq!(input_denied, denied);
+            assert_eq!(
+                failure.failure_class,
+                if denied {
+                    FailureClass::Guardrail
+                } else {
+                    FailureClass::Timeout
+                }
+            );
+            assert!(!publish());
+            assert_eq!(input.failure().is_some(), denied);
+        }
     }
 
     #[tokio::test]

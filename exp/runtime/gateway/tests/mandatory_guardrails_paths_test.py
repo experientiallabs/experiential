@@ -52,11 +52,14 @@ class _RetrievedGuard(_Guard):
 
 
 @contextmanager
-def _serving(control: NativeControlPlane) -> Iterator[str]:
+def _serving(
+    control: NativeControlPlane, *, capture: exp_gateway_native.CaptureCollector | None = None
+) -> Iterator[str]:
     """Run an injected policy through the actual native HTTP server.
 
     Args:
         control: Authenticated control plane with a request-scoped host policy.
+        capture: Optional collector shared with the injected capture controller.
 
     Yields:
         The loopback URL serving the native extension.
@@ -70,6 +73,7 @@ def _serving(control: NativeControlPlane) -> Iterator[str]:
         kwargs={
             "host": "127.0.0.1",
             "port": port,
+            "capture": capture,
             "shutdown": stop,
             "on_listening": ready.set,
             "graceful_timeout_seconds": 1.0,

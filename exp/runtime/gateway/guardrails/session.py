@@ -508,7 +508,7 @@ class GuardrailSession:
             self._input = None
 
     async def _inspect_subjects(self, subjects: tuple[GatewayRequest, ...]) -> None:
-        """Validate all distinct authenticated context versions before response release."""
+        """Inspect distinct authenticated context versions within their policy deadlines."""
         for subject in subjects:
             result = await self._inspect_input(subject)
             if result != subject:
@@ -622,6 +622,9 @@ class GuardrailSession:
         if self.native_input is not None:
             self.native_input.close()
             self._flush_input_rejection()
+            for policy in self.enforcing_policies:
+                if self._continues_during_stream(policy):
+                    self._finish_input_check(policy, expired=True)
         if self._input is not None:
             self._input.cancel()
 

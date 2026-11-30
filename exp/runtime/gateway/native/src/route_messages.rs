@@ -683,7 +683,7 @@ async fn stream_messages(
             ($failure:expr) => {{
                 committed.relay.close_transport();
                 log_stream_exit(&request_id, "provider_or_encoding_failure");
-                let failure = $failure.boundary();
+                let (failure, _) = delivery.terminal_failure($failure);
                 guard
                     .settle("failed", usage.as_ref(), &tool_names, Some(&failure), true)
                     .await;

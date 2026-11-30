@@ -158,7 +158,7 @@ fn input_denial_is_a_non_retryable_responses_prompt_error() {
         .feed(&Event::TextDelta("released prefix".into()))
         .unwrap();
     let failure = Failure::new(crate::errors::FailureClass::Guardrail, "Input was blocked.");
-    let frames = encoder.feed(&Event::Failed(failure)).unwrap();
+    let frames = encoder.reject_input(&failure).unwrap();
     let terminal = frames.last().unwrap();
     assert!(terminal.contains("response.failed"));
     assert!(terminal.contains("\"code\":\"invalid_prompt\""));
@@ -166,4 +166,25 @@ fn input_denial_is_a_non_retryable_responses_prompt_error() {
     assert_eq!(frames.len(), 1);
     assert!(!terminal.contains("released prefix"));
     assert!(terminal.contains("\"output\":[]"));
+}
+
+#[test]
+fn output_guardrail_failure_keeps_its_output_terminal_contract() {
+    let mut encoder = ResponsesSseEncoder::new("request", "model", 1, ResponsesEnvelope::default());
+    encoder.start().unwrap();
+    encoder
+        .feed(&Event::TextDelta("accepted prefix".into()))
+        .unwrap();
+    let failure = Failure::new(
+        crate::errors::FailureClass::Guardrail,
+        "Output check failed.",
+    );
+    let frames = encoder.feed(&Event::Failed(failure)).unwrap();
+    let terminal = frames.last().unwrap();
+    assert!(terminal.contains("\"code\":\"server_error\""));
+    assert!(!terminal.contains("invalid_prompt"));
+    assert!(terminal.contains("accepted prefix"));
+    assert!(frames
+        .iter()
+        .any(|frame| frame.contains("response.output_item.done")));
 }
