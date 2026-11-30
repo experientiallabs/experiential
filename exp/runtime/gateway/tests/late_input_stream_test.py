@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import select
+import selectors
 import sqlite3
 import threading
 import time
@@ -48,11 +48,12 @@ def _quiet_provider(finish: threading.Event, disconnected: threading.Event) -> I
             try:
                 self.wfile.write(_content_chunk("prefix-before-decision"))
                 self.wfile.flush()
-                while not finish.is_set():
-                    readable, _, _ = select.select([self.connection], [], [], 0.02)
-                    if readable and not self.connection.recv(1):
-                        disconnected.set()
-                        return
+                with selectors.DefaultSelector() as poller:
+                    poller.register(self.connection, selectors.EVENT_READ)
+                    while not finish.is_set():
+                        if poller.select(0.02) and not self.connection.recv(1):
+                            disconnected.set()
+                            return
                 self.wfile.write(
                     _content_chunk("tail-after-decision")
                     + _terminal_frames(prompt_tokens=80, completion_tokens=5)
@@ -234,3 +235,4 @@ def test_late_input_decision_owns_stream_lifetime(
             finish.set()
             classifier.release.set()
             engine.close(timeout_seconds=2)
+            components.write_ledger.close()
