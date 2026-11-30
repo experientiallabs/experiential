@@ -8,6 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from exp.runtime.gateway.contracts import GatewayMessage
+from exp.runtime.gateway.guardrails.redaction import restored_provider_authority
 from exp.runtime.gateway.native_accounting import NativeBridgeError
 from exp.runtime.gateway.native_bridge_test import (
     _admit,
@@ -191,9 +193,6 @@ def test_explicit_empty_system_freezes_no_default_during_preflight(tmp_path: Pat
 
 def test_http_redaction_keeps_injected_default_provenance_without_exposing_it() -> None:
     """A serialized classifier replacement cannot turn a default into retained instructions."""
-    from exp.runtime.gateway.contracts import GatewayMessage
-    from exp.runtime.gateway.guardrails.redaction import restored_provider_authority
-
     original = (
         GatewayMessage(
             role="system", content="Default contains private data", model_system_prompt_default=True
@@ -216,9 +215,6 @@ def test_http_redaction_keeps_injected_default_provenance_without_exposing_it() 
 
 def test_http_redaction_cannot_forge_a_default_marker_on_caller_history() -> None:
     """A classifier cannot cause explicit caller messages to disappear on continuation."""
-    from exp.runtime.gateway.contracts import GatewayMessage
-    from exp.runtime.gateway.guardrails.redaction import restored_provider_authority
-
     original = (GatewayMessage(role="system", content="Caller instructions"),)
     replacement = (
         GatewayMessage.model_validate(

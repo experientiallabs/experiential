@@ -686,7 +686,11 @@ def test_websocket_turn_uses_the_same_observation_or_coverage_authority(
         policy = policy.model_copy(update={"mode": "enforce", "input_execution": "parallel"})
     engine = _Engine(classifier, policy)
     marker = "websocket provider content"
-    with _provider(_content_chunk(marker) + _terminal_frames()) as (url, received):
+    received_event = threading.Event()
+    with _provider(_content_chunk(marker) + _terminal_frames(), received_event=received_event) as (
+        url,
+        received,
+    ):
         _, key = _configured_gateway(
             tmp_path, base_url=url, billing_source=BillingSource.HOST_MANAGED
         )
@@ -705,6 +709,7 @@ def test_websocket_turn_uses_the_same_observation_or_coverage_authority(
                     )
                     assert classifier.started.wait(2)
                     if not observing:
+                        assert received_event.wait(2)
                         with pytest.raises(TimeoutError):
                             connection.recv(timeout=0.05)
                         classifier.release.set()

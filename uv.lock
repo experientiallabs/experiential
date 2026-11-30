@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "experiential"
-version = "0.7.267"
+version = "0.7.268"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
