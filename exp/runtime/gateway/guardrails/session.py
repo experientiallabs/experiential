@@ -385,6 +385,7 @@ class GuardrailSession:
                 return request
             except GuardrailRejected:
                 if self._native_decision_current(policy):
+                    self._finish_input_check(policy)
                     raise
                 self._finish_input_check(policy, expired=True)
                 return request

@@ -1110,10 +1110,10 @@ def test_cancel_records_a_shorter_pending_policy_before_the_native_ceiling() -> 
         engine.close(timeout_seconds=2)
 
 
-@pytest.mark.parametrize("completed", [False, True])
-def test_cancel_finishes_pending_streaming_coverage_once(completed: bool) -> None:
+@pytest.mark.parametrize("outcome", ["pending", "allow", "block"])
+def test_cancel_finishes_pending_streaming_coverage_once(outcome: str) -> None:
     """Disconnect records unfinished streaming coverage without expiring completed checks."""
-    classifier = _Classifier("allow")
+    classifier = _Classifier("block" if outcome == "block" else "allow")
     policy = _observer_policy().model_copy(
         update={
             "mode": "enforce",
@@ -1139,15 +1139,19 @@ def test_cancel_finishes_pending_streaming_coverage_once(completed: bool) -> Non
                 (_request().model_copy(update={"stream": True}),), overlap=True
             )
             assert classifier.started.wait(1)
-            if completed:
+            if outcome != "pending":
                 classifier.release.set()
                 assert session._input is not None
-                session._input.result(timeout=1)
+                if outcome == "block":
+                    with pytest.raises(GuardrailRejected):
+                        session._input.result(timeout=1)
+                else:
+                    session._input.result(timeout=1)
             session.cancel()
             session.cancel()
-            assert expiry.call_count == int(not completed)
+            assert expiry.call_count == int(outcome == "pending")
             assert all(count == 0 for count in session._input_pending_checks.values())
-            if not completed:
+            if outcome == "pending":
                 assert expiry.call_args.kwargs["elapsed_seconds"] >= 0
     finally:
         classifier.release.set()
