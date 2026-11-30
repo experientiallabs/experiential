@@ -174,8 +174,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   }
   const emit = log.emit.bind(log);
 
-  const startedAt = now();
-  const status: RunStatus = { runId: spec.runId, state: "running", heartbeatAt: startedAt, startedAt, endedAt: null, turns: 0, costUsd: 0, lastSeq: log.seq };
+  const heartbeatAt = now();
+  const startedAt = restarting ? previous.events[0]!.ts : heartbeatAt;
+  const status: RunStatus = { runId: spec.runId, state: "running", heartbeatAt, startedAt, endedAt: null, turns: 0, costUsd: 0, lastSeq: log.seq };
   if (restarting) {
     for (const event of previous.events) if (event.type === "turn") ((status.turns += 1), (status.costUsd += event.costUsd ?? 0));
   }
