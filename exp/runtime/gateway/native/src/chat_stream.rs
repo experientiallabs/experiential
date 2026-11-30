@@ -55,7 +55,9 @@ pub(super) async fn stream_response(
         let mut guard = guard;
         let mut lease = lease;
         let mut committed = committed;
-        let mut delivery = Delivery::new(sender.clone(), lease.is_some()).paced(committed.pace);
+        let mut delivery = Delivery::new(sender.clone(), lease.is_some())
+            .paced(committed.pace)
+            .guarded(guard.input_latch.clone());
         let mut encoder = ChatSseEncoder::new_with_ignored(
             &request_id,
             &alias,
@@ -118,11 +120,18 @@ pub(super) async fn stream_response(
         };
         for frame in start_frames {
             let data = Bytes::from(frame);
+            let captured = capture.len();
             if lease.is_some() {
                 replayable = capture_frame(&mut capture, &data, replayable);
                 delivery.retain_replay(replayable);
             }
-            if !delivery.send(deadline, data).await {
+            if !match delivery.send(deadline, data).await {
+                Ok(sent) => sent,
+                Err(failure) => {
+                    capture.truncate(captured);
+                    fail_stream!(failure);
+                }
+            } {
                 committed.relay.close_transport();
                 log_stream_exit(&request_id, "subscriber_closed_or_delivery_deadline");
                 guard.settle_cancelled(usage.as_ref(), &tool_names).await;
@@ -147,21 +156,22 @@ pub(super) async fn stream_response(
                     )
                     .await
                 {
-                    None => {
+                    Err(failure) => fail_stream!(failure),
+                    Ok(None) => {
                         committed.relay.close_transport();
                         log_stream_exit(&request_id, "subscriber_closed");
                         guard.settle_cancelled(usage.as_ref(), &tool_names).await;
                         return;
                     }
-                    Some(Ok(Some(event))) => event,
-                    Some(Ok(None)) => {
+                    Ok(Some(Ok(Some(event)))) => event,
+                    Ok(Some(Ok(None))) => {
                         usage = committed.relay.usage_before_failure(usage.take());
                         fail_stream!(Failure::new(
                             FailureClass::MalformedResponse,
                             "provider stream ended without a terminal event",
                         ))
                     }
-                    Some(Err(failure)) => {
+                    Ok(Some(Err(failure))) => {
                         usage = committed.relay.usage_before_failure(usage.take());
                         fail_stream!(failure)
                     }
@@ -184,6 +194,9 @@ pub(super) async fn stream_response(
                 Err(failure) => fail_stream!(failure),
             };
             if event.is_terminal() {
+                if let Err(failure) = delivery.finish_input() {
+                    fail_stream!(failure);
+                }
                 committed.relay.close_transport();
                 if matches!(event, Event::Completed | Event::StoppedAtSequence(_)) {
                     // The encoder requires the carrier on BOTH completing
@@ -217,7 +230,11 @@ pub(super) async fn stream_response(
                     return;
                 }
             }
-            for outward in delivery.pace(outward_events, deadline).await {
+            let outward_events = match delivery.pace(outward_events, deadline).await {
+                Ok(events) => events,
+                Err(failure) => fail_stream!(failure),
+            };
+            for outward in outward_events {
                 let encoded = match encoder.feed(&outward) {
                     Ok(encoded) => encoded,
                     Err(_) => {
@@ -256,11 +273,18 @@ pub(super) async fn stream_response(
                 }
                 for data in encoded {
                     let data = Bytes::from(data);
+                    let captured = capture.len();
                     if lease.is_some() {
                         replayable = capture_frame(&mut capture, &data, replayable);
                         delivery.retain_replay(replayable);
                     }
-                    if !delivery.send(send_deadline, data).await {
+                    if !match delivery.send(send_deadline, data).await {
+                        Ok(sent) => sent,
+                        Err(failure) => {
+                            capture.truncate(captured);
+                            fail_stream!(failure);
+                        }
+                    } {
                         committed.relay.close_transport();
                         log_stream_exit(&request_id, "subscriber_closed_or_delivery_deadline");
                         settle_stream_end(&mut guard, None, usage.as_ref(), &tool_names, true)

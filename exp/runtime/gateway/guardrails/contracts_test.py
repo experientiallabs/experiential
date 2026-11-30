@@ -117,6 +117,22 @@ def test_capability_kinds_name_jobs_not_providers() -> None:
     }
 
 
+@pytest.mark.parametrize("parallel,fail_open", [(False, True), (True, False), (False, False)])
+def test_late_streaming_inspection_requires_optional_parallel_input(
+    parallel: bool, fail_open: bool
+) -> None:
+    """Late blocking cannot weaken mandatory predispatch inspection."""
+    with pytest.raises(ValueError, match="streaming input inspection requires"):
+        GuardrailPolicy(
+            policy_id="late-input",
+            protected=True,
+            input_execution="parallel" if parallel else "before_dispatch",
+            fail_open=fail_open,
+            input_streaming_timeout_ms=5000,
+            checks=(_check("input"),),
+        )
+
+
 def test_prompt_injection_is_input_only() -> None:
     """Output-stage prompt injection is rejected at check construction."""
     with pytest.raises(ValueError, match="input-only"):

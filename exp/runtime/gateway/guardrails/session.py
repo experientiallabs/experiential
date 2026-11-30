@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import Mapping, Sequence
@@ -81,6 +82,7 @@ class GuardrailSession:
         _input_outcomes_lock: Serializes check completion against native expiry observation.
         _native_rejection: One content-free terminal record awaiting native release.
         _synchronous_inputs: Fresh synchronous subjects still running after preparation.
+        _streaming_input_started_at: Total inspection clock for opted-in native streams.
     """
 
     engine: GuardrailEngine
@@ -105,6 +107,7 @@ class GuardrailSession:
     _input_outcomes_lock: Lock = field(default_factory=Lock, init=False, repr=False)
     _native_rejection: ObservationRecord | None = field(default=None, init=False, repr=False)
     _synchronous_inputs: int = field(default=0, init=False, repr=False)
+    _streaming_input_started_at: float | None = field(default=None, init=False, repr=False)
 
     def optional_input_wait_ms(self) -> int | None:
         """Authorize native expiry only when every enforcing input check is optional."""
@@ -288,13 +291,38 @@ class GuardrailSession:
                     0 if expired else self._input_pending_checks.get(key, 1) - 1
                 )
         if expired and remaining:
-            self.engine.record_input_expiry(policy.model_copy(update={"checks": remaining}))
+            self.engine.record_input_expiry(
+                policy.model_copy(update={"checks": remaining}),
+                elapsed_seconds=(
+                    time.monotonic() - self._streaming_input_started_at
+                    if self._continues_during_stream(policy)
+                    and self._streaming_input_started_at is not None
+                    else None
+                ),
+            )
+
+    def _continues_during_stream(self, policy: GuardrailPolicy) -> bool:
+        """Continue only opted-in input checks on a safe native streaming admission."""
+        return (
+            self._streaming_input_started_at is not None
+            and policy.input_streaming_timeout_ms is not None
+        )
 
     def _native_decision_current(self, policy: GuardrailPolicy) -> bool:
         """Keep outcomes after this policy's native boundary from being applied."""
         native = self.native_input
         if native is None:
             return True
+        if self._continues_during_stream(policy):
+            assert self._streaming_input_started_at is not None
+            assert policy.input_streaming_timeout_ms is not None
+            return (
+                not self._closed
+                and not native.expired()
+                and time.monotonic() < self.deadline_monotonic
+                and time.monotonic()
+                < self._streaming_input_started_at + policy.input_streaming_timeout_ms / 1000
+            )
         elapsed = native.elapsed_seconds()
         return not native.expired() and (
             elapsed is None or elapsed * 1000 < policy.input_max_wait_ms
@@ -339,10 +367,35 @@ class GuardrailSession:
 
         if policy.input_execution != "parallel" or not policy.fail_open:
             return await inspect()
+        if self._continues_during_stream(policy):
+            assert self._streaming_input_started_at is not None
+            assert policy.input_streaming_timeout_ms is not None
+            remaining = (
+                min(
+                    self.deadline_monotonic,
+                    self._streaming_input_started_at + policy.input_streaming_timeout_ms / 1000,
+                )
+                - time.monotonic()
+            )
+            try:
+                async with asyncio.timeout(max(0, remaining)):
+                    result = await inspect()
+            except TimeoutError:
+                self._finish_input_check(policy, expired=True)
+                return request
+            except GuardrailRejected:
+                if self._native_decision_current(policy):
+                    raise
+                self._finish_input_check(policy, expired=True)
+                return request
+            expired = not self._native_decision_current(policy)
+            self._finish_input_check(policy, expired=expired)
+            return request if expired else result
         native_elapsed = None
         if self.native_input is not None:
             distinct_budgets = (
                 len({p.input_max_wait_ms for p in self.enforcing_policies if p.input_checks}) > 1
+                or self._streaming_input_started_at is not None
             )
             if distinct_budgets:
                 native_elapsed = self.native_input.elapsed_seconds
@@ -422,6 +475,19 @@ class GuardrailSession:
         if overlap and not all(self.can_overlap_input(subject) for subject in remaining):
             raise RuntimeError("guardrail input cannot overlap this request")
         self._input_approved_at = None
+        streaming_timeouts = [
+            p.input_streaming_timeout_ms
+            for p in self.enforcing_policies
+            if p.input_checks and p.input_streaming_timeout_ms is not None
+        ]
+        if (
+            overlap
+            and self.native_input is not None
+            and all(subject.stream for subject in remaining)
+            and streaming_timeouts
+        ):
+            self._streaming_input_started_at = time.monotonic()
+            self.native_input.continue_during_stream(max(streaming_timeouts))
         if not overlap:
             self.begin_input_wait()
         self._begin_input_subjects(len(remaining))
@@ -483,6 +549,8 @@ class GuardrailSession:
                 if not self._synchronous_inputs:
                     return
         for policy in self.enforcing_policies:
+            if self._continues_during_stream(policy) and not expired:
+                continue
             if policy.input_checks and (
                 expired or (elapsed is not None and elapsed * 1000 >= policy.input_max_wait_ms)
             ):

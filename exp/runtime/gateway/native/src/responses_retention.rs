@@ -1,9 +1,11 @@
 //! Bounded native Responses continuation aggregation.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
+use crate::bridge::Bridge;
 use crate::dialects::MAXIMUM_RETAINED_OUTPUT_BYTES;
 use crate::encode::compact_json;
 use crate::errors::{FailureClass, PublicError};
@@ -319,6 +321,23 @@ pub(crate) fn remember_input_denial_argument(request_id: &str) -> String {
         "text": "",
         "tool_calls": [],
     }))
+}
+
+/// Retain only admitted input within the original deadline, without masking a denial.
+pub(crate) async fn remember_input_denial(
+    bridge: &Bridge,
+    request_id: &str,
+    deadline: Instant,
+) -> bool {
+    tokio::time::timeout(
+        crate::relay::remaining(deadline),
+        bridge.call("remember", remember_input_denial_argument(request_id)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .and_then(|reply| serde_json::from_str::<Value>(&reply).ok())
+    .is_some_and(|reply| reply.get("retained") != Some(&Value::Bool(false)))
 }
 
 /// Retain one finished Responses continuation before the terminal frames

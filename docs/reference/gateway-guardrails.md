@@ -138,7 +138,8 @@ for its total request size.
 
 Optional-only parallel input uses one native decision
 shared by response release and settlement. Rust expires pending inspection without a Python status callback.
-Late decisions cannot change its financial disposition. Required capture is prepared
+By default, late decisions cannot change its financial disposition. An opted-in streaming
+inspection can stop a still-active response until its total deadline. Required capture is prepared
 without registering or spilling content, then registered through the existing
 collector after approval or expiry. Capture failure still withholds output and
 waives the customer charge. Strict or mixed input policies retain required approval.
@@ -148,7 +149,7 @@ expired earlier check cannot prevent a later check from using its remaining time
 Required output inspection consumes the released input decision and never rejoins
 an expired optional classification task.
 
-Startup requires `GUARDRAIL_CONTRACT_VERSION=7`. Publish coordinated engine and
+Startup requires `GUARDRAIL_CONTRACT_VERSION=8`. Publish coordinated engine and
 native packages before a downstream host updates its exact release pins. There
 are no synchronous adapter wrappers, alternate mandatory-policy entry points, or
 package-version fallbacks.
@@ -524,9 +525,41 @@ synchronous turns use their own committed input result. A discarded late rejecti
 contributes timeout coverage, not an applied block. Classification scores remain
 observations of the classifier.
 
+To keep inspecting an active stream after the first-response allowance, set
+`input_streaming_timeout_ms` to a finite total lifetime, up to 30,000 ms:
+
+```python
+policy = GuardrailPolicy(
+    policy_id="streaming-input",
+    protected=True,
+    input_execution="parallel",
+    fail_open=True,
+    input_max_wait_ms=500,
+    input_streaming_timeout_ms=5000,
+    checks=(input_check,),  # The check retains its own timeout_ms bound.
+)
+```
+
+The total clock starts when input inspection is prepared, before provider dispatch.
+It is never restarted when the first-response allowance expires. After that allowance,
+the same bounded classifier call continues while output streams. A block stops further
+delivery, closes the provider transport, and emits the protocol's terminal moderation
+failure. Responses emits `response.failed` with `invalid_prompt` and no repeated output.
+It preserves witnessed provider usage and waives the customer charge under the
+existing input-denial contract. Already delivered content cannot be retracted.
+Allow and uncertain results do not interrupt output. Completion, disconnect, and the total
+deadline end pending inspection; a later verdict cannot change a completed response.
+
+This option requires parallel, fail-open input policies and applies only to safely
+overlapping native streams. Buffered responses, customer-funded dispatch, provider-side
+tools, strict policies, observation-only policies, and exemptions retain their existing
+behavior. Omitting the option retains expiry at the initial response allowance. With it
+enabled, missing-coverage observations occur when inspection actually expires or output
+completes without a verdict, not merely when the first-response allowance is spent.
+
 At zero additional wait, a denial already published to the native decision before
-the blocking boundary is retained. A result still awaiting publication is pending
-and fails open when that boundary arrives.
+the blocking boundary is retained. Pending inspection does not hold response release;
+only an opted-in streaming inspection remains able to stop later output.
 
 For an optional-only input policy set, the native timer enforces the
 allowance without waiting for a Python status callback. The cap
@@ -539,4 +572,4 @@ workers, started on demand). Expiry retains an abandoned worker until it actuall
 exits, but its quarantine and capacity cannot refuse a strict check using the
 same adapter. Native release expiry records each policy/check once, only when a
 required authenticated subject remains unchecked. Classifier outcomes arriving
-after that release cannot be reported as enforced actions or duplicate timeouts.
+after the applicable inspection deadline cannot be reported as enforced actions or duplicate timeouts.

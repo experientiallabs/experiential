@@ -663,7 +663,9 @@ async fn stream_messages(
         let _permit = permit;
         let mut guard = guard;
         let mut committed = committed;
-        let mut delivery = Delivery::new(sender.clone(), false).paced(committed.pace);
+        let mut delivery = Delivery::new(sender.clone(), false)
+            .paced(committed.pace)
+            .guarded(guard.input_latch.clone());
         let mut encoder =
             MessagesSseEncoder::new_with_ignored(&request_id, &alias, ignored_parameters);
         configure_messages_encoder_for(&mut encoder, &admission);
@@ -707,7 +709,10 @@ async fn stream_messages(
             }
         };
         for frame in start_frames {
-            if !delivery.send(deadline, Bytes::from(frame)).await {
+            if !match delivery.send(deadline, Bytes::from(frame)).await {
+                Ok(sent) => sent,
+                Err(failure) => fail_stream!(failure),
+            } {
                 committed.relay.close_transport();
                 log_stream_exit(&request_id, "subscriber_closed_or_delivery_deadline");
                 guard.settle_cancelled(usage.as_ref(), &tool_names).await;
@@ -732,21 +737,22 @@ async fn stream_messages(
                     )
                     .await
                 {
-                    None => {
+                    Err(failure) => fail_stream!(failure),
+                    Ok(None) => {
                         committed.relay.close_transport();
                         log_stream_exit(&request_id, "subscriber_closed");
                         guard.settle_cancelled(usage.as_ref(), &tool_names).await;
                         return;
                     }
-                    Some(Ok(Some(event))) => event,
-                    Some(Ok(None)) => {
+                    Ok(Some(Ok(Some(event)))) => event,
+                    Ok(Some(Ok(None))) => {
                         usage = committed.relay.usage_before_failure(usage.take());
                         fail_stream!(Failure::new(
                             FailureClass::MalformedResponse,
                             "provider stream ended without a terminal event",
                         ))
                     }
-                    Some(Err(failure)) => {
+                    Ok(Some(Err(failure))) => {
                         usage = committed.relay.usage_before_failure(usage.take());
                         fail_stream!(failure)
                     }
@@ -769,6 +775,9 @@ async fn stream_messages(
                 Err(failure) => fail_stream!(failure),
             };
             if event.is_terminal() {
+                if let Err(failure) = delivery.finish_input() {
+                    fail_stream!(failure);
+                }
                 committed.relay.close_transport();
                 if matches!(event, Event::Completed | Event::StoppedAtSequence(_)) {
                     // Mirrors the Chat stream: a tool turn with hidden
@@ -831,7 +840,11 @@ async fn stream_messages(
                     return;
                 }
             }
-            for outward in delivery.pace(outward_events, deadline).await {
+            let outward_events = match delivery.pace(outward_events, deadline).await {
+                Ok(events) => events,
+                Err(failure) => fail_stream!(failure),
+            };
+            for outward in outward_events {
                 let encoded = match encoder.feed(&outward) {
                     Ok(encoded) => encoded,
                     Err(_) => {
@@ -849,7 +862,10 @@ async fn stream_messages(
                     }
                 };
                 for data in encoded {
-                    if !delivery.send(send_deadline, Bytes::from(data)).await {
+                    if !match delivery.send(send_deadline, Bytes::from(data)).await {
+                        Ok(sent) => sent,
+                        Err(failure) => fail_stream!(failure),
+                    } {
                         committed.relay.close_transport();
                         log_stream_exit(&request_id, "subscriber_closed_or_delivery_deadline");
                         settle_stream_end(

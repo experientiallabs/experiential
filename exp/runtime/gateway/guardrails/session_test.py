@@ -356,14 +356,14 @@ def test_scope_configuration_is_strict() -> None:
         GuardrailPolicy(policy_id="unprotected-platform")
 
 
-@pytest.mark.parametrize("marker", [None, True, "7", 0, 1, 2, 3, 4, 5, 6])
+@pytest.mark.parametrize("marker", [None, True, "8", 0, 1, 2, 3, 4, 5, 6, 7])
 def test_mismatched_native_contract_fails_at_startup(marker: object) -> None:
     """There is no package-version compatibility path that can omit an approval gate."""
     with patch(
         "exp.runtime.gateway.guardrails.native.importlib.import_module",
         return_value=SimpleNamespace(GUARDRAIL_CONTRACT_VERSION=marker),
     ):
-        with pytest.raises(ValueError, match="GUARDRAIL_CONTRACT_VERSION=7"):
+        with pytest.raises(ValueError, match="GUARDRAIL_CONTRACT_VERSION=8"):
             validate_guardrail_engine(_engine(_Classifier("allow")))
 
 
@@ -375,6 +375,7 @@ def test_replay_revision_covers_identity_policies_and_execution_settings() -> No
     for changes in [
         {"revision": "changed"},
         {"input_execution": "before_dispatch"},
+        {"input_streaming_timeout_ms": 5000, "fail_open": True},
         {"checks": (policy.checks[0].model_copy(update={"timeout_ms": 5}),)},
     ]:
         engine = GuardrailEngine(

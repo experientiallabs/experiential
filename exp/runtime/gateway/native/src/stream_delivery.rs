@@ -1,12 +1,15 @@
 //! Subscriber liveness and SSE keepalives, independent of provider read clocks.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
+use crate::errors::Failure;
 use crate::events::Event;
+use crate::guardrails::input_latch::InputLatch;
 use crate::output_pacing::{event_output_tokens, OutputPacer};
 use crate::respond::send_bounded;
 
@@ -20,6 +23,7 @@ pub(crate) struct Delivery {
     keyed: bool,
     last_public: Instant,
     pacer: Option<OutputPacer>,
+    input: Option<Arc<InputLatch>>,
 }
 
 impl Delivery {
@@ -29,7 +33,21 @@ impl Delivery {
             keyed,
             last_public: Instant::now(),
             pacer: None,
+            input: None,
         }
+    }
+
+    /// Attach the admitted input check without starting another classifier call.
+    pub(crate) fn guarded(mut self, input: Option<Arc<InputLatch>>) -> Self {
+        self.input = input;
+        self
+    }
+
+    /// Finalize input enforcement when output completes; later verdicts cannot rewrite it.
+    pub(crate) fn finish_input(&self) -> Result<(), Failure> {
+        self.input.as_ref().map_or(Ok(()), |input| {
+            input.finish_inspection().map_err(|failure| failure.failure)
+        })
     }
 
     /// Pace released output at the committed attempt's rate, if any (set
@@ -43,36 +61,44 @@ impl Delivery {
     /// it back. Unpaced streams return at once without awaiting. The wait
     /// keeps SSE heartbeats flowing, never outlives `deadline`, and ends
     /// early when an unkeyed subscriber leaves (the next send reports it).
-    pub(crate) async fn pace(&mut self, events: Vec<Event>, deadline: Instant) -> Vec<Event> {
+    pub(crate) async fn pace(
+        &mut self,
+        events: Vec<Event>,
+        deadline: Instant,
+    ) -> Result<Vec<Event>, Failure> {
         let Some(pacer) = self.pacer.as_mut() else {
-            return events;
+            return Ok(events);
         };
         let tokens = events.iter().map(event_output_tokens).sum();
         let wait = pacer.delay(tokens, Instant::now());
         if !wait.is_zero() {
             let until = (Instant::now() + wait).min(deadline);
-            let _ = self.next(tokio::time::sleep_until(until.into())).await;
+            let _ = self.next(tokio::time::sleep_until(until.into())).await?;
         }
-        events
+        Ok(events)
     }
 
     /// Wait on ONE provider future. Keepalives never recreate that future,
     /// reset its chunk timeout, become output tokens, or enter replay capture.
-    pub(crate) async fn next<F: Future>(&mut self, future: F) -> Option<F::Output> {
+    pub(crate) async fn next<F: Future>(
+        &mut self,
+        future: F,
+    ) -> Result<Option<F::Output>, Failure> {
         tokio::pin!(future);
         loop {
             // Also checked between immediately ready hidden events: a busy
             // reasoning stream must not starve subscriber liveness or pings.
             if self.sender.is_closed() && !self.keyed {
-                return None;
+                return Ok(None);
             }
             if self.last_public.elapsed() >= HEARTBEAT_PERIOD {
                 self.heartbeat();
             }
             tokio::select! {
                 biased;
-                _ = self.sender.closed(), if !self.keyed => return None,
-                result = &mut future => return Some(result),
+                failure = blocked(&self.input) => return Err(failure),
+                _ = self.sender.closed(), if !self.keyed => return Ok(None),
+                result = &mut future => return Ok(Some(result)),
                 _ = tokio::time::sleep_until((self.last_public + HEARTBEAT_PERIOD).into()) => {
                     self.heartbeat();
                 }
@@ -93,15 +119,29 @@ impl Delivery {
         self.last_public = Instant::now();
     }
 
-    pub(crate) async fn send(&mut self, deadline: Instant, data: Bytes) -> bool {
-        if self.keyed && self.sender.is_closed() {
-            return true;
+    pub(crate) async fn send(&mut self, deadline: Instant, data: Bytes) -> Result<bool, Failure> {
+        if let Some(failure) = self.input.as_ref().and_then(|input| input.failure()) {
+            return Err(failure.failure);
         }
-        let delivered = send_bounded(&self.sender, deadline, data).await;
+        if self.keyed && self.sender.is_closed() {
+            return Ok(true);
+        }
+        let delivered = tokio::select! {
+            biased;
+            failure = blocked(&self.input) => return Err(failure),
+            delivered = send_bounded(&self.sender, deadline, data) => delivered,
+        };
         if delivered {
             self.last_public = Instant::now();
         }
-        delivered || (self.keyed && self.sender.is_closed())
+        Ok(delivered || (self.keyed && self.sender.is_closed()))
+    }
+}
+
+async fn blocked(input: &Option<Arc<InputLatch>>) -> Failure {
+    match input {
+        Some(input) => input.blocked().await.failure,
+        None => std::future::pending().await,
     }
 }
 
@@ -131,7 +171,7 @@ mod tests {
             std::future::pending::<()>().await
         };
         drop(receiver);
-        assert!(delivery.next(read).await.is_none());
+        assert!(delivery.next(read).await.unwrap().is_none());
         assert_eq!(drops.load(Ordering::SeqCst), 1);
     }
 
@@ -146,7 +186,7 @@ mod tests {
             let _held = held;
             tokio::time::timeout(Duration::from_millis(1250), std::future::pending::<()>()).await
         };
-        assert!(delivery.next(read).await.unwrap().is_err());
+        assert!(delivery.next(read).await.unwrap().unwrap().is_err());
         assert_eq!(drops.load(Ordering::SeqCst), 1);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(receiver.try_recv().unwrap().unwrap(), HEARTBEAT);
@@ -166,14 +206,13 @@ mod tests {
         let replayable = super::super::capture_frame_bounded(&mut capture, b"e", true, 4);
         assert!(!replayable);
         delivery.retain_replay(replayable);
-        assert!(
-            delivery
-                .send(
-                    Instant::now() + Duration::from_secs(1),
-                    Bytes::from_static(b"connected")
-                )
-                .await
-        );
+        assert!(delivery
+            .send(
+                Instant::now() + Duration::from_secs(1),
+                Bytes::from_static(b"connected")
+            )
+            .await
+            .unwrap());
         assert_eq!(receiver.recv().await.unwrap().unwrap(), b"connected"[..]);
         drop(receiver);
         assert!(tokio::time::timeout(
@@ -182,6 +221,7 @@ mod tests {
         )
         .await
         .expect("overflowed owner stops on loss")
+        .unwrap()
         .is_none());
         assert_eq!(capture.capacity(), 0);
     }
@@ -197,7 +237,8 @@ mod tests {
             delivery.pace(events, Instant::now() + Duration::from_secs(60)),
         )
         .await
-        .expect("an unpaced stream never waits");
+        .expect("an unpaced stream never waits")
+        .unwrap();
         assert_eq!(released.len(), 1);
         assert!(started.elapsed() < Duration::from_millis(50));
     }
@@ -212,13 +253,15 @@ mod tests {
         // 400 bytes = 100 tokens: the full one-second burst, released at once.
         delivery
             .pace(vec![Event::TextDelta("a".repeat(400))], far)
-            .await;
+            .await
+            .unwrap();
         assert!(started.elapsed() < Duration::from_millis(50));
         // 20 more tokens owe 200 ms at 100 tokens/second.
         let before = Instant::now();
         delivery
             .pace(vec![Event::TextDelta("a".repeat(80))], far)
-            .await;
+            .await
+            .unwrap();
         let waited = before.elapsed();
         assert!(waited >= Duration::from_millis(190), "{waited:?}");
         assert!(waited < Duration::from_millis(600), "{waited:?}");
@@ -227,8 +270,55 @@ mod tests {
         let near = before + Duration::from_millis(150);
         delivery
             .pace(vec![Event::TextDelta("a".repeat(4_000))], near)
-            .await;
+            .await
+            .unwrap();
         assert!(before.elapsed() < Duration::from_millis(600));
+    }
+
+    #[tokio::test]
+    async fn block_interrupts_subscriber_backpressure_without_sending_the_held_frame() {
+        use crate::guardrails::input_latch::PyOptionalInputDecision;
+        use pyo3::prelude::*;
+
+        Python::initialize();
+        let (decision, input) = Python::attach(|py| {
+            let decision = py
+                .get_type::<PyOptionalInputDecision>()
+                .call1(("owned-stream", 0))
+                .unwrap();
+            decision
+                .call_method1("continue_during_stream", (5000,))
+                .unwrap();
+            let input = decision
+                .extract::<PyRef<'_, PyOptionalInputDecision>>()
+                .unwrap()
+                .inner
+                .clone();
+            (decision.unbind(), input)
+        });
+        let (sender, mut receiver) = mpsc::channel(1);
+        sender
+            .send(Ok(Bytes::from_static(b"already queued")))
+            .await
+            .unwrap();
+        let mut delivery = Delivery::new(sender, false).guarded(Some(input));
+        let publishing = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Python::attach(|py| {
+                decision.call_method1(py, "publish", (r#"{"action":"error","failure":{"failure_class":"guardrail","safe_message":"Blocked."}}"#,)).unwrap();
+            });
+        };
+        let sending = delivery.send(
+            Instant::now() + Duration::from_secs(2),
+            Bytes::from_static(b"held"),
+        );
+        let (sent, ()) = tokio::join!(sending, publishing);
+        assert_eq!(
+            sent.unwrap_err().failure_class,
+            crate::errors::FailureClass::Guardrail
+        );
+        assert_eq!(receiver.try_recv().unwrap().unwrap(), b"already queued"[..]);
+        assert!(receiver.try_recv().is_err());
     }
 
     #[tokio::test]
@@ -236,11 +326,10 @@ mod tests {
         let (sender, receiver) = mpsc::channel(1);
         let mut delivery = Delivery::new(sender, true);
         drop(receiver);
-        assert_eq!(delivery.next(async { 42 }).await, Some(42));
-        assert!(
-            delivery
-                .send(Instant::now(), Bytes::from_static(b"answer"))
-                .await
-        );
+        assert_eq!(delivery.next(async { 42 }).await.unwrap(), Some(42));
+        assert!(delivery
+            .send(Instant::now(), Bytes::from_static(b"answer"))
+            .await
+            .unwrap());
     }
 }
