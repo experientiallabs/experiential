@@ -33,7 +33,7 @@ export interface FilePreview {
 }
 /** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
 export interface DesktopApi {
-  state(): Promise<DesktopState>;
+  state(refreshConnection?: boolean): Promise<DesktopState>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;

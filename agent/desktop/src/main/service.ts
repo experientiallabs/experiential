@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { fetchGatewayModels } from "../../../src/gateway/models.js";
+import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
@@ -63,16 +63,23 @@ export class DesktopService {
     return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
   }
   private async gateway() {
-    return desktopGateway(this.env);
+    const gateway = await desktopGateway(this.env);
+    if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
+    return gateway;
   }
-  async state(): Promise<DesktopState> {
+  async state(refreshConnection = false): Promise<DesktopState> {
+    if (refreshConnection) clearModelCache();
     const state: DesktopState = { conversations: [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt), active: this.activeState(), connected: false, models: [], problem: this.recoveryProblem };
     try {
-      const gateway = await this.gateway();
-      state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
-      state.connected = true;
-      if (!state.models.length) state.problem = "This account has no available models.";
-    } catch (error) { state.problem = (error as Error).message; }
+      const gateway = await desktopGateway(this.env);
+      if (gateway) {
+        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
+        state.connected = true;
+        if (!state.models.length) state.problem = "This account has no available models.";
+      }
+    } catch (error) {
+      state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
+    }
     state.active = this.activeState();
     return state;
   }

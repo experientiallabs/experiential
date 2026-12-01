@@ -26,6 +26,6 @@ it("uses the saved remote account and refuses keys verified against a different 
   await saveCredentials(env, credentials);
   expect(await desktopGateway(env)).toMatchObject({ baseUrl: HOSTED_GATEWAY_BASE_URL, apiKey: credentials.hostedKey, kind: "hosted" });
   await saveCredentials(env, { ...credentials, baseUrl: "http://127.0.0.1:8000/v1" });
-  await expect(desktopGateway(env)).rejects.toThrow("Sign in with Experiential");
+  expect(await desktopGateway(env)).toBeNull();
   expect(await desktopGateway({ ...env, EXP_CODE_DESKTOP_GATEWAY_URL: "http://127.0.0.1:8000/v1" })).toMatchObject({ baseUrl: "http://127.0.0.1:8000/v1", apiKey: credentials.hostedKey });
 });

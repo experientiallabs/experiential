@@ -61,7 +61,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   });
   await service.initialize();
-  handle("desktop:state", () => service.state());
+  handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:send", (id: string, prompt: string, model: string) => service.send(id, prompt, model));
   handle("desktop:stop", () => service.stop());

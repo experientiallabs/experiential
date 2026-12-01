@@ -13,12 +13,12 @@ export function desktopEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return result;
 }
 
-/** Reuse a saved login only with the gateway that verified it. */
+/** Reuse a saved login only with the gateway that verified it; null means sign-in is required. */
 export async function desktopGateway(env: NodeJS.ProcessEnv) {
   const remote = desktopEnvironment(env);
   const saved = await readCredentials(remote);
   const matches = saved && trimBaseUrl(saved.baseUrl ?? HOSTED_GATEWAY_BASE_URL) === trimBaseUrl(remote.EXP_CODE_BASE_URL!);
   const resolved = resolveGateway(remote, matches ? saved : null);
-  if (!resolved.config) throw new Error(resolved.missingKey ? "Sign in with Experiential to connect to the remote gateway." : resolved.problem);
+  if (!resolved.config && !resolved.missingKey) throw new Error(resolved.problem);
   return resolved.config;
 }
