@@ -601,7 +601,7 @@ def test_micro_usd_prices_and_schema_are_refused_not_served_unpriced() -> None:
     assert "nano-USD" in raised.value.detail
     document = json.loads(canonical_json_bytes(manifest))
     document["catalog_schema_version"] = 2
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError, match="does not validate"):
         read_catalog_manifest(json.dumps(document))
 
 
@@ -972,7 +972,7 @@ def test_manifest_version_fields_must_be_json_integers() -> None:
     body = json.loads(canonical_json_bytes(manifest))
     for field in ("manifest_version", "catalog_schema_version", "snapshot_schema_version"):
         for coerced in (True, float(body[field])):
-            with pytest.raises(ValidationError, match="must be integers"):
+            with pytest.raises(ValueError, match="must be integers"):
                 read_catalog_manifest(json.dumps({**body, field: coerced}))
 
 
@@ -1111,3 +1111,34 @@ def test_assembly_is_an_order_independent_closed_fixpoint(seed: int) -> None:
     assert again.refusals == ()
     assert again.served_model_ids == result.served_model_ids
     assert again.catalog == result.catalog
+
+
+_FAKE_SECRET = "sk-live-FAKE0123456789abcdefSECRET"
+
+
+def test_a_validation_failure_never_echoes_the_offending_value() -> None:
+    _, blobs = _split(_catalog())
+    data = next(iter(blobs.values()))
+    body = json.loads(data)
+    connection = next(iter(body["connections"]))
+    body["connections"][connection]["provider"] = _FAKE_SECRET
+    body["connections"][connection]["base_url"] = {"api_key": _FAKE_SECRET}
+    rewritten = canonical_json_bytes(body)
+    with pytest.raises(ModelArtifactError) as raised:
+        read_model_artifact(rewritten, artifact_sha256=model_artifact_sha256(rewritten))
+    assert raised.value.reason == "unreadable"
+    assert "connections" in raised.value.detail
+    assert _FAKE_SECRET not in raised.value.detail
+    assert _FAKE_SECRET not in str(raised.value)
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
+
+
+def test_a_manifest_validation_failure_never_echoes_the_offending_value() -> None:
+    manifest, _ = _split(_catalog())
+    body = json.loads(canonical_json_bytes(manifest))
+    body["entries"][0]["artifact_sha256"] = _FAKE_SECRET
+    with pytest.raises(ValueError, match="does not validate") as raised:
+        read_catalog_manifest(json.dumps(body))
+    assert "artifact_sha256" in str(raised.value)
+    assert _FAKE_SECRET not in str(raised.value)

@@ -325,10 +325,39 @@ def read_model_artifact(data: bytes, *, artifact_sha256: str) -> LoadedModelArti
     try:
         artifact, dropped = load_forward_compatible(ModelArtifact, data)
     except (ValidationError, ValueError) as error:
-        raise ModelArtifactError("unreadable", f"artifact does not validate: {error}") from error
+        # ``from None``: a chained ValidationError would carry the raw input
+        # values into any logged traceback, which the detail deliberately omits.
+        raise ModelArtifactError(
+            "unreadable", f"artifact does not validate: {_display_safe_error(error)}"
+        ) from None
     return LoadedModelArtifact(
         artifact_sha256=artifact_sha256, artifact=artifact, dropped_fields=dropped
     )
+
+
+def _display_safe_error(error: Exception) -> str:
+    """Describe a parse or validation failure without echoing the input.
+
+    A pydantic ``ValidationError``'s text includes each offending input value,
+    and an artifact can carry credentials (connection headers, keys), so only
+    each error's location, type and message are kept; ``input``, ``ctx`` and
+    the documentation URL never are. Other errors are raised by this package
+    with authored, value-free messages and are passed through.
+
+    Args:
+        error: The failure to describe.
+
+    Returns:
+        A display-safe one-line description.
+    """
+    if not isinstance(error, ValidationError):
+        return str(error)
+    parts = [
+        f"{'.'.join(str(item) for item in detail['loc']) or '<root>'}: "
+        f"{detail['msg']} [{detail['type']}]"
+        for detail in error.errors(include_url=False, include_context=False, include_input=False)
+    ]
+    return f"{error.error_count()} validation error(s) for {error.title}: " + "; ".join(parts)
 
 
 def read_catalog_manifest(data: bytes | str) -> CatalogManifest:
@@ -344,7 +373,12 @@ def read_catalog_manifest(data: bytes | str) -> CatalogManifest:
     version = raw.get("manifest_schema_version", CATALOG_MANIFEST_SCHEMA_VERSION)
     if type(version) is not int or version != CATALOG_MANIFEST_SCHEMA_VERSION:
         raise ValueError(f"catalog manifest schema {version!r} is not readable by this build")
-    manifest, _dropped = load_forward_compatible(CatalogManifest, json.dumps(raw))
+    try:
+        manifest, _dropped = load_forward_compatible(CatalogManifest, json.dumps(raw))
+    except ValidationError as error:
+        raise ValueError(
+            f"catalog manifest does not validate: {_display_safe_error(error)}"
+        ) from None
     _require_this_snapshot_schema(manifest)
     return manifest
 
@@ -618,7 +652,7 @@ def _refuse_invalid(
             closure = _dependency_closure(model_id, loaded)
             error = _catalog_or_error(schema_version, [loaded[item] for item in sorted(closure)])
             if isinstance(error, Exception):
-                refuse(model_id, "invalid_artifact", str(error)[:1_000])
+                refuse(model_id, "invalid_artifact", _display_safe_error(error)[:1_000])
 
 
 def _dependency_closure(model_id: str, loaded: Mapping[str, ModelArtifact]) -> set[str]:
@@ -835,7 +869,7 @@ def _admit_incrementally(
             refuse(
                 model_id,
                 "invalid_artifact",
-                f"clashes with the assembled catalog: {trial}"[:1_000],
+                f"clashes with the assembled catalog: {_display_safe_error(trial)}"[:1_000],
             )
             continue
         accepted.append(by_model[model_id])
