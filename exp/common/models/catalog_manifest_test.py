@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 import random
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Any
 
 import pytest
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
-from pydantic_core import PydanticCustomError
+from pydantic import ValidationError
 
 from exp.common.core.artifacts import ArtifactInput, canonical_json_bytes, sha256_json
 from exp.common.models import catalog_manifest
+from exp.common.models.artifact_error_display import fingerprint
 from exp.common.models.catalog import (
     BillingSource,
     ConnectionConfig,
@@ -1210,74 +1210,6 @@ def test_dependency_mismatch_detail_names_only_manifest_models() -> None:
     assert "and 18 more" in refusal.detail
 
 
-class _SecretEchoingModel(BaseModel):
-    """A stand-in for a catalog model whose validators format their input into messages."""
-
-    items: dict[str, int] = {}
-    tagged: _Tagged | None = None
-
-    @field_validator("items")
-    @classmethod
-    def _echo_in_value_error(cls, value: dict[str, int]) -> dict[str, int]:
-        if any(count < 0 for count in value.values()):
-            raise ValueError(f"negative count under {sorted(value)!r}")
-        return value
-
-    @model_validator(mode="after")
-    def _echo_in_custom_errors(self) -> _SecretEchoingModel:
-        if any(count == 1 for count in self.items.values()):
-            raise PydanticCustomError(
-                "secret_echo", "custom error quoting {value}", {"value": self.items}
-            )
-        if any(count == 2 for count in self.items.values()):
-            assert not self.items, f"assertion quoting {self.items!r}"
-        return self
-
-
-class _TagA(BaseModel):
-    kind: Literal["a"]
-
-
-class _TagB(BaseModel):
-    kind: Literal["b"]
-
-
-_Tagged = Annotated[_TagA | _TagB, Field(discriminator="kind")]
-_SecretEchoingModel.model_rebuild()
-
-
-@pytest.mark.parametrize(
-    ("payload", "kind"),
-    [
-        ({"items": {_FAKE_SECRET: -1}}, "value_error"),
-        ({"items": {_FAKE_SECRET: 1}}, "secret_echo"),
-        ({"items": {_FAKE_SECRET: 2}}, "assertion_error"),
-        ({"tagged": {"kind": _FAKE_SECRET}}, "union_tag_invalid"),
-        ({"items": {_FAKE_SECRET: "not a number"}}, "int_parsing"),
-    ],
-)
-def test_validator_messages_never_echo_their_input(payload: dict[str, Any], kind: str) -> None:
-    """A custom validator's message, a built-in message quoting the input, and an
-    artifact-authored mapping key in the location are all kept out of the detail;
-    the location, the type and a fixed description stay."""
-    with pytest.raises(ValidationError) as raised:
-        _SecretEchoingModel.model_validate(payload)
-    assert _FAKE_SECRET in str(raised.value)  # the raw pydantic text would leak it
-    detail = catalog_manifest._display_safe_error(raised.value)
-    assert _FAKE_SECRET not in detail
-    assert "FAKE0123" not in detail
-    assert f"[{kind}]" in detail
-    if kind == "int_parsing":
-        # A built-in message that names only schema facts is kept as is.
-        assert "unable to parse string as an integer" in detail
-        assert catalog_manifest._fingerprint(_FAKE_SECRET) in detail
-
-
-def test_errors_from_outside_pydantic_are_named_by_type_alone() -> None:
-    detail = catalog_manifest._display_safe_error(KeyError(_FAKE_SECRET))
-    assert detail == "KeyError while building the catalog"
-
-
 def test_a_closed_reference_failure_never_echoes_the_names_it_checks() -> None:
     """``_require_closed_references`` formats the deployment alias and the
     connection it names into its message; an artifact that puts a sensitive
@@ -1352,7 +1284,7 @@ def test_conflicting_artifact_identifiers_are_fingerprinted() -> None:
     for kind, name in (("deployment", alias), ("pool", alias), ("connection", connection)):
         (conflict,) = (c for c in conflicts if c.detail.startswith(kind))
         assert _SENSITIVE_NAME not in conflict.detail
-        assert catalog_manifest._fingerprint(name) in conflict.detail
+        assert fingerprint(name) in conflict.detail
 
 
 def test_a_chain_naming_a_foreign_pool_fingerprints_the_pool_id() -> None:
@@ -1371,7 +1303,7 @@ def test_a_chain_naming_a_foreign_pool_fingerprints_the_pool_id() -> None:
     (refusal,) = result.refusals
     assert (refusal.model_id, refusal.reason) == ("off", "pool_conflict")
     assert _SENSITIVE_NAME not in refusal.detail
-    assert catalog_manifest._fingerprint(pool_id) in refusal.detail
+    assert fingerprint(pool_id) in refusal.detail
     assert "'owner'" in refusal.detail
 
 
