@@ -15,7 +15,8 @@
 //!   bridge: admission sees only the upload's size, name, type, SHA-256, and
 //!   the duration measured from its demuxed packets (an unmeasurable upload is
 //!   refused). Each attempt re-encodes the audio as a
-//!   multipart upload beside the rung's text fields. A `units` rung bills the
+//!   multipart upload beside the rung's text fields (a Deepgram rung posts the
+//!   raw audio, its options in the endpoint's query). A `units` rung bills the
 //!   provider's metered seconds (`usage.seconds`, or `verbose_json`'s
 //!   `duration`); a `tokens` rung bills `usage.input_tokens`/`output_tokens`.
 //!
@@ -646,7 +647,18 @@ async fn dispatch_transcription(
             .request_id
             .replace(|c: char| !c.is_ascii_alphanumeric(), "")
     );
-    let body = encode_multipart(&boundary, &wire.upstream_payload, upload);
+    // Deepgram's pre-recorded API takes the raw audio as the body under its
+    // own content type (the rung's options ride the endpoint's query); every
+    // other wire takes a multipart upload beside the rung's text fields.
+    let deepgram = wire.dialect == crate::audio_deepgram::DEEPGRAM_AUDIO_DIALECT;
+    let (body, content_type) = if deepgram {
+        (upload.bytes.clone(), upload.content_type.clone())
+    } else {
+        (
+            encode_multipart(&boundary, &wire.upstream_payload, upload),
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+    };
     guard.mark_dispatched();
     let response = open_upload(
         state.http.for_origin(wire.tenant_origin),
@@ -654,7 +666,7 @@ async fn dispatch_transcription(
         &wire.headers,
         &wire.idempotency_key,
         body,
-        &format!("multipart/form-data; boundary={boundary}"),
+        &content_type,
         &wire.upstream_payload,
         bound,
     )
@@ -681,6 +693,21 @@ async fn dispatch_transcription(
         return crate::audio_elevenlabs::elevenlabs_transcription(
             payload,
             admission.response_format.as_deref(),
+            |seconds| metered_seconds(seconds, admission),
+        )
+        .map_err(|failure| (failure, true));
+    }
+    if deepgram {
+        if admission.tokens_billed(depth) {
+            // Startup refuses a token-priced Deepgram rung; its wire reports
+            // no token usage to bill.
+            return Err((malformed("Deepgram transcription has no token meter"), true));
+        }
+        let language = crate::audio_deepgram::requested_language(&wire.url);
+        return crate::audio_deepgram::deepgram_transcription(
+            payload,
+            admission.response_format.as_deref(),
+            language.as_deref(),
             |seconds| metered_seconds(seconds, admission),
         )
         .map_err(|failure| (failure, true));
