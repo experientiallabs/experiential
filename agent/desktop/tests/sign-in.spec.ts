@@ -12,6 +12,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
   const launch = async () => {
     const saved = await holdTestCredentials(root);
     application = await electron.launch({
+      chromiumSandbox: true,
       ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
         EXP_CODE_GATEWAY: "local", EXP_CODE_BASE_URL: "http://127.0.0.1:1/v1", EXP_PLATFORM_URL: "http://127.0.0.1:1", EXP_GATEWAY_KEY: "local-key", EXP_API_KEY: "xpl_old_environment_key" },

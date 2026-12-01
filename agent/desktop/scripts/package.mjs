@@ -22,6 +22,7 @@ try {
   await cp(join(root, "../LICENSE"), join(stage, "LICENSE"));
   await writeFile(join(stage, "package.json"), JSON.stringify({
     name: "exp-code-desktop", productName: "EXP Code", version: manifest.version,
+    desktopName: "ai.experientiallabs.exp-code.desktop",
     main: manifest.main, license: manifest.license, description: manifest.description,
     author: { name: "Experiential Labs", email: "support@experientiallabs.ai" },
     homepage: "https://github.com/experientiallabs/experiential",

@@ -78,7 +78,7 @@ jobs:
           npm run typecheck
           npm test
           npm run build
-      - name: Sign and notarize Apple Silicon installers
+      - name: Sign and notarize the macOS app and build installers
         if: matrix.platform == 'darwin'
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}

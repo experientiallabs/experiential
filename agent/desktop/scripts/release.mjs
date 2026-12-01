@@ -33,7 +33,7 @@ async function main() {
   await writeFile(notes, [
     `EXP Code desktop ${version}`,
     "",
-    "- Apple Silicon macOS: signed and notarized DMG and ZIP. Drag EXP Code to Applications.",
+    "- Apple Silicon macOS: DMG and ZIP containing the signed and notarized app. Drag EXP Code to Applications.",
     "- Linux x64: AppImage and Debian package. A desktop session, Bash, and an unlocked system secret store are required.",
     "- Sign in with Experiential to use the remote gateway; files and commands run locally.",
     "- Updates are manual. Download and install a newer release to update.",

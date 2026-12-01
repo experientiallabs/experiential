@@ -17,6 +17,7 @@ try {
     const extracted = join(temporary, name);
     await mkdir(extracted);
     let executable;
+    let launcher;
     let resources;
     if (process.platform === "darwin") {
       const app = join(extracted, "EXP Code.app");
@@ -40,11 +41,17 @@ try {
       if (name.endsWith(".AppImage")) {
         run(asset, ["--appimage-extract"], { cwd: extracted, stdio: ["ignore", "ignore", "inherit"] });
         executable = join(extracted, "squashfs-root/exp-code-desktop");
+        launcher = join(extracted, "squashfs-root/AppRun");
       } else {
         run("dpkg-deb", ["--extract", asset, extracted]);
         executable = join(extracted, "opt/EXP Code/exp-code-desktop");
       }
       resources = join(dirname(executable), "resources/app");
+      const desktopFile = join(extracted, name.endsWith(".AppImage") ? "squashfs-root" : "usr/share/applications", "ai.experientiallabs.exp-code.desktop");
+      const entry = await readFile(desktopFile, "utf8");
+      assert.match(entry, /^StartupWMClass=ai\.experientiallabs\.exp-code$/m);
+      assert.match(entry, /^Icon=exp-code-desktop$/m);
+      assert.ok(!entry.includes("--no-sandbox"));
     }
     assert.deepEqual((await readdir(resources)).sort(), ["LICENSE", "dist", "package.json"]);
     assert.equal(JSON.parse(await readFile(join(resources, "package.json"), "utf8")).version, version);
@@ -53,7 +60,7 @@ try {
     console.log(`Testing installed contents of ${name}`);
     run(process.execPath, [join(root, "node_modules/@playwright/test/cli.js"), "test"], {
       cwd: root,
-      env: { ...process.env, EXP_DESKTOP_EXECUTABLE: executable },
+      env: { ...process.env, EXP_DESKTOP_EXECUTABLE: launcher ?? executable },
     });
   }
 } finally {

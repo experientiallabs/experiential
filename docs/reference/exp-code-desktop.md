@@ -115,7 +115,8 @@ From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on 
 - On Linux x64, make the AppImage executable with `chmod +x <file>.AppImage`, then open it.
   It requires a graphical desktop and FUSE 2 support. Where FUSE is unavailable, extract
   with `./<file>.AppImage --appimage-extract` and run `./squashfs-root/AppRun`.
-  The desktop must allow Chromium's sandbox; disabling the sandbox is not an installation step.
+  The desktop must allow Chromium's sandbox. The app refuses launchers that disable it;
+  disabling the sandbox is not an installation step.
 - Linux sign-in requires an unlocked GNOME Secret Service or KWallet backend. Bash must be
   installed for local commands. Project-specific tools such as Git, Python, or compilers
   remain the user's responsibility on either OS.

@@ -50,13 +50,16 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       ...(release ? {} : { identity: null }),
     },
     dmg: { backgroundColor: "#fafafa", icon: join(root, "dist/branding/experiential.icns"), sign: false },
+    // The AppImage maker otherwise puts --no-sandbox in its desktop launcher.
+    appImage: { executableArgs: [] },
     linux: {
       executableName: "exp-code-desktop",
       target: installers ? [{ target: "AppImage", arch: ["x64"] }, { target: "deb", arch: ["x64"] }] : ["dir"],
-      artifactName: "EXP-Code-${version}-linux-${arch}.${ext}",
+      artifactName: "EXP-Code-${version}-linux-x64.${ext}",
       icon: join(root, "dist/branding/experiential.png"),
       category: "Development",
-      desktop: { entry: { Name: "EXP Code", Comment: "Work locally with EXP Code", StartupWMClass: "EXP Code" } },
+      syncDesktopName: true,
+      desktop: { entry: { Name: "EXP Code", Comment: "Work locally with EXP Code" } },
     },
     deb: { depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libasound2 | libasound2t64", "bash"] },
   };
