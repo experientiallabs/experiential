@@ -12,7 +12,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
   const launch = async () => {
     application = await electron.launch({
       ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_API_KEY: "xpl_desktop_test_only", EXP_CODE_BASE_URL: gateway.baseUrl },
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_API_KEY: "xpl_desktop_test_only", EXP_CODE_BASE_URL: gateway.baseUrl },
     });
     const page = await application.firstWindow();
     await expect(page.getByText("Gateway connected")).toBeVisible();
