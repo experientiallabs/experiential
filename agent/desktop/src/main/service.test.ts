@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { build } from "esbuild";
 import { promisify } from "node:util";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
+import { saveCredentials } from "../../../src/auth/credentials.js";
 import type { DesktopEvent } from "../shared.js";
 import { DesktopService, runnerEnvironment } from "./service.js";
 import { ConversationStore } from "./storage.js";
@@ -20,7 +21,8 @@ async function setup() {
   root = await mkdtemp(join(tmpdir(), "exp-desktop-service-"));
   gateway = await startFakeGateway();
   const events: DesktopEvent[] = [];
-  const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_API_KEY: "xpl_desktop_test_only", EXP_CODE_BASE_URL: gateway.baseUrl };
+  const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
+  await saveCredentials(env, { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" });
   service = new DesktopService(new ConversationStore(join(root, "conversations")), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event));
   await service.initialize();
   const conversation = await service.store.create(root);

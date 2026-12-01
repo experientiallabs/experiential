@@ -108,7 +108,7 @@ export function ChatComposer({
           ) : (
             <button
               aria-label="Send"
-              className={clsx("grid shrink-0 place-items-center rounded-full bg-ink text-on-ink transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25", compact ? "h-8 w-8" : "h-9 w-9")}
+              className={clsx("grid shrink-0 place-items-center rounded-full bg-accent text-on-ink transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25", compact ? "h-8 w-8" : "h-9 w-9")}
               disabled={sendDisabled}
               type="submit"
             >

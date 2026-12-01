@@ -2,6 +2,7 @@ import { Check, ChevronDown, LoaderCircle, Terminal, X } from "lucide-react";
 import type { Turn } from "../../shared.js";
 import { turnView } from "../events.js";
 import { Markdown } from "./Markdown.js";
+import { BrandMark } from "./BrandMark.js";
 
 export function TurnView({ turn, running, answer }: { turn: Turn; running: boolean; answer: (value: string) => void }) {
   const view = turnView(turn.events);
@@ -9,7 +10,7 @@ export function TurnView({ turn, running, answer }: { turn: Turn; running: boole
     {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
     {view.prompt && <div className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap rounded-[20px] bg-surface-subtle px-5 py-3.5 text-[15px] leading-6">{view.prompt}</div></div>}
     <div className="space-y-4">
-      <div className="flex items-center gap-2 text-xs text-muted"><span className="font-semibold tracking-wide text-ink">EXP</span><span>{view.model}</span>{running && <LoaderCircle size={13} className="animate-spin" />}</div>
+      <div className="flex items-center gap-2 text-xs text-muted"><BrandMark className="h-4 w-4" /><span>{view.model}</span>{running && <LoaderCircle size={13} className="animate-spin" />}</div>
       {view.todos.length > 0 && <div className="rounded-xl border border-line p-3 text-sm">{view.todos.map((todo, index) => <div className="flex items-center gap-2 py-1" key={index}>{todo.status === "completed" ? <Check size={14} /> : <span className="h-3.5 w-3.5 rounded-full border border-line-strong" />}<span className={todo.status === "completed" ? "text-muted" : ""}>{todo.content}</span></div>)}</div>}
       {view.thinking && <details className="text-sm text-muted"><summary>Reasoning</summary><div className="mt-2 whitespace-pre-wrap leading-6">{view.thinking}</div></details>}
       {view.tools.length > 0 && <details open={running} className="activity rounded-xl border border-line">

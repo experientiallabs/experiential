@@ -12,6 +12,6 @@ await mkdir(stage, { recursive: true });
 await cp(join(root, "dist"), join(stage, "dist"), { recursive: true });
 await cp(join(root, "../LICENSE"), join(stage, "LICENSE"));
 await writeFile(join(stage, "package.json"), JSON.stringify({ name: manifest.name, version: manifest.version, main: manifest.main, license: manifest.license }));
-const outputs = await packager({ dir: stage, out: join(root, "out"), name: "EXP Code", executableName: "exp-code-desktop", appBundleId: "ai.experientiallabs.exp-code", electronVersion: manifest.devDependencies.electron, platform: process.platform, arch: process.arch, asar: false, prune: false, overwrite: true });
+const outputs = await packager({ dir: stage, out: join(root, "out"), name: "EXP Code", executableName: "exp-code-desktop", appBundleId: "ai.experientiallabs.exp-code", icon: join(root, "dist/branding", process.platform === "darwin" ? "experiential.icns" : "experiential.png"), electronVersion: manifest.devDependencies.electron, platform: process.platform, arch: process.arch, asar: false, prune: false, overwrite: true });
 await rm(stage, { recursive: true, force: true });
 console.log(outputs.join("\n"));

@@ -2,12 +2,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { readCredentials } from "../../../src/auth/credentials.js";
-import { resolveGateway } from "../../../src/gateway/config.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
+import { desktopGateway } from "./connection.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -64,9 +63,7 @@ export class DesktopService {
     return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
   }
   private async gateway() {
-    const resolved = resolveGateway(this.env, await readCredentials(this.env));
-    if (!resolved.config) throw new Error(resolved.problem);
-    return resolved.config;
+    return desktopGateway(this.env);
   }
   async state(): Promise<DesktopState> {
     const state: DesktopState = { conversations: [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt), active: this.activeState(), connected: false, models: [], problem: this.recoveryProblem };

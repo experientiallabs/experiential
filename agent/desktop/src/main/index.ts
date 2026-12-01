@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
+import { desktopEnvironment } from "./connection.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile } from "./storage.js";
 
@@ -30,6 +31,7 @@ async function openWindow(): Promise<void> {
   isolated.setPermissionCheckHandler(() => false);
   const assets: Record<string, [string, string]> = {
     "/index.html": ["index.html", "text/html"], "/app.js": ["app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
+    "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
   };
   isolated.protocol.handle("exp-code", async (request) => {
     const url = new URL(request.url);
@@ -41,7 +43,7 @@ async function openWindow(): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: "#ffffff", title: "EXP Code", show: false,
+  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: "#fafafa", title: "EXP Code", show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -52,6 +54,9 @@ async function openWindow(): Promise<void> {
 }
 if (ownsLock) void app.whenReady().then(async () => {
   if (process.platform === "win32") throw new Error("This desktop preview currently supports macOS and Linux.");
+  const icon = join(__dirname, "branding", "experiential.png");
+  app.dock?.setIcon(icon);
+  app.setAboutPanelOptions({ applicationName: "EXP Code", iconPath: icon });
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   });
@@ -83,7 +88,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
-      const code = await login({ env: process.env, stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
+      const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
         openBrowser: async (url) => { await shell.openExternal(url); return true; },
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);

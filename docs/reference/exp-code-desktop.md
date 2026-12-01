@@ -19,22 +19,21 @@ node agent/desktop/node_modules/electron/install.js
 npm --prefix agent/desktop run dev
 ```
 
-Use **Sign in** to complete EXP Code's existing browser approval flow, or reuse a saved
-`exp-code login`. The desktop main process reads the same credential file as the CLI. It
-does not send the key to the chat renderer or use an operating-system credential store.
-An environment key takes precedence over saved browser sign-in, just as in the CLI.
+Use **Sign in with Experiential** to approve access in your browser at
+`https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
+loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. It can also
+reuse a saved `exp-code login` for that same gateway. **Switch account** replaces the saved
+login. The desktop main process reads the same credential file as the CLI; it does not send
+the key to the chat renderer or use an operating-system credential store.
 
-To use an already running local Experiential gateway, launch the app with its virtual key:
+Desktop sign-in and inference ignore CLI gateway selection and key environment variables,
+so local CLI settings cannot redirect the app or override an account switch. A saved key
+verified against another gateway is not reused. For development, explicit
+`EXP_CODE_DESKTOP_GATEWAY_URL` and `EXP_CODE_DESKTOP_PLATFORM_URL` overrides select a matching
+gateway and approval service; these are also used with isolated test fixtures.
 
-```sh
-EXP_CODE_GATEWAY=local EXP_CODE_BASE_URL=http://127.0.0.1:8000/v1 \
-  EXP_GATEWAY_KEY=your-local-gateway-key npm --prefix agent/desktop start
-```
-
-The port above is an example; use your gateway's actual URL. The app does not start a gateway
-or download model weights. Model requests use the configured gateway, which can be remote.
-Prompts and the context the agent reads are sent to that gateway. Local tool execution does
-not mean offline inference.
+The app does not start a gateway or download model weights. Prompts and the context the
+agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
 
 ## Local execution and storage
 
@@ -73,6 +72,10 @@ files, credentials, or development dependencies are packaged. Builds are unsigne
 there is no notarization, installer, automatic updater, or release publishing workflow.
 Windows support is deferred until process cleanup and packaging are verified there.
 
+The UI uses green accents, neutral surfaces, and bundled Geist fonts. The original
+Experiential vector logo in `agent/desktop/assets/experiential.svg` supplies every in-app
+brand mark and the generated macOS and Linux application icons. Fonts and logos load locally.
+
 The renderer lives in `agent/desktop/src/renderer/`, the Electron host in
 `agent/desktop/src/main/`, and the narrow IPC contract in `agent/desktop/src/shared.ts`.
 The runner, authentication, gateway selection, and model discovery are reused from `agent/src/`.
@@ -92,9 +95,10 @@ agent/desktop run test:e2e`. CI exercises both development and packaged apps on 
 Linux. Tests use an isolated temporary home and a local fake gateway with the real bundled
 agent: no customer credentials or paid model requests are needed. They cover file writes,
 saved context, restart, cancellation, forced host termination, large-log recovery, error
-handling, and the renderer/preview boundaries.
-Browser account approval is reused from the CLI and is not exercised against a live account
-by these tests.
+handling, and the renderer/preview boundaries. Sign-in tests exercise the real loopback
+handoff, state validation, cancellation, account switching, and persistence with a simulated
+browser approval and test gateway. They also verify packaged icons and font loading. Browser
+account approval is not exercised against a live account by these tests.
 
 The MVP does not include cloud conversation import, attachments, a terminal emulator,
 multiple concurrent runs, worktree management, or a shared package for other clients.

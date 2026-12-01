@@ -11,9 +11,9 @@ async function licenseText(path) {
 }
 
 /** Include the license files for every dependency actually included by esbuild. */
-export async function writeNotices(metafiles, destination) {
+export async function writeNotices(metafiles, destination, extraInputs = []) {
   const packages = new Map();
-  for (const input of metafiles.flatMap((metadata) => Object.keys(metadata.inputs))) {
+  for (const input of [...metafiles.flatMap((metadata) => Object.keys(metadata.inputs)), ...extraInputs]) {
     if (!input.includes("node_modules/")) continue;
     let directory = dirname(resolve(input));
     while (directory !== dirname(directory)) {
