@@ -123,10 +123,10 @@ def _resolved_wire_profile(
             reasoning_effort_required=(
                 gateway_capabilities.reasoning_effort_required or profile.reasoning_effort_required
             ),
-            # A non-reasoning wire never carries the declaration (it has no
-            # thinking to keep on); the field cannot invalidate the profile.
-            reasoning_mandatory=profile.supports_reasoning
-            and (gateway_capabilities.reasoning_mandatory or profile.reasoning_mandatory),
+            # The catalog's declaration carries its own ladder (validated), so
+            # it never meets a wire ladder offering ``none``.
+            reasoning_mandatory=gateway_capabilities.reasoning_mandatory
+            or profile.reasoning_mandatory,
             token_limit_key=capabilities.chat_max_tokens_field or profile.token_limit_key,
             maximum_output_tokens=min(output_limits) if output_limits else None,
             # The provider's output-token floor is a catalog lane fact the

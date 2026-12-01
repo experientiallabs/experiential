@@ -532,7 +532,9 @@ class GatewayDeploymentCapabilities(ContractModel):
         reasoning_mandatory: Whether this deployment always reasons: thinking cannot be turned
             off (OpenRouter's ``reasoning.mandatory``, a provider's documented always-on
             family). Only such a deployment may serve a caller's ``none`` at its lowest
-            thinking tier; any other rung without ``none`` refuses it.
+            thinking tier; any other rung without ``none`` refuses it. It requires an
+            explicit ``supported_reasoning_efforts`` without ``none`` (the tiers it may rise
+            to) and is a reasoning-contract declaration.
         reports_refusals: Whether provider refusals are reported explicitly.
         reports_cached_input_tokens: Whether cached input-token usage is reported.
         reports_cache_creation_input_tokens: Whether cache-write input-token usage is reported.
@@ -643,6 +645,7 @@ class GatewayDeploymentCapabilities(ContractModel):
             self.supported_reasoning_efforts
             or self.reasoning_default_effort is not None
             or self.reasoning_effort_required
+            or self.reasoning_mandatory
         )
 
     @model_validator(mode="after")
@@ -682,8 +685,12 @@ class GatewayDeploymentCapabilities(ContractModel):
             )
         if self.reasoning_effort_required and self.reasoning_default_effort is None:
             raise ValueError("reasoning_effort_required needs reasoning_default_effort")
-        if self.reasoning_mandatory and "none" in self.supported_reasoning_efforts:
-            raise ValueError("reasoning_mandatory cannot list a 'none' effort")
+        if self.reasoning_mandatory and (
+            not self.supported_reasoning_efforts or "none" in self.supported_reasoning_efforts
+        ):
+            raise ValueError(
+                "reasoning_mandatory needs supported_reasoning_efforts without a 'none' effort"
+            )
         return self
 
 
