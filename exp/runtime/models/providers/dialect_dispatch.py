@@ -44,6 +44,7 @@ from exp.runtime.models.providers.openai_payloads import (
 from exp.runtime.models.providers.reasoning_compat import reasoning_display_enabled
 from exp.runtime.models.providers.thinking_budget import (
     budgeted_provider_request,
+    model_studio_host,
     qwen_budget_payload,
     qwen_uses_total_budget_cap,
     require_thinking_budget_support,
@@ -519,12 +520,6 @@ def reasoning_off_via_thinking_disabled(profile: GatewayWireProfile) -> bool:
     return _huawei_maas(profile) and profile.model_id.lower().startswith("deepseek-v4")
 
 
-# Alibaba Cloud Model Studio (DashScope) OpenAI-compatible hosts.
-_DASHSCOPE_HOSTS = frozenset(
-    {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}
-)
-
-
 def reasoning_off_via_enable_thinking(profile: GatewayWireProfile) -> bool:
     """Return whether effort ``none`` is sent as DashScope's top-level ``enable_thinking: false``.
 
@@ -535,10 +530,13 @@ def reasoning_off_via_enable_thinking(profile: GatewayWireProfile) -> bool:
     SDK, so a top-level body field on the wire); thinking is on by default for
     several of them. ``reasoning_effort: "none"`` is not a DashScope value and
     answers 400. Every other effort stays a ``reasoning_effort``. Scoped to the
-    DashScope hosts so no other origin changes its wire.
+    Model Studio hosts (``model_studio_host``: the regional DashScope hosts,
+    Qwen Cloud MaaS and workspace-scoped endpoints) so no other origin changes
+    its wire.
     """
-    host = (urlsplit(profile.url).hostname or "").lower()
-    return profile.dialect == "openai_compatible" and host in _DASHSCOPE_HOSTS
+    return profile.dialect == "openai_compatible" and model_studio_host(
+        urlsplit(profile.url).hostname
+    )
 
 
 _NOVITA_HOST = "api.novita.ai"

@@ -673,6 +673,9 @@ def test_novita_claude_sampling_anthropic_forbids_beside_thinking_keeps_thinking
         "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
         "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
         "https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions",
+        "https://maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+        "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+        "https://ws-1a2b3c.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
     ],
 )
 def test_dashscope_turns_thinking_off_with_enable_thinking_false(url: str) -> None:
