@@ -373,7 +373,13 @@ nearest servable reading and discloses it:
   the shallowest tier, `reasoning_effort->low(lowest_supported)`. A rung whose off switch is
   merely unknown is never raised: with no always-reasoning rung on the route the request is
   refused, 400 `unsupported_parameter`, naming the model and the efforts it takes. A `thinking: {type: disabled}` config follows the same rule
-  (`no_off_tier`). DashScope rungs turn thinking off with `enable_thinking: false`.
+  (`no_off_tier`). Model Studio rungs (the DashScope hosts, Qwen Cloud MaaS and
+  workspace-scoped `*.ap-southeast-1.maas.aliyuncs.com` endpoints) turn thinking off with
+  `enable_thinking: false`.
+- `reasoning_mandatory` adds no snapshot schema version: left false it does not change any
+  catalog digest, and once authored true a reader that predates it refuses the snapshot (like
+  populated model chains). A host authors it only after every gateway worker runs an engine
+  that knows the field.
 - `minimal` below a route's whole ladder takes its shallowest tier the same way; other
   efforts still only snap down.
 - A provider that publishes no effort ladder for a model has an unknown ladder: no ladder
