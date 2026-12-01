@@ -19,6 +19,7 @@
 import { registerHooks } from "node:module";
 import { EMPTY_PROMPT_GUARD, PROMPT_SIZE_GUARD } from "./pi-input-patches.js";
 import { EXP_RETRY_POLICY, RETRY_PROVIDER_PATCHES } from "./pi-retry-patches.js";
+import { USER_AGENT_EXPRESSION } from "../user-agent.js";
 import { AGENT_SESSION_UX_EDITS, EDITOR_PATCH, INTERACTIVE_UX_EDITS, TERMINAL_PATCH } from "./pi-ux-patches.js";
 
 /** One exact replacement: `find` must occur exactly `count` times (default 1). */
@@ -343,6 +344,14 @@ const HELP_MODEL_EXAMPLES = `  # Use another model (exp-code --list-models lists
 
 /** The patch table for the pinned Pi release (1.5.1). */
 export const PI_PATCHES: FilePatch[] = [
+  {
+    // Every model call identifies as exp-code (user-agent.ts), not as Pi: Pi's client identity
+    // is the only place its User-Agent is chosen. Attribution to Pi for the hosts that read it
+    // (OpenRouter, NVIDIA NIM, OpenCode) is unchanged.
+    pkg: "pi-coding-agent",
+    file: "core/client-identity.js",
+    edits: [{ find: '        userAgent: "detailed",\n', replace: `        userAgent: { custom: ${USER_AGENT_EXPRESSION} },\n` }]
+  },
   {
     // The app name, terminal title and project folder. The agent and session directory variables
     // stay Pi's internal names: exp-code sets them from EXP_CODE_HOME and EXP_CODE_SESSION_DIR.

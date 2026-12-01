@@ -10,6 +10,7 @@
  */
 
 import type { EventPushBody, RunEvent } from "./protocol.js";
+import { expCodeUserAgent } from "../user-agent.js";
 
 export const PUSH_INTERVAL_MS = 150;
 export const PUSH_MAX_EVENTS = 200;
@@ -153,7 +154,7 @@ export class EventPusher {
       const body: EventPushBody = { runId: this.options.runId, events: batch };
       const response = await (this.options.fetch ?? globalThis.fetch)(this.options.url, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${this.options.token}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.options.token}`, "user-agent": expCodeUserAgent() },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(PUSH_REQUEST_TIMEOUT_MS)
       });

@@ -8,6 +8,7 @@
  */
 
 import { type GatewayConfig, trimTrailingSlashes } from "../gateway/config.js";
+import { expCodeUserAgent } from "../user-agent.js";
 
 /** How long one platform call may take before it is abandoned. */
 export const PLATFORM_TIMEOUT_MS = 30_000;
@@ -140,7 +141,7 @@ export class PlatformClient {
       response = await this.fetchImpl(`${this.origin}${withQuery(path, query)}`, {
         method: "GET",
         signal: combined,
-        headers: { accept: "application/json", authorization: `Bearer ${this.apiKey}` }
+        headers: { accept: "application/json", authorization: `Bearer ${this.apiKey}`, "user-agent": expCodeUserAgent() }
       });
     } catch (error) {
       if (signal?.aborted === true) throw new PlatformError("The request was cancelled.", 0);
