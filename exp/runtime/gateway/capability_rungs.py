@@ -75,6 +75,7 @@ from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderParameterError
 from exp.runtime.models.providers.generation_parameter_validation import (
     profile_reasoning_efforts,
+    profile_reasoning_mandatory,
     resolve_level_less_enable,
     rides_minimal_for_none,
 )
@@ -183,13 +184,28 @@ def _honors_thinking_off(profile: GatewayWireProfile) -> bool:
     )
 
 
+def _mandatory_reasoning_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
+    """Rungs that always reason, the only ones that may serve an off switch at a thinking tier.
+
+    When no rung can stop reasoning, admission keeps only these, so the
+    disclosed raise is never refused merely because a rung whose off switch
+    is unknown shares the route (it could not serve the off switch anyway).
+    """
+    return tuple(
+        index for index, profile in enumerate(profiles) if profile_reasoning_mandatory(profile)
+    )
+
+
 def _effort_none_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
-    """Rungs that serve an explicit ``none`` effort without a thinking tier, best tier first.
+    """Rungs that serve an explicit ``none`` effort, best tier first.
 
     An exact honorer (a rung that never reasons, or whose ladder offers
     ``none``, an unknown ladder included) beats a Gemini 3 Flash rung that
     rides ``minimal``, which still thinks a little. Rungs that would need
-    ``none`` raised to a thinking tier are never kept while either exists.
+    ``none`` raised to a thinking tier are never kept while either exists;
+    without either, only rungs that always reason are kept (the raise is
+    allowed there alone), and a route with none of the three is left whole
+    for the typed refusal.
     """
     exact = tuple(
         index
@@ -198,7 +214,20 @@ def _effort_none_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int,
     )
     if exact:
         return exact
-    return tuple(index for index, profile in enumerate(profiles) if rides_minimal_for_none(profile))
+    riders = tuple(
+        index for index, profile in enumerate(profiles) if rides_minimal_for_none(profile)
+    )
+    if riders:
+        return riders
+    return _mandatory_reasoning_indexes(profiles)
+
+
+def _thinking_off_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
+    """Rungs that serve a thinking ``disabled`` config, honorers before always-reasoning rungs."""
+    honoring = tuple(
+        index for index, profile in enumerate(profiles) if _honors_thinking_off(profile)
+    )
+    return honoring or _mandatory_reasoning_indexes(profiles)
 
 
 def _thinking_parameter(request: GatewayRequest) -> str:
@@ -427,7 +456,7 @@ def narrow_to_capable_rungs(
         route, resolved_wires = _narrow(
             route,
             resolved_wires,
-            tuple(index for index, profile in enumerate(profiles) if _honors_thinking_off(profile)),
+            _thinking_off_indexes(profiles),
             REASONING_OFF_RUNG_DISCLOSURE,
             disclosures,
         )

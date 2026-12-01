@@ -367,12 +367,12 @@ nearest servable reading and discloses it:
 
 - `none` is the off switch. A rung that never reasons serves it as it is (no reasoning
   field is sent), and admission first narrows to rungs that can stop reasoning,
-  `reasoning_effort->routed(reasoning_off_rung)`. Only when every remaining rung reasons on
-  every request (the catalog's `reasoning_mandatory`, or a maintained provider table that
-  documents no off switch) does `none` take the shallowest tier,
-  `reasoning_effort->low(lowest_supported)`. A rung whose off switch is merely unknown is
-  never raised: the request is refused, 400 `unsupported_parameter`, naming the model and
-  the efforts it takes. A `thinking: {type: disabled}` config follows the same rule
+  `reasoning_effort->routed(reasoning_off_rung)`. When no rung can stop reasoning, admission
+  narrows to the rungs that reason on every request (the catalog's `reasoning_mandatory`, or
+  a maintained provider table that documents no off switch), and only there does `none` take
+  the shallowest tier, `reasoning_effort->low(lowest_supported)`. A rung whose off switch is
+  merely unknown is never raised: with no always-reasoning rung on the route the request is
+  refused, 400 `unsupported_parameter`, naming the model and the efforts it takes. A `thinking: {type: disabled}` config follows the same rule
   (`no_off_tier`). DashScope rungs turn thinking off with `enable_thinking: false`.
 - `minimal` below a route's whole ladder takes its shallowest tier the same way; other
   efforts still only snap down.
