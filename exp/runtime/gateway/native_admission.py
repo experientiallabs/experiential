@@ -464,7 +464,8 @@ def prepare_route_requests(
         )
     # The surviving rungs decide whether the structured-output schema and the
     # strict tool schemas need their objects closed; a route that lost every
-    # Anthropic rung above is dispatched with the caller's schemas verbatim.
+    # closing rung (Anthropic Messages, OpenAI Responses) above is dispatched
+    # with the caller's schemas verbatim.
     surviving_profiles = tuple(profile for profile, _client in resolved_wires)
     for coerce_schema in (coerce_structured_text_schema, coerce_strict_tool_schemas):
         coercion = coerce_schema(surviving_profiles, admitted_request)
