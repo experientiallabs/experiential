@@ -253,6 +253,43 @@ class ModelArtifactError(ValueError):
         super().__init__(f"{reason}: {detail}")
 
 
+_NAMED_VALUES_LIMIT = 3
+"""Most artifact-authored values one refusal detail describes before summarizing the rest."""
+
+
+def _fingerprint(value: str) -> str:
+    """Describe one untrusted artifact string without echoing it.
+
+    An artifact is untrusted input that can carry credentials, and refusal
+    details reach host NACK receipts and logs, so an unvetted value is named
+    only by a short content hash and its length (enough to correlate, never
+    to recover the value, and bounded however long the input is).
+    """
+    digest = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return f"<sha256:{digest}, {len(value)} chars>"
+
+
+def _describe_values(values: Collection[str], trusted: Collection[str] = ()) -> str:
+    """Name a bounded list of artifact values, echoing only ones the host already knows.
+
+    Args:
+        values: Untrusted values from an artifact, in display order.
+        trusted: Values the host itself authored (its own manifest's model
+            ids), which may be named verbatim.
+
+    Returns:
+        A display-safe, bounded, comma-separated description.
+    """
+    shown = [
+        repr(value) if value in trusted else _fingerprint(value)
+        for value in list(values)[:_NAMED_VALUES_LIMIT]
+    ]
+    remaining = len(values) - len(shown)
+    if remaining > 0:
+        shown.append(f"and {remaining} more")
+    return ", ".join(shown)
+
+
 def model_artifact_sha256(data: bytes) -> Sha256:
     """Return the content hash of an artifact: sha256 of its exact stored bytes."""
     return hashlib.sha256(data).hexdigest()
@@ -302,8 +339,9 @@ def read_model_artifact(data: bytes, *, artifact_sha256: str) -> LoadedModelArti
     if type(version) is not int or version not in SUPPORTED_MODEL_ARTIFACT_SCHEMA_VERSIONS:
         raise ModelArtifactError(
             "unsupported_schema",
-            f"artifact schema {version!r} is not one of "
-            f"{sorted(SUPPORTED_MODEL_ARTIFACT_SCHEMA_VERSIONS)}",
+            "artifact schema "
+            + (str(version) if type(version) is int else f"of type {type(version).__name__}")
+            + f" is not one of {sorted(SUPPORTED_MODEL_ARTIFACT_SCHEMA_VERSIONS)}",
         )
     required = raw.get("required_to_serve", [])
     if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
@@ -312,7 +350,7 @@ def read_model_artifact(data: bytes, *, artifact_sha256: str) -> LoadedModelArti
     if unknown:
         raise ModelArtifactError(
             "unknown_required_feature",
-            f"artifact requires feature(s) this reader does not know: {', '.join(unknown)}",
+            "artifact requires feature(s) this reader does not know: " + _describe_values(unknown),
         )
     try:
         # Audit the price cards before the tolerant parse: a micro-USD key would
@@ -541,7 +579,12 @@ def _judge_entries(
             continue
         artifact = item.artifact
         if artifact.model_id != model_id:
-            refuse(model_id, "model_mismatch", f"artifact serves model {artifact.model_id!r}")
+            refuse(
+                model_id,
+                "model_mismatch",
+                "artifact serves model "
+                + _describe_values((artifact.model_id,), trusted=by_model.keys()),
+            )
             continue
         if not artifact.models and not artifact.gateway_model_chains:
             refuse(model_id, "model_mismatch", "artifact carries no deployment or chain")
@@ -551,7 +594,8 @@ def _judge_entries(
             refuse(
                 model_id,
                 "model_mismatch",
-                "artifact carries other models: " + ", ".join(repr(m) for m in foreign),
+                "artifact carries other models: "
+                + _describe_values(foreign, trusted=by_model.keys()),
             )
             continue
         if not _serves_gateway_content(artifact):

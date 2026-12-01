@@ -247,7 +247,9 @@ def test_unknown_required_feature_is_refused_but_unknown_optional_field_is_dropp
     with pytest.raises(ModelArtifactError) as raised:
         read_model_artifact(required, artifact_sha256=sha)
     assert raised.value.reason == "unknown_required_feature"
-    assert "flex_prices" in raised.value.detail
+    # An unknown feature name is artifact-authored: named by hash and length only.
+    assert "flex_prices" not in raised.value.detail
+    assert "<sha256:" in raised.value.detail
     sha, optional = _rewrite(data, future_hint={"x": 1})
     loaded = read_model_artifact(optional, artifact_sha256=sha)
     assert loaded.dropped_fields == (("future_hint",),)
@@ -1142,3 +1144,36 @@ def test_a_manifest_validation_failure_never_echoes_the_offending_value() -> Non
         read_catalog_manifest(json.dumps(body))
     assert "artifact_sha256" in str(raised.value)
     assert _FAKE_SECRET not in str(raised.value)
+
+
+def test_refusal_details_never_echo_artifact_authored_values() -> None:
+    """A credential an artifact smuggles into ``required_to_serve``, its own
+    ``model_id`` or its schema version never reaches a display-safe detail, and
+    a flood of values stays bounded. Manifest model ids, which the host authored,
+    are still named."""
+    secret = "sk-live-" + "s" * 4_000
+    manifest, blobs = _split(_catalog())
+    hashes = {entry.model_id: entry.artifact_sha256 for entry in manifest.entries}
+    data = blobs[hashes["small"]]
+    features = [f"{secret}-{index}" for index in range(50)]
+    sha, required = _rewrite(data, required_to_serve=features)
+    with pytest.raises(ModelArtifactError) as raised:
+        read_model_artifact(required, artifact_sha256=sha)
+    assert secret not in raised.value.detail and "sk-live-" not in raised.value.detail
+    assert "and 47 more" in raised.value.detail
+    assert len(raised.value.detail) < 400
+    sha, schema = _rewrite(data, artifact_schema_version=secret)
+    with pytest.raises(ModelArtifactError) as raised:
+        read_model_artifact(schema, artifact_sha256=sha)
+    assert "sk-live-" not in raised.value.detail
+    assert "of type str" in raised.value.detail
+    loaded = _load_all(blobs)
+    body = json.loads(data)
+    body["model_id"] = secret[:64]
+    leaked_sha, leaked = _artifact_entry(body)
+    loaded[leaked_sha] = leaked
+    result = assemble_manifest_catalog(_with_entries(manifest, loaded, leaked=leaked_sha), loaded)
+    (refusal,) = (r for r in result.refusals if r.model_id == "leaked")
+    assert refusal.reason == "model_mismatch"
+    assert "sk-live-" not in refusal.detail
+    assert "<sha256:" in refusal.detail
