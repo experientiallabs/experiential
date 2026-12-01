@@ -71,6 +71,7 @@ from exp.runtime.gateway.native_execution import select_route_deployments
 from exp.runtime.gateway.native_fallback_rules import rung_rules
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.surfaces import default_structured_text_parameter, prompt_parameter
+from exp.runtime.models.providers.anthropic_tool_compat import matches_anthropic_release
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderParameterError
 from exp.runtime.models.providers.generation_parameter_validation import (
@@ -83,6 +84,7 @@ from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
 )
 from exp.runtime.models.providers.protocol import NativeWireClient
+from exp.runtime.models.providers.reasoning_compat import anthropic_always_thinks
 
 STRUCTURED_OUTPUT_RUNG_SUFFIX = "->routed(structured_output_rung)"
 """Disclosure suffix recorded when structured output moves the request off the lead rung."""
@@ -176,12 +178,20 @@ def requests_thinking(request: GatewayRequest) -> bool:
 
 
 def _honors_thinking_off(profile: GatewayWireProfile) -> bool:
-    """Whether one rung serves a thinking off switch without reasoning."""
-    return (
-        profile.dialect == "anthropic_messages"
-        or not profile.supports_reasoning
-        or "none" in profile_reasoning_efforts(profile)
-    )
+    """Whether one rung serves a thinking off switch without reasoning.
+
+    An Anthropic rung honors ``thinking: disabled`` verbatim unless the release
+    always thinks (Fable, Mythos, Opus 5.5: the off switch is substituted with
+    low adaptive thinking) or refuses it outright (Sonnet 5.5). Counting those
+    as honorers kept them beside an ordinary Anthropic rung, and the mixed set
+    was then refused instead of narrowed to the rung that can stop.
+    """
+    if profile.dialect == "anthropic_messages":
+        return not (
+            anthropic_always_thinks(profile.model_id)
+            or matches_anthropic_release(profile.model_id, ("claude-sonnet-5-5",))
+        )
+    return not profile.supports_reasoning or "none" in profile_reasoning_efforts(profile)
 
 
 def _mandatory_reasoning_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:

@@ -1326,3 +1326,41 @@ def test_effort_none_without_a_mandatory_rung_keeps_the_refusal() -> None:
     )
     with pytest.raises(ProviderParameterError):
         _admit(route, wires, _effort_chat("none"))
+
+
+def _anthropic_wire(model_id: str) -> tuple[GatewayWireProfile, NativeWireClient]:
+    """Build one adaptive-thinking Anthropic Messages rung."""
+    profile = GatewayWireProfile(
+        dialect="anthropic_messages",
+        url=f"https://{model_id}.test",
+        model_id=model_id,
+        supports_reasoning=True,
+        reasoning_wire_format="anthropic_adaptive",
+        supported_reasoning_efforts=("low", "medium", "high"),
+    )
+    return profile, _CLIENT
+
+
+def test_thinking_off_routes_past_an_always_thinking_anthropic_lead() -> None:
+    """Fable always thinks and Opus 4.8 can stop: ``thinking: disabled`` narrows to
+    Opus and stays off there, instead of keeping both Anthropic rungs and refusing
+    the mixed set (PR #1421 review)."""
+    route = _route(
+        (_deployment("fable", structured=True), _deployment("opus", structured=True)),
+        GatewayApiSurface.MESSAGES,
+    )
+    wires = (_anthropic_wire("claude-fable-5-1"), _anthropic_wire("claude-opus-4-8"))
+    narrowed, public, provider, _recorded = _admit(route, wires, _messages({"type": "disabled"}))
+    assert _ids(narrowed) == ("opus",)
+    assert provider.provider_thinking_config == {"type": "disabled"}
+    assert public.ignored_parameters == ("thinking->routed(reasoning_off_rung)",)
+
+
+def test_thinking_off_on_an_always_thinking_anthropic_route_keeps_the_substitute() -> None:
+    """Every rung always thinks: the route stays whole and the provider's own
+    substitute for off (low adaptive thinking) dispatches, disclosed."""
+    route = _route((_deployment("fable", structured=True),), GatewayApiSurface.MESSAGES)
+    wires = (_anthropic_wire("claude-fable-5-1"),)
+    _narrowed, public, provider, _recorded = _admit(route, wires, _messages({"type": "disabled"}))
+    assert provider.provider_thinking_config == {"type": "adaptive", "display": "omitted"}
+    assert "thinking.type->adaptive" in public.ignored_parameters
