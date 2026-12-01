@@ -988,6 +988,33 @@ def test_v33_admits_the_generate_content_surface(tmp_path: Path) -> None:
         connection.close()
 
 
+def test_v35_admits_the_antigravity_plan_kind(tmp_path: Path) -> None:
+    """A migrated database stores the Antigravity plan kind and still refuses unknown ones."""
+    path = tmp_path / "gateway.db"
+    initialize_database(path)
+    connection = connect_database(path)
+    try:
+        definition = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'provider_connection_revisions'"
+        ).fetchone()[0]
+        assert "'chatgpt', 'anthropic', 'antigravity'" in definition
+        connection.execute("INSERT INTO organizations VALUES ('org', 'org', 'Org', 1, 't', 't')")
+        connection.execute(
+            "INSERT INTO provider_connections (connection_id, organization_id, active, "
+            "created_at, updated_at) VALUES ('plan', 'org', 1, 't', 't')"
+        )
+        insert = (
+            "INSERT INTO provider_connection_revisions (revision_id, organization_id, "
+            "connection_id, revision_number, provider, subscription, connection_sha256, "
+            "created_at) VALUES (?, 'org', 'plan', ?, 'gemini', ?, ?, 't')"
+        )
+        connection.execute(insert, ("rev-1", 1, "antigravity", "a" * 64))
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(insert, ("rev-2", 2, "bogus", "b" * 64))
+    finally:
+        connection.close()
+
+
 def test_v12_adds_bedrock_auth_locators_and_preserves_ambient_authority(
     tmp_path: Path,
 ) -> None:
@@ -1233,11 +1260,15 @@ def test_surface_migration_preserves_requests_attempts_and_constraints(
                 None,
                 0,
             )
-            # Frozen media units (v29) and default-false recovery provenance (v32).
+            # Frozen media units (v29), default-false recovery provenance (v32),
+            # and no consumed-unit leg or image-input rates (v34).
             assert tuple(migrated.execute("SELECT * FROM gateway_attempts").fetchone()) == (
                 *before_attempt,
                 *(None for _ in range(16)),
                 0,
+                None,
+                None,
+                None,
             )
         surviving = migrated.execute(
             "SELECT api_surface FROM gateway_requests WHERE request_id = 'req-1'"

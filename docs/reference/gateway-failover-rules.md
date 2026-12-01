@@ -134,6 +134,30 @@ cannot turn into calls (`dialects/openai/dsml.rs`) is the same failure: the guar
 and never relays it, so when it is the turn's first output the failure is marked
 `malformed_tool_call` and takes the same one retry.
 
+Gemini reports its own parse failure as the turn's finish, `MALFORMED_FUNCTION_CALL` (or
+`MALFORMED_RESPONSE`), before any output: filed `malformed_response` and retried under the ordinary
+redial and failover rules. A fresh sample usually fixes a short prompt, but a long agent conversation
+can fail the same way on every sample and on both Google backends (Gemini 4 Neon, production
+2026-11-20). So every later dial in that request asks Google for
+`toolConfig.functionCallingConfig.mode = "VALIDATED"`, which constrains a call to its declared schema
+while still letting the model answer in text (`waterfall/validated_tools.rs`). It applies only when the
+body declares functions and the caller's mode is absent, `AUTO` or `MODE_UNSPECIFIED`. `ANY` and `NONE`
+are sent unchanged. A body that names a `cachedContent` is also sent unchanged, because Google refuses
+`toolConfig` next to a cache. A validated dial skips the gateway's automatic cache overlay, as a
+repaired dial does.
+
+When the ladder ends after at least two broken function calls in the request (a Gemini
+`MALFORMED_FUNCTION_CALL` finish, or a `malformed_tool_call`), the caller receives a 400
+`malformed_tool_call` of type `invalid_request_error`, not the 502 `all_routes_failed` that every
+OpenAI and Anthropic SDK retries automatically: the same conversation would most likely break again,
+and agent clients re-sent it dozens of times. This follows `empty_completion`. The message names the
+remedy (shorten or restructure the conversation, or try another model). The ledger still records
+`malformed_response`. The control plane's echo of the exhausting failure does not model these facts,
+so the data plane restores them from its own last failure while the echo is still that malformed
+answer (`errors/broken_tool_call.rs`), and a request deadline reached after those calls answers the
+same 400. One broken call with nothing left to try, a Gemini `MALFORMED_RESPONSE` finish, and any
+other malformed stream keep the retryable 502.
+
 ## Provider content filters
 
 A provider's own content filter (Azure's content management system, an account-side moderation

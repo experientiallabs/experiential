@@ -17,7 +17,10 @@ export interface GatewayProviderOptions extends FetchModelsOptions {
   wire?: GatewayWireApi;
   /** Register exactly these aliases instead of listing them (the headless runner knows its model). */
   models?: ListedModel[];
-  /** Called with the reason when the listing fails; the provider is then registered without models. */
+  /**
+   * Called with the reason when the listing fails or lists nothing; the provider is then
+   * registered without models.
+   */
   onListingError?: (error: Error) => void;
 }
 
@@ -69,6 +72,31 @@ export function messageBilling(message: unknown): ReportedBilling | undefined {
   return (message as { gatewayBilling?: ReportedBilling }).gatewayBilling;
 }
 
+/**
+ * A gateway error the model SDK left as its raw body (`403: {"message":...,"code":...}`), as one
+ * readable line: `403 (permission_error, model_not_granted): The requested model...`. The line
+ * still starts with the status and keeps the error type and code, so everything that reads the
+ * message (Pi's retry decision, the runner's error codes) decides as before. Undefined when the text is not
+ * that shape.
+ */
+export function readableGatewayError(text: string): string | undefined {
+  const match = /^(\d{3}): (\{[\s\S]*\})$/.exec(text.trim());
+  if (match === null) return undefined;
+  let body: unknown;
+  try {
+    body = JSON.parse(match[2]!);
+  } catch {
+    return undefined;
+  }
+  if (typeof body !== "object" || body === null) return undefined;
+  const nested = (body as { error?: unknown }).error;
+  const error = (typeof nested === "object" && nested !== null ? nested : body) as { message?: unknown; type?: unknown; code?: unknown };
+  const message = typeof error.message === "string" ? error.message.trim() : "";
+  if (message === "") return undefined;
+  const labels = [error.type, error.code].filter((label, index, all): label is string => typeof label === "string" && label !== "" && all.indexOf(label) === index);
+  return `${match[1]}${labels.length > 0 ? ` (${labels.join(", ")})` : ""}: ${message}`;
+}
+
 /** Build the provider models for a listing. */
 export function gatewayProviderModels(listed: ListedModel[], config: GatewayConfig, wire?: GatewayWireApi): ProviderModelConfig[] {
   return listed.map((model) => toProviderModel(model, config, wire));
@@ -103,6 +131,7 @@ export async function registerGatewayProvider(pi: ExtensionAPI, config: GatewayC
   if (options.models === undefined) {
     try {
       listed = await fetchGatewayModels(config, options);
+      if (listed.length === 0) options.onListingError?.(new Error(`The gateway at ${config.baseUrl} lists no models this key can call.`));
     } catch (error) {
       options.onListingError?.(error instanceof Error ? error : new Error(String(error)));
     }
@@ -128,13 +157,21 @@ export async function registerGatewayProvider(pi: ExtensionAPI, config: GatewayC
     const billing = reportedBilling(event.data);
     if (billing !== undefined) pending = billing;
   });
+  // The gateway names the model that served a call in each response (`experiential-small-model`
+  // answers as `experiential/gpt-6-luna`), which Pi keeps as `responseModel` and then shows in
+  // /session and attributes cost to. exp-code shows the model the user chose everywhere: the
+  // served model is the gateway's routing, which the user did not pick and cannot select.
   pi.on("message_end", (event) => {
     const message = event.message;
-    if (message.role !== "assistant" || message.provider !== GATEWAY_PROVIDER_ID || pending === undefined) return;
+    if (message.role !== "assistant" || message.provider !== GATEWAY_PROVIDER_ID) return;
+    const { responseModel, ...chosen } = message;
+    const readable = message.stopReason === "error" && message.errorMessage !== undefined ? readableGatewayError(message.errorMessage) : undefined;
+    const requested = readable === undefined ? chosen : { ...chosen, errorMessage: readable };
+    if (pending === undefined) return responseModel === undefined && readable === undefined ? undefined : { message: requested };
     const billing = pending;
     pending = undefined;
     return {
-      message: { ...message, usage: { ...message.usage, cost: { ...message.usage.cost, total: billing.cost, totalFromProvider: true } }, gatewayBilling: billing }
+      message: { ...requested, usage: { ...message.usage, cost: { ...message.usage.cost, total: billing.cost, totalFromProvider: true } }, gatewayBilling: billing }
     };
   });
   return models;

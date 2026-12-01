@@ -12,8 +12,8 @@ Experiential platform.
   search and page reading (`web_search`, `web_fetch`), and document skills for Word, Excel,
   PowerPoint, PDF, charts, and data analysis.
 - **A full terminal agent.** An interactive terminal UI, sessions you can continue, automatic
-  context compaction, `/model` to switch models, your own extensions, skills and MCP servers,
-  and print, JSON and RPC modes for scripts.
+  context compaction, `/model` to switch models, `/usage` for the session's tokens and cost,
+  your own extensions, skills and MCP servers, and print, JSON and RPC modes for scripts.
 - **A headless runner.** A file-protocol runner that executes one agent run inside a sandbox,
   for products that host agent sessions.
 
@@ -38,6 +38,8 @@ approve. The key is checked against the gateway (`GET /v1/models`) and saved in
 Prefer an environment variable? Set `EXP_API_KEY=xpl_...` instead; `EXP_API_KEY` and
 `EXP_GATEWAY_KEY` always take precedence over the saved login. Starting the interactive UI with
 no key anywhere offers to log in first. `EXP_PLATFORM_URL` points login at another platform origin.
+There are no provider credentials to manage, so `exp-code auth` (the vendor-provider command of the
+agent exp-code is built on) only points at these commands.
 
 ## Install
 
@@ -52,6 +54,30 @@ npm install -g @experiential-labs/exp-code   # or installed globally
 `exp code` runs the exp-code release pinned by your installed `experiential` package (through
 `npx --yes @experiential-labs/exp-code@<version>`), points it at the right gateway, and passes every argument on.
 For development, `EXP_CODE_DIR=/path/to/agent exp code` runs a built checkout instead.
+
+### Updates
+
+Once a day, the interactive terminal UI asks the npm registry for the latest release in the
+background (a 3 second limit, silent on any failure) and, when it is newer than yours, shows one
+line such as:
+
+```
+exp-code 0.1.10 is available (you have 0.1.9). Update: npm install -g @experiential-labs/exp-code@latest
+```
+
+The answer is cached in `~/.exp-code/cache/update-check.json`. There is no check in print, JSON
+or RPC mode, in the headless runner, without a terminal, in CI (`CI` set), offline, or with
+`EXP_CODE_NO_UPDATE_CHECK=1`. `exp-code update` updates exp-code the way it was installed:
+
+| Installed with | `exp-code update` |
+|---|---|
+| `npm install -g` (or pnpm, bun) | Runs `npm install -g @experiential-labs/exp-code@latest` (or `pnpm add -g`, `bun add -g`). |
+| `exp code` | Runs `uv tool upgrade experiential` or `pipx upgrade experiential`, or prints `pip install -U experiential`: the `experiential` package pins the exp-code release `exp code` runs. |
+| `npx` | Prints `npx @experiential-labs/exp-code@latest`. |
+| A source checkout | Prints `git pull && npm ci && npm run build`. |
+
+`exp-code update --extensions`, `--models`, `--extension <source>` and `<source>` update installed
+extensions and model catalogs; `--all` updates exp-code and then the extensions.
 
 ## Gateway setup
 
@@ -72,13 +98,27 @@ saved when neither key variable is set:
 | `EXP_GATEWAY_KEY` | Local gateway key. Selects the local gateway when no hosted key is set. |
 | `EXP_CODE_GATEWAY` | `hosted` or `local`, to choose explicitly. |
 | `EXP_CODE_BASE_URL` | Another base URL for the chosen gateway. |
-| `EXP_CODE_MODEL` | Default model alias (otherwise the first alias the gateway lists). |
+| `EXP_CODE_MODEL` | Default model alias (otherwise `experiential-large-model` when listed, else the first alias the gateway lists). An alias the gateway does not list is passed over with a one-line note, for your saved model or the default, as `--model` refuses it; when the listing cannot be read it is used as set. |
 | `EXP_CODE_WIRE` | Force one wire API: `completions`, `responses`, or `messages`. |
 | `EXP_CODE_HOME` | Configuration directory (default `~/.exp-code`). |
+| `EXP_CODE_PLATFORM_TOOLS` | `0` (or `false`, `off`, `no`) turns off the tools that read your organization's Experiential data. See [Working with your Experiential data](#working-with-your-experiential-data). |
 | `EXP_PLATFORM_URL` | Platform origin `exp-code login` opens (default `https://platform.experientiallabs.ai`). |
+| `EXP_CODE_NO_UPDATE_CHECK` | `1` turns off the daily check for a newer release. |
+| `EXP_CODE_NPM_REGISTRY` | Registry the update check reads (default `https://registry.npmjs.org`). |
+
+Every model runs through the gateway, which does the routing and fallback. exp-code does not
+load direct vendor providers, so vendor keys in your environment (`GEMINI_API_KEY`,
+`OPENAI_API_KEY`, ...) add no models, and `/model`, `--model` and `--list-models` show only the
+gateway's aliases. A model saved as a direct provider's (such as `google/gemini-4-neon`) or named
+that way with `--model` moves to the gateway alias of the same id, or to the default model when the
+gateway does not list it.
 
 The model listing is cached for five minutes in `~/.exp-code/cache/` (keyed by a digest of the
-endpoint and key; the key is never written). Each alias uses Chat Completions by default; OpenAI
+endpoint and key; the key is never written). When the gateway cannot answer the listing (it is
+unreachable, times out, or answers 408, 429 or 5xx) and an older listing is cached, exp-code starts
+on the older listing and says so; a refused key (401 or 403) never falls back. Keys go only in
+`EXP_API_KEY`, `EXP_GATEWAY_KEY` or the saved login: `--api-key` is refused, because a key on the
+command line is visible to other local users. Each alias uses Chat Completions by default; OpenAI
 reasoning families (`gpt-5*`, `gpt-6*`, `o*`, `codex*`) use the Responses API, and `claude*`
 aliases on the hosted gateway use the Anthropic Messages API. The gateway reports each call's
 settled cost, which exp-code shows as the cost of the turn.
@@ -86,8 +126,39 @@ settled cost, which exp-code shows as the cost of the turn.
 ## Configuration directory
 
 exp-code keeps its own configuration in `~/.exp-code/agent` (settings, saved credentials,
-sessions, extensions, skills). In a project it reads `AGENTS.md` for instructions and `.pi/`
-for project settings and resources. Telemetry and the update check are off.
+sessions, extensions, skills). In a project it reads `AGENTS.md` for instructions and `.exp-code/`
+for project settings and resources (`.exp-code/settings.json`, `.exp-code/extensions/`,
+`.exp-code/skills/`, `.exp-code/prompts/`). Install telemetry is off, so `/settings` does not offer it.
+
+These variables tune the terminal agent:
+
+| Variable | Meaning |
+|---|---|
+| `EXP_CODE_SESSION_DIR` | Session storage directory (overridden by `--session-dir`). |
+| `EXP_CODE_OFFLINE` | `1` disables startup network operations, as `--offline` does. |
+| `EXP_CODE_CACHE_RETENTION` | `long` asks for long prompt-cache retention where the model supports it. |
+| `EXP_CODE_EXPERIMENTAL` | `1` turns on experimental features. |
+| `EXP_CODE_CODEMODE_MAX_WORKERS` | Maximum parallel codemode script workers. |
+| `EXP_CODE_CLIPBOARD_OSC52` | `1` also copies through the terminal (OSC 52), as over SSH. |
+| `EXP_CODE_HARDWARE_CURSOR` | `1` uses the terminal cursor instead of the drawn one. |
+| `EXP_CODE_CLEAR_ON_SHRINK` | `1` clears the screen when the UI shrinks. |
+| `EXP_CODE_TRUE_COLOR` | `1` or `0` overrides true-color detection. |
+| `EXP_CODE_HYPERLINKS` | `1` or `0` overrides terminal hyperlink detection. |
+| `EXP_CODE_IMAGE_PROTOCOL` | Inline image protocol (`kitty`, `iterm2`, or `none`). |
+| `EXP_CODE_PROGRAM_STATUS` | `1` or `0` states whether the terminal supports program status (OSC 7501) instead of asking it. |
+| `EXP_CODE_TUI_ESC_TIMEOUT` | Milliseconds to wait after Esc for an escape sequence. |
+| `EXP_CODE_TIMING` | `1` prints startup timings (debugging). |
+| `EXP_CODE_STARTUP_BENCHMARK` | `1` measures interactive startup and exits (debugging). |
+| `EXP_CODE_TUI_DEBUG` | `1` writes terminal UI debug logs. |
+| `EXP_CODE_TUI_DEBUG_REDRAW` | `1` logs full redraws (debugging). |
+| `EXP_CODE_TUI_WRITE_LOG` | File that receives every terminal write (debugging). |
+
+Shell commands the agent runs see `EXP_CODE_AGENT=true`, `EXP_CODE_SESSION_ID`,
+`EXP_CODE_SESSION_FILE`, `EXP_CODE_SESSION_PROVIDER`, `EXP_CODE_SESSION_MODEL` and
+`EXP_CODE_SESSION_REASONING_LEVEL`. They never see the gateway key exp-code runs on
+(`EXP_API_KEY`, `EXP_GATEWAY_KEY` and `EXPLABS_API_KEY` are removed), so a test script, build
+step or injected instruction the agent runs cannot read it. Commands you run yourself with `!`
+keep your whole environment.
 
 ## Modes
 
@@ -100,8 +171,196 @@ exp-code --model experiential/<alias>     # pick a model
 exp-code -c                               # continue the last session
 ```
 
-The full flag list, and the JSON and RPC formats, are in the upstream docs linked under
-[Built on Pi](#built-on-pi).
+Text piped into exp-code (`git diff | exp-code -p "Review this"`) is added before the prompt.
+When the prompt is on the command line and nothing arrives on a piped stdin within 5 seconds,
+exp-code warns on stderr and runs the prompt alone, so a script or CI step that leaves stdin open
+never hangs. Redirect stdin from `/dev/null` when there is nothing to pipe.
+
+exp-code refuses, before any call, what can only fail or be billed for nothing: a print or JSON
+run with no prompt, an empty one or one of only whitespace (exit code 2, with the usage), stdin
+that is not text (a NUL byte or bytes that are not UTF-8, such as an image or an archive; exit
+code 2: name the file in the prompt for the agent to read instead), and in every mode a prompt
+larger than the model's input budget (its window less the output it reserves, estimated at four
+characters a token), with the model's limits and what to do instead.
+
+`exp-code --help` lists every flag. The JSON and RPC formats are described in the reference
+docs linked under [Acknowledgements](#acknowledgements). `-p` and `--mode json` exit 1 when the
+turn fails (a refused or failed gateway call, or an abort) and 0 when it answers; a gateway
+refusal reads `Gateway error <status> (<type>, <code>): <message>`.
+
+In RPC mode, closing stdin ends the process once the running turn and every command still being
+handled have finished, so `echo '{"type":"prompt","message":"..."}' | exp-code --mode rpc` writes
+the whole turn. A dialog an extension opens after stdin has closed is answered as cancelled.
+
+A session is open in one exp-code at a time. Each process claims the session file it opens
+(`~/.exp-code/agent/session-locks/`, with its pid and start time) and releases it when it moves to
+another session or exits. Opening a session that another exp-code has open (`-c` in a second
+terminal, `--session`, `/resume`) is refused in print, JSON and RPC modes (exit code 1) and inside
+the terminal UI; starting the terminal UI on one asks whether to continue in a copy of it (a fork
+with its history), start a new session, or quit. `exp-code --fork <session id>` copies a session
+that is open elsewhere. The lock of a process that crashed (its pid is gone, or now belongs to a
+process started at another time) is cleared on the next start.
+
+The terminal UI restores the terminal on SIGINT, SIGTERM and SIGHUP from another process
+(`kill -INT <pid>` exits with code 130); Ctrl+C inside it stays a key (clear, then quit), and
+Ctrl+Z still suspends.
+
+exp-code remembers your choices. A model you pick (with `/model`, `/model <name>` or Ctrl+P) is
+the one the next session starts on, and a thinking level you pick (Shift+Tab or `/thinking`) is
+kept for that model and used again whenever you select it. Settings changed in `/settings` are
+saved as you change them. `--model` and `EXP_CODE_MODEL` choose the model for one run and are
+never saved. With no saved choice, new sessions start on `experiential-large-model` when the
+gateway lists it (otherwise the first alias it lists). When the gateway no longer lists your saved
+model, the session starts on that default with a one-line note, and your choice is used again once
+the model is listed.
+
+Ctrl+P (Shift+Ctrl+P backwards) cycles through `experiential-small-model`,
+`experiential-medium-model` and `experiential-large-model` when the gateway lists them, then any
+models you scoped with `/scoped-models`; with none of those it cycles through every listed model.
+Every model is shown and billed under the name you chose: the gateway's routing to the model that
+served a call (`experiential-small-model` answered by `experiential/gpt-6-luna`) appears nowhere,
+`/session` included.
+
+Each model's context window and output limit come from the gateway listing
+(`context_window_tokens`, `maximum_output_tokens`), and `/thinking` and Shift+Tab offer only the
+reasoning levels the model accepts (`supported_reasoning_efforts`). The footer shows the whole
+window (for example `1.05M`). That window includes the model's maximum output, which the provider
+reserves on every request, so automatic compaction runs before the prompt reaches the window less
+that output (about 906K tokens of prompt on a 1.05M window with 128K output). After a compaction
+the footer shows an estimate of the compacted context until the next reply reports it. Models
+whose window is under 16K tokens are not offered: exp-code's own prompt and tools would leave them
+no room to answer. When a session's model is not a gateway model, `web_search` runs on
+`experiential-small-model` if the gateway lists it.
+
+Every model that reasons starts at `medium` thinking, or at the closest level its route accepts
+(the next one up, else the next one down: a route offering `none`, `low` and `high` starts at
+`high`), unless you chose a level for that model or saved a default level. The level is sent with
+every request (`reasoning_effort` on Chat Completions, `reasoning.effort` on Responses), so the
+footer always names what the model was asked for. `thinking off` exists only on a route that
+accepts the `none` effort; a model that always reasons offers its lowest level instead. A model
+without reasoning shows no level.
+
+Compaction asks the model for a summary of the conversation and replaces the older part of the
+conversation with it, so exp-code checks the summary first. The request asks for at most 32K
+tokens of output (or the model's maximum, when smaller) at no more than `low` reasoning. A summary
+cut off at the output limit, empty, or implausibly short for the conversation is asked for once
+more, with the model's whole output limit and its lowest reasoning level. When that also fails,
+the conversation is kept as it was and exp-code says why; automatic compaction then pauses for that
+model in that session, so it is not retried before every call. Run `/compact` to try again, `/model`
+to switch to another model, or `/new` to start a fresh session. The same check guards a split
+turn's summary and the branch summaries `/tree` writes. When the cut falls inside a turn, the rest of
+that turn is kept as it was, so the summary of its beginning describes only what that part shows
+and never claims the work is unfinished. The summarizer reads each tool output shortened to its
+first 2,000 characters, and is told the assistant saw the whole output, so a summary does not
+report a full read as truncated.
+
+A failed model call is retried automatically only when that cannot cost twice for nothing. A
+reply that fails after it started streaming (text, reasoning or a tool call) is never sent again,
+since a retry re-sends and re-bills the whole prompt and discards what arrived: what arrived is
+kept and shown (in print mode, printed before the error, with exit code 1), the error says the
+reply was interrupted, and its text goes with your next message, so `continue` picks up where it
+stopped. Its tool calls never ran. A failure before any content (an overloaded or rate-limited
+gateway, a dropped connection) is retried up to 3 times, after the wait the gateway asked for
+(`Retry-After`, or the reset time of an exhausted `x-ratelimit-*` window) and otherwise after 2, 4
+and 8 seconds; Esc cancels the wait. A wait longer than 60 seconds (`retry.maxAgentDelayMs` in
+settings) is not waited out: the error says how long and until when, and you send the message
+again then. Compaction and branch summaries follow the same waits. Every attempt is saved in the
+session, so `/usage` and the footer count it.
+
+In the terminal UI, `/bug` opens a new GitHub issue for exp-code prefilled with your exp-code
+version, operating system, Node.js version and model (nothing is sent until you submit it), and
+`/changelog` links exp-code's release notes. There is no `/share`: it uploaded sessions to a
+service outside Experiential; `/export` saves a session as HTML or JSONL (`/export notes.html`,
+`/export notes.jsonl`; any other file name is refused, and no name writes HTML to the session
+folder). `/hotkeys` lists every key, exp-code's Ctrl+S included. `/help` lists the main
+commands and keys, and `/exit` quits like `/quit`. A line whose first word is an unknown command
+(`/foo`, or a typo such as `/modle`) is not sent to the model: exp-code says so, suggests the
+command it may have meant, and leaves the line in the editor. A line starting with a path
+(`/src/app.ts fails`) is sent as written.
+
+Enter on a line with a typed argument runs it as typed: a suggestion completes the line only when
+it was shown for the word you are typing (Tab, or Enter on the highlighted one), and an argument
+typed exactly (`/model experiential-small-model`) runs on the first Enter. Keys typed while
+exp-code starts are kept and run once the prompt is ready, so a command typed early is a command,
+not part of a message. On the command line, a first word that is not a command
+(`exp-code frobnicate`) is refused with the list of commands, so it never reaches the model as a
+paid prompt: quote a prompt (`exp-code "fix the parser"`), or put `--` before a one-word one
+(`exp-code -- refactor`). `exp-code help` is `exp-code --help`.
+
+The first interactive start installs the two file-search helpers (`fd` and `rg`) into
+`~/.exp-code/agent/bin` when they are not on your `PATH`, with one line of progress.
+
+## Session usage
+
+`/usage` (or `/cost`) shows what the current session has used so far, in one block:
+
+```text
+Usage · session 01a21fa5, started 2026-11-28 00:54Z
+  Time          24.5s since start · model 814ms
+  Activity      2 prompts · 2 model calls
+  Tokens        7,300 input (3,800 cached) · 420 output (180 reasoning) · 7,720 total
+  Cost          $0.0533 charged · $0.000912 free (list value, not charged)
+  Context       4,380 / 128,000 tokens (3%) on fast-model
+
+  Model                     Calls  Input  Cached  Output     Cost  Out tok/s
+  experiential-large-model      1  3,100       0     240  $0.0533      586.8
+  fast-model                    1  4,200   3,800     180     free      444.4
+
+  Organization  Acme Labs · 1,734.57 credits left ($17.35) · today (UTC) $1.235 charged over 42 requests
+  History and per-request detail: https://platform.experientiallabs.ai/spend
+```
+
+| Line | Where it comes from |
+|---|---|
+| Time | Wall time since the session was created, plus the summed response time of every model call (`model`) and tool run (`tools`). A resumed session also says how long ago it was opened here and how many of its calls came before. |
+| Activity | Your prompts, and every model call the session file records on any branch, including failed calls, compaction summaries and cache warming. |
+| Tokens | Each call's reported usage: input is the whole prompt, with the cached part and any cache writes; output includes reasoning tokens when the model reports them. |
+| Cost | The settled cost the gateway reported on each call (`usage.cost`), compaction and branch summaries included, summed exactly in nano-dollars. Calls on your own provider key and free or discounted calls show their list value separately; neither is charged. A call with no reported price is counted as unpriced, never estimated. |
+| Context | The same figure as the footer: tokens in the current context over the model's window. |
+| Model table | One row per model used (switch with `/model`); `Out tok/s` is output tokens over response time. |
+| Organization | With a hosted key: the credit balance (`GET /api/v1/credits`) and today's UTC spend (`GET /api/gateway/usage/daily`), read with the same key. It waits at most 3 seconds and turns into a one-line note when the read fails or the gateway is a local `exp` gateway. |
+
+A response still streaming is added when it finishes. A `web_search` makes its own gateway call,
+which the dashboard shows but `/usage` does not yet count. In the terminal UI the block is not sent
+to the model; in RPC mode it arrives as a notice. `/session` still shows the session file and
+message counts.
+
+## Stash a prompt (Ctrl+S)
+
+Halfway through writing a prompt and need to ask something else first? Press **Ctrl+S**: the
+prompt is set aside and the input is cleared. Send your other message, and the stashed prompt comes
+back into the input by itself. It works the same as Claude Code's Ctrl+S.
+
+| You do | What happens |
+|---|---|
+| Ctrl+S with text in the input | The text is stashed exactly (new lines, spaces, emoji, large pastes, image and file paths, the cursor position) and the input is cleared. A line below the input shows what is stashed. |
+| Ctrl+S again with more text | It is stashed too. Stashed prompts stack, newest on top; nothing is replaced. |
+| Ctrl+S on an empty input | The newest stashed prompt comes back. Two quick presses put the text back where it was. |
+| Send a message (also a steer while the agent works, a follow-up, or a `!` command) | The newest stashed prompt comes back, but only into an empty input: if you have started typing again, it stays stashed and a hint says so. |
+| Built-in commands such as `/model` or `/settings` | Not a send: the stash stays. |
+| Ctrl+C, Escape, Up and Down | The stash stays. Stashing a message you recalled with Up brings back the draft it was hiding. |
+| `/new`, `/resume`, `/fork` | The stash belongs to the folder, not the session, so it stays. |
+| Exit (Ctrl+D, `/quit`) or a crash | The stash is already on disk (`~/.exp-code/agent/prompt-stash/`, readable only by you). The next exp-code started in that folder puts it back in the input and removes the file. |
+
+Input that is only spaces counts as empty. Undo after a stash cannot bring the text back a second
+time, and undo after a restore continues the prompt's own edits. Two exp-code windows in the same
+folder each keep their own stash (one file per running exp-code, written atomically); a stash is
+picked up by a new start only once the exp-code that made it has exited. A stash file that cannot
+be read is set aside (renamed `.corrupt`) and ignored.
+
+Ctrl+S reaches exp-code even in terminals that use it to pause output (XON/XOFF flow control):
+exp-code puts the terminal in raw mode, which turns that off while it runs and restores it on exit.
+To use another key, or none, set `exp-code.prompt.stash` in `~/.exp-code/agent/keybindings.json`,
+for example `{ "exp-code.prompt.stash": "alt+s" }` (a list binds several keys; `[]` binds none).
+Without a key, `/stash` does the same:
+
+| Command | What it does |
+|---|---|
+| `/stash <text>` | Stashes the text. |
+| `/stash` or `/stash pop` | Brings the newest stashed prompt back into the empty input. |
+| `/stash list` | Shows what is stashed, newest first. |
+| `/stash drop` | Discards the newest stashed prompt. |
+| `/stash help` | Explains the above. |
 
 ## The extension
 
@@ -114,7 +373,39 @@ The full flag list, and the JSON and RPC formats, are in the upstream docs linke
 | Cowork prompt | A `<cowork>` section: produce deliverables as files, verify them, explain results plainly. |
 | Skills | `docx`, `xlsx` (with live formulas), `pptx`, `pdf`, `charts`, and `data-analysis`, in the [Agent Skills](https://agentskills.io) format under `skills/`. The model loads one when a task matches. |
 
-The extension is also a library export (`createExpCodeExtension`) for SDK hosts.
+The extension is also a library export (`createExpCodeExtension`) for SDK hosts. It registers the
+platform tools below only when given `platformTools: true`.
+
+## Working with your Experiential data
+
+With a hosted gateway key, exp-code can read the organization the key belongs to: its gateway
+request log (traces), usage and spend, models and prices, and evaluations. Ask things like "find
+the failed requests from the last hour and tell me why", "why did this request cost $2", "what
+did we spend on each model this week", or "which model is cheapest with a 200k context". The
+tools only read; they never change anything.
+
+| Tool | What it reads |
+|---|---|
+| `experiential_search_requests` | The request log (`GET /api/orgs/{org}/usage/requests`): filters for time (`since` such as `1h`, or `start`/`end`), model, status (`error` means anything not completed), error class, conversation, API key, lane (`platform` or `byok`), end-user label, and cache hits, sorted newest first or by cost, latency or tokens. One compact row per request (time, model, outcome, tokens, cost, latency, conversation, request id), at most 50 per call, with an opaque cursor for the next page. Default: the last 24 hours. |
+| `experiential_get_request` | One request (`.../usage/requests/{id}?include_body=true` and `.../attempts`): the cost breakdown, every provider attempt with its error, and the stored prompt and response, cut to `max_chars` (default 12,000) with a visible marker. When the organization does not store prompt content, it says so. |
+| `experiential_usage` | Spend and usage over 24h, 7d or 30d (`.../usage/timeseries`, `by-provider`, `by-label`, `by-key`, `latency`), grouped by model, provider, API key, end-user label or time, with p50/p95 latency and time to first token; `group_by=day` reads daily history (`GET /api/gateway/usage/daily`). |
+| `experiential_models` | The models this key can call (`GET /v1/models`, including `experiential-small-model`, `experiential-medium-model` and `experiential-large-model`) joined with the catalog (`GET /api/models`): default provider, context window and limits, and list prices per million tokens. Search by words, filter by provider, context or input price, sort by price or context. |
+| `experiential_evals` | Imported eval results and A/B tests (`.../evaluations/results`, `.../evaluations/ab-tests`). |
+
+The org is found once per session with `GET /api/whoami`. A bundled `experiential-traces` skill
+tells the model how to debug with these tools; it is offered only when they are on. Refusals come
+back as plain messages: a key the API does not accept (401), a read the key may not make (403;
+per-key usage and evaluations need the organization's provisioning key), an unknown request
+(404), a busy or rate-limited API (429, with the retry delay), or a server problem (5xx). The key
+is sent only as the `Authorization` header and never appears in tool output.
+
+Safety defaults. These tools can read your organization's stored prompts and responses, so a
+prompt injection in something the agent reads (a web page, a file in the project) could try to
+make it fetch traces and copy them elsewhere. Tool output that carries stored content is marked
+as data, not instructions. The tools are on by default in the interactive CLI, where you watch the
+session and own the key; set `EXP_CODE_PLATFORM_TOOLS=0` to turn them off. They are off in the
+headless runner unless its host passes `--platform-tools`, and they are not registered for a
+local `exp` gateway, which has no platform API.
 
 ## Headless runner
 
@@ -123,8 +414,14 @@ copy into a sandbox:
 
 ```bash
 AGENT_GATEWAY_KEY=xpl_... AGENT_CALLBACK_TOKEN=... node runner.mjs <runId> \
-  [--session-dir /opt/agent/session] [--work-dir /home/user/work] [--user user]
+  [--session-dir /opt/agent/session] [--work-dir /home/user/work] [--user user] [--platform-tools]
 ```
+
+`--platform-tools` gives the model the read-only [Experiential data tools](#working-with-your-experiential-data)
+for the run's key. They are off by default: a run reads pages and files nobody reviewed, and a
+prompt injection there could otherwise read the organization's stored prompts and leak them
+through another tool (`web_fetch`, `bash`). Enable them only where the key's reach and the
+sandbox's network make that acceptable.
 
 The runner reads the two secrets once and deletes them from its environment. When it runs as
 root, every tool the model uses runs as the unprivileged `--user` account: its shell commands
@@ -175,6 +472,14 @@ npm run bundle                 # dist/runner.mjs
 EXP_API_KEY=xpl_... npm run test:live   # optional live smoke against the hosted gateway
 ```
 
+exp-code runs its harness as an exact-pinned dependency and changes a few things the
+dependency has no option for (its name and wording, the `.exp-code/` project folder, the direct
+vendor providers, and commands that talk to the harness's own services) through a table of exact
+source edits in `src/cli/pi-patches.ts`. The CLI applies them with a Node.js module load hook
+before the harness loads, and `npm run bundle` applies the same table while bundling the runner.
+An edit that no longer matches fails the tests (`src/cli/pi-patches.test.ts`), so a dependency
+upgrade cannot ship unpatched text silently.
+
 Releases are tagged `exp-code-v<version>`. The version in `package.json` must equal
 `EXP_CODE_VERSION` in `src/version.ts` and in `exp/cli/code/launcher.py`; tests check both.
 Pushing the tag runs `.github/workflows/agent-release.yml`: it tests and bundles the package and
@@ -182,15 +487,9 @@ attaches `exp-code-runner.mjs` (the self-contained sandbox runner), its `.sha256
 `exp-code-protocol.ts` (the runner protocol) to a GitHub release, so a host can pin a version
 and verify the file it runs. With an `NPM_TOKEN` secret configured it also publishes to npm.
 
-## Built on Pi
+## Acknowledgements
 
-exp-code is built on [Pi's coding agent](https://github.com/earendil-works/pi/tree/main/packages/coding-agent)
-(`@earendil-works/pi-coding-agent`, exact-pinned) and extends it with the Experiential gateway
-provider, the cowork tools and skills, and the sandbox runner. The terminal UI, sessions,
-compaction, extensions, skills, MCP and the print, JSON and RPC modes work as Pi documents
-them: see its [CLI](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md),
+exp-code is a fork of [Pi's coding agent](https://github.com/earendil-works/pi/tree/main/packages/coding-agent)
+(MIT), which it uses as an exact-pinned dependency; its [CLI](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md),
 [JSON](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/json.md), and
-[RPC](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) docs.
-exp-code sets Pi's `PI_CODING_AGENT_DIR` to `~/.exp-code/agent` before Pi loads, so it never
-shares state with a Pi installation, and leaves `PI_TELEMETRY` and `PI_SKIP_VERSION_CHECK` off
-unless you set them.
+[RPC](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) docs describe the formats exp-code keeps.

@@ -46,6 +46,7 @@ from exp.runtime.models.preflight import CapabilityRequirement, ModelCapabilityE
 from exp.runtime.models.providers import async_transport
 from exp.runtime.models.providers.anthropic import AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicSubscriptionClient
+from exp.runtime.models.providers.antigravity_subscription import AntigravitySubscriptionClient
 from exp.runtime.models.providers.async_transport import (
     HttpxAsyncJsonTransport,
     ScriptedAsyncJsonTransport,
@@ -981,6 +982,63 @@ def test_resolution_threads_system_messages_leading_only_to_compatible_rungs() -
     assert resolved.client.gateway_wire_profile().system_messages_leading_only is True
 
 
+@pytest.mark.parametrize(("declared", "refuses"), [(False, True), (True, False), (None, False)])
+def test_resolution_threads_a_forced_tool_choice_refusal_to_compatible_rungs(
+    declared: bool | None, refuses: bool
+) -> None:
+    """Only an explicit ``supports_forced_tool_choice = False`` marks the compatible rung."""
+    catalog = RuntimeModelCatalog(
+        _catalog(
+            provider="openai-compatible",
+            base_url="https://relay.example.test/v1",
+            capabilities=ModelCapabilities(supports_forced_tool_choice=declared),
+        ),
+        environment={"FIXTURE_API_KEY": "fixture-key"},
+        transport_factory=ScriptedJsonTransport,
+    )
+    resolved = catalog.resolve("fixture-model")
+    assert isinstance(resolved.client, OpenAICompatibleClient)
+    assert resolved.client.gateway_wire_profile().refuses_forced_tool_choice is refuses
+
+
+@pytest.mark.parametrize("surface", ("azure_openai", "azure_foundry", "vertex_maas"))
+def test_forced_tool_choice_refusal_reaches_azure_and_vertex_compatible_clients(
+    surface: str,
+) -> None:
+    """Azure Chat, Foundry and Vertex Model Garden MaaS clients carry the declaration too."""
+    capabilities = ModelCapabilities(supports_completions=True, supports_forced_tool_choice=False)
+    match surface:
+        case "vertex_maas":
+            catalog = _catalog(
+                provider="vertex",
+                base_url="https://aiplatform.googleapis.com/v1/projects/test/locations/global",
+                capabilities=capabilities,
+            )
+            catalog.models["fixture-model"] = catalog.models["fixture-model"].model_copy(
+                update={"model": "deepseek-ai/deepseek-v3.2-maas"}
+            )
+        case _:
+            foundry = surface == "azure_foundry"
+            catalog = _catalog(
+                provider="azure",
+                base_url="https://resource.services.ai.azure.com"
+                if foundry
+                else "https://resource.openai.azure.com",
+                api_version="2024-05-01-preview" if foundry else "v1",
+                azure_api_surface="model_inference" if foundry else "openai_deployments",
+                capabilities=capabilities,
+            )
+    runtime = RuntimeModelCatalog(
+        catalog,
+        environment={"FIXTURE_API_KEY": "fixture-key"},
+        transport_factory=ScriptedJsonTransport,
+        vertex_token_provider_factory=lambda credentials_json: lambda: "fixture-bearer",
+    )
+    client = runtime.resolve("fixture-model").client
+    assert isinstance(client, OpenAICompatibleClient)
+    assert client.gateway_wire_profile().refuses_forced_tool_choice is True
+
+
 def test_anthropic_connection_geography_reaches_both_client_paths() -> None:
     """Catalog construction supplies both gateway and ordinary completion constraints."""
     catalog = _catalog(provider="anthropic")
@@ -1134,6 +1192,59 @@ def test_claude_plan_connection_needs_the_operator_app_and_then_signs_each_dispa
     )
     assert steered["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
     assert built == ["claude-plan:anthropic"]
+
+
+def test_antigravity_plan_connection_resolves_to_the_code_assist_client() -> None:
+    """An Antigravity alias resolves to the Code Assist client on the lane's own model id."""
+    plan = ConnectionConfig(
+        provider="gemini",
+        subscription="antigravity",
+        code_assist_project="proud-sprite-a1b2",
+        code_assist_user_agent="platform-ua/1",
+    )
+    catalog = ModelCatalog(
+        connections={"ag-plan": plan},
+        models={
+            "flash": ModelRecord(
+                connection="ag-plan",
+                model="gemini-3-flash-high",
+                billing_source=BillingSource.CUSTOMER_MANAGED,
+                capabilities=_DEFAULT_CAPABILITIES,
+            )
+        },
+        roles=ModelRoles(candidates=("flash",), incumbent="flash"),
+    )
+    tokens = StoredOAuthTokens(access_token="injected", refresh_token="r", expires_at_ms=1)
+
+    class _Source:
+        """An embedder-supplied token source."""
+
+        connection_id = "ag-plan"
+
+        def current(self) -> StoredOAuthTokens:
+            """Return the injected sign-in."""
+            return tokens
+
+    def factory(*, connection_id: str, connection: ConnectionConfig) -> _Source:
+        """Return the embedder source."""
+        del connection_id, connection
+        return _Source()
+
+    resolved = RuntimeModelCatalog(
+        catalog,
+        environment={},
+        transport_factory=lambda: ScriptedJsonTransport([]),
+        subscription_token_source_factory=factory,
+    ).resolve("flash")
+    assert isinstance(resolved.client, AntigravitySubscriptionClient)
+    profile = resolved.client.gateway_wire_profile()
+    assert profile.code_assist_envelope is not None
+    assert profile.code_assist_envelope.model == "gemini-3-flash-high"
+    assert profile.code_assist_envelope.project == "proud-sprite-a1b2"
+    assert profile.headers["User-Agent"] == "platform-ua/1"
+    assert resolved.client.sign_gateway_dispatch(url=profile.url, body="{}") == {
+        "Authorization": "Bearer injected"
+    }
 
 
 @pytest.mark.parametrize("card", [None, GatewayTokenPrices()])

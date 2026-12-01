@@ -11,7 +11,12 @@
 //! - the OpenAI Images API: one image per requested `n` and a reported token
 //!   usage, settled on the provider's prompt and image token counts; a rung
 //!   whose lane prices images per image (dall-e, xAI Grok Imagine) settles
-//!   billed `image` units instead, one per image returned, never its tokens;
+//!   billed `image` units instead, one per image returned, never its tokens
+//!   (plus, on an edit whose provider bills its source images, one consumed
+//!   unit per source image). An OpenAI Images edit is sent as the provider's
+//!   `multipart/form-data` body built from admission's text fields and the
+//!   caller's uploaded parts; its usage carries the source images'
+//!   `input_tokens_details.image_tokens`;
 //! - Stability AI's Bedrock InvokeModel answer (`images`, `seeds`,
 //!   `finish_reasons`): one base64 image, always billed per image. Its body
 //!   is frozen at admission and signed (SigV4) immediately before each
@@ -42,9 +47,10 @@ use crate::respond::{
     bearer_key, error_response, escalation_error, json_response, latin1_header, read_body,
     with_app_identity,
 };
+use crate::route_image_edits::{encode_edit_multipart, EditPart};
 use crate::server::AppState;
 use crate::settlement::AttemptGuard;
-use crate::upstream::open_stream;
+use crate::upstream::{open_stream, open_upload};
 use crate::waterfall::{
     customer_owned, dispatch_headers, successor_possible, DeploymentWire, RoutePolicy,
     StartResponse,
@@ -85,11 +91,15 @@ impl ImagesAdmission {
     }
 }
 
-/// One per-image priced rung's billing: the variant its unit card prices.
+/// One per-image priced rung's billing: the variant its unit card prices,
+/// and the source images an edit bills at the card's input rate (xAI bills
+/// each one it reads), absent when the rung bills none.
 #[derive(Debug, Clone, Deserialize)]
 struct ImageUnitBilling {
     #[serde(default)]
     variant: String,
+    #[serde(default)]
+    input_images: Option<u64>,
 }
 
 /// The answer shape one rung's provider returns.
@@ -100,6 +110,10 @@ struct WireShape {
     /// The encoded format a Stability rung returns (`png`, `jpeg`, `webp`).
     #[serde(default)]
     output_format: Option<String>,
+    /// An OpenAI Images edit: the rung's payload is the text fields of a
+    /// `multipart/form-data` body that carries the uploaded image parts.
+    #[serde(default)]
+    multipart: bool,
 }
 
 impl WireShape {
@@ -149,6 +163,7 @@ pub(crate) async fn images(
         "admit_images",
         admit_value,
         None,
+        None,
     )
     .await
 }
@@ -165,6 +180,7 @@ pub(crate) async fn serve_images(
     admit_method: &'static str,
     mut admit_value: Value,
     upload_permit: Option<DispatchPermit>,
+    edit_parts: Option<&[EditPart]>,
 ) -> Response {
     let client_request_id = latin1_header(headers, "x-client-request-id");
     with_app_identity(&mut admit_value, headers);
@@ -198,7 +214,7 @@ pub(crate) async fn serve_images(
     };
     let _permit = permit;
 
-    match run_ladder(state, &admission, raw_key, &mut guard, deadline).await {
+    match run_ladder(state, &admission, raw_key, &mut guard, deadline, edit_parts).await {
         Err(error) => error_response(&error),
         Ok(served) => {
             if !guard
@@ -222,6 +238,7 @@ async fn run_ladder(
     raw_key: &str,
     guard: &mut AttemptGuard,
     deadline: Instant,
+    edit_parts: Option<&[EditPart]>,
 ) -> Result<Served, PublicError> {
     let policy = admission.policy();
     let mut total_attempts: u32 = 0;
@@ -308,6 +325,7 @@ async fn run_ladder(
             request_id: &admission.request_id,
             wire,
             shape,
+            edit_parts,
         };
         match dispatch(http, &target, deadline, admission, units.as_ref()).await {
             Ok((body, usage)) => return Ok(Served { depth, body, usage }),
@@ -352,6 +370,8 @@ struct DispatchTarget<'a> {
     request_id: &'a str,
     wire: &'a DeploymentWire,
     shape: Option<&'a WireShape>,
+    /// The caller's uploaded image parts, present on the edits route.
+    edit_parts: Option<&'a [EditPart]>,
 }
 
 /// POST one admitted payload and validate the buffered answer; the error
@@ -386,18 +406,46 @@ async fn dispatch(
     };
     let phase_timeout = Duration::from_secs_f64(wire.timeout_seconds.max(0.001));
     let bound = remaining(deadline).min(phase_timeout);
-    let response = open_stream(
-        http,
-        &wire.url,
-        &headers,
-        &wire.idempotency_key,
-        &wire.upstream_payload,
-        wire.upstream_body.as_deref(),
-        bound,
-        dialect,
-    )
-    .await
-    .map_err(|failure| (customer_owned(failure, wire), false))?;
+    let opened = if target.shape.is_some_and(|shape| shape.multipart) {
+        // Admission names the multipart wire only for an edit, whose parts
+        // this route kept; their absence is a wire-contract fault.
+        let parts = target.edit_parts.ok_or_else(|| {
+            (
+                Failure::new(FailureClass::Internal, "image edit parts are missing"),
+                false,
+            )
+        })?;
+        let boundary = format!(
+            "exp-gateway-{}",
+            admission
+                .request_id
+                .replace(|c: char| !c.is_ascii_alphanumeric(), "")
+        );
+        open_upload(
+            http,
+            &wire.url,
+            &headers,
+            &wire.idempotency_key,
+            encode_edit_multipart(&boundary, &wire.upstream_payload, parts),
+            &format!("multipart/form-data; boundary={boundary}"),
+            &wire.upstream_payload,
+            bound,
+        )
+        .await
+    } else {
+        open_stream(
+            http,
+            &wire.url,
+            &headers,
+            &wire.idempotency_key,
+            &wire.upstream_payload,
+            wire.upstream_body.as_deref(),
+            bound,
+            dialect,
+        )
+        .await
+    };
+    let response = opened.map_err(|failure| (customer_owned(failure, wire), false))?;
     if response
         .content_length()
         .is_some_and(|length| length > MAXIMUM_RETAINED_OUTPUT_BYTES as u64)
@@ -530,6 +578,7 @@ fn public_images(
                 kind: "image".to_string(),
                 variant: units.variant.clone(),
                 quantity_milli: count.saturating_mul(1000),
+                input_quantity_milli: units.input_images.map(|images| images.saturating_mul(1000)),
             }),
             ..Usage::default()
         };
@@ -549,18 +598,47 @@ fn public_images(
         .get("output_tokens")
         .and_then(Value::as_u64)
         .ok_or_else(|| malformed("images response omitted usage.output_tokens"))?;
+    // The image-modality subset of the input (an edit's source images):
+    // absent without a breakdown, a reported 0 kept as 0, and never more than
+    // the input total it is a subset of.
+    let image_input_tokens = usage
+        .get("input_tokens_details")
+        .and_then(Value::as_object)
+        .and_then(|details| details.get("image_tokens"))
+        .and_then(Value::as_u64)
+        .map(|image| image.min(input_tokens));
+    // The image-modality subset of the output (the generated images). OpenAI
+    // bills it at the image-output rate and any text output at the text
+    // rate, so settlement needs the split: absent without a breakdown, a
+    // reported 0 kept as 0, never more than the output total.
+    let image_output_tokens = usage
+        .get("output_tokens_details")
+        .and_then(Value::as_object)
+        .and_then(|details| details.get("image_tokens"))
+        .and_then(Value::as_u64)
+        .map(|image| image.min(output_tokens));
+    // Cache reads inside the input, when the provider reports them, settle at
+    // the cached rate; absent stays unknown.
+    let cached_input_tokens = usage
+        .get("input_tokens_details")
+        .and_then(Value::as_object)
+        .and_then(|details| details.get("cached_tokens"))
+        .and_then(Value::as_u64)
+        .map(|cached| cached.min(input_tokens));
     public.insert("usage".to_string(), Value::Object(usage.clone()));
     let usage = Usage {
+        image_input_tokens,
         input_tokens: Some(input_tokens),
         output_tokens: Some(output_tokens),
-        cached_input_tokens: None,
+        cached_input_tokens,
         cache_creation_input_tokens: None,
         cache_creation_1h_input_tokens: None,
         cache_creation_12h_input_tokens: None,
         reasoning_tokens: None,
         billed_units: None,
         cache_writes_read_back: false,
-        image_output_tokens: None,
+        image_output_tokens,
+        provider_reported_cost_nano_usd: None,
     };
     Ok((Value::Object(public), usage))
 }
@@ -633,6 +711,7 @@ fn public_stability_images(
             kind: "image".to_string(),
             variant: units.variant.clone(),
             quantity_milli: count.saturating_mul(1000),
+            input_quantity_milli: None,
         }),
         ..Usage::default()
     };
@@ -686,223 +765,9 @@ fn served_headers(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "route_images_edit_tests.rs"]
+mod edit_tests;
 
-    fn admission(image_count: usize) -> ImagesAdmission {
-        ImagesAdmission {
-            request_id: "request-1".to_string(),
-            alias: "painter".to_string(),
-            alias_revision_id: "revision-one".to_string(),
-            exact_model_id: "model-exact".to_string(),
-            route_reason: "direct".to_string(),
-            route: Vec::new(),
-            image_count,
-            unit_billing: Vec::new(),
-            wire_shapes: Vec::new(),
-            maximum_total_attempts: 8,
-            maximum_same_deployment_attempts: 2,
-        }
-    }
-
-    #[test]
-    fn provider_answer_keeps_images_and_bills_token_usage() {
-        let payload = json!({
-            "created": 1_700_000_000,
-            "background": "opaque",
-            "output_format": "png",
-            "quality": "low",
-            "size": "1024x1024",
-            "data": [
-                {"b64_json": "aW1hZ2U=", "revised_prompt": "a cat"},
-                {"url": "https://example.invalid/img.png"},
-            ],
-            "usage": {
-                "input_tokens": 11,
-                "output_tokens": 272,
-                "total_tokens": 283,
-                "input_tokens_details": {"text_tokens": 11, "image_tokens": 0},
-            },
-        });
-        let (body, usage) =
-            public_images(payload.clone(), &admission(2), None).expect("valid answer");
-        assert_eq!(body["data"], payload["data"]);
-        assert_eq!(body["usage"], payload["usage"]);
-        assert_eq!(body["created"], json!(1_700_000_000));
-        assert_eq!(body["quality"], json!("low"));
-        assert_eq!(usage.input_tokens, Some(11));
-        assert_eq!(usage.output_tokens, Some(272));
-    }
-
-    #[test]
-    fn unbilled_short_or_imageless_answers_are_malformed() {
-        let unbilled = json!({"created": 1, "data": [{"b64_json": "aW1hZ2U="}]});
-        let short =
-            json!({"data": [{"b64_json": "x"}], "usage": {"input_tokens": 1, "output_tokens": 1}});
-        let imageless = json!({
-            "data": [{"revised_prompt": "only text"}, {"b64_json": "x"}],
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        });
-        for payload in [unbilled, short, imageless] {
-            let failure = public_images(payload, &admission(2), None).expect_err("malformed");
-            assert_eq!(failure.failure_class, FailureClass::MalformedResponse);
-            assert!(failure.failover_eligible);
-        }
-    }
-
-    #[test]
-    fn a_per_image_rung_bills_the_images_returned_not_tokens() {
-        let payload = json!({
-            "created": 1,
-            "data": [{"url": "https://example.invalid/a.png"}, {"b64_json": "x"}],
-            "usage": {"input_tokens": 9, "output_tokens": 0},
-        });
-        let units = ImageUnitBilling {
-            variant: "hd/1024x1024".to_string(),
-        };
-        let (body, usage) =
-            public_images(payload.clone(), &admission(2), Some(&units)).expect("valid answer");
-        assert_eq!(body["usage"], payload["usage"]);
-        assert_eq!(usage.input_tokens, None);
-        assert_eq!(usage.output_tokens, None);
-        let billed = usage.billed_units.expect("image units");
-        assert_eq!(billed.kind, "image");
-        assert_eq!(billed.variant, "hd/1024x1024");
-        assert_eq!(billed.quantity_milli, 2_000);
-        let usageless = json!({"data": [{"url": "https://example.invalid/a.png"}]});
-        let (body, usage) =
-            public_images(usageless, &admission(1), Some(&units)).expect("usageless answer");
-        assert!(body.get("usage").is_none());
-        assert_eq!(usage.billed_units.expect("units").quantity_milli, 1_000);
-    }
-
-    fn stability_shape() -> WireShape {
-        WireShape {
-            shape: "stability".to_string(),
-            output_format: Some("jpeg".to_string()),
-        }
-    }
-
-    fn flat_units() -> ImageUnitBilling {
-        ImageUnitBilling {
-            variant: String::new(),
-        }
-    }
-
-    #[test]
-    fn a_stability_answer_becomes_one_billed_b64_image() {
-        let payload = json!({
-            "seeds": [2_130_420_379_u64],
-            "finish_reasons": [null],
-            "images": ["aW1hZ2U="],
-        });
-        let (body, usage) = public_stability_images(
-            payload,
-            &admission(1),
-            Some(&flat_units()),
-            &stability_shape(),
-        )
-        .expect("valid answer");
-        assert_eq!(body["data"], json!([{"b64_json": "aW1hZ2U="}]));
-        assert_eq!(body["output_format"], "jpeg");
-        assert!(body["created"].as_u64().is_some_and(|created| created > 0));
-        assert!(
-            body.get("seeds").is_none(),
-            "provider-only fields stay private"
-        );
-        let billed = usage.billed_units.expect("image units");
-        assert_eq!(billed.kind, "image");
-        assert_eq!(billed.variant, "");
-        assert_eq!(billed.quantity_milli, 1_000);
-        assert_eq!(usage.input_tokens, None);
-    }
-
-    #[test]
-    fn a_stability_content_filter_is_a_refusal_naming_only_its_subject() {
-        for (reason, subject) in [
-            ("Filter reason: prompt", "prompt"),
-            ("Filter reason: output image", "output image"),
-            ("Filter reason: input image", "input image"),
-            ("Filter reason: something new", "content"),
-        ] {
-            let payload = json!({"finish_reasons": [reason]});
-            let failure = public_stability_images(
-                payload,
-                &admission(1),
-                Some(&flat_units()),
-                &stability_shape(),
-            )
-            .expect_err("filtered");
-            assert_eq!(failure.failure_class, FailureClass::Refusal);
-            assert!(failure.safe_message.ends_with(&format!("({subject})")));
-            assert!(!failure.retryable_same_deployment);
-            assert!(!failure.failover_eligible);
-        }
-    }
-
-    #[test]
-    fn a_stability_inference_error_is_a_retryable_provider_failure() {
-        let payload = json!({"finish_reasons": ["Inference error"], "images": []});
-        let failure = public_stability_images(
-            payload,
-            &admission(1),
-            Some(&flat_units()),
-            &stability_shape(),
-        )
-        .expect_err("inference error");
-        assert_eq!(failure.failure_class, FailureClass::ProviderInternal);
-        assert!(failure.retryable_same_deployment);
-        assert!(failure.failover_eligible);
-    }
-
-    #[test]
-    fn a_stability_answer_without_its_image_or_price_is_malformed() {
-        for payload in [
-            json!({"finish_reasons": [null]}),
-            json!({"finish_reasons": [null], "images": []}),
-            json!({"finish_reasons": [null], "images": [""]}),
-            json!({"finish_reasons": [null], "images": [7]}),
-            json!(["not", "an", "object"]),
-        ] {
-            let failure = public_stability_images(
-                payload,
-                &admission(1),
-                Some(&flat_units()),
-                &stability_shape(),
-            )
-            .expect_err("malformed");
-            assert_eq!(failure.failure_class, FailureClass::MalformedResponse);
-        }
-        let unpriced = public_stability_images(
-            json!({"finish_reasons": [null], "images": ["aW1hZ2U="]}),
-            &admission(1),
-            None,
-            &stability_shape(),
-        )
-        .expect_err("no per-image price");
-        assert_eq!(unpriced.failure_class, FailureClass::MalformedResponse);
-    }
-
-    #[test]
-    fn admission_wire_shapes_default_to_the_openai_answer() {
-        let without: ImagesAdmission = serde_json::from_value(json!({
-            "request_id": "r", "alias": "a", "alias_revision_id": "v",
-            "exact_model_id": "m", "route_reason": "direct", "route": [],
-            "image_count": 1, "maximum_total_attempts": 1,
-            "maximum_same_deployment_attempts": 1,
-        }))
-        .expect("older admission shape");
-        assert!(without.wire_shapes.is_empty());
-        let with: ImagesAdmission = serde_json::from_value(json!({
-            "request_id": "r", "alias": "a", "alias_revision_id": "v",
-            "exact_model_id": "m", "route_reason": "direct", "route": [],
-            "image_count": 1, "maximum_total_attempts": 1,
-            "maximum_same_deployment_attempts": 1,
-            "wire_shapes": [{"shape": "stability", "output_format": "png"}, {"shape": "openai"}],
-        }))
-        .expect("shaped admission");
-        assert!(with.wire_shapes[0].stability());
-        assert!(!with.wire_shapes[1].stability());
-        assert_eq!(with.wire_shapes[1].output_format, None);
-    }
-}
+#[cfg(test)]
+#[path = "route_images_tests.rs"]
+mod tests;

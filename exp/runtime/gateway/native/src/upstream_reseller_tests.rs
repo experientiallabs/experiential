@@ -53,6 +53,44 @@ async fn a_resellers_flat_lane_limitation_400_fails_over() {
 }
 
 #[tokio::test]
+async fn a_resellers_reasonless_400_fails_over_without_relaying_its_trace() {
+    // A relay's family name plus its trace id names no field: the caller
+    // reads the fieldless copy, and another rung gets the request.
+    let failure = open_against_body(
+        "400 Bad Request",
+        "{\"code\":0,\"message\":\"invalid request error trace_id: 9f3c2b7a1d4e\",\
+         \"type\":\"invalid_request_error\"}",
+        "deepseek/deepseek-v4.1-flash",
+    )
+    .await;
+    assert_eq!(failure.failure_class, FailureClass::InvalidRequest);
+    assert!(
+        failure.failover_eligible,
+        "another rung can carry the request"
+    );
+    assert_eq!(failure.provider_detail, None);
+    assert!(failure
+        .public_error()
+        .message
+        .starts_with("The model's provider rejected the request without giving a reason."));
+}
+
+#[tokio::test]
+async fn a_reasonless_body_with_a_hyphenated_family_code_relays_no_token() {
+    // xAI's documented envelope: the generic code spelled with a hyphen must
+    // not ride out as detail in place of the fieldless copy.
+    let failure = open_against_body(
+        "400 Bad Request",
+        "{\"code\":\"invalid-argument\",\"error\":\"Bad Request\"}",
+        "m",
+    )
+    .await;
+    assert_eq!(failure.failure_class, FailureClass::InvalidRequest);
+    assert!(failure.failover_eligible);
+    assert_eq!(failure.provider_detail, None);
+}
+
+#[tokio::test]
 async fn a_resellers_flat_403_balance_verdict_is_provider_quota() {
     // Novita answers an unfunded account with 403 NOT_ENOUGH_BALANCE; a
     // status-only read filed it as a credential failure, which the house
@@ -299,4 +337,60 @@ async fn a_relays_decode_failure_relays_the_upstream_error_it_embeds() {
         .provider_detail
         .as_deref()
         .is_some_and(|detail| detail.starts_with("Exceeded maximum number of images (50)")));
+}
+
+#[tokio::test]
+async fn code_assist_account_verdicts_classify_at_stream_open() {
+    use super::tests::open_dialect_against_body;
+    let gemini = Dialect::GeminiGenerateContent;
+    let suspended = open_dialect_against_body(
+        "403 Forbidden",
+        "{\"error\":{\"code\":403,\"status\":\"PERMISSION_DENIED\",\"message\":\"x\",\
+         \"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\
+         \"reason\":\"TOS_VIOLATION\",\"metadata\":{\"appeal_url\":\"https://g.co/appeal\"}}]}}",
+        "gemini-3-flash",
+        gemini,
+    )
+    .await;
+    assert_eq!(
+        suspended.failure_class,
+        FailureClass::ProviderAuthentication
+    );
+    assert!(suspended.account_suspended);
+    assert_eq!(
+        crate::google_account_verdicts::appeal_url_of(&suspended),
+        Some("https://g.co/appeal")
+    );
+    let quota = open_dialect_against_body(
+        "429 Too Many Requests",
+        "{\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"x\",\
+         \"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\
+         \"reason\":\"QUOTA_EXHAUSTED\",\"metadata\":{\"quotaResetDelay\":\"90s\"}}]}}",
+        "gemini-3-flash",
+        gemini,
+    )
+    .await;
+    assert_eq!(quota.failure_class, FailureClass::ProviderQuota);
+    assert_eq!(quota.retry_after_seconds, Some(90));
+    assert_eq!(
+        quota.provider_detail.as_deref(),
+        Some("http 429: QUOTA_EXHAUSTED")
+    );
+    let throttled = open_dialect_against_body(
+        "429 Too Many Requests",
+        "{\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"x\",\
+         \"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\
+         \"reason\":\"RATE_LIMIT_EXCEEDED\"},{\"@type\":\
+         \"type.googleapis.com/google.rpc.RetryInfo\",\"retryDelay\":\"4.2s\"}]}}",
+        "gemini-3-flash",
+        gemini,
+    )
+    .await;
+    assert_eq!(throttled.failure_class, FailureClass::Throttled);
+    assert!(!throttled.account_suspended);
+    assert_eq!(throttled.retry_after_seconds, Some(5));
+    assert_eq!(
+        throttled.provider_detail.as_deref(),
+        Some("http 429: RATE_LIMIT_EXCEEDED")
+    );
 }

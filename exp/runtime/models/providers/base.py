@@ -44,6 +44,7 @@ from exp.runtime.models.providers.attempt_timeouts import (
 from exp.runtime.models.providers.attempt_timeouts import (
     completion_timeout_seconds as completion_timeout_seconds,
 )
+from exp.runtime.models.providers.code_assist_envelope import CodeAssistEnvelope
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderRetryableResponseError,
@@ -344,6 +345,14 @@ class GatewayWireProfile:
     builder folds every instruction turn past the first into user text on a
     declared rung and leaves every other rung's messages untouched."""
 
+    refuses_forced_tool_choice: bool = False
+    """Whether this rung answers a ``required`` or named ``tool_choice`` with an error.
+
+    A catalog stamp (``ModelCapabilities.supports_forced_tool_choice = False``) on
+    an OpenAI-compatible rung, never a hostname rule: the rung declines a forced
+    choice as ``forced_tool_choice`` before dispatch, so admission prefers a rung
+    that can force the tool and otherwise discloses the relaxation to ``auto``."""
+
     token_limit_key: ChatMaxTokensField = "max_tokens"
     """Wire field carrying the output-token ceiling on Chat Completions."""
 
@@ -370,6 +379,21 @@ class GatewayWireProfile:
     "Unsupported parameter"). A ceiling is caller authority, so a request that
     carries one narrows the plan rung out at admission (the route keeps any
     API-key rung that honors it) and the payload never carries the field."""
+
+    prepends_claude_code_billing_header: bool = False
+    """Whether this ``anthropic_messages`` rung's payload must lead its system prompt with
+    Claude Code's billing-header block (``claude_plan_billing``).
+
+    Set only by a Claude plan connection: Anthropic answers a plan bearer 429 unless the
+    first system block is that header, whatever the caller's prompt. API-key and host rungs
+    never set it, so their payloads are untouched."""
+
+    code_assist_envelope: CodeAssistEnvelope | None = None
+    """Set only by an Antigravity plan connection: this ``gemini_generate_content`` rung's
+    Gemini body is nested in the Cloud Code Assist envelope carrying this project and plan
+    model id (``code_assist_envelope``), and its streamed answers arrive nested under
+    ``response``. Requires ``signs_request_body``: the per-dispatch bearer rides the frozen
+    envelope."""
 
     embeddings_url: str | None = None
     """Full OpenAI-wire ``/embeddings`` endpoint for this connection, sharing
@@ -441,8 +465,10 @@ class GatewayWireProfile:
             "gemini_generate_content",
             "bedrock_converse_stream",
             "typesafe_systemone",
-            # ElevenLabs' audio wire: admitted only on the audio surfaces.
+            # ElevenLabs' and Deepgram's audio wires: admitted only on the
+            # audio surfaces.
             "elevenlabs_audio",
+            "deepgram_audio",
         }:
             raise ValueError("gateway wire dialect is not implemented")
         if self.reasoning_wire_format not in {
@@ -454,6 +480,10 @@ class GatewayWireProfile:
             "gemini_thinking",
         }:
             raise ValueError("gateway reasoning wire format is not implemented")
+        if self.code_assist_envelope is not None and (
+            self.dialect != "gemini_generate_content" or not self.signs_request_body
+        ):
+            raise ValueError("a Code Assist envelope needs a body-signing Gemini wire")
         if self.supports_reasoning and self.reasoning_wire_format == "none":
             raise ValueError("reasoning support requires a concrete wire format")
         if self.reasoning_effort is not None and not self.supports_reasoning:

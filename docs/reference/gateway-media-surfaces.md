@@ -119,7 +119,7 @@ Generations: `size` becomes the nearest Stability `aspect_ratio` (`1792x1024` is
 before any provider call. An edit-only tool on this surface answers a 400 pointing to
 `/v1/images/edits`.
 
-Edits take the official SDKs' `multipart/form-data`: the `image` part (or a one-entry `image[]`),
+Edits take the official SDKs' `multipart/form-data`: the `image` part (or one `image[]` part),
 an optional `mask` (inpaint and erase object), and `style_image` (style transfer, where `image`
 travels as Stability's `init_image`); each part at most 20 MB. Text fields: `model`, `prompt`
 (required by every tool except outpaint, erase object, remove background, fast upscale and
@@ -130,9 +130,48 @@ tool that accepts it and otherwise refused by name: `negative_prompt`, `seed` (0
 required), `left`, `right`, `up`, `down` (outpaint margins, 0 to 2000, at least one above 0),
 `creativity`, `control_strength`, `fidelity`, `composition_fidelity`, `style_strength`,
 `change_strength`, and `strength` (SD 3.5 Large and Ultra image-to-image, default 0.7). `size`
-is refused (an edit keeps the input size), as are `stream`, `partial_images` and
-`input_fidelity`. Edits are served by Stability rungs only: an OpenAI-wire alias answers a 400 on
-`model`.
+is refused (an edit keeps the input size), as are `stream`, `partial_images`,
+`input_fidelity`, and more than one source image. Stability, GPT image, and Grok Imagine rungs
+edit (below); any other alias answers a 400 on `model`.
+
+### Image edits on GPT image models and xAI Grok Imagine
+
+`/v1/images/edits` also serves OpenAI's GPT image models (`gpt-image-*`, `chatgpt-image-*`) on an
+`openai` connection and on an Azure connection's OpenAI Image API wire, and xAI's Grok Imagine
+image models (`grok-imagine-image*`) on an xAI connection. The caller sends the same multipart
+upload; the source images are the `image` part or up to 16 repeated `image[]` parts, in order.
+Each part is at most 20 MB and the whole upload at most about 62 MB (a 413 otherwise). Both
+providers require a prompt, so a promptless edit (which a Stability tool may take) excludes these
+rungs with a 400 on `prompt` when no other rung remains.
+
+- **GPT image models**: the gateway sends the provider's own `multipart/form-data` edit to the
+  rung's `/images/edits` (beside its `/images/generations`, query kept): the source images as
+  `image` (one) or repeated `image[]` (several), any `mask`, and the text fields `model` (the
+  rung's wire id), `prompt`, `n`, `size`, `quality`, `background`, `input_fidelity`,
+  `output_format`, `output_compression`, and `moderation`. `response_format` is never sent; a
+  `url` request excludes the rung (a 400 on `response_format` when none remains). `style_image`,
+  `style`, and every Stability control are refused by name. A model that does not accept a
+  control (`gpt-image-2.5-sunburst` refuses `input_fidelity`) answers the provider's 400. The
+  answer bills tokens and reports `usage.input_tokens_details.image_tokens`: the image-modality
+  subset of the input, carried to settlement as `image_input_tokens` (absent breakdown is unknown,
+  a reported 0 is 0) and priced at the card's `image_input_nano_usd_per_million_tokens`, the rest
+  of the input at the input rate. A token card without that rate is not admitted for edits (it
+  still generates): a 400 `unsupported_capability` naming the missing image-input price when no
+  rung remains. Source images are never priced at the text rate. The reservation adds 8,192
+  image-input tokens per source image and mask at the higher of the input and image-input rates.
+- **xAI Grok Imagine**: the upload becomes xAI's JSON edit at `{root}/images/edits`: the source
+  images as data URIs in `image` (one) or `images` (two to five), `prompt`, `n`, and
+  `response_format: "b64_json"`. A mask, more than five images, an image that is not PNG, JPEG or
+  WebP, and `size`, `quality`, `background`, `input_fidelity`, `output_format`,
+  `output_compression`, `moderation`, `style` or a Stability control are refused by name. xAI bills
+  each edited image and each source image, so an xAI rung is admitted for an edit only on an
+  `image` unit card that authors an `edit` rate in `rates` and a consumed-image rate in
+  `input_rates` (`{"kind": "image", "rates": {"": 40000000, "edit": 60000000}, "input_rates":
+  {"": 10000000}}` for Grok Imagine Image 2.0). The attempt settles `n` units at the `edit` rate
+  plus one consumed unit per source image at the input rate; a card missing either is excluded,
+  never billed at the generation rate. Measured on `grok-imagine-image-2.0` (2026-11-19, xAI's
+  `usage.cost_in_usd_ticks` at 1e10 ticks per dollar): a generation $0.04, an edit $0.06 per
+  edited image plus $0.01 per source image, whatever the source image's size.
 
 Fireworks retired serverless image generation (FLUX) on 2026-06-10, so no Fireworks image lane
 exists.
@@ -323,6 +362,48 @@ completion naming an ElevenLabs alias is refused before dispatch.
   for Flash and Turbo, $0.08 for Multilingual v2, v3, and v4 on pay-as-you-go), and transcription
   bills `audio_duration_secs` (`audio_second`; Scribe v2 is $0.22 per hour), bounded by the
   admitted upload exactly like the OpenAI duration meter.
+
+## Deepgram audio lanes
+
+A `deepgram` connection (base URL `https://api.deepgram.com/v1`, key in the
+`Authorization: Token <key>` header, default variable `DEEPGRAM_API_KEY`) serves the two audio
+surfaces above on Deepgram's own wire; callers keep the OpenAI request and response shapes.
+Deepgram serves no chat, so a completion naming a Deepgram alias is refused before dispatch. Only
+the buffered surfaces are served: Deepgram's live (WebSocket) transcription and streaming speech
+have no gateway route.
+
+- Speech posts `{"text": input}` to `/speak`. A lane serves the Aura-2 family (model id
+  `aura-2`) and `voice` picks the voice, which Deepgram addresses as the model
+  `aura-2-<voice>-<language>`: a voice name (`thalia`), the name with its language
+  (`celeste-es`), or the full id (`aura-2-thalia-en`), checked against Deepgram's 92 published
+  Aura-2 voices (English, Spanish, German, French, Italian, Japanese, Dutch). The classic OpenAI
+  names map to English voices: alloy to Thalia, echo to Arcas, fable to Draco, onyx to Zeus, nova
+  to Luna, shimmer to Athena. `response_format` becomes Deepgram's output encoding: mp3
+  (`encoding=mp3`), opus (Ogg Opus), aac, flac, wav (16-bit PCM in WAV), and pcm (headerless
+  16-bit PCM at 24 kHz). `speed` from 0.7 to 1.5 is forwarded for English and Spanish voices.
+- Transcription posts the raw audio (the upload's own content type) to Deepgram's pre-recorded
+  `/listen?model=<lane model id>&smart_format=true&paragraphs=true`, plus `language` when the
+  caller sends one
+  (Deepgram defaults to English; no language detection is requested). Any Nova lane id works the
+  same way (`nova-3`, `nova-3-medical`, `nova-2-meeting`). Deepgram answers one JSON shape; the
+  gateway renders `json` (the first channel's best transcript plus a duration usage), `text`, and
+  `verbose_json` (the language Deepgram detected, else the requested one, else English, its
+  default; the duration; one segment per sentence of Deepgram's paragraphs, else one spanning the
+  audio, whose decoder statistics Deepgram does not report and are zero; and word timestamps
+  spelled as smart formatting printed them). A domain model (`nova-3-medical`,
+  `nova-2-meeting`) transcribes English only, so another language is refused on `language`.
+- An option the Deepgram wire cannot carry is refused on its own field when no rung of the alias
+  can serve the request: a voice outside the Aura-2 list (Deepgram answers an unknown voice with
+  a permissions error, so one is never sent), any custom voice reference (`{"id": ...}`), text
+  over 2,000 characters (Deepgram's per-request limit), `instructions`, a speed
+  outside 0.7 to 1.5 or on a voice without speed control, a transcription `prompt` (keyterm
+  prompting is a separately billed add-on), `temperature`, and
+  `language: "multi"` (multilingual transcription bills above the monolingual rate) or a
+  language that is not a plain language tag.
+- Every Deepgram lane is unit-priced (a token-priced one is excluded at startup, since the wire
+  reports no token usage): speech bills the input characters (`character`), and transcription
+  bills `metadata.duration` (`audio_second`), bounded by the admitted upload exactly like the
+  OpenAI duration meter. Deepgram bills pre-recorded audio per second with no rounding.
 
 ## Per-unit pricing
 

@@ -375,6 +375,28 @@ def test_terminal_from_settlement_preserves_the_twelve_hour_write_subset() -> No
     assert usage.cache_creation_12h_input_tokens is None
 
 
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [(1_600_000, 1_600_000), (0, 0), (None, None), (-1, None), (True, None), (0.0016, None)],
+)
+def test_terminal_from_settlement_carries_the_provider_reported_cost(
+    reported: JsonValue, expected: int | None
+) -> None:
+    """The provider's own charge reaches GatewayUsage; anything but a non-negative int is None."""
+    usage: JsonObject = {"input_tokens": 14, "output_tokens": 543}
+    if reported is not None:
+        usage["provider_reported_cost_nano_usd"] = reported
+    payload: JsonObject = {
+        "outcome": "completed",
+        "usage": usage,
+        "tool_names": [],
+        "failure": None,
+    }
+    terminal, _failure = terminal_from_settlement(payload)
+    assert terminal.usage is not None
+    assert terminal.usage.provider_reported_cost_nano_usd == expected
+
+
 def test_terminal_from_settlement_normalizes_usage_and_tools() -> None:
     """Completed payloads retain token counts and ordered tool names."""
     terminal, failure = terminal_from_settlement(
@@ -942,6 +964,20 @@ def test_settlement_usage_carries_the_image_output_subset() -> None:
     assert plain is not None and plain.image_output_tokens is None
 
 
+def test_settlement_usage_carries_the_image_input_subset() -> None:
+    """An edit's source-image tokens reach the typed usage; 0 stays 0, absent stays None."""
+    usage = _usage_from_payload(
+        {"input_tokens": 1554, "output_tokens": 196, "image_input_tokens": 1536}, []
+    )
+    assert usage is not None and usage.image_input_tokens == 1536
+    zero = _usage_from_payload(
+        {"input_tokens": 11, "output_tokens": 272, "image_input_tokens": 0}, []
+    )
+    assert zero is not None and zero.image_input_tokens == 0
+    plain = _usage_from_payload({"input_tokens": 11, "output_tokens": 272}, [])
+    assert plain is not None and plain.image_input_tokens is None
+
+
 def test_a_reported_zero_image_count_survives_settlement_parsing() -> None:
     """A provider's explicit 0 stays 0 (text-rate output), distinct from unknown."""
     usage = _usage_from_payload(
@@ -1035,6 +1071,33 @@ def test_terminal_from_settlement_carries_the_provider_content_filter() -> None:
         )
         assert failure is not None
         assert failure.provider_content_filter is expected
+
+
+def test_a_suspended_provider_account_and_its_appeal_reach_the_attempt_row() -> None:
+    """Google's ``TOS_VIOLATION`` verdict settles marked, with the appeal URL kept."""
+    payload: dict[str, object] = {
+        "failure_class": "provider_authentication",
+        "safe_message": "the provider suspended the account behind this connection",
+        "provider_detail": "http 403: TOS_VIOLATION; appeal_url=https://g.co/appeal",
+        "provider_account_suspended": True,
+        "provider_appeal_url": "https://g.co/appeal",
+    }
+    _terminal, failure = terminal_from_settlement(
+        {"outcome": "failed", "usage": None, "tool_names": [], "failure": payload}
+    )
+    assert failure is not None
+    assert failure.provider_account_suspended is True
+    assert failure.provider_appeal_url == "https://g.co/appeal"
+    boundary = failure_from_boundary_payload(payload)
+    assert boundary is not None and boundary.provider_account_suspended is True
+    # A non-https or oversized URL is dropped, and only a literal true marks suspension.
+    for url in ("http://g.co/appeal", "https://" + "a" * 300, 7):
+        parsed = failure_from_boundary_payload(
+            {**payload, "provider_appeal_url": url, "provider_account_suspended": 1}
+        )
+        assert parsed is not None
+        assert parsed.provider_appeal_url is None
+        assert parsed.provider_account_suspended is False
 
 
 def test_boundary_payload_and_settlement_carry_a_malformed_tool_call() -> None:

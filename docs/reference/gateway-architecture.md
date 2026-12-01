@@ -530,8 +530,7 @@ When the write ledger can price settlements (`SettlementPricer.price_attempt`: n
 A ledger without that capability (the local engine) or a failed quote keeps the stricter order (settlement lands before any terminal frame, else the stream ends without them); non-streaming bodies are always returned only after their settlement landed.
 Settlement replaces the reservation with observed integer nano-USD usage. A dispatched failure, cancellation, or crash without trustworthy usage retains its conservative reservation because it may be billable. Retries and fallbacks therefore consume one allocation entry per physical attempt, while keyed replay creates no new reservation. A period is the immutable UTC bucket beginning at `YYYY-MM-01T00:00:00+00:00`; rollover selects a new bucket and never clears or rewrites an earlier month. Management and remaining-allocation reports are CLI surfaces only. There is no budgets dashboard.
 
-Media priced per character, second, or image settles its billed units on the unit card frozen
-at reservation ([gateway-media-surfaces.md](gateway-media-surfaces.md)).
+Media priced per character, second, or image settles its billed units (and any consumed `input_quantity_milli` leg, at the card's `input_rates`) on the unit card frozen at reservation; see [gateway-media-surfaces.md](gateway-media-surfaces.md), which also defines `image_input_tokens`.
 
 Normalized usage follows OpenAI subset semantics on every wire: `reasoning_tokens` counts a subset
 of `output_tokens`; cache reads and writes are disjoint subsets of `input_tokens`. A report whose
@@ -876,9 +875,9 @@ admission drops it with `top_k->dropped(unsupported_by_provider)` because defaul
 drop with `<parameter>->dropped(unsupported_by_provider)`. These are soft preferences.
 OpenRouter's Chat sampling extras `repetition_penalty` (0 to 2, exclusive of 0), `min_p` and
 `top_a` (0 to 1) are accepted on every Chat request, as OpenRouter accepts them: each rung whose
-wire carries a field receives it (OpenRouter all three; a self-hosted vLLM rung, one whose
-dispatch policy authors `upstream_priority` such as an Experiential Cloud lane, `repetition_penalty`
-and `min_p`), and every other rung, generic OpenAI-compatible resellers included, dispatches
+wire carries a field receives it (OpenRouter all three; a compatible vLLM rung declaring
+`supports_vllm_sampling` or `upstream_priority`, `repetition_penalty` and `min_p`). Sampling support
+does not enable priority scheduling. The direct-alias CLI exposes `--supports-vllm-sampling`; updates retain it only for the same endpoint. Every other rung dispatches
 without it, disclosed as `<parameter>->dropped(unsupported_by_provider)`. A value of
 the wrong type or outside its range is still a 400 naming the field.
 Chat token probabilities are opt-in on verified compatible rungs; see [Chat token probabilities](chat-logprobs.md).

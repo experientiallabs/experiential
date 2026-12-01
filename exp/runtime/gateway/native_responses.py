@@ -22,14 +22,17 @@ from exp.common.models.gateway_catalog import ExactModelDeployment
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     EncryptedReasoningBlock,
+    GatewayApiSurface,
     GatewayMessage,
     GatewayRequest,
 )
+from exp.runtime.gateway.native_accounting_errors import NativeBridgeError
 from exp.runtime.gateway.reasoning_carrier import (
     parse_reasoning_content_carrier,
     scheme_for_carrier,
 )
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 from exp.runtime.openai_protocol.state import (
     BoundedContinuationStore,
     ContinuationRouteBinding,
@@ -62,7 +65,18 @@ def _provider_phase(value: object) -> ProviderPhase | None:
 
 @dataclass
 class ContinuationContext:
-    """Retention facts for one admitted Responses request."""
+    """Retention facts for one admitted Responses request.
+
+    Attributes:
+        namespace: Authenticated caller's continuation namespace.
+        episode_key: Shared affinity identity for this conversation.
+        response_id: Public identity of the current response.
+        messages: Caller history, sealed when it carries reasoning authority.
+        required_route_binding: Route required by prior reasoning, if any.
+        route_bindings: Routes used during this request, initially empty.
+        retain: Whether to remember the turn. ``store: false`` keeps episode
+            identity but its response ID can never be continued from.
+    """
 
     namespace: ProtocolNamespace
     episode_key: str
@@ -71,12 +85,27 @@ class ContinuationContext:
     required_route_binding: ContinuationRouteBinding | None = None
     route_bindings: tuple[ContinuationRouteBinding, ...] = ()
     retain: bool = True
-    """Whether the completed turn may be remembered for later continuation.
 
-    ``store: false`` callers keep episode identity (a continued request still
-    joins its original selection episode) but the produced response is never
-    retained, so its ID can never be continued from.
-    """
+    def record_input(self, request: GatewayRequest) -> None:
+        """Retain sealed caller history, excluding per-request model defaults."""
+        self.messages = tuple(
+            message for message in request.messages if not message.model_system_prompt_default
+        )
+
+
+def admit_continuation(
+    continuations: BoundedContinuationStore,
+    *,
+    authorization: AuthorizationSnapshot,
+    request: GatewayRequest,
+) -> tuple[GatewayRequest, ContinuationContext | None]:
+    """Resolve Responses history after authorization, sanitizing protocol refusals."""
+    if request.surface != GatewayApiSurface.RESPONSES:
+        return request, None
+    try:
+        return continued_request(continuations, authorization=authorization, request=request)
+    except OpenAIProtocolError as exc:
+        raise NativeBridgeError(exc) from exc
 
 
 def continued_request(
@@ -186,8 +215,9 @@ def remember_turn(
 ) -> None:
     """Retain one finished Responses continuation within strict bounds.
 
-    Retention is strict about content, not about completion: refusal output is
-    never retained, provider-identified message items retain their exact
+    Retention is strict about content, not about completion: a refused turn
+    retains its incoming conversation but never its refusal output.
+    Provider-identified message items retain their exact
     lifecycle metadata even when their visible text is empty, and a turn that
     produced no retainable output at all (thinking spent the whole output
     budget, so the response is ``incomplete`` with no items) is retained as the
@@ -216,6 +246,23 @@ def remember_turn(
         # shared previous_response_not_found error because it was never stored.
         return
     if bool(data.get("refusal")):
+        encrypted_input = any(
+            block.kind == "encrypted_reasoning"
+            for message in context.messages
+            for block in message.provider_reasoning
+        )
+        binding = route_binding or context.required_route_binding
+        if encrypted_input and binding is None:
+            raise ValueError("Responses encrypted reasoning requires route authority binding")
+        continuations.remember_now(
+            namespace=context.namespace,
+            response_id=context.response_id,
+            state=ContinuationState(
+                episode_key=context.episode_key,
+                messages=context.messages,
+                route_binding=binding if encrypted_input else None,
+            ),
+        )
         return
     text = str(data.get("text") or "")
     raw_messages = data.get("message_outputs")

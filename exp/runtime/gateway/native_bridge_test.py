@@ -15,7 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal, cast
 from unittest import mock
-from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -54,18 +53,10 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.embeddings_contracts import ServingRequest
 from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
-from exp.runtime.gateway.guardrails.classifiers import ClassifierRegistry, ScriptedClassifier
+from exp.runtime.gateway.guardrails.classifiers import ClassifierRegistry
 from exp.runtime.gateway.guardrails.client import DirectClassifierClient
-from exp.runtime.gateway.guardrails.contracts import (
-    ClassifierVerdict,
-    GuardrailAction,
-    GuardrailCapabilityKind,
-    GuardrailCheck,
-    GuardrailCheckStage,
-    GuardrailPolicy,
-)
+from exp.runtime.gateway.guardrails.contracts import GuardrailPolicy
 from exp.runtime.gateway.guardrails.enforcement import GuardrailEngine
-from exp.runtime.gateway.guardrails.session import GuardrailSession
 from exp.runtime.gateway.guardrails.store import MappingGuardrailStore
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.lifecycle import (
@@ -90,7 +81,7 @@ from exp.runtime.gateway.native_reasoning import (
 from exp.runtime.gateway.native_recovery import session_cache_key
 from exp.runtime.gateway.native_stage_admission_test import Host
 from exp.runtime.gateway.replay_identity import canonical_request_sha256
-from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
+from exp.runtime.gateway.routing import GatewayRoutingError
 from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
 from exp.runtime.gateway.tests.chain_authority_fixture_test import (
     chain_components,
@@ -385,6 +376,7 @@ def _control_plane(
     root: Path,
     *,
     request_timeout_seconds: float = 120.0,
+    system_prompt_defaults: Callable[[tuple[str, str]], str | None] | None = None,
 ) -> tuple[NativeControlPlane, str]:
     """Seed one direct alias and load the native control plane over it."""
     _manager, raw_key = _configured_gateway(root)
@@ -392,7 +384,11 @@ def _control_plane(
         root,
         environment={"TEST_PROVIDER_KEY": "provider-secret-canary"},
     )
-    control = NativeControlPlane(components, request_timeout_seconds=request_timeout_seconds)
+    control = NativeControlPlane(
+        components,
+        request_timeout_seconds=request_timeout_seconds,
+        system_prompt_defaults=system_prompt_defaults,
+    )
     return control, raw_key
 
 
@@ -3369,6 +3365,45 @@ def test_admit_returns_the_full_ordered_route_without_starting_attempts(
     assert rows == [(0, 0, "dispatched")]
 
 
+@pytest.mark.parametrize("no_fallback", [False, True])
+def test_admit_leads_with_the_rung_that_minted_the_replayed_signature(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_fallback: bool
+) -> None:
+    """A continuation whose newest thought signature this worker relayed leads on its issuer."""
+    from exp.runtime.gateway import signature_affinity
+
+    declared = GatewayDeploymentCapabilities(
+        supports_streaming=True, supports_streaming_tool_arguments=True
+    )
+    control, raw_key = _pool_control_plane(tmp_path, gateway_capabilities=(declared, declared))
+    plain = _admit(control, raw_key, _chat_body())
+    issuer = cast("JsonObject", cast("list[JsonValue]", plain["route"])[1])["deployment_id"]
+    assert isinstance(issuer, str)
+    monkeypatch.setattr(
+        signature_affinity, "native_issuer_lookup", lambda: {"c2lnLW5ldw==": issuer}.get
+    )
+    body = json.loads(_chat_body())
+    call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "read", "arguments": "{}"},
+        "extra_content": {"google": {"thought_signature": "c2lnLW5ldw=="}},
+    }
+    body["messages"] += [
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "call-1", "content": "ok"},
+    ]
+    body["tools"] = [{"type": "function", "function": {"name": "read", "parameters": {}}}]
+    if no_fallback:
+        body["gateway"] = {"routing": {"allow_fallbacks": False}}
+    admission = _admit(control, raw_key, json.dumps(body))
+    route = cast("list[JsonObject]", admission["route"])
+    first = cast("JsonObject", cast("list[JsonValue]", plain["route"])[0])["deployment_id"]
+    # A no-fallback request narrows to the issuer, not the scheduled lead.
+    expected = [issuer] if no_fallback else [issuer, first]
+    assert [entry["deployment_id"] for entry in route] == expected
+
+
 def test_admit_removes_protocol_incompatible_fallbacks(tmp_path: Path) -> None:
     """A supported stop request keeps the compatible rung instead of failing the pool."""
     control, raw_key = _pool_control_plane(
@@ -3824,13 +3859,10 @@ def test_encrypted_reasoning_pins_winning_fallback_and_rejects_credential_drift(
         failure: GatewayFailure,
         *,
         web_search_requests: int = 0,
-        guardrails: GuardrailSession | None = None,
     ) -> bool:
         """Record the verdict while preserving the complete current meter contract."""
         recorded.append(failure)
-        return original_finish(
-            authorization, failure, web_search_requests=web_search_requests, guardrails=guardrails
-        )
+        return original_finish(authorization, failure, web_search_requests=web_search_requests)
 
     monkeypatch.setattr(control._accounting, "finish_request_quietly", _capture_finish)  # noqa: SLF001
     with pytest.raises(NativeBridgeError) as rejected:
@@ -3869,13 +3901,10 @@ def test_admission_maps_a_route_build_failure_to_a_retryable_unavailable(
         failure: GatewayFailure,
         *,
         web_search_requests: int = 0,
-        guardrails: GuardrailSession | None = None,
     ) -> bool:
         """Record the verdict while preserving the complete current meter contract."""
         recorded.append(failure)
-        return original_finish(
-            authorization, failure, web_search_requests=web_search_requests, guardrails=guardrails
-        )
+        return original_finish(authorization, failure, web_search_requests=web_search_requests)
 
     monkeypatch.setattr(control._accounting, "finish_request_quietly", _capture)  # noqa: SLF001
 
@@ -3955,13 +3984,10 @@ def test_admit_escalates_when_every_rung_is_dead(
         failure: GatewayFailure,
         *,
         web_search_requests: int = 0,
-        guardrails: GuardrailSession | None = None,
     ) -> bool:
         """Record the verdict while preserving the complete current meter contract."""
         recorded.append(failure)
-        return original_finish(
-            authorization, failure, web_search_requests=web_search_requests, guardrails=guardrails
-        )
+        return original_finish(authorization, failure, web_search_requests=web_search_requests)
 
     monkeypatch.setattr(control._accounting, "finish_request_quietly", _capture)  # noqa: SLF001
 
@@ -5250,8 +5276,7 @@ def test_responses_admission_drops_effort_on_a_reasoning_less_route(tmp_path: Pa
 
 
 def test_responses_continuation_round_trip_and_fail_closed(tmp_path: Path) -> None:
-    """Retained history is prepended on continuation; unknown, refused, and
-    cross-namespace continuations fail closed with the shared public error."""
+    """Retained input survives refusals; unknown and cross-namespace IDs fail closed."""
     control, raw_key = _control_plane(tmp_path)
     first = _admit_responses(control, raw_key, _responses_body())
     remembered = control.remember(
@@ -5292,17 +5317,15 @@ def test_responses_continuation_round_trip_and_fail_closed(tmp_path: Path) -> No
         )
         == "{}"
     )
-    with pytest.raises(NativeBridgeError) as after_refusal:
-        _admit_responses(
-            control,
-            raw_key,
-            _responses_body(
-                previous_response_id=stable_public_id("resp", _admitted_request_id(refused))
-            ),
-        )
-    assert (
-        json.loads(after_refusal.value.public_error_json)["code"] == "previous_response_not_found"
+    after_refusal = _admit_responses(
+        control,
+        raw_key,
+        _responses_body(
+            previous_response_id=stable_public_id("resp", _admitted_request_id(refused))
+        ),
     )
+    assert [message["role"] for message in _payload_messages(after_refusal)] == ["user", "user"]
+    assert "partial" not in json.dumps(_payload_messages(after_refusal))
 
     foreign = ProtocolNamespace(
         organization_id="other-org",
@@ -5994,7 +6017,7 @@ def test_store_false_skips_continuation_retention(tmp_path: Path) -> None:
                 }
             )
         )
-        == "{}"
+        == '{"retained":false}'
     )
     response_id = stable_public_id("resp", _admitted_request_id(first))
     with pytest.raises(NativeBridgeError) as raised:
@@ -6145,7 +6168,7 @@ def test_keyed_store_false_never_reaches_the_continuation_store(tmp_path: Path) 
                 }
             )
         )
-        == "{}"
+        == '{"retained":false}'
     )
     response_id = stable_public_id("resp", _admitted_request_id(admission))
     # Direct store probe in the exact tenant namespace: nothing was retained.
@@ -6256,13 +6279,10 @@ def test_capability_rejection_names_the_public_request_field(
         failure: GatewayFailure,
         *,
         web_search_requests: int = 0,
-        guardrails: GuardrailSession | None = None,
     ) -> bool:
         """Record the verdict while preserving the complete current meter contract."""
         recorded.append(failure)
-        return original_finish(
-            authorization, failure, web_search_requests=web_search_requests, guardrails=guardrails
-        )
+        return original_finish(authorization, failure, web_search_requests=web_search_requests)
 
     monkeypatch.setattr(control._accounting, "finish_request_quietly", _capture_finish)  # noqa: SLF001
     body = json.dumps(
@@ -8779,116 +8799,3 @@ def test_count_tokens_counts_a_tool_change_turn(tmp_path: Path) -> None:
     )
     assert isinstance(counted["input_tokens"], int)
     assert counted["input_tokens"] > 0
-
-
-@pytest.mark.parametrize(
-    ("failure_point", "parallel"),
-    [
-        ("route", False),
-        ("capture", False),
-        ("escalation", False),
-        ("route", True),
-        ("escalation", True),
-    ],
-)
-@pytest.mark.parametrize("retry", [False, True])
-def test_admission_failure_retains_input_evidence_before_accounting_registration(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_point: str, retry: bool, parallel: bool
-) -> None:
-    """An accepted request retains its checked input even when it never registers an attempt."""
-    control, raw_key = _control_plane(tmp_path)
-    # Drive retries explicitly so the assertion does not race a background sweep.
-    control._accounting.close()  # noqa: SLF001
-    policy = GuardrailPolicy(
-        policy_id="input-policy",
-        protected=True,
-        fail_open=True,
-        input_execution="parallel" if parallel else "before_dispatch",
-        checks=(
-            GuardrailCheck(
-                check_id="input",
-                adapter_id="classifier",
-                stage=GuardrailCheckStage.INPUT,
-                capability=GuardrailCapabilityKind.CONTENT_SAFETY,
-                action=GuardrailAction.BLOCK,
-                timeout_ms=1000,
-            ),
-        ),
-    )
-    control._guardrails = GuardrailEngine(  # noqa: SLF001
-        store=MappingGuardrailStore((policy,)),
-        client=DirectClassifierClient(
-            ClassifierRegistry(
-                {"classifier": ScriptedClassifier(input_verdict=ClassifierVerdict(flagged=False))}
-            )
-        ),
-        monotonic=time.monotonic,
-    )
-    seen: list[tuple[JsonObject, ...]] = []
-    owners: list[AuthorizationSnapshot] = []
-    ledger = control._write_ledger  # noqa: SLF001
-    original_finish = ledger.finish_request
-
-    def write(
-        *,
-        authorization: AuthorizationSnapshot,
-        failure: GatewayFailure,
-        certify_no_effects: bool,
-        web_search_requests: int,
-        input_guardrail_outcomes: tuple[JsonObject, ...] = (),
-    ) -> bool:
-        """Record the extension alongside the real SQLite terminal write, failing once if asked."""
-        assert control._accounting.entry(authorization.request_id) is None  # noqa: SLF001
-        owners.append(authorization)
-        seen.append(input_guardrail_outcomes)
-        if retry and len(seen) == 1:
-            raise OSError("synthetic terminal interruption")
-        return original_finish(
-            authorization=authorization,
-            failure=failure,
-            certify_no_effects=certify_no_effects,
-            web_search_requests=web_search_requests,
-        )
-
-    monkeypatch.setattr(ledger, "finish_request", write)
-
-    def refuse_route(*_args: object, **_kwargs: object) -> GatewayRoute:
-        """Fail after input inspection and durable acceptance, before registration."""
-        raise OpenAIProtocolError(
-            status_code=400, code="invalid_request", message="synthetic route refusal"
-        )
-
-    match failure_point:
-        case "route":
-            monkeypatch.setattr(control, "_resolve_route", refuse_route)
-        case "capture":
-            monkeypatch.setattr(control, "_capture", Mock())
-            monkeypatch.setattr(
-                "exp.runtime.gateway.guardrails.native.begin_capture", lambda *_a, **_k: False
-            )
-        case "escalation":
-            monkeypatch.setattr(control, "_native_route_eligible", lambda *_args: False)
-        case _:
-            raise AssertionError(failure_point)
-    if failure_point == "escalation":
-        assert "escalate" in _admit(control, raw_key, _chat_body())
-    else:
-        with pytest.raises(NativeBridgeError) as raised:
-            _admit(control, raw_key, _chat_body())
-        error = json.loads(raised.value.public_error_json)
-        assert error["code"] == (
-            "capture_unavailable" if failure_point == "capture" else "invalid_request"
-        )
-    assert len(seen) == 1
-    (document,) = seen[0]
-    assert document["outcome"] == ("not_started" if parallel else "allow")
-    assert document["request_id"] == owners[0].request_id
-    assert document["organization_id"] == owners[0].organization_id
-    if retry:
-        control._accounting.request_settlements.retry(limit=1)  # noqa: SLF001
-        assert len(seen) == 2
-        assert seen[1] is seen[0]
-    report = json.loads(control.usage_json("{}"))
-    assert report["totals"]["requests"] == 1
-    assert report["totals"]["attempts"] == 0
-    assert report["totals"]["known_estimated_cost_nano_usd"] == 0

@@ -143,23 +143,23 @@ class GatewayMessage(ContractModel):
     """One canonical gateway message preserving developer and tool-call identity.
 
     Attributes:
+        model_system_prompt_default: Serving-only instructions excluded from
+            retained Responses conversation history and serialized projections.
         capture_only_reasoning: Caller-visible copies accompanying sealed replay.
             Empty by default; excluded from serialization, provider dispatch and
             replay authority. Only content capture consumes this evidence.
-        tool_references: Deferred tools this tool result loads, in caller order
-            (Anthropic ``tool_reference`` sub-blocks a client-side tool search
-            returns). Valid only on tool messages. Native Anthropic Messages
-            re-emits them as reference blocks after the result's own content;
-            every other wire states each one as text and keeps the tool's full
-            definition in the dispatched tools (``tool_references.py`` in the
-            provider package). Excluded from serialization so reference-free
-            digests are unperturbed; a present reference changes what the model
-            can call, so it joins replay identity through
-            :func:`canonical_request_sha256`.
+        tool_references: Deferred tools loaded by this tool result, in caller order.
+            Valid only on tool messages. Anthropic re-emits ``tool_reference``
+            blocks after the result content; other wires emit text and keep the
+            full definitions in dispatched tools (provider ``tool_references.py``).
+            Excluded from serialization to preserve reference-free digests.
+            Present references change callable tools and join replay identity
+            through :func:`canonical_request_sha256`.
     """
 
     role: Literal["system", "developer", "user", "assistant", "tool"]
     content: str | None = None
+    model_system_prompt_default: bool = Field(default=False, exclude=True)
     tool_call_id: str | None = Field(
         default=None, min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS
     )
@@ -664,13 +664,13 @@ class GatewayRequest(ContractModel):
     provider_session_id: str | None = Field(default=None, max_length=128, exclude=True)
     """Tenant-namespaced per-conversation id for providers that pin by session.
 
-    Derived at admission (``prompt_cache_affinity.provider_session_id``) from
-    the caller's ``prompt_cache_key`` or the conversation's opening, and sent
-    only as Novita's ``x-session-id``. Routing state, never request identity.
-    """
+    Derived at admission (``prompt_cache_affinity.provider_session_id``) from the caller's
+    ``prompt_cache_key`` or the conversation's opening, and sent only as Novita's
+    ``x-session-id``. Routing state, never request identity."""
+    thought_signature_issuer: str | None = Field(default=None, max_length=256, exclude=True)
+    """Rung that minted the newest replayed Gemini thought signature (``signature_affinity``)."""
     prompt_cache_ttl: Literal["12h"] | None = Field(default=None, exclude=True)
     """OpenAI's 12-hour minimum prompt-cache lifetime (Responses ``prompt_cache_options.ttl``).
-
     Routed only to rungs declaring ``supports_prompt_cache_ttl_12h`` and refused when none
     does. Like ``provider_cache_control`` it changes cache-write cost, never semantics, so
     it joins neither serialization nor replay identity."""

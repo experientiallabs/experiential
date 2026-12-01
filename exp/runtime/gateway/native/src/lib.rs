@@ -7,6 +7,7 @@
 //! tests.
 
 mod admission;
+mod audio_deepgram;
 mod audio_duration;
 mod audio_elevenlabs;
 mod audio_upload;
@@ -30,6 +31,7 @@ mod eventstream;
 mod execution_binding;
 mod execution_context;
 mod first_token_bound;
+mod google_account_verdicts;
 mod guardrails;
 mod image_output;
 mod logprobs;
@@ -43,6 +45,7 @@ mod permit_queue;
 mod rate_limit_headers;
 mod reasoning_display;
 mod reasoning_estimate;
+mod reasonless_rejection;
 mod rejection_shapes;
 mod relay;
 mod relayed_gemini_block;
@@ -70,6 +73,7 @@ mod settlement;
 mod sse;
 mod stop_sequences;
 mod stream_errors;
+mod thought_signature_issuers;
 mod thought_signature_repair;
 mod throttle_backoff;
 mod tool_search;
@@ -187,6 +191,14 @@ fn collect_detectors(detectors: Option<&Bound<'_, PyDict>>) -> PyResult<Detector
         compiled.insert(adapter_id, detector.compiled());
     }
     Ok(compiled)
+}
+
+/// The deployment that minted one replayed Gemini thought signature, when
+/// this worker relayed it recently (`thought_signature_issuers`). Admission
+/// prefers that rung so the signature reaches the backend that can verify it.
+#[pyfunction]
+fn thought_signature_issuer(signature: &str) -> Option<String> {
+    thought_signature_issuers::ISSUERS.issuer(signature)
 }
 
 /// Create one stop handle to pass to `serve`.
@@ -589,8 +601,14 @@ fn parse_fixture_events(events_json: &str) -> Result<Vec<events::Event>, String>
                 image_output_tokens: object
                     .get("image_output_tokens")
                     .and_then(serde_json::Value::as_u64),
+                image_input_tokens: object
+                    .get("image_input_tokens")
+                    .and_then(serde_json::Value::as_u64),
                 cache_creation_12h_input_tokens: object
                     .get("cache_creation_12h_input_tokens")
+                    .and_then(serde_json::Value::as_u64),
+                provider_reported_cost_nano_usd: object
+                    .get("provider_reported_cost_nano_usd")
                     .and_then(serde_json::Value::as_u64),
             }),
             "hosted_tool_item_started" => events::Event::HostedToolItemStarted {
@@ -709,6 +727,7 @@ fn exp_gateway_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<capture::python::CaptureCollector>()?;
     module.add_class::<capture::python::CaptureResponse>()?;
     module.add_function(wrap_pyfunction!(shutdown_handle, module)?)?;
+    module.add_function(wrap_pyfunction!(thought_signature_issuer, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)?;
     module.add_function(wrap_pyfunction!(metrics_snapshot_json, module)?)?;
     module.add_function(wrap_pyfunction!(encode_chat_fixture, module)?)?;

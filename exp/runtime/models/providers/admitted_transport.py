@@ -49,8 +49,8 @@ ADMITTED_TRANSPORT_PROVIDERS = frozenset(
 The registry builds these clients on its ``transport_factory``, so wrapping that factory in
 :class:`AdmittedJsonTransport` admits, bounds and retains each physical request. The other
 registry providers fall outside it: ``bedrock`` and ``tinker`` dispatch through their own SDK
-runtimes, ``typesafe`` and ``elevenlabs`` serve no completion (the native gateway owns their
-wire), and ``vertex`` mints its OAuth bearer token over Google's own HTTP client.
+runtimes, ``typesafe``, ``elevenlabs`` and ``deepgram`` serve no completion (the native gateway
+owns their wire), and ``vertex`` mints its OAuth bearer token over Google's own HTTP client.
 """
 
 _EMBEDDED_TEXT_KEYS = frozenset({"input", "text"})
