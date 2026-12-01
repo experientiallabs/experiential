@@ -7,7 +7,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { build } from "esbuild";
 import { promisify } from "node:util";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
-import { saveCredentials } from "../../../src/auth/credentials.js";
 import type { DesktopEvent } from "../shared.js";
 import { DesktopService, runnerEnvironment } from "./service.js";
 import { ConversationStore } from "./storage.js";
@@ -22,11 +21,11 @@ async function setup() {
   gateway = await startFakeGateway();
   const events: DesktopEvent[] = [];
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
-  await saveCredentials(env, { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" });
-  service = new DesktopService(new ConversationStore(join(root, "conversations")), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event));
+  const credentials = { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" };
+  service = new DesktopService(new ConversationStore(join(root, "conversations")), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials);
   await service.initialize();
   const conversation = await service.store.create(root);
-  return { service, gateway, events, conversation, env, root };
+  return { service, gateway, events, conversation, env, root, credentials };
 }
 it("runs the real bundled agent, writes a local file, and resumes its saved context", async () => {
   const context = await setup();
@@ -42,7 +41,7 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Write a result file");
   await context.service.close();
-  service = new DesktopService(new ConversationStore(context.service.store.root), resolve("dist/runtime/desktop-runner.mjs"), context.env, () => {});
+  service = new DesktopService(new ConversationStore(context.service.store.root), resolve("dist/runtime/desktop-runner.mjs"), context.env, () => {}, async () => context.credentials);
   await service.initialize();
   expect((await service.store.history(context.conversation.id)).length).toBe(2);
 });
@@ -94,7 +93,7 @@ it("stops the runner and its shell tools after its host is forcibly killed", asy
     import { ConversationStore } from "./src/main/storage.ts";
     process.once("message", async (config) => {
       try {
-        const service = new DesktopService(new ConversationStore(config.store), config.runner, config.env, (event) => process.send(event));
+        const service = new DesktopService(new ConversationStore(config.store), config.runner, config.env, (event) => process.send(event), async () => config.credentials);
         await service.initialize();
         await service.send(config.id, "Wait for a while", "fake-model");
       } catch (error) { process.send({ type: "error", message: error.message }); }
@@ -106,7 +105,7 @@ it("stops the runner and its shell tools after its host is forcibly killed", asy
   const stopped = new Promise<void>((resolve) => host.once("exit", () => resolve()));
   try {
     context.gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo $$ > shell.pid; sleep 30 & echo $! > sleep.pid; wait; echo unexpected > escaped.txt", timeout: 40 } }] }]);
-    host.send({ store: context.service.store.root, runner: resolve("dist/runtime/desktop-runner.mjs"), env: context.env, id: context.conversation.id });
+    host.send({ store: context.service.store.root, runner: resolve("dist/runtime/desktop-runner.mjs"), env: context.env, id: context.conversation.id, credentials: context.credentials });
     await expect.poll(async () => readFile(join(context.root, "sleep.pid"), "utf8").catch(() => ""), { timeout: 15_000 }).not.toBe("");
     const runId = messages.flatMap((event) => event.type === "state" && event.active ? [event.active.runId] : [])[0]!;
     const directory = context.service.store.runDirectory(context.conversation.id, runId);

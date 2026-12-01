@@ -110,6 +110,14 @@ describe("exp-code login", () => {
     await expect(readCredentials(options.env)).resolves.toBeNull();
   });
 
+  it("lets an embedding app save the verified key without writing CLI credentials", async () => {
+    let saved: unknown;
+    const options = io({ openBrowser: approvingBrowser(), saveCredentials: async (value) => { saved = value; return "protected credential store"; } });
+    await expect(login(options, { noBrowser: false })).resolves.toBe(0);
+    expect(saved).toMatchObject({ hostedKey: KEY, baseUrl: gateway.baseUrl });
+    await expect(readCredentials(options.env)).resolves.toBeNull();
+  });
+
   it("ignores a callback with the wrong state and times out", async () => {
     const options = io({ openBrowser: approvingBrowser(KEY, "forged"), timeoutMs: 200 });
     await expect(login(options, { noBrowser: false })).resolves.toBe(1);
@@ -128,6 +136,38 @@ describe("exp-code login", () => {
     });
     await expect(login(options, { noBrowser: false })).resolves.toBe(130);
     expect(errors).toContain("cancelled");
+  });
+
+  it.each([true, false])("preserves the saved account when verification is cancelled (fetch honors abort: %s)", async (honorsAbort) => {
+    const controller = new AbortController();
+    let release!: (response: Response) => void;
+    let checking!: () => void;
+    const started = new Promise<void>((resolve) => { checking = resolve; });
+    let verificationSignal: AbortSignal | null | undefined;
+    const options = io({
+      openBrowser: approvingBrowser(),
+      signal: controller.signal,
+      fetch: async (_url, init) => {
+        verificationSignal = init?.signal;
+        const response = new Promise<Response>((resolve, reject) => {
+          release = resolve;
+          if (honorsAbort) verificationSignal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+        checking();
+        return response;
+      }
+    });
+    const previous = { hostedKey: "xpl_previous_account", savedAt: "before", keyName: "old account" };
+    await saveCredentials(options.env, previous);
+    const done = login(options, { noBrowser: false });
+    await started;
+    controller.abort();
+    expect(verificationSignal?.aborted).toBe(true);
+    release(new Response(JSON.stringify({ data: [{ id: "a" }] })));
+    await expect(done).resolves.toBe(130);
+    expect(errors).toContain("cancelled");
+    expect(output).not.toContain("Logged in.");
+    await expect(readCredentials(options.env)).resolves.toEqual(previous);
   });
 
   it("refuses --no-browser without a terminal", async () => {

@@ -19,6 +19,11 @@ import {
 } from "./models.js";
 
 const hosted: GatewayConfig = { kind: "hosted", baseUrl: "https://gw.example/v1", apiKey: "xpl_secret" };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 let dir: string;
 beforeEach(async () => {
@@ -173,6 +178,45 @@ describe("gateway models", () => {
     await expect(fetchGatewayModels(hosted, { fetch })).rejects.toThrow(
       "The gateway at https://gw.example/v1 refused the model listing (401): bad key. Check EXP_API_KEY, or run `exp-code login` to save a new key."
     );
+  });
+
+  it.each([200, 401])("does not cache an invalidated success over the newer HTTP %s result", async (status) => {
+    const started = deferred<void>();
+    const oldResponse = deferred<Response>();
+    const old = fetchGatewayModels(hosted, { cacheDir: dir, fetch: async () => { started.resolve(); return oldResponse.promise; } });
+    await started.promise;
+    clearModelCache();
+    const latest = fetchGatewayModels(hosted, { cacheDir: dir, fetch: async () => new Response(JSON.stringify({ data: [{ id: "new" }] }), { status }) });
+    if (status === 200) await expect(latest).resolves.toMatchObject([{ id: "new" }]);
+    else await expect(latest).rejects.toThrow("(401)");
+    oldResponse.resolve(new Response(JSON.stringify({ data: [{ id: "old" }] })));
+    await expect(old).resolves.toMatchObject([{ id: "old" }]);
+    const fetch = async () => { throw new Error("Should use the latest cache entry"); };
+    if (status === 200) {
+      await expect(fetchGatewayModels(hosted, { fetch })).resolves.toMatchObject([{ id: "new" }]);
+      clearModelCache();
+      await expect(fetchGatewayModels(hosted, { fetch, cacheDir: dir })).resolves.toMatchObject([{ id: "new" }]);
+    } else {
+      await expect(fetchGatewayModels(hosted, { fetch })).rejects.toThrow("(401)");
+      expect(await readdir(dir)).toEqual([]);
+    }
+  });
+
+  it("keeps a newer request shared when an invalidated request fails", async () => {
+    const oldResponse = deferred<Response>();
+    const newResponse = deferred<Response>();
+    const old = fetchGatewayModels(hosted, { fetch: async () => oldResponse.promise });
+    const oldFailure = expect(old).rejects.toThrow("(503)");
+    clearModelCache();
+    const latest = fetchGatewayModels(hosted, { fetch: async () => newResponse.promise });
+    oldResponse.resolve(new Response("unavailable", { status: 503 }));
+    await oldFailure;
+    let unexpectedCalls = 0;
+    const joined = fetchGatewayModels(hosted, { fetch: async () => { unexpectedCalls += 1; return new Response("bad", { status: 500 }); } });
+    const completed = Promise.all([latest, joined]);
+    newResponse.resolve(new Response(JSON.stringify({ data: [{ id: "new" }] })));
+    await expect(completed).resolves.toMatchObject([[{ id: "new" }], [{ id: "new" }]]);
+    expect(unexpectedCalls).toBe(0);
   });
 
   it("names why the gateway could not be reached, and what a non-listing answer was", async () => {

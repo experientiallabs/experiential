@@ -5,7 +5,8 @@ import { Resvg } from "@resvg/resvg-js";
 /** Render every native icon from the same vector used throughout the UI. */
 export async function buildBranding(root, dist) {
   const mark = await readFile(join(root, "assets/experiential.svg"), "utf8");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#ededed"/>${mark.replace("<svg ", '<svg x="152" y="152" width="720" height="720" ')}</svg>`;
+  // The native tile needs transparent margins to match the other icons in the Dock.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect x="100" y="100" width="824" height="824" rx="180" fill="#ededed"/>${mark.replace("<svg ", '<svg x="222" y="222" width="580" height="580" ')}</svg>`;
   const directory = join(dist, "branding");
   await mkdir(directory, { recursive: true });
   const chunks = [];

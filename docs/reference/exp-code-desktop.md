@@ -21,10 +21,15 @@ npm --prefix agent/desktop run dev
 
 Use **Sign in with Experiential** to approve access in your browser at
 `https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
-loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. It can also
-reuse a saved `exp-code login` for that same gateway. **Switch account** replaces the saved
-login. The desktop main process reads the same credential file as the CLI; it does not send
-the key to the chat renderer or use an operating-system credential store.
+loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. **Switch account**
+replaces the desktop login after successful approval and verification. Sending is disabled
+while switching accounts. Cancelling verification leaves the previous login intact.
+
+The desktop main process protects saved credentials with Electron's OS encryption: Keychain
+on macOS, or a supported system secret store on Linux. Only ciphertext is written to
+`login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
+the app never falls back to plaintext. Desktop sign-in is separate from CLI sign-in and does
+not read or write the CLI credential file. Keys never enter the chat renderer.
 
 Desktop sign-in and inference ignore CLI gateway selection and key environment variables,
 so local CLI settings cannot redirect the app or override an account switch. A saved key
@@ -55,6 +60,8 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
 - These local files contain conversation and tool output in plaintext, with restrictive file
   permissions. There is no conversation synchronization, telemetry integration, or remote
   execution service in this application.
+- Displayed history is limited to 32 MiB and 20,000 events per conversation, prioritizing recent
+  turns. Omitted turns retain their position with a notice; full logs remain on disk.
 - The renderer has no Node integration or general-purpose filesystem, network, or shell API.
   A small preload bridge exposes conversation actions and bounded previews. Preview paths
   must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
@@ -71,6 +78,8 @@ Only the built app, runner, and license notices are staged. No source checkout, 
 files, credentials, or development dependencies are packaged. Builds are unsigned previews;
 there is no notarization, installer, automatic updater, or release publishing workflow.
 Windows support is deferred until process cleanup and packaging are verified there.
+Unsigned macOS builds may prompt again for Keychain access after an update. Consistent code
+signing is required before distribution beyond this preview.
 
 The UI uses green accents, neutral surfaces, and bundled Geist fonts. The original
 Experiential vector logo in `agent/desktop/assets/experiential.svg` supplies every in-app
@@ -96,9 +105,10 @@ Linux. Tests use an isolated temporary home and a local fake gateway with the re
 agent: no customer credentials or paid model requests are needed. They cover file writes,
 saved context, restart, cancellation, forced host termination, large-log recovery, error
 handling, and the renderer/preview boundaries. Sign-in tests exercise the real loopback
-handoff, state validation, cancellation, account switching, and persistence with a simulated
-browser approval and test gateway. They also verify packaged icons and font loading. Browser
-account approval is not exercised against a live account by these tests.
+handoff, state validation, cancellation, account switching, and encrypted persistence with a
+simulated browser approval, test encryption provider, and test gateway. They also verify
+packaged icons and font loading. These tests do not exercise live account approval or a user's
+OS key store.
 
 The MVP does not include cloud conversation import, attachments, a terminal emulator,
 multiple concurrent runs, worktree management, or a shared package for other clients.

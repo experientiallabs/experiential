@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -41,4 +42,31 @@ it("preserves all conversations when index saves overlap", async () => {
   const created = await Promise.all(Array.from({ length: 10 }, () => store.create(root)));
   const reopened = new ConversationStore(store.root); await reopened.load();
   expect(reopened.conversations.map((item) => item.id).sort()).toEqual(created.map((item) => item.id).sort());
+});
+it("bounds total history bytes while preserving recent turns and ordered gaps", async () => {
+  const root = await directory(); const store = new ConversationStore(join(root, "state"));
+  await store.load(); const conversation = await store.create(root);
+  for (let index = 0; index < 3; index += 1) {
+    const id = randomUUID(); conversation.runs.push(id);
+    const path = store.runDirectory(conversation.id, id); await mkdir(path);
+    await writeFile(join(path, "events.jsonl"), `${JSON.stringify({ seq: 1, ts: index, type: "text", delta: "x".repeat(12 * 1024 * 1024) })}\n`);
+  }
+  const history = await store.history(conversation.id);
+  expect(history.map((turn) => turn.id)).toEqual(conversation.runs);
+  expect(history.map((turn) => turn.index)).toEqual([0, 1, 2]);
+  expect(history[0]?.loadError).toContain("display limit");
+  expect(history.map((turn) => turn.events.length)).toEqual([0, 1, 1]);
+  expect(history.slice(1).every((turn) => !turn.loadError)).toBe(true);
+});
+it("bounds event counts even when many small events fit the byte limit", async () => {
+  const root = await directory(); const store = new ConversationStore(join(root, "state"));
+  await store.load(); const conversation = await store.create(root);
+  for (let index = 0; index < 3; index += 1) {
+    const id = randomUUID(); conversation.runs.push(id);
+    const path = store.runDirectory(conversation.id, id); await mkdir(path);
+    await writeFile(join(path, "events.jsonl"), Array.from({ length: 10_000 }, (_, seq) => JSON.stringify({ seq, ts: 1, type: "text", delta: "x" })).join("\n"));
+  }
+  const history = await store.history(conversation.id);
+  expect(history[0]?.loadError).toContain("display limit");
+  expect(history.map((turn) => turn.events.length)).toEqual([0, 10_000, 10_000]);
 });

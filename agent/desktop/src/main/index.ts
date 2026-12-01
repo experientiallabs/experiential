@@ -1,8 +1,9 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
 import { desktopEnvironment } from "./connection.js";
+import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile } from "./storage.js";
 
@@ -57,13 +58,24 @@ if (ownsLock) void app.whenReady().then(async () => {
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: "EXP Code", iconPath: icon });
+  const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), {
+    // Use the verified OS provider in pinned Electron 45. Recheck this adapter before
+    // upgrading Electron: its replacement async API does not expose Linux's backend.
+    available: async () => safeStorage.isEncryptionAvailable()
+      && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())),
+    encrypt: async (value) => safeStorage.encryptString(value),
+    decrypt: async (value) => safeStorage.decryptString(value),
+  });
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
-  });
+  }, () => credentials.read());
   await service.initialize();
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (id: string, prompt: string, model: string) => service.send(id, prompt, model));
+  handle("desktop:send", (id: string, prompt: string, model: string) => {
+    if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+    return service.send(id, prompt, model);
+  });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
   handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(service.store.get(id).workspace, path)));
@@ -85,10 +97,12 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:cancel-login", () => { loginController?.abort(); });
   handle("desktop:login", async () => {
     if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
+    if (service.isBusy()) throw new Error("Stop the current run before switching accounts.");
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
       const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
+        saveCredentials: (value, signal) => credentials.save(value, signal),
         openBrowser: async (url) => { await shell.openExternal(url); return true; },
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);

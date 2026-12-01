@@ -1,4 +1,4 @@
-import { readCredentials } from "../../../src/auth/credentials.js";
+import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PLATFORM_DEFAULT_URL } from "../../../src/auth/loopback.js";
 import { HOSTED_GATEWAY_BASE_URL, resolveGateway, trimBaseUrl } from "../../../src/gateway/config.js";
 
@@ -14,9 +14,8 @@ export function desktopEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** Reuse a saved login only with the gateway that verified it; null means sign-in is required. */
-export async function desktopGateway(env: NodeJS.ProcessEnv) {
+export function desktopGateway(env: NodeJS.ProcessEnv, saved: SavedCredentials | null) {
   const remote = desktopEnvironment(env);
-  const saved = await readCredentials(remote);
   const matches = saved && trimBaseUrl(saved.baseUrl ?? HOSTED_GATEWAY_BASE_URL) === trimBaseUrl(remote.EXP_CODE_BASE_URL!);
   const resolved = resolveGateway(remote, matches ? saved : null);
   if (!resolved.config && !resolved.missingKey) throw new Error(resolved.problem);

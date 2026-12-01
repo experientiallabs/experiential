@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
@@ -40,6 +41,7 @@ export class DesktopService {
     private runner: string,
     private env: NodeJS.ProcessEnv,
     private emit: (event: DesktopEvent) => void,
+    private credentials: () => Promise<SavedCredentials | null>,
     private executable = process.execPath,
   ) {}
   async initialize(): Promise<void> {
@@ -62,8 +64,9 @@ export class DesktopService {
   activeState(): DesktopState["active"] {
     return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
   }
+  isBusy(): boolean { return this.active !== null || this.starting !== null; }
   private async gateway() {
-    const gateway = await desktopGateway(this.env);
+    const gateway = desktopGateway(this.env, await this.credentials());
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
     return gateway;
   }
@@ -71,7 +74,7 @@ export class DesktopService {
     if (refreshConnection) clearModelCache();
     const state: DesktopState = { conversations: [], active: null, connected: false, models: [], problem: this.recoveryProblem };
     try {
-      const gateway = await desktopGateway(this.env);
+      const gateway = desktopGateway(this.env, await this.credentials());
       if (gateway) {
         state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
         state.connected = true;

@@ -6,6 +6,9 @@ import { parseRunEvent } from "../../../src/runner/protocol.js";
 import type { Conversation, FilePreview, Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const HISTORY_BYTES = 32 * 1024 * 1024;
+const HISTORY_EVENTS = 20_000;
+const HISTORY_LIMIT = "Older history exceeds the display limit. Its logs are saved locally.";
 export function checkedId(value: unknown): string {
   if (typeof value !== "string" || !ID.test(value)) throw new Error("Unknown conversation or turn.");
   return value;
@@ -74,17 +77,47 @@ export class ConversationStore {
     return conversation;
   }
   async history(id: string): Promise<Turn[]> {
-    return Promise.all(this.get(id).runs.map(async (runId, index) => {
+    const runs = [...this.get(id).runs];
+    const turns: Turn[] = [];
+    let bytesRemaining = HISTORY_BYTES;
+    let eventsRemaining = HISTORY_EVENTS;
+    // Prefer recent work, bound the entire response, and keep omitted turns in their saved positions.
+    for (let index = runs.length - 1; index >= 0; index -= 1) {
+      const runId = runs[index]!;
       const path = join(this.runDirectory(id, runId), "events.jsonl");
       try {
-        if ((await stat(path)).size > 32 * 1024 * 1024) throw new Error("This turn is too large to display. Its log is saved locally.");
-        const text = await readFile(path, "utf8");
-        return { id: runId, index, loadError: undefined, events: text.split("\n").flatMap((line) => { const event = parseRunEvent(line); return event ? [event] : []; }) };
+        if (bytesRemaining <= 0 || eventsRemaining <= 0) throw new Error(HISTORY_LIMIT);
+        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        let text: string;
+        try {
+          const info = await file.stat();
+          if (!info.isFile()) throw new Error("This turn's log is not a regular file.");
+          if (info.size > HISTORY_BYTES) throw new Error("This turn is too large to display. Its log is saved locally.");
+          if (info.size > bytesRemaining) throw new Error(HISTORY_LIMIT);
+          // Read only this snapshot, even if the runner appends more while it is open.
+          const buffer = Buffer.alloc(info.size);
+          let length = 0;
+          while (length < buffer.length) {
+            const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
+            if (!bytesRead) break;
+            length += bytesRead;
+          }
+          bytesRemaining -= length;
+          text = buffer.toString("utf8", 0, length);
+        } finally { await file.close(); }
+        const events: Turn["events"] = [];
+        for (const line of text.matchAll(/[^\n]+/g)) {
+          const event = parseRunEvent(line[0]);
+          if (!event) continue;
+          if (eventsRemaining-- <= 0) throw new Error(HISTORY_LIMIT);
+          events.push(event);
+        }
+        turns.push({ id: runId, index, events });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { id: runId, index, loadError: undefined, events: [] };
-        return { id: runId, index, events: [], loadError: (error as Error).message };
+        turns.push({ id: runId, index, events: [], loadError: (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : (error as Error).message });
       }
-    }));
+    }
+    return turns.reverse();
   }
   async preview(id: string, name: string): Promise<FilePreview> {
     const path = await workspaceFile(this.get(id).workspace, name);
