@@ -1,0 +1,49 @@
+import type { RunEvent } from "../../src/runner/protocol.js";
+
+export type { RunEvent };
+export interface Conversation {
+  id: string;
+  title: string;
+  workspace: string;
+  updatedAt: number;
+  runs: string[];
+}
+export interface Turn {
+  id: string;
+  events: RunEvent[];
+}
+export interface DesktopState {
+  conversations: Conversation[];
+  active: { conversationId: string; runId: string } | null;
+  connected: boolean;
+  models: { id: string; vision: boolean }[];
+  problem: string | null;
+}
+export type DesktopEvent =
+  | { type: "events"; conversationId: string; runId: string; events: RunEvent[] }
+  | { type: "state"; active: DesktopState["active"] }
+  | { type: "error"; message: string };
+export interface FilePreview {
+  path: string;
+  text?: string;
+  image?: string;
+  truncated: boolean;
+}
+/** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
+export interface DesktopApi {
+  state(): Promise<DesktopState>;
+  login(): Promise<void>;
+  cancelLogin(): Promise<void>;
+  chooseWorkspace(): Promise<Conversation | null>;
+  history(id: string): Promise<Turn[]>;
+  send(id: string, prompt: string, model: string): Promise<string>;
+  stop(): Promise<void>;
+  preview(id: string, path: string): Promise<FilePreview>;
+  reveal(id: string, path: string): Promise<void>;
+  openLink(url: string): Promise<void>;
+  copyText(text: string): Promise<void>;
+  onEvent(callback: (event: DesktopEvent) => void): () => void;
+}
+declare global {
+  interface Window { desktop: DesktopApi }
+}

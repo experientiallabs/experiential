@@ -47,6 +47,7 @@ const result = await build({
     js: "// exp-code headless runner. Contains Pi (MIT, Copyright (c) Mario Zechner and contributors).\nimport { createRequire as __expCodeRequire } from 'node:module'; const require = __expCodeRequire(import.meta.url);"
   }
 });
+export const bundleMetadata = result.metafile;
 
 // Fail when the bundle still imports a package: the sandbox has no node_modules. These optional
 // accelerators and helpers are loaded behind try/catch by their callers, as in Pi's own bundle.

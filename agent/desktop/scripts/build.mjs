@@ -1,0 +1,21 @@
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { bundleMetadata } from "../../scripts/bundle-runner.mjs";
+import { writeNotices } from "./notices.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const dist = join(root, "dist");
+await rm(dist, { recursive: true, force: true });
+await mkdir(join(dist, "renderer"), { recursive: true });
+await mkdir(join(dist, "runtime"), { recursive: true });
+const main = await build({ entryPoints: [join(root, "src/main/index.ts")], outfile: join(dist, "main.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"], legalComments: "eof", metafile: true });
+await build({ entryPoints: [join(root, "src/preload.ts")], outfile: join(dist, "preload.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"] });
+const renderer = await build({ entryPoints: [join(root, "src/renderer/index.tsx")], outfile: join(dist, "renderer/app.js"), bundle: true, platform: "browser", target: "chrome140", format: "esm", jsx: "automatic", minify: true, legalComments: "eof", metafile: true, define: { "process.env.NODE_ENV": '"production"' } });
+execFileSync(process.execPath, [join(root, "node_modules/@tailwindcss/cli/dist/index.mjs"), "-i", join(root, "src/renderer/style.css"), "-o", join(dist, "renderer/app.css"), "--minify"], { cwd: root, stdio: "inherit" });
+await cp(join(root, "src/renderer/index.html"), join(dist, "renderer/index.html"));
+await cp(join(root, "../dist/runner.mjs"), join(dist, "runtime/runner.mjs"));
+await writeNotices([bundleMetadata, main.metafile, renderer.metafile], join(dist, "THIRD_PARTY_NOTICES.txt"));
+console.log("Built EXP Code desktop.");

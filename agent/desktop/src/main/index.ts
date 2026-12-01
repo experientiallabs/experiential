@@ -1,0 +1,107 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, session, shell, type IpcMainInvokeEvent } from "electron";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { login } from "../../../src/auth/login.js";
+import { DesktopService } from "./service.js";
+import { ConversationStore, workspaceFile } from "./storage.js";
+
+const ORIGIN = "exp-code://app";
+protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+app.setName("EXP Code");
+if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
+const ownsLock = app.requestSingleInstanceLock();
+if (!ownsLock) app.quit();
+let window: BrowserWindow | null = null;
+let service: DesktopService;
+let loginController: AbortController | null = null;
+let quitting = false;
+
+function trusted(event: IpcMainInvokeEvent): void {
+  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== `${ORIGIN}/index.html`) {
+    throw new Error("This action is only available in the app window.");
+  }
+}
+function handle<Args extends unknown[]>(channel: string, action: (...args: Args) => unknown) {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => { trusted(event); return action(...args as Args); });
+}
+async function openWindow(): Promise<void> {
+  const isolated = session.fromPartition("exp-code-desktop", { cache: false });
+  isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  isolated.setPermissionCheckHandler(() => false);
+  const assets: Record<string, [string, string]> = {
+    "/index.html": ["index.html", "text/html"], "/app.js": ["app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
+  };
+  isolated.protocol.handle("exp-code", async (request) => {
+    const url = new URL(request.url);
+    const asset = url.host === "app" ? assets[url.pathname] : undefined;
+    if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
+    return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
+      "content-type": asset[1],
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  });
+  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: "#ffffff", title: "EXP Code", show: false,
+    webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
+  });
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  window.once("ready-to-show", () => window?.show());
+  await window.loadURL(`${ORIGIN}/index.html`);
+}
+if (ownsLock) void app.whenReady().then(async () => {
+  if (process.platform === "win32") throw new Error("This desktop preview currently supports macOS and Linux.");
+  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "runner.mjs"), process.env, (event) => {
+    if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
+  });
+  await service.initialize();
+  handle("desktop:state", () => service.state());
+  handle("desktop:history", (id: string) => service.store.history(id));
+  handle("desktop:send", (id: string, prompt: string, model: string) => service.send(id, prompt, model));
+  handle("desktop:stop", () => service.stop());
+  handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
+  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(service.store.get(id).workspace, path)));
+  handle("desktop:open-link", async (value: string) => {
+    if (typeof value !== "string" || value.length > 8192) throw new Error("Invalid web link.");
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Only web links can open in your browser.");
+    await shell.openExternal(url.toString());
+  });
+  handle("desktop:copy-text", (value: string) => {
+    if (typeof value !== "string" || value.length > 1_000_000) throw new Error("This text is too large to copy.");
+    clipboard.writeText(value);
+  });
+  handle("desktop:choose-workspace", async () => {
+    const result = await dialog.showOpenDialog(window!, { title: "Choose a workspace", buttonLabel: "Use this folder", properties: ["openDirectory", "createDirectory"] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return service.store.create(result.filePaths[0]);
+  });
+  handle("desktop:cancel-login", () => { loginController?.abort(); });
+  handle("desktop:login", async () => {
+    if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
+    loginController = new AbortController();
+    let error = "Sign-in did not finish. Try again.";
+    try {
+      const code = await login({ env: process.env, stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
+        openBrowser: async (url) => { await shell.openExternal(url); return true; },
+      }, { noBrowser: false });
+      if (code !== 0) throw new Error(error);
+    } finally { loginController = null; }
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === "darwin" ? [{ label: "EXP Code", submenu: [{ role: "about" as const }, { role: "quit" as const }] }] : []),
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+    { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+  ]));
+  await openWindow();
+}).catch((error: Error) => { dialog.showErrorBox("EXP Code could not open", error.message); app.quit(); });
+app.on("second-instance", () => { window?.show(); window?.focus(); });
+app.on("window-all-closed", () => app.quit());
+app.on("before-quit", (event) => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  loginController?.abort();
+  void (service?.close() ?? Promise.resolve()).finally(() => app.quit());
+});

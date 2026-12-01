@@ -1,0 +1,167 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { readCredentials } from "../../../src/auth/credentials.js";
+import { resolveGateway } from "../../../src/gateway/config.js";
+import { fetchGatewayModels } from "../../../src/gateway/models.js";
+import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
+import type { DesktopEvent, DesktopState } from "../shared.js";
+import { EventTail } from "./event-tail.js";
+import { checkedText, ConversationStore, writeJson } from "./storage.js";
+
+/** Give tools an ordinary local environment without inheriting unrelated application secrets. */
+export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: "1", AGENT_GATEWAY_KEY: key, DO_NOT_TRACK: "1" };
+  for (const name of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR", "EXP_CODE_HOME"]) {
+    if (env[name] !== undefined) result[name] = env[name];
+  }
+  return result;
+}
+interface ActiveRun {
+  conversationId: string;
+  runId: string;
+  child: ChildProcess;
+  directory: string;
+  tail: EventTail;
+  poll: Promise<void>;
+  timer: ReturnType<typeof setInterval>;
+  stopTimer?: ReturnType<typeof setTimeout>;
+  done: Promise<void>;
+}
+export class DesktopService {
+  private active: ActiveRun | null = null;
+  private starting: Promise<void> | null = null;
+  private closed = false;
+  constructor(
+    readonly store: ConversationStore,
+    private runner: string,
+    private env: NodeJS.ProcessEnv,
+    private emit: (event: DesktopEvent) => void,
+    private executable = process.execPath,
+  ) {}
+  async initialize(): Promise<void> {
+    await this.store.load();
+    // A terminated app never silently replays a command on the next launch.
+    for (const conversation of this.store.conversations) {
+      for (const turn of await this.store.history(conversation.id)) {
+        if (turn.events.some((event) => event.type === "run_end")) continue;
+        const path = join(this.store.runDirectory(conversation.id, turn.id), "events.jsonl");
+        await appendFile(path, `\n${JSON.stringify({ seq: (turn.events.at(-1)?.seq ?? 0) + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 })}\n`, { mode: 0o600 });
+      }
+    }
+  }
+  activeState(): DesktopState["active"] {
+    return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
+  }
+  private async gateway() {
+    const resolved = resolveGateway(this.env, await readCredentials(this.env));
+    if (!resolved.config) throw new Error(resolved.problem);
+    return resolved.config;
+  }
+  async state(): Promise<DesktopState> {
+    const state: DesktopState = { conversations: [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt), active: this.activeState(), connected: false, models: [], problem: null };
+    try {
+      const gateway = await this.gateway();
+      state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
+      state.connected = true;
+      if (!state.models.length) state.problem = "This account has no available models.";
+    } catch (error) { state.problem = (error as Error).message; }
+    state.active = this.activeState();
+    return state;
+  }
+  async send(id: string, prompt: string, model: string): Promise<string> {
+    if (this.closed) throw new Error("The app is closing.");
+    if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
+    let started!: () => void;
+    this.starting = new Promise((resolve) => { started = resolve; });
+    try {
+      const conversation = this.store.get(id);
+      checkedText(prompt, 100_000, "Message");
+      checkedText(model, 512, "Model");
+      if (!(await stat(conversation.workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
+      const gateway = await this.gateway();
+      const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
+      if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
+      if (this.closed) throw new Error("The app is closing.");
+      const runId = randomUUID();
+      const directory = this.store.runDirectory(id, runId);
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false };
+      await writeJson(join(directory, "run.json"), spec);
+      conversation.runs.push(runId);
+      if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
+      conversation.updatedAt = Date.now();
+      await this.store.save();
+      if (this.closed) throw new Error("The app is closing.");
+      const child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
+        cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: "ignore", windowsHide: true,
+      });
+      let done!: () => void;
+      const run: ActiveRun = { conversationId: id, runId, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      this.active = run;
+      this.emit({ type: "state", active: this.activeState() });
+      child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
+      child.once("close", () => {
+        void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
+      });
+      return runId;
+    } finally { this.starting = null; started(); }
+  }
+  private poll(run: ActiveRun): Promise<void> {
+    run.poll = run.poll.then(async () => {
+      const events = await run.tail.read();
+      if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, events });
+    }).catch((error: Error) => {
+      this.emit({ type: "error", message: error.message });
+      this.kill(run, "SIGTERM");
+    });
+    return run.poll;
+  }
+  private kill(run: ActiveRun, signal: NodeJS.Signals): void {
+    if (!run.child.pid) return;
+    try {
+      if (process.platform === "win32") run.child.kill(signal);
+      else process.kill(-run.child.pid, signal);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") this.emit({ type: "error", message: "Could not stop the agent process. Check the running command before retrying." });
+    }
+  }
+  private async finish(run: ActiveRun): Promise<void> {
+    clearInterval(run.timer);
+    clearTimeout(run.stopTimer);
+    this.kill(run, "SIGKILL");
+    try {
+      await this.poll(run);
+      if (!run.tail.ended) {
+        const event: RunEvent = { seq: run.tail.lastSeq + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 };
+        await appendFile(join(run.directory, "events.jsonl"), `\n${JSON.stringify(event)}\n`, { mode: 0o600 });
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, events: [event] });
+      }
+    } finally {
+      if (this.active === run) this.active = null;
+      this.emit({ type: "state", active: this.activeState() });
+    }
+  }
+  async stop(): Promise<void> {
+    const run = this.active;
+    if (!run || run.stopTimer) return;
+    run.stopTimer = setTimeout(() => {
+      this.kill(run, "SIGTERM");
+      run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
+    }, 8000);
+    try {
+      await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
+    } catch {
+      this.kill(run, "SIGTERM");
+    }
+  }
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.starting;
+    const run = this.active;
+    if (!run) return;
+    await this.stop();
+    await run.done;
+  }
+}

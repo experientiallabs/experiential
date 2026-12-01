@@ -63,3 +63,50 @@ jobs:
           test "$status" -eq 2
       - name: Check the package contents
         run: npm pack --dry-run
+
+  desktop:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: agent/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            agent/package-lock.json
+            agent/desktop/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          npm --prefix .. ci
+          npm ci
+          node node_modules/electron/install.js
+      - name: Build, typecheck, and test the local runner bridge
+        run: |
+          npm run build
+          npm run typecheck
+          npm test
+      - name: Exercise the desktop app on macOS
+        if: runner.os == 'macOS'
+        run: npm run test:e2e
+      - name: Exercise the desktop app on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:e2e
+      - name: Package the application without publishing
+        run: node scripts/package.mjs
+      - name: Smoke the packaged application on macOS
+        if: runner.os == 'macOS'
+        run: |
+          app_executable="$PWD/out/EXP Code-darwin-$(node -p process.arch)/EXP Code.app/Contents/MacOS/exp-code-desktop"
+          EXP_DESKTOP_EXECUTABLE="$app_executable" npm run test:e2e
+      - name: Smoke the packaged application on Linux
+        if: runner.os == 'Linux'
+        run: |
+          app_executable="$PWD/out/EXP Code-linux-$(node -p process.arch)/exp-code-desktop"
+          EXP_DESKTOP_EXECUTABLE="$app_executable" xvfb-run --auto-servernum npm run test:e2e
