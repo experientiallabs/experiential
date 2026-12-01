@@ -859,6 +859,7 @@ narrows to a strict-capable rung when the route has one and otherwise drops only
 a schema keyword. The same validator requires `additionalProperties: false` on every object, so
 strict tool schemas reaching an Anthropic rung have their objects closed with the
 `tools.parameters.additionalProperties->false` disclosure, exactly like structured-output schemas.
+OpenAI's strict Responses validator has the same rule, so an `openai_responses` rung closes strict schemas in its own payload only (same disclosures); other rungs get the caller's schema.
 On the OpenAI-compatible Chat Completions wire a canonical
 `developer` message is emitted as `system` without disclosure: OpenAI defines the two roles
 identically (developer-provided instructions the model follows regardless of user messages),

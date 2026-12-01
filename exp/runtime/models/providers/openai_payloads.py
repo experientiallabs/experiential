@@ -36,6 +36,7 @@ from exp.runtime.models.providers.reasoning_compat import (
     reasoning_display_enabled,
     require_sampling_reasoning_compatibility,
 )
+from exp.runtime.models.providers.schema_closing import close_strict_request_schemas
 from exp.runtime.models.providers.tool_turn_order import fold_assistant_text_into_tool_turns
 from exp.runtime.models.providers.wire_messages import (
     add_openai_tools,
@@ -162,6 +163,9 @@ def openai_responses_stream_payload(
     instructions: list[str] = []
     instruction_roles: list[str] = []
     items: list[JsonObject] = []
+    # Strict mode on this wire refuses open objects, so strict schemas close
+    # here, in this rung's payload only (disclosed at admission).
+    request = close_strict_request_schemas(request)[0]
     # A tool-returned document rides a following user turn: this wire's
     # function_call_output list carries text and image parts only, while a
     # user turn carries the document natively (see the fold's docstring).

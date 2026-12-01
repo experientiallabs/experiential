@@ -89,6 +89,7 @@ from exp.runtime.models.providers.generation_parameter_validation import bounded
 from exp.runtime.models.providers.generation_route_compat import plaintext_reasoning_lead_order
 from exp.runtime.models.providers.prompt_cache_options import honors_markers
 from exp.runtime.models.providers.protocol import NativeWireClient
+from exp.runtime.models.providers.schema_closing import responses_schema_disclosures
 from exp.runtime.models.providers.streaming_requests import route_generation_parameter_requests
 from exp.runtime.openai_protocol.state import ProtocolNamespace, episode_namespace
 
@@ -462,9 +463,7 @@ def prepare_route_requests(
         provider_request = provider_request.model_copy(
             update={"stream": True, "include_usage": True}
         )
-    # The surviving rungs decide whether the structured-output schema and the
-    # strict tool schemas need their objects closed; a route that lost every
-    # Anthropic rung above is dispatched with the caller's schemas verbatim.
+    # Anthropic rungs close strict schemas in the request; Responses rungs in their payload.
     surviving_profiles = tuple(profile for profile, _client in resolved_wires)
     for coerce_schema in (coerce_structured_text_schema, coerce_strict_tool_schemas):
         coercion = coerce_schema(surviving_profiles, admitted_request)
@@ -479,6 +478,7 @@ def prepare_route_requests(
         provider_request = provider_request.model_copy(
             update={"stream": True, "include_usage": True}
         )
+    coercion_disclosures += responses_schema_disclosures(surviving_profiles, admitted_request)
     if coercion_disclosures:
         public_request = public_request.model_copy(
             update={

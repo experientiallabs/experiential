@@ -52,7 +52,11 @@ from exp.runtime.models.providers.reasoning_compat import (
     efforts_by_nearness,
 )
 from exp.runtime.models.providers.route_repairs import apply_route_repairs
-from exp.runtime.models.providers.schema_closing import close_schema_objects
+from exp.runtime.models.providers.schema_closing import (
+    CLOSED_SCHEMA_DISCLOSURE,
+    STRICT_TOOL_SCHEMA_CLOSED_DISCLOSURE,
+    close_schema_objects,
+)
 from exp.runtime.models.providers.streaming_requests import (
     TOOL_RESULT_IMAGE_DROP_DISCLOSURE,
     route_generation_parameter_requests,
@@ -70,10 +74,6 @@ FORCED_TOOL_CHOICE_DISCLOSURE = "tool_choice->auto"
 """Disclosure recorded when a forced tool choice relaxes to ``auto`` because no
 rung can force a tool (the model rejects it by name, or a budgeted thinking
 config forbids it)."""
-
-STRICT_TOOL_SCHEMA_CLOSED_DISCLOSURE = "tools.parameters.additionalProperties->false"
-"""Disclosure recorded when strict tool schemas have their objects closed for a
-rung whose strict validator requires it."""
 
 EFFORT_DROP_DISCLOSURE = "reasoning_effort"
 """Disclosure recorded when a zero-reasoning route drops the caller effort."""
@@ -136,9 +136,6 @@ def thinking_effort_disclosure(tier: str, source: ThinkingEffortSource) -> str:
     """
     return f"{THINKING_EFFORT_DISCLOSURE_PREFIX}{tier}({source})"
 
-
-CLOSED_SCHEMA_DISCLOSURE = "json_schema.additionalProperties->false"
-"""Disclosure recorded when an open structured-output schema is closed."""
 
 _SCHEMA_DIALECTS_REQUIRING_CLOSED_OBJECTS = frozenset({"anthropic_messages"})
 """Wire dialects whose structured-output validator rejects open objects."""
