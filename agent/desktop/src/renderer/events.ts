@@ -8,7 +8,7 @@ export function mergeTurns(current: Turn[], incoming: Turn[]): Turn[] {
     for (const event of turn.events) events.set(event.seq, event);
     result.set(turn.id, { ...result.get(turn.id), ...turn, events: [...events.values()].sort((a, b) => a.seq - b.seq) });
   }
-  return [...result.values()].sort((a, b) => (a.events[0]?.ts ?? 0) - (b.events[0]?.ts ?? 0));
+  return [...result.values()].sort((a, b) => a.index - b.index);
 }
 export function turnView(events: RunEvent[]) {
   const start = events.find((event) => event.type === "run_start");

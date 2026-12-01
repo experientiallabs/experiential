@@ -22,6 +22,7 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
 interface ActiveRun {
   conversationId: string;
   runId: string;
+  index: number;
   child: ChildProcess;
   directory: string;
   tail: EventTail;
@@ -107,7 +108,7 @@ export class DesktopService {
         cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
       });
       let done!: () => void;
-      const run: ActiveRun = { conversationId: id, runId, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       this.active = run;
       this.emit({ type: "state", active: this.activeState() });
       child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
@@ -120,7 +121,7 @@ export class DesktopService {
   private poll(run: ActiveRun): Promise<void> {
     run.poll = run.poll.then(async () => {
       const events = await run.tail.read();
-      if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, events });
+      if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
     }).catch((error: Error) => {
       this.emit({ type: "error", message: error.message });
       this.kill(run, "SIGTERM");
@@ -145,7 +146,7 @@ export class DesktopService {
       if (!run.tail.ended) {
         const event: RunEvent = { seq: run.tail.lastSeq + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 };
         await appendFile(join(run.directory, "events.jsonl"), `\n${JSON.stringify(event)}\n`, { mode: 0o600 });
-        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, events: [event] });
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events: [event] });
       }
     } finally {
       if (this.active === run) this.active = null;

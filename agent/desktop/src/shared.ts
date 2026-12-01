@@ -10,6 +10,7 @@ export interface Conversation {
 }
 export interface Turn {
   id: string;
+  index: number;
   events: RunEvent[];
   loadError?: string;
 }
@@ -21,7 +22,7 @@ export interface DesktopState {
   problem: string | null;
 }
 export type DesktopEvent =
-  | { type: "events"; conversationId: string; runId: string; events: RunEvent[] }
+  | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "state"; active: DesktopState["active"] }
   | { type: "error"; message: string };
 export interface FilePreview {

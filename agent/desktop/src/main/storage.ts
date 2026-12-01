@@ -74,15 +74,15 @@ export class ConversationStore {
     return conversation;
   }
   async history(id: string): Promise<Turn[]> {
-    return Promise.all(this.get(id).runs.map(async (runId) => {
+    return Promise.all(this.get(id).runs.map(async (runId, index) => {
       const path = join(this.runDirectory(id, runId), "events.jsonl");
       try {
         if ((await stat(path)).size > 32 * 1024 * 1024) throw new Error("This turn is too large to display. Its log is saved locally.");
         const text = await readFile(path, "utf8");
-        return { id: runId, events: text.split("\n").flatMap((line) => { const event = parseRunEvent(line); return event ? [event] : []; }) };
+        return { id: runId, index, loadError: undefined, events: text.split("\n").flatMap((line) => { const event = parseRunEvent(line); return event ? [event] : []; }) };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { id: runId, events: [] };
-        return { id: runId, events: [], loadError: (error as Error).message };
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { id: runId, index, loadError: undefined, events: [] };
+        return { id: runId, index, events: [], loadError: (error as Error).message };
       }
     }));
   }
