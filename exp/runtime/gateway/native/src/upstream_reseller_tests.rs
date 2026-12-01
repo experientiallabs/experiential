@@ -394,3 +394,40 @@ async fn code_assist_account_verdicts_classify_at_stream_open() {
         Some("http 429: RATE_LIMIT_EXCEEDED")
     );
 }
+
+#[tokio::test]
+async fn a_relays_unknown_parameter_the_gateway_never_sent_fails_over() {
+    // A reseller relay that adds a vLLM streaming extension and forwards the
+    // request to an origin that refuses it: the dialed body never carried the
+    // path, so another rung gets the request and the caller is not pointed at
+    // a parameter they did not send.
+    let failure = open_against_body(
+        "400 Bad Request",
+        "{\"code\":400,\"message\":\"Unknown parameter: \
+         'stream_options.continuous_usage_stats'. trace_id: 9f3c2b7a1d4e\",\
+         \"type\":\"invalid_request_error\"}",
+        "gpt-4.1",
+    )
+    .await;
+    assert_eq!(failure.failure_class, FailureClass::InvalidRequest);
+    assert!(
+        failure.failover_eligible,
+        "another rung can carry the request"
+    );
+    assert_eq!(failure.rejected_parameter, None);
+}
+
+#[tokio::test]
+async fn an_unknown_parameter_the_gateway_sent_stays_the_callers() {
+    // `messages` is in the dialed body, so the verdict is the caller's.
+    let failure = open_against_body(
+        "400 Bad Request",
+        "{\"error\":{\"message\":\"Unknown parameter: 'messages'.\",\
+         \"type\":\"invalid_request_error\",\"param\":\"messages\"}}",
+        "gpt-4.1",
+    )
+    .await;
+    assert_eq!(failure.failure_class, FailureClass::InvalidRequest);
+    assert!(!failure.failover_eligible);
+    assert_eq!(failure.rejected_parameter.as_deref(), Some("messages"));
+}

@@ -221,7 +221,16 @@ async fn open_upstream(
         Some(body) => request.body(body.to_string()).send(),
         None => request.json(payload).send(),
     };
-    classify_open(send, payload, phase_timeout, dialect, decision_surface).await
+    let sent_body = raw_body.is_none();
+    classify_open(
+        send,
+        payload,
+        sent_body,
+        phase_timeout,
+        dialect,
+        decision_surface,
+    )
+    .await
 }
 
 /// POST one opaque binary body (a hand-encoded multipart upload) and classify
@@ -256,6 +265,7 @@ pub(crate) async fn open_upload(
     classify_open(
         send,
         attribution,
+        false,
         phase_timeout,
         Dialect::OpenAiCompatible,
         false,
@@ -266,9 +276,12 @@ pub(crate) async fn open_upload(
 /// Await one upstream send under the header-phase bound and classify a
 /// non-success open into the engine's failure taxonomy (`decision_surface`
 /// selects the decisions surface's status-pinned rejection semantics).
+/// `sent_body` says `payload` is exactly the JSON body dialed, so a verdict
+/// can be read against what the gateway sent; an upload's text attribution is not.
 async fn classify_open(
     send: impl std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
     payload: &Value,
+    sent_body: bool,
     phase_timeout: Duration,
     dialect: Dialect,
     decision_surface: bool,
@@ -296,6 +309,7 @@ async fn classify_open(
             response,
             status,
             payload,
+            sent_body,
             phase_timeout,
             phase_started,
             dialect,
@@ -385,6 +399,7 @@ async fn non_success_failure(
     response: reqwest::Response,
     status: u16,
     payload: &Value,
+    sent_body: bool,
     phase_timeout: Duration,
     phase_started: Instant,
     dialect: Dialect,
@@ -772,10 +787,19 @@ async fn non_success_failure(
     // itself paired is likewise the lane's (the relay's translation into
     // Messages blocks), read against the outgoing payload so a caller's
     // genuine orphan result is never failed over.
-    let lane_limitation = body.as_deref().is_some_and(|body| {
-        rejected_by_lane_limitation(dialect, body)
-            || rejected_relayed_pairing(dialect, payload, body)
-    });
+    // An unknown-argument verdict on a path the dialed body never carried is
+    // a relay's own addition (`unsent_parameter`): the lane's, never the
+    // caller's parameter.
+    let unsent = sent_body
+        && body.as_deref().is_some_and(|body| {
+            crate::unsent_parameter::rejected_unsent_parameter(dialect, payload, body)
+        });
+    let parameter = parameter.filter(|_| !unsent);
+    let lane_limitation = unsent
+        || body.as_deref().is_some_and(|body| {
+            rejected_by_lane_limitation(dialect, body)
+                || rejected_relayed_pairing(dialect, payload, body)
+        });
     // A refused replayed reasoning payload keeps the caller's class too,
     // but the waterfall re-dials this rung once without those items
     // before the class is allowed to surface.

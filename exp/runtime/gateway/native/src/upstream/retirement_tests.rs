@@ -66,6 +66,7 @@ async fn only_remote_graceful_goaway_sets_the_health_hint() {
                 .json(&payload)
                 .send(),
             &payload,
+            true,
             Duration::from_secs(2),
             Dialect::OpenAiCompatible,
             false,

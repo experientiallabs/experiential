@@ -382,10 +382,15 @@ pub(crate) fn carries_provider_identifier(word: &str, request_words: &[&str]) ->
 /// Azure's OpenAI surface reports an unsupported sampling field this way and
 /// carries no `param`, so the name lives in an otherwise fixed sentence. Only
 /// the trailing name is read, and only when the sentence matches exactly.
-fn unknown_argument_name(message: &str) -> Option<String> {
+pub(crate) fn unknown_argument_name(message: &str) -> Option<String> {
     UNKNOWN_ARGUMENT_PREFIXES.iter().find_map(|prefix| {
-        let name = message.strip_prefix(prefix)?.trim_end_matches('.');
-        Some(name.trim_matches('\'').to_string())
+        let rest = message.strip_prefix(prefix)?;
+        // A quoted name ends at its closing quote, whatever a relay appends
+        // after it (`'x'. trace_id: 9f3c`).
+        if let Some(quoted) = rest.strip_prefix('\'') {
+            return quoted.split_once('\'').map(|(name, _)| name.to_string());
+        }
+        Some(rest.trim_end_matches('.').to_string())
     })
 }
 
