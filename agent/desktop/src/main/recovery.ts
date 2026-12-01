@@ -29,7 +29,7 @@ export async function waitForPreviousRunner(directory: string, runId: string): P
   }
 }
 
-/** Recovery reads a bounded tail, independently of the history display's size limit. */
+/** Read backwards to a complete event, without allocating an unbounded log or event. */
 export async function runEnding(directory: string): Promise<{ ended: boolean; lastSeq: number }> {
   let lastSeq = 0;
   try {
@@ -42,10 +42,23 @@ export async function runEnding(directory: string): Promise<{ ended: boolean; la
   });
   if (!file) return { ended: false, lastSeq };
   try {
-    const size = (await file.stat()).size;
-    const buffer = Buffer.alloc(Math.min(size, 64 * 1024));
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, Math.max(0, size - buffer.length));
-    const events = buffer.subarray(0, bytesRead).toString("utf8").split("\n").flatMap((line) => { const event = parseRunEvent(line); return event ? [event] : []; });
-    return { ended: events.some((event) => event.type === "run_end"), lastSeq: Math.max(lastSeq, ...events.map((event) => event.seq)) };
+    let position = (await file.stat()).size;
+    let tail: Buffer = Buffer.alloc(0);
+    while (position > 0) {
+      const length = Math.min(position, 64 * 1024);
+      if (tail.length + length > 2 * 1024 * 1024) throw new Error("The last agent event is too large to recover automatically. Its log was left unchanged.");
+      position -= length;
+      const chunk = Buffer.alloc(length);
+      const { bytesRead } = await file.read(chunk, 0, length, position);
+      if (bytesRead !== length) throw new Error("The run log changed during recovery. Try reopening the app.");
+      tail = Buffer.concat([chunk, tail]);
+      const lines = tail.toString("utf8").split("\n");
+      if (position > 0) lines.shift();
+      for (const line of lines.reverse()) {
+        const event = parseRunEvent(line);
+        if (event) return { ended: event.type === "run_end", lastSeq: Math.max(lastSeq, event.seq) };
+      }
+    }
+    return { ended: false, lastSeq };
   } finally { await file.close(); }
 }
