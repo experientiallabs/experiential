@@ -9,6 +9,17 @@ const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
 const HISTORY_EVENTS = 20_000;
 const HISTORY_LIMIT = "Older history exceeds the display limit. Its logs are saved locally.";
+/** A short read is not EOF, including on network and FUSE filesystems. */
+export async function readBytes(file: { read(buffer: Buffer, offset: number, length: number, position: null): Promise<{ bytesRead: number }> }, capacity: number): Promise<Buffer> {
+  const buffer = Buffer.alloc(capacity);
+  let length = 0;
+  while (length < buffer.length) {
+    const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
+    if (!bytesRead) break;
+    length += bytesRead;
+  }
+  return buffer.subarray(0, length);
+}
 export function checkedId(value: unknown): string {
   if (typeof value !== "string" || !ID.test(value)) throw new Error("Unknown conversation or turn.");
   return value;
@@ -89,29 +100,27 @@ export class ConversationStore {
         if (bytesRemaining <= 0 || eventsRemaining <= 0) throw new Error(HISTORY_LIMIT);
         const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         let text: string;
+        let byteCount: number;
         try {
           const info = await file.stat();
           if (!info.isFile()) throw new Error("This turn's log is not a regular file.");
           if (info.size > HISTORY_BYTES) throw new Error("This turn is too large to display. Its log is saved locally.");
           if (info.size > bytesRemaining) throw new Error(HISTORY_LIMIT);
           // Read only this snapshot, even if the runner appends more while it is open.
-          const buffer = Buffer.alloc(info.size);
-          let length = 0;
-          while (length < buffer.length) {
-            const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
-            if (!bytesRead) break;
-            length += bytesRead;
-          }
-          bytesRemaining -= length;
-          text = buffer.toString("utf8", 0, length);
+          const buffer = await readBytes(file, info.size);
+          byteCount = buffer.length;
+          text = buffer.toString("utf8");
         } finally { await file.close(); }
         const events: Turn["events"] = [];
         for (const line of text.matchAll(/[^\n]+/g)) {
           const event = parseRunEvent(line[0]);
           if (!event) continue;
-          if (eventsRemaining-- <= 0) throw new Error(HISTORY_LIMIT);
+          if (events.length >= eventsRemaining) throw new Error(HISTORY_LIMIT);
           events.push(event);
         }
+        // Charge only retained turns, so an omitted large turn cannot hide smaller ones.
+        bytesRemaining -= byteCount;
+        eventsRemaining -= events.length;
         turns.push({ id: runId, index, events });
       } catch (error) {
         turns.push({ id: runId, index, events: [], loadError: (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : (error as Error).message });
@@ -128,10 +137,8 @@ export class ConversationStore {
       const info = await file.stat();
       if (!info.isFile()) throw new Error("Choose a regular file.");
       if (info.size > limit) throw new Error("This file is too large to preview. Use Show in folder.");
-      const buffer = Buffer.alloc(limit + 1);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      if (bytesRead > limit) throw new Error("This file is too large to preview. Use Show in folder.");
-      const bytes = buffer.subarray(0, bytesRead);
+      const bytes = await readBytes(file, limit + 1);
+      if (bytes.length > limit) throw new Error("This file is too large to preview. Use Show in folder.");
       if (type) return { path: name, image: `data:image/${type};base64,${bytes.toString("base64")}`, truncated: false };
       if (bytes.includes(0)) throw new Error("This file needs another app. Use Show in folder.");
       return { path: name, text: bytes.toString("utf8"), truncated: false };

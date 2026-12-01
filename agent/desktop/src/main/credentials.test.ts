@@ -1,12 +1,18 @@
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import * as filesystem from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCredentials } from "./credentials.js";
 
+vi.mock("node:fs/promises", async (original) => {
+  const filesystem = await original<typeof import("node:fs/promises")>();
+  return { ...filesystem, writeFile: vi.fn(filesystem.writeFile) };
+});
+
 const saved = { hostedKey: "xpl_test_credential", savedAt: "today", keyName: "test" };
 let root: string;
-afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { vi.restoreAllMocks(); if (root) await rm(root, { recursive: true, force: true }); });
 async function setup() {
   root = await mkdtemp(join(tmpdir(), "exp-desktop-credentials-"));
   const encryption = {
@@ -51,4 +57,15 @@ it("reports an inaccessible saved account without exposing decrypted contents", 
   await expect(store.read()).rejects.toThrow("cannot be unlocked");
   encryption.decrypt.mockResolvedValueOnce("invalid sensitive contents");
   await expect(store.read()).rejects.toThrow("cannot be unlocked");
+});
+it("honors cancellation at the last asynchronous boundary before committing", async () => {
+  const { store, encryption } = await setup();
+  await store.save(saved);
+  const controller = new AbortController();
+  encryption.encrypt.mockResolvedValue(Buffer.from("new encrypted account"));
+  const { writeFile: write } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(filesystem.writeFile).mockImplementationOnce(async (...args) => { await write(...args); controller.abort(); });
+  await expect(store.save({ ...saved, hostedKey: "xpl_new_account" }, controller.signal)).rejects.toThrow();
+  expect(await readFile(store.path, "utf8")).toBe("encrypted fixture");
+  expect(await readdir(root)).toEqual(["login.enc"]);
 });

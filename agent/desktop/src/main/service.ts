@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, stat } from "node:fs/promises";
+import { appendFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
@@ -108,14 +108,24 @@ export class DesktopService {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false };
       await writeJson(join(directory, "run.json"), spec);
+      const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       conversation.runs.push(runId);
       if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
       conversation.updatedAt = Date.now();
-      await this.store.save();
-      if (this.closed) throw new Error("The app is closing.");
-      const child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
-        cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
-      });
+      let child: ChildProcess;
+      try {
+        await this.store.save();
+        if (this.closed) throw new Error("The app is closing.");
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
+          cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+        });
+      } catch (error) {
+        conversation.runs = conversation.runs.filter((entry) => entry !== runId);
+        Object.assign(conversation, previous);
+        await this.store.save();
+        await rm(directory, { recursive: true, force: true });
+        throw error;
+      }
       let done!: () => void;
       const run: ActiveRun = { conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       this.active = run;

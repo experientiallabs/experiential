@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -73,6 +73,22 @@ it("does not launch a runner when the app closes during startup", async () => {
   await Promise.all([closed, rejected]);
   expect(context.service.activeState()).toBeNull();
   expect(context.gateway.completions()).toHaveLength(0);
+  expect(context.conversation.runs).toEqual([]);
+  expect(context.conversation.title).toBe("New conversation");
+  const reopened = new ConversationStore(context.service.store.root); await reopened.load();
+  expect(reopened.get(context.conversation.id).runs).toEqual([]);
+  expect(await readdir(join(context.service.store.directory(context.conversation.id), "runs"))).toEqual([]);
+});
+it("removes an unstarted run after its index save fails", async () => {
+  const context = await setup();
+  vi.spyOn(context.service.store, "save").mockRejectedValueOnce(new Error("Index write failed"));
+  await expect(context.service.send(context.conversation.id, "Never run this", "fake-model")).rejects.toThrow("Index write failed");
+  expect(context.service.isBusy()).toBe(false);
+  expect(context.conversation.runs).toEqual([]);
+  expect(context.conversation.title).toBe("New conversation");
+  const reopened = new ConversationStore(context.service.store.root); await reopened.load();
+  expect(reopened.get(context.conversation.id).runs).toEqual([]);
+  expect(await readdir(join(context.service.store.directory(context.conversation.id), "runs"))).toEqual([]);
 });
 it("opens conversations even when an old turn is too large to display", async () => {
   const context = await setup(); const runId = randomUUID();

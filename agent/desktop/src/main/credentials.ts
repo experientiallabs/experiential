@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { renameSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseCredentials, type SavedCredentials } from "../../../src/auth/credentials.js";
 
@@ -35,8 +36,13 @@ export class DesktopCredentials {
     try {
       await writeFile(temporary, encrypted, { mode: 0o600, flag: "wx" });
       signal?.throwIfAborted();
-      await rename(temporary, this.path);
-    } finally { await rm(temporary, { force: true }).catch(() => {}); }
+      // This short atomic rename is the commit point. No asynchronous work follows it,
+      // so cancellation cannot interleave between the final check and a completed save.
+      renameSync(temporary, this.path);
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
     return this.path;
   }
 }
