@@ -49,6 +49,7 @@ import { EventPusher } from "./push.js";
 import { repairDanglingToolCalls, RESUME_NOTE } from "./recovery.js";
 import { type SandboxAccount, sandboxBashOperations, sandboxEditOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
 import { freshState, loadState, saveState } from "./state.js";
+import { expCodeUserAgent } from "../user-agent.js";
 
 const HEARTBEAT_MS = 5_000;
 const INBOX_POLL_MS = 400;
@@ -512,7 +513,7 @@ async function reportEnd(spec: RunSpec, options: RunnerOptions, status: RunEndSt
     try {
       const response = await (options.fetch ?? globalThis.fetch)(spec.callbackUrl, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${options.callbackToken}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${options.callbackToken}`, "user-agent": expCodeUserAgent() },
         body: JSON.stringify({ runId: spec.runId, status }),
         signal: AbortSignal.timeout(10_000)
       });

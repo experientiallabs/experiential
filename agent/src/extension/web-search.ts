@@ -9,6 +9,7 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { GATEWAY_PROVIDER_ID, type GatewayConfig, SMALL_MODEL_ALIAS } from "../gateway/config.js";
+import { expCodeUserAgent } from "../user-agent.js";
 
 export interface WebSearchOptions {
   gateway: GatewayConfig;
@@ -71,7 +72,12 @@ export function createWebSearchTool(options: WebSearchOptions) {
       const response = await (options.fetch ?? globalThis.fetch)(`${options.gateway.baseUrl}/chat/completions`, {
         method: "POST",
         signal,
-        headers: { ...options.gateway.headers, "content-type": "application/json", authorization: `Bearer ${options.gateway.apiKey}` },
+        headers: {
+          ...options.gateway.headers,
+          "content-type": "application/json",
+          authorization: `Bearer ${options.gateway.apiKey}`,
+          "user-agent": expCodeUserAgent()
+        },
         body: JSON.stringify({
           model,
           messages: [

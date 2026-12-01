@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { expCodeUserAgent } from "../user-agent.js";
 import { applyFilePatch, PI_PATCHES, PiPatchError, patchFor, patchSource } from "./pi-patches.js";
 
 const modulesDir = fileURLToPath(new URL("../../node_modules/@earendil-works", import.meta.url));
@@ -129,6 +130,15 @@ describe("Pi as tests load it", () => {
   it("is patched (the test setup installs the load hook)", async () => {
     const config = await import("@earendil-works/pi-coding-agent");
     expect(config.CONFIG_DIR_NAME).toBe(".exp-code");
+  });
+
+  it("identifies every model call as exp-code, not as Pi", async () => {
+    const { SettingsManager } = await import("@earendil-works/pi-coding-agent");
+    const { formatUserAgent } = await import("@earendil-works/pi-ai");
+    const { getClientIdentity } = (await import(pathToFileURL(installedFile("pi-coding-agent", "core/client-identity.js")).href)) as {
+      getClientIdentity: (settings: unknown) => Parameters<typeof formatUserAgent>[0];
+    };
+    expect(formatUserAgent(getClientIdentity(SettingsManager.inMemory()))).toBe(expCodeUserAgent());
   });
 });
 

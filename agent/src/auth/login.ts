@@ -8,6 +8,7 @@
 
 import { hostname as osHostname } from "node:os";
 import { GATEWAY_ENV, HOSTED_GATEWAY_BASE_URL, trimBaseUrl } from "../gateway/config.js";
+import { expCodeUserAgent } from "../user-agent.js";
 import { openBrowser } from "./browser.js";
 import { credentialsPath, deleteCredentials, inspectCredentials, maskKey, saveCredentials } from "./credentials.js";
 import { authorizeUrl, defaultKeyName, LOGIN_TIMEOUT_MS, LoopbackLogin, newState, platformUrl } from "./loopback.js";
@@ -39,7 +40,7 @@ export async function verifyKey(baseUrl: string, key: string, fetchImpl: typeof 
   let response: Response;
   try {
     response = await fetchImpl(`${trimBaseUrl(baseUrl)}/models`, {
-      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
+      headers: { authorization: `Bearer ${key}`, accept: "application/json", "user-agent": expCodeUserAgent() },
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS)
     });
   } catch (error) {

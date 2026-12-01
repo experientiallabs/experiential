@@ -47,6 +47,7 @@ class ClientApp(StrEnum):
     GITHUB_COPILOT = "github_copilot"
     ZED = "zed"
     PI = "pi"
+    EXP_CODE = "exp_code"
     OPENCLAW = "openclaw"
     CHERRY_STUDIO = "cherry_studio"
     CHATBOX = "chatbox"
@@ -81,6 +82,7 @@ CLIENT_APP_LABELS: dict[ClientApp, str] = {
     ClientApp.GITHUB_COPILOT: "GitHub Copilot",
     ClientApp.ZED: "Zed",
     ClientApp.PI: "Pi",
+    ClientApp.EXP_CODE: "exp-code",
     ClientApp.OPENCLAW: "OpenClaw",
     ClientApp.CHERRY_STUDIO: "Cherry Studio",
     ClientApp.CHATBOX: "Chatbox",
@@ -115,6 +117,8 @@ _USER_AGENT_RULES: tuple[tuple[ClientApp, re.Pattern[str]], ...] = (
     (ClientApp.GITHUB_COPILOT, re.compile(r"^githubcopilotchat/")),
     (ClientApp.ZED, re.compile(r"^zed/")),
     (ClientApp.PI, re.compile(r"^pi(?:/|$| \()")),
+    # Experiential's own coding agent (agent/), built on Pi but identifying as itself.
+    (ClientApp.EXP_CODE, re.compile(r"^exp-code/")),
     (ClientApp.OPENCLAW, re.compile(r"\bopenclaw\b")),
     (ClientApp.CHERRY_STUDIO, re.compile(r"\bcherrystudio/")),
     (ClientApp.CHATBOX, re.compile(r"\bchatboxapp\b")),

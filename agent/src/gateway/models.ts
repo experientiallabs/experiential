@@ -14,6 +14,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
+import { expCodeUserAgent } from "../user-agent.js";
 import type { GatewayConfig, GatewayKind } from "./config.js";
 
 /** One callable alias and whatever limits its listing states. */
@@ -316,7 +317,7 @@ async function requestListing(config: GatewayConfig, options: FetchModelsOptions
   let response: Response;
   try {
     response = await (options.fetch ?? globalThis.fetch)(`${config.baseUrl}/models`, {
-      headers: { authorization: `Bearer ${config.apiKey}`, accept: "application/json" },
+      headers: { authorization: `Bearer ${config.apiKey}`, accept: "application/json", "user-agent": expCodeUserAgent() },
       signal: AbortSignal.timeout(LISTING_TIMEOUT_MS)
     });
   } catch (error) {
