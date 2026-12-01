@@ -858,11 +858,8 @@ keywords it cannot express (`maxItems`, `oneOf`, `minimum`, an unsupported `form
 narrows to a strict-capable rung when the route has one and otherwise drops only `strict`, never
 a schema keyword. The same validator requires `additionalProperties: false` on every object, so
 strict tool schemas reaching an Anthropic rung have their objects closed with the
-`tools.parameters.additionalProperties->false` disclosure, exactly like structured-output schemas
-(`json_schema.additionalProperties->false`). OpenAI's strict mode on the Responses wire carries
-the same rule ("'additionalProperties' is required to be supplied and to be false"), so strict
-structured-output and tool schemas reaching an `openai_responses` rung are closed the same way;
-OpenAI-compatible servers accept open objects and receive the caller's schema verbatim.
+`tools.parameters.additionalProperties->false` disclosure, exactly like structured-output schemas.
+OpenAI's strict Responses validator has the same rule, so an `openai_responses` rung closes strict schemas in its own payload only (same disclosures); other rungs get the caller's schema.
 On the OpenAI-compatible Chat Completions wire a canonical
 `developer` message is emitted as `system` without disclosure: OpenAI defines the two roles
 identically (developer-provided instructions the model follows regardless of user messages),

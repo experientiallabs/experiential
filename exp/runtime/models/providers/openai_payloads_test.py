@@ -637,3 +637,46 @@ def test_client_minted_item_ids_never_reach_the_openai_wire() -> None:
     assert {"role": "assistant", "content": "first"} in items
     call = next(item for item in items if item.get("type") == "function_call")
     assert call["call_id"] == "call_1"
+
+
+def test_strict_schemas_close_only_in_the_responses_payload() -> None:
+    """OpenAI's strict Responses validator refuses open objects, so that payload
+    closes strict schemas; a compatible rung of the same route keeps the
+    caller's schema verbatim, a typed ``additionalProperties`` map included."""
+    from exp.runtime.gateway.contracts import StructuredTextFormat
+
+    schema: JsonObject = {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+        },
+        "required": ["summary", "counts"],
+    }
+    request = _developer_conversation().model_copy(
+        update={
+            "structured_text": StructuredTextFormat(name="answer", json_schema=schema),
+            "tools": (
+                GatewayToolDefinition(name="strict", parameters=schema, strict=True),
+                GatewayToolDefinition(name="loose", parameters=schema),
+            ),
+        }
+    )
+    responses = openai_responses_stream_payload("gpt-6-luna", request, supports_temperature=True)
+    text = cast("JsonObject", responses["text"])
+    sent = cast("JsonObject", cast("JsonObject", text["format"])["schema"])
+    assert sent["additionalProperties"] is False
+    counts = cast("JsonObject", cast("JsonObject", sent["properties"])["counts"])
+    assert counts["additionalProperties"] is False
+    tools = cast("list[JsonObject]", responses["tools"])
+    assert cast("JsonObject", tools[0]["parameters"])["additionalProperties"] is False
+    assert tools[1]["parameters"] == schema
+
+    compatible = openai_compatible_stream_payload("deepseek-v4-flash", request)
+    response_format = cast("JsonObject", compatible["response_format"])
+    assert cast("JsonObject", response_format["json_schema"])["schema"] == schema
+    compatible_tools = cast("list[JsonObject]", compatible["tools"])
+    function = cast("JsonObject", compatible_tools[0]["function"])
+    assert function["parameters"] == schema
+    # The caller's schema object is never mutated in place.
+    assert "additionalProperties" not in schema

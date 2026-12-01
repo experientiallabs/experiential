@@ -52,7 +52,11 @@ from exp.runtime.models.providers.reasoning_compat import (
     efforts_by_nearness,
 )
 from exp.runtime.models.providers.route_repairs import apply_route_repairs
-from exp.runtime.models.providers.schema_closing import close_schema_objects
+from exp.runtime.models.providers.schema_closing import (
+    CLOSED_SCHEMA_DISCLOSURE,
+    STRICT_TOOL_SCHEMA_CLOSED_DISCLOSURE,
+    close_schema_objects,
+)
 from exp.runtime.models.providers.streaming_requests import (
     TOOL_RESULT_IMAGE_DROP_DISCLOSURE,
     route_generation_parameter_requests,
@@ -70,10 +74,6 @@ FORCED_TOOL_CHOICE_DISCLOSURE = "tool_choice->auto"
 """Disclosure recorded when a forced tool choice relaxes to ``auto`` because no
 rung can force a tool (the model rejects it by name, or a budgeted thinking
 config forbids it)."""
-
-STRICT_TOOL_SCHEMA_CLOSED_DISCLOSURE = "tools.parameters.additionalProperties->false"
-"""Disclosure recorded when strict tool schemas have their objects closed for a
-rung whose strict validator requires it."""
 
 EFFORT_DROP_DISCLOSURE = "reasoning_effort"
 """Disclosure recorded when a zero-reasoning route drops the caller effort."""
@@ -137,17 +137,8 @@ def thinking_effort_disclosure(tier: str, source: ThinkingEffortSource) -> str:
     return f"{THINKING_EFFORT_DISCLOSURE_PREFIX}{tier}({source})"
 
 
-CLOSED_SCHEMA_DISCLOSURE = "json_schema.additionalProperties->false"
-"""Disclosure recorded when an open structured-output schema is closed."""
-
-_SCHEMA_DIALECTS_REQUIRING_CLOSED_OBJECTS = frozenset({"anthropic_messages", "openai_responses"})
-"""Wire dialects whose strict-schema validator rejects open objects.
-
-Anthropic's structured-output and strict-tool validators require
-``additionalProperties: false`` on every object, and so does OpenAI's strict
-mode on the Responses wire ("'additionalProperties' is required to be supplied
-and to be false", the Structured Outputs supported-schema rules). OpenAI-compatible
-servers accept open objects under ``strict`` and are left alone."""
+_SCHEMA_DIALECTS_REQUIRING_CLOSED_OBJECTS = frozenset({"anthropic_messages"})
+"""Wire dialects whose structured-output validator rejects open objects."""
 
 SERVICE_TIER_DROP_DISCLOSURE = "service_tier"
 """Disclosure recorded when no route rung can carry a processing-tier hint."""
@@ -913,11 +904,10 @@ def coerce_structured_text_schema(
 ) -> RequestCoercion | None:
     """Close every object in a structured-output schema for a rung that needs it.
 
-    The Anthropic Messages validator and OpenAI's strict Responses validator
-    reject a strict schema whose objects leave ``additionalProperties`` open,
-    while OpenAI-compatible servers accept the same schema, so a
-    caller who tested against one provider gets a post-dispatch 400 from the
-    other. Closing the objects is
+    The Anthropic Messages validator rejects a structured-output schema whose
+    objects leave ``additionalProperties`` open, while the OpenAI-family
+    validators accept the same schema, so a caller who tested against one
+    provider gets a post-dispatch 400 from the other. Closing the objects is
     the only serviceable reading of the request (the provider has no open
     mode), and it tightens the output contract rather than loosening it, so
     it happens here as a disclosed coercion instead of a rejection. Schemas
@@ -969,8 +959,7 @@ def coerce_strict_tool_schemas(
     The Anthropic strict validator requires ``additionalProperties: false``
     on every object of a strict tool's ``input_schema`` (verified live
     2026-09-05: an absent or ``true`` value is a 400 by name), exactly as it
-    does for structured-output schemas, and OpenAI's strict function tools on
-    the Responses wire carry the same rule. Closing the objects tightens the
+    does for structured-output schemas. Closing the objects tightens the
     input contract the caller already asked to have enforced, so it is a
     disclosed coercion rather than a reason to drop ``strict``. Non-strict
     tools, schemas already closed everywhere, and routes with no rung on such

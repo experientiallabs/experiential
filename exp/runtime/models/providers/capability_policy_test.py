@@ -531,47 +531,6 @@ def test_open_structured_output_schema_closes_for_an_anthropic_rung() -> None:
     assert coerce_structured_text_schema((anthropic,), _request()) is None
 
 
-def test_strict_schemas_close_for_an_openai_responses_rung() -> None:
-    """OpenAI's strict Responses validator rejects open objects by name, so a
-    strict structured-output schema and a strict tool schema are closed, with
-    disclosure, on a route whose only rung speaks that wire; a non-strict schema
-    stays open."""
-    from exp.runtime.models.providers.capability_policy import coerce_strict_tool_schemas
-
-    responses = GatewayWireProfile(dialect="openai_responses", url="https://responses.test")
-    schema: JsonObject = {
-        "type": "object",
-        "properties": {"summary": {"type": "string"}, "meta": {"type": "object"}},
-        "required": ["summary", "meta"],
-    }
-    request = _request(structured_text=StructuredTextFormat(name="answer", json_schema=schema))
-    coercion = coerce_structured_text_schema((responses,), request)
-    assert coercion is not None
-    assert coercion.disclosures == ("json_schema.additionalProperties->false",)
-    assert coercion.request.structured_text is not None
-    assert coercion.request.structured_text.json_schema == {
-        "type": "object",
-        "properties": {
-            "summary": {"type": "string"},
-            "meta": {"type": "object", "additionalProperties": False},
-        },
-        "required": ["summary", "meta"],
-        "additionalProperties": False,
-    }
-    loose = _request(
-        structured_text=StructuredTextFormat(name="answer", json_schema=schema, strict=False)
-    )
-    assert coerce_structured_text_schema((responses,), loose) is None
-
-    tool_request = _request(
-        tools=(GatewayToolDefinition(name="strict", parameters=schema, strict=True),)
-    )
-    tool_coercion = coerce_strict_tool_schemas((responses,), tool_request)
-    assert tool_coercion is not None
-    assert tool_coercion.disclosures == ("tools.parameters.additionalProperties->false",)
-    assert tool_coercion.request.tools[0].parameters["additionalProperties"] is False
-
-
 def test_non_strict_schema_is_left_open_for_an_anthropic_rung() -> None:
     """A permissive (non-strict) schema — notably a translated json_object "any JSON
     object" — is NOT force-closed, which would invert it into "no properties allowed"."""
