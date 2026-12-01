@@ -131,6 +131,7 @@ from exp.runtime.gateway.native_videos import NativeVideosMixin
 from exp.runtime.gateway.provider_preferences import reorder_admitted_route as _reorder
 from exp.runtime.gateway.provider_preferences import route_by_provider_preferences
 from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
+from exp.runtime.gateway.reasoning_settlement import reasoning_settlements
 from exp.runtime.gateway.recovery import RecoveryHost
 from exp.runtime.gateway.recovery_binding import validated_recovery_binding
 from exp.runtime.gateway.request_policy import attempt_policy
@@ -759,6 +760,9 @@ class NativeControlPlane(
                     for profile, _client in resolved_wires
                 ),
                 reserved_output_tokens_by_depth=tuple(output_bounds),
+                reasoning_by_depth=reasoning_settlements(
+                    request, provider_request, tuple(profile for profile, _ in resolved_wires)
+                ),
                 affinity_fingerprint=placement.fingerprint,
                 verified_warm_deployment_id=placement.verified_warm_deployment_id,
                 verified_warm_until_monotonic=placement.verified_warm_until_monotonic,

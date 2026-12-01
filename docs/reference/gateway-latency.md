@@ -194,4 +194,7 @@ unchanged; an explicitly configured 1500 s total is unchanged too. Active reason
 can run beyond individual first-token and idle windows, but not beyond the explicitly authored
 total budget. `time_to_first_byte_ms` still records the first body byte; `first_token_at` records
 the first normalized output token, including route-bound private reasoning, not necessarily
-the first frame the caller sees.
+the first frame the caller sees. `first_content_at` records the first visible answer content (text, a
+refusal, an image or a tool call) and is never stamped by a reasoning delta, so on a thinking
+model it measures time to the first answer token. It rides the settlement only when observed
+and reaches a ledger whose settle signature names it.

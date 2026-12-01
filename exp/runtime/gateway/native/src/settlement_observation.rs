@@ -86,6 +86,25 @@ impl StreamedOutput {
     }
 }
 
+/// Whether an event is visible ANSWER content for time-to-first-content
+/// accounting: text, a refusal, an image, or a tool call (function, server or
+/// hosted). Unlike `Event::is_output_token`, no reasoning, thinking or
+/// reasoning-summary delta counts, so a thinking model's first content follows
+/// its whole hidden reasoning phase.
+pub(crate) fn is_visible_content(event: &Event) -> bool {
+    match event {
+        Event::TextDelta(text) | Event::RefusalDelta(text) | Event::Image(text) => !text.is_empty(),
+        Event::ProviderTextDelta { delta, .. }
+        | Event::ProviderRefusalDelta { delta, .. }
+        | Event::ToolArgumentsDelta { delta, .. }
+        | Event::ServerToolArgumentsDelta { delta, .. } => !delta.is_empty(),
+        Event::ToolCallStarted { .. }
+        | Event::ServerToolUseStarted { .. }
+        | Event::HostedToolItemStarted { .. } => true,
+        _ => false,
+    }
+}
+
 /// Shared only by one physical attempt's guard and relay, reset at rebind.
 #[derive(Clone, Default)]
 pub(crate) struct Observation(Arc<Mutex<Observed>>);
@@ -100,6 +119,8 @@ pub(crate) struct Observed {
     pub tool_names: Vec<String>,
     pub terminal: Option<Event>,
     pub first_token_at: Option<SystemTime>,
+    /// First visible answer content (`Event::is_visible_content`), reasoning excluded.
+    pub first_content_at: Option<SystemTime>,
     pub streamed_output: StreamedOutput,
     pub service_tier: crate::service_tier::ServiceTierObservation,
     /// The terminal is a capped request's budget truncation the provider
@@ -119,6 +140,7 @@ impl Default for Observed {
             tool_names: Vec::new(),
             terminal: None,
             first_token_at: None,
+            first_content_at: None,
             streamed_output: StreamedOutput::default(),
             service_tier: crate::service_tier::ServiceTierObservation::default(),
             unreported_truncation: false,
@@ -208,6 +230,15 @@ impl Observation {
         }
     }
 
+    /// Keep the first visible-content time of this dial; later calls are no-ops.
+    pub(crate) fn record_first_content(&self, at: SystemTime) {
+        let mut observed = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        observed.first_content_at.get_or_insert(at);
+    }
+
     pub(crate) fn record_first_token(&self, at: Option<SystemTime>) {
         let mut observed = self
             .0
@@ -259,6 +290,24 @@ mod tests {
         let snapshot = observation.snapshot();
         assert!(snapshot.terminal_at.unwrap() >= first_token_at);
         assert!(snapshot.duration.unwrap() >= Duration::from_millis(1));
+    }
+
+    #[test]
+    fn first_content_rides_the_settlement_only_when_observed() {
+        let base = serde_json::json!({"attempt_id": "att"}).to_string();
+        // No visible content: the payload keeps exactly its bytes.
+        assert_eq!(
+            super::super::first_content_provenance(base.clone(), None),
+            base
+        );
+        let at = std::time::UNIX_EPOCH + Duration::from_millis(1_700_000_000_750);
+        let stamped = super::super::first_content_provenance(base, Some(at));
+        let parsed: Value = serde_json::from_str(&stamped).expect("valid json");
+        assert_eq!(parsed["first_content_at"], "2023-11-14T22:13:20.750+00:00");
+        let observation = Observation::default();
+        observation.record_first_content(at);
+        observation.record_first_content(SystemTime::now());
+        assert_eq!(observation.snapshot().first_content_at, Some(at));
     }
 
     #[test]

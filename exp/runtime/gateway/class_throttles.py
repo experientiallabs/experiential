@@ -41,12 +41,14 @@ from __future__ import annotations
 
 import json
 import math
+from typing import NotRequired
 
 from exp.common.models.catalog import BillingSource
 from exp.common.models.gateway_catalog import ExactModelDeployment
 from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayRequest
 from exp.runtime.gateway.native_execution import InflightRequest, rung_load_key
 from exp.runtime.gateway.native_service_tiers import TierSettlementInputs
+from exp.runtime.gateway.reasoning_settlement import GatewayReasoningSettlement
 from exp.runtime.gateway.rung_admission import RungLoadRegistry
 from exp.runtime.gateway.service_tiers import GatewayServiceTierAdmission
 from exp.runtime.models.providers.errors import ProviderCapabilityError
@@ -291,3 +293,18 @@ def tier_settlement(entry: InflightRequest, attempt_id: str) -> TierSettlementIn
         )
     )
     return {"service_tier": admission, "self_served": self_served}
+
+
+class AttemptSettlementInputs(TierSettlementInputs):
+    """The tier inputs of one attempt's settlement plus its frozen reasoning effort."""
+
+    reasoning: NotRequired[GatewayReasoningSettlement | None]
+
+
+def attempt_settlement(entry: InflightRequest, attempt_id: str) -> AttemptSettlementInputs:
+    """Return one attempt's tier inputs and the reasoning fact of the depth it ran at."""
+    inputs: AttemptSettlementInputs = {**tier_settlement(entry, attempt_id)}
+    depth = entry.attempt_depths.get(attempt_id)
+    if depth is not None and depth < len(entry.reasoning_by_depth):
+        inputs["reasoning"] = entry.reasoning_by_depth[depth]
+    return inputs

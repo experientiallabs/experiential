@@ -23,8 +23,8 @@ use crate::web_search::WebSearchMeter;
 
 #[path = "settlement_observation.rs"]
 mod observation;
-pub(crate) use observation::Observation;
 use observation::StreamedOutput;
+pub(crate) use observation::{is_visible_content, Observation};
 
 /// Settle one guarded attempt as failed and release its owner lease.
 pub(crate) async fn settle_guarded_failure(
@@ -655,6 +655,7 @@ impl AttemptGuard {
             self.tool_search_requests,
         );
         let argument = tier_provenance(argument, &observed.service_tier);
+        let argument = first_content_provenance(argument, observed.first_content_at);
         let argument = disconnect_provenance(
             argument,
             self.dispatched,
@@ -804,6 +805,17 @@ impl AttemptGuard {
 /// instead of settling a caller's disconnect as unknown. Its absence means
 /// the data plane predates the field, and the control plane keeps the
 /// unknown policy.
+/// Add the attempt's first visible-content time, absent when it streamed no
+/// answer content, so a settlement without one keeps its bytes.
+fn first_content_provenance(argument: String, at: Option<SystemTime>) -> String {
+    let Some(at) = at else {
+        return argument;
+    };
+    let mut payload: Value = serde_json::from_str(&argument).expect("locally encoded settlement");
+    payload["first_content_at"] = json!(system_time_to_rfc3339(at));
+    compact_json(&payload)
+}
+
 fn tier_provenance(argument: String, tier: &crate::service_tier::ServiceTierObservation) -> String {
     let mut payload: Value = serde_json::from_str(&argument).expect("locally encoded settlement");
     payload["service_tier"] = json!(tier);
@@ -896,27 +908,28 @@ impl Drop for AttemptGuard {
                     let (outcome, failure) = cancellation_outcome(observed.terminal.as_ref());
                     self.record_terminal(outcome, observed.terminal.is_none());
                     crate::respond::log_stream_exit(&self.request_id, "handler_cancelled");
+                    let argument = settle_argument(
+                        &self.request_id,
+                        &attempt_id,
+                        outcome,
+                        observed.usage.as_ref(),
+                        &observed.tool_names,
+                        failure.as_ref(),
+                        true,
+                        self.opened,
+                        self.first_token_at.or(observed.first_token_at),
+                        self.rate_limit_headers.as_ref().or_else(|| {
+                            failure
+                                .as_ref()
+                                .and_then(|failure| failure.rate_limit_headers.as_deref())
+                        }),
+                        self.upstream_provider.as_deref(),
+                        self.web_search,
+                        self.tool_search_requests,
+                    );
                     (
                         "settle",
-                        settle_argument(
-                            &self.request_id,
-                            &attempt_id,
-                            outcome,
-                            observed.usage.as_ref(),
-                            &observed.tool_names,
-                            failure.as_ref(),
-                            true,
-                            self.opened,
-                            self.first_token_at.or(observed.first_token_at),
-                            self.rate_limit_headers.as_ref().or_else(|| {
-                                failure
-                                    .as_ref()
-                                    .and_then(|failure| failure.rate_limit_headers.as_deref())
-                            }),
-                            self.upstream_provider.as_deref(),
-                            self.web_search,
-                            self.tool_search_requests,
-                        ),
+                        first_content_provenance(argument, observed.first_content_at),
                     )
                 }
                 None => {
