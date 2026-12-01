@@ -44,8 +44,10 @@ not mean offline inference.
   permissions, without an OS sandbox or per-command approval dialog. They can access files
   outside that folder and use the network. Choose a trusted workspace and review changes.
 - Each send is limited to 60 agent turns and 30 minutes. **Stop** requests cancellation, with
-  process termination as a fallback. Closing the app stops its active run. A forced shutdown
-  leaves a conversation marked interrupted on the next launch; commands are never replayed
+  process termination as a fallback. Closing the app stops its active run. Loss of the host's
+  IPC connection also interrupts the runner after a crash or force-quit. Recovery waits for
+  a surviving runner to exit before another run can write that session. An interrupted run
+  is marked in history on the next launch; commands are never replayed
   automatically. Independently detached or daemonized programs may require manual cleanup.
 - Conversations, run logs, and agent context are saved under Electron's `userData` directory
   in `conversations/`. On macOS this is normally `~/Library/Application Support/EXP Code`;
@@ -89,7 +91,8 @@ Linux GUI tests need a display, for example `xvfb-run --auto-servernum npm --pre
 agent/desktop run test:e2e`. CI exercises both development and packaged apps on macOS and
 Linux. Tests use an isolated temporary home and a local fake gateway with the real bundled
 agent: no customer credentials or paid model requests are needed. They cover file writes,
-saved context, restart, cancellation, error handling, and the renderer/preview boundaries.
+saved context, restart, cancellation, forced host termination, large-log recovery, error
+handling, and the renderer/preview boundaries.
 Browser account approval is reused from the CLI and is not exercised against a live account
 by these tests.
 

@@ -11,6 +11,7 @@ const dist = join(root, "dist");
 await rm(dist, { recursive: true, force: true });
 await mkdir(join(dist, "renderer"), { recursive: true });
 await mkdir(join(dist, "runtime"), { recursive: true });
+await build({ entryPoints: [join(root, "src/main/runner-entry.ts")], outfile: join(dist, "runtime/desktop-runner.mjs"), bundle: true, platform: "node", target: "node22.19", format: "esm" });
 const main = await build({ entryPoints: [join(root, "src/main/index.ts")], outfile: join(dist, "main.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"], legalComments: "eof", metafile: true });
 await build({ entryPoints: [join(root, "src/preload.ts")], outfile: join(dist, "preload.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"] });
 const renderer = await build({ entryPoints: [join(root, "src/renderer/index.tsx")], outfile: join(dist, "renderer/app.js"), bundle: true, platform: "browser", target: "chrome140", format: "esm", jsx: "automatic", minify: true, legalComments: "eof", metafile: true, define: { "process.env.NODE_ENV": '"production"' } });

@@ -6,7 +6,7 @@ export function mergeTurns(current: Turn[], incoming: Turn[]): Turn[] {
   for (const turn of incoming) {
     const events = new Map((result.get(turn.id)?.events ?? []).map((event) => [event.seq, event]));
     for (const event of turn.events) events.set(event.seq, event);
-    result.set(turn.id, { id: turn.id, events: [...events.values()].sort((a, b) => a.seq - b.seq) });
+    result.set(turn.id, { ...result.get(turn.id), ...turn, events: [...events.values()].sort((a, b) => a.seq - b.seq) });
   }
   return [...result.values()].sort((a, b) => (a.events[0]?.ts ?? 0) - (b.events[0]?.ts ?? 0));
 }

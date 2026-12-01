@@ -8,6 +8,7 @@ import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
+import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
 /** Give tools an ordinary local environment without inheriting unrelated application secrets. */
@@ -33,6 +34,7 @@ export class DesktopService {
   private active: ActiveRun | null = null;
   private starting: Promise<void> | null = null;
   private closed = false;
+  private recoveryProblem: string | null = null;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -44,10 +46,16 @@ export class DesktopService {
     await this.store.load();
     // A terminated app never silently replays a command on the next launch.
     for (const conversation of this.store.conversations) {
-      for (const turn of await this.store.history(conversation.id)) {
-        if (turn.events.some((event) => event.type === "run_end")) continue;
-        const path = join(this.store.runDirectory(conversation.id, turn.id), "events.jsonl");
-        await appendFile(path, `\n${JSON.stringify({ seq: (turn.events.at(-1)?.seq ?? 0) + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 })}\n`, { mode: 0o600 });
+      for (const runId of conversation.runs) {
+        try {
+          const directory = this.store.runDirectory(conversation.id, runId);
+          await waitForPreviousRunner(directory, runId);
+          const ending = await runEnding(directory);
+          if (ending.ended) continue;
+          await appendFile(join(directory, "events.jsonl"), `\n${JSON.stringify({ seq: ending.lastSeq + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 })}\n`, { mode: 0o600 });
+        } catch {
+          this.recoveryProblem = "Some prior turns could not be recovered. Their files were left unchanged; other conversations remain available.";
+        }
       }
     }
   }
@@ -60,7 +68,7 @@ export class DesktopService {
     return resolved.config;
   }
   async state(): Promise<DesktopState> {
-    const state: DesktopState = { conversations: [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt), active: this.activeState(), connected: false, models: [], problem: null };
+    const state: DesktopState = { conversations: [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt), active: this.activeState(), connected: false, models: [], problem: this.recoveryProblem };
     try {
       const gateway = await this.gateway();
       state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
@@ -77,6 +85,7 @@ export class DesktopService {
     this.starting = new Promise((resolve) => { started = resolve; });
     try {
       const conversation = this.store.get(id);
+      for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
       if (!(await stat(conversation.workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
@@ -95,7 +104,7 @@ export class DesktopService {
       await this.store.save();
       if (this.closed) throw new Error("The app is closing.");
       const child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
-        cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: "ignore", windowsHide: true,
+        cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
       });
       let done!: () => void;
       const run: ActiveRun = { conversationId: id, runId, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };

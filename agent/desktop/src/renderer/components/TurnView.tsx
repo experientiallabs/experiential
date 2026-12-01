@@ -6,6 +6,7 @@ import { Markdown } from "./Markdown.js";
 export function TurnView({ turn, running, answer }: { turn: Turn; running: boolean; answer: (value: string) => void }) {
   const view = turnView(turn.events);
   return <article className="space-y-7" data-testid="turn">
+    {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
     {view.prompt && <div className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap rounded-[20px] bg-surface-subtle px-5 py-3.5 text-[15px] leading-6">{view.prompt}</div></div>}
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-xs text-muted"><span className="font-semibold tracking-wide text-ink">EXP</span><span>{view.model}</span>{running && <LoaderCircle size={13} className="animate-spin" />}</div>

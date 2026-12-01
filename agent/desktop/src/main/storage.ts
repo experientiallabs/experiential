@@ -82,7 +82,7 @@ export class ConversationStore {
         return { id: runId, events: text.split("\n").flatMap((line) => { const event = parseRunEvent(line); return event ? [event] : []; }) };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return { id: runId, events: [] };
-        throw error;
+        return { id: runId, events: [], loadError: (error as Error).message };
       }
     }));
   }

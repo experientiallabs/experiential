@@ -1,11 +1,16 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { build } from "esbuild";
+import { promisify } from "node:util";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import type { DesktopEvent } from "../shared.js";
 import { DesktopService, runnerEnvironment } from "./service.js";
 import { ConversationStore } from "./storage.js";
+import { runEnding, runnerAlive } from "./recovery.js";
 
 let service: DesktopService | undefined;
 let gateway: FakeGateway | undefined;
@@ -16,7 +21,7 @@ async function setup() {
   gateway = await startFakeGateway();
   const events: DesktopEvent[] = [];
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_API_KEY: "xpl_desktop_test_only", EXP_CODE_BASE_URL: gateway.baseUrl };
-  service = new DesktopService(new ConversationStore(join(root, "conversations")), resolve("../dist/runner.mjs"), env, (event) => events.push(event));
+  service = new DesktopService(new ConversationStore(join(root, "conversations")), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event));
   await service.initialize();
   const conversation = await service.store.create(root);
   return { service, gateway, events, conversation, env, root };
@@ -35,7 +40,7 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Write a result file");
   await context.service.close();
-  service = new DesktopService(new ConversationStore(context.service.store.root), resolve("../dist/runner.mjs"), context.env, () => {});
+  service = new DesktopService(new ConversationStore(context.service.store.root), resolve("dist/runtime/desktop-runner.mjs"), context.env, () => {});
   await service.initialize();
   expect((await service.store.history(context.conversation.id)).length).toBe(2);
 });
@@ -67,4 +72,56 @@ it("does not launch a runner when the app closes during startup", async () => {
   await Promise.all([closed, rejected]);
   expect(context.service.activeState()).toBeNull();
   expect(context.gateway.completions()).toHaveLength(0);
+});
+it("opens conversations even when an old turn is too large to display", async () => {
+  const context = await setup(); const runId = randomUUID();
+  const directory = context.service.store.runDirectory(context.conversation.id, runId);
+  await mkdir(directory, { recursive: true });
+  const file = await open(join(directory, "events.jsonl"), "w"); await file.truncate(33 * 1024 * 1024); await file.close();
+  await appendFile(join(directory, "events.jsonl"), `\n${JSON.stringify({ seq: 75, ts: 1, type: "text", delta: "unfinished" })}\n`);
+  context.conversation.runs.push(runId); await context.service.store.save();
+  await context.service.initialize();
+  expect(await runEnding(directory)).toEqual({ ended: true, lastSeq: 76 });
+  expect((await context.service.store.history(context.conversation.id))[0]?.loadError).toContain("too large");
+  expect(await context.service.store.create(context.root)).toBeDefined();
+});
+it("stops the runner and its shell tools after its host is forcibly killed", async () => {
+  const context = await setup();
+  const compiled = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { DesktopService } from "./src/main/service.ts";
+    import { ConversationStore } from "./src/main/storage.ts";
+    process.once("message", async (config) => {
+      try {
+        const service = new DesktopService(new ConversationStore(config.store), config.runner, config.env, (event) => process.send(event));
+        await service.initialize();
+        await service.send(config.id, "Wait for a while", "fake-model");
+      } catch (error) { process.send({ type: "error", message: error.message }); }
+    });
+  ` }, bundle: true, platform: "node", format: "esm", write: false });
+  const fixture = join(context.root, "host.mjs"); await writeFile(fixture, compiled.outputFiles[0]!.text);
+  const host = spawn(process.execPath, [fixture], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+  const messages: DesktopEvent[] = []; host.on("message", (message) => messages.push(message as DesktopEvent));
+  const stopped = new Promise<void>((resolve) => host.once("exit", () => resolve()));
+  try {
+    context.gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo $$ > shell.pid; sleep 30 & echo $! > sleep.pid; wait; echo unexpected > escaped.txt", timeout: 40 } }] }]);
+    host.send({ store: context.service.store.root, runner: resolve("dist/runtime/desktop-runner.mjs"), env: context.env, id: context.conversation.id });
+    await expect.poll(async () => readFile(join(context.root, "sleep.pid"), "utf8").catch(() => ""), { timeout: 15_000 }).not.toBe("");
+    const runId = messages.flatMap((event) => event.type === "state" && event.active ? [event.active.runId] : [])[0]!;
+    const directory = context.service.store.runDirectory(context.conversation.id, runId);
+    expect(await runnerAlive(directory, runId)).toBe(true);
+    const pids = await Promise.all(["shell.pid", "sleep.pid"].map(async (name) => (await readFile(join(context.root, name), "utf8")).trim()));
+    host.kill("SIGKILL"); await stopped;
+    // Recovery must wait for the prior writer before making the saved session available again.
+    await context.service.initialize();
+    expect(await runnerAlive(directory, runId)).toBe(false);
+    await expect.poll(async () => Promise.all(pids.map(async (pid) => {
+      try { const { stdout } = await promisify(execFile)("/bin/ps", ["-p", pid, "-o", "stat="]); return stdout.trim() !== "" && !stdout.trimStart().startsWith("Z"); }
+      catch (error) { if ((error as { code?: unknown }).code === 1) return false; throw error; }
+    })), { timeout: 5000 }).toEqual([false, false]);
+    expect(await readFile(join(context.root, "escaped.txt"), "utf8").catch(() => null)).toBeNull();
+    context.gateway.script([{ text: "Resumed safely." }]);
+    await context.service.send(context.conversation.id, "Continue after the interruption", "fake-model");
+    await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toBeNull();
+    expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Wait for a while");
+  } finally { host.kill("SIGKILL"); await stopped; }
 });

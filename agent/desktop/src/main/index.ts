@@ -52,7 +52,7 @@ async function openWindow(): Promise<void> {
 }
 if (ownsLock) void app.whenReady().then(async () => {
   if (process.platform === "win32") throw new Error("This desktop preview currently supports macOS and Linux.");
-  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "runner.mjs"), process.env, (event) => {
+  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   });
   await service.initialize();

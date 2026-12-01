@@ -67,6 +67,20 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await page.getByRole("textbox", { name: "Message" }).fill("Show a failure");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("The run ended with an error.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Wait while the app is interrupted");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByTestId("turn").last().getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    const appProcess = application!.process();
+    const exited = new Promise<void>((resolve) => appProcess.once("exit", () => resolve()));
+    appProcess.kill("SIGKILL"); await exited; application = undefined;
+    page = await launch();
+    await expect(page.getByText("This run was interrupted. Review its work before continuing.")).toBeVisible();
+    gateway.script([{ text: "Recovered after the app interruption." }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Continue safely");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Recovered after the app interruption.")).toBeVisible({ timeout: 30_000 });
   } finally {
     await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

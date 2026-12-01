@@ -11,6 +11,7 @@ export interface Conversation {
 export interface Turn {
   id: string;
   events: RunEvent[];
+  loadError?: string;
 }
 export interface DesktopState {
   conversations: Conversation[];
