@@ -1,0 +1,148 @@
+name: desktop-release
+
+# Manual preparation only. Publishing the resulting draft is a separate human action.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing exp-code-desktop-v<version> tag reachable from main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - name: Resolve the tag to a main-branch commit and check its version
+        id: source
+        env:
+          DESKTOP_TAG: ${{ inputs.tag }}
+        run: node agent/desktop/scripts/release.mjs resolve "$DESKTOP_TAG"
+
+  installers:
+    needs: source
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    environment: desktop-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: darwin
+          - os: ubuntu-22.04
+            platform: linux
+    defaults:
+      run:
+        working-directory: agent/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            agent/package-lock.json
+            agent/desktop/package-lock.json
+      - name: Install, typecheck, test, and build
+        env:
+          PI_TELEMETRY: "0"
+          DO_NOT_TRACK: "1"
+        run: |
+          npm --prefix .. ci
+          npm ci
+          node node_modules/electron/install.js
+          npm --prefix .. run typecheck
+          npm --prefix .. test
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Sign and notarize the macOS app and build installers
+        if: matrix.platform == 'darwin'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          EXP_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          export APPLE_API_KEY="$RUNNER_TEMP/exp-code-notarization.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            if (!process.env.EXP_APPLE_API_KEY) throw new Error("Configure APPLE_API_KEY in the desktop-release environment.");
+            writeFileSync(process.env.APPLE_API_KEY, process.env.EXP_APPLE_API_KEY, { mode: 0o600 });
+          '
+          unset EXP_APPLE_API_KEY
+          node scripts/package.mjs --installers --release
+      - name: Build Linux x64 installers
+        if: matrix.platform == 'linux'
+        run: node scripts/package.mjs --installers --release
+      - name: Verify signatures, notarization tickets, and installed macOS behavior
+        if: matrix.platform == 'darwin'
+        env:
+          EXP_DESKTOP_VERIFY_SIGNATURE: "1"
+        run: npm run test:installers
+      - name: Verify installed Linux behavior
+        if: matrix.platform == 'linux'
+        run: xvfb-run --auto-servernum npm run test:installers
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-release-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            agent/desktop/out/EXP-Code-*.dmg
+            agent/desktop/out/EXP-Code-*.zip
+            agent/desktop/out/EXP-Code-*.AppImage
+            agent/desktop/out/EXP-Code-*.deb
+            agent/desktop/out/EXP-Code-*.sha256
+
+  draft:
+    needs: [source, installers]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/desktop-assets
+      - name: Verify both platforms and create a draft, without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_TAG: ${{ inputs.tag }}
+          DESKTOP_SHA: ${{ needs.source.outputs.sha }}
+        run: node agent/desktop/scripts/release.mjs draft "$DESKTOP_TAG" "$DESKTOP_SHA" "$RUNNER_TEMP/desktop-assets"

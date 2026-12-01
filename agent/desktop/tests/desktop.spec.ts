@@ -13,6 +13,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
   const launch = async () => {
     const saved = await holdTestCredentials(root);
     application = await electron.launch({
+      chromiumSandbox: true,
       ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
     });
@@ -24,6 +25,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
   };
   try {
     let page = await launch();
+    expect(await application!.evaluate(({ app }) => app.commandLine.hasSwitch("no-sandbox"))).toBe(false);
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, workspace);
     await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
