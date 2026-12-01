@@ -78,6 +78,7 @@ mod thought_signature_repair;
 mod throttle_backoff;
 mod tool_search;
 mod tool_serialization;
+mod unsent_parameter;
 mod upstream;
 mod waterfall;
 mod web_search;
