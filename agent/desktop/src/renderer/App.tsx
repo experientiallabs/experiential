@@ -29,6 +29,7 @@ export function App() {
   const scrolling = useRef<HTMLDivElement>(null);
   const follows = useRef(true);
   const previewRequest = useRef(0);
+  const refreshRequest = useRef(0);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const selected = state.conversations.find((item) => item.id === selectedId);
   const turns = selectedId ? cache[selectedId] ?? [] : [];
@@ -37,12 +38,16 @@ export function App() {
   const files = latestFiles?.files ?? [];
 
   const refresh = useCallback(async (refreshConnection = false) => {
+    const request = ++refreshRequest.current;
     try {
       const next = await window.desktop.state(refreshConnection);
+      if (request !== refreshRequest.current) return;
       setState(next);
       setSelectedId((id) => id ?? next.conversations[0]?.id ?? null);
       setModel((id) => next.models.some((entry) => entry.id === id) ? id : next.models.find((entry) => entry.id === "experiential-large-model")?.id ?? next.models[0]?.id ?? "");
-    } finally { setChecking(false); }
+    } catch (failure) {
+      if (request === refreshRequest.current) throw failure;
+    } finally { if (request === refreshRequest.current) setChecking(false); }
   }, []);
   useEffect(() => {
     const unsubscribe = window.desktop.onEvent((event) => {
@@ -54,7 +59,7 @@ export function App() {
       if (event.type === "error") setError(event.message);
     });
     void refresh().catch((failure: Error) => setError(failure.message));
-    return unsubscribe;
+    return () => { refreshRequest.current += 1; unsubscribe(); };
   }, [refresh]);
   useEffect(() => {
     setPreview(null); setPreviewPath(null); previewRequest.current += 1; follows.current = true;

@@ -41,3 +41,59 @@ test("shows gateway failures before any conversation and retries without another
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("keeps a successful refresh when an older connection check fails later", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-refresh-e2e-"));
+  let requests = 0;
+  let releaseFailure!: () => Promise<void>;
+  let releaseSuccess!: () => Promise<void>;
+  const gateway = createServer((_request, response) => {
+    if (++requests === 1) {
+      releaseFailure = () => new Promise<void>((resolve) => {
+        response.writeHead(503, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { message: "Earlier connection failed" } }), resolve);
+      });
+    } else if (requests === 3) {
+      releaseSuccess = () => new Promise<void>((resolve) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: [{ id: "test-model" }] }), resolve);
+      });
+    } else {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: [{ id: "test-model" }] }));
+    }
+  });
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1`;
+  let application: ElectronApplication | undefined;
+  try {
+    await saveCredentials({ EXP_CODE_HOME: join(root, "config") }, { hostedKey: "xpl_test_saved_account", baseUrl, savedAt: new Date().toISOString(), keyName: "test" });
+    application = await electron.launch({
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
+    });
+    const page = await application.firstWindow();
+    await expect.poll(() => requests).toBe(1);
+    await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await releaseFailure();
+    // Give the older IPC reply time to reach the renderer after its response was flushed.
+    await page.waitForTimeout(300);
+    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+    await expect.poll(() => requests).toBe(3);
+    await application.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
+    await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    const conversation = page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /New conversation/ });
+    await expect(conversation).toBeVisible();
+    await releaseSuccess();
+    await page.waitForTimeout(300);
+    await expect(conversation).toBeVisible();
+    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+  } finally {
+    await application?.close();
+    gateway.closeAllConnections(); await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
