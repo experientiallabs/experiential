@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import random
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from exp.common.core.artifacts import ArtifactInput, canonical_json_bytes, sha256_json
 from exp.common.models import catalog_manifest
@@ -1207,3 +1208,191 @@ def test_dependency_mismatch_detail_names_only_manifest_models() -> None:
     assert "sk-live-" not in refusal.detail
     assert "'big'" in refusal.detail
     assert "and 18 more" in refusal.detail
+
+
+class _SecretEchoingModel(BaseModel):
+    """A stand-in for a catalog model whose validators format their input into messages."""
+
+    items: dict[str, int] = {}
+    tagged: _Tagged | None = None
+
+    @field_validator("items")
+    @classmethod
+    def _echo_in_value_error(cls, value: dict[str, int]) -> dict[str, int]:
+        if any(count < 0 for count in value.values()):
+            raise ValueError(f"negative count under {sorted(value)!r}")
+        return value
+
+    @model_validator(mode="after")
+    def _echo_in_custom_errors(self) -> _SecretEchoingModel:
+        if any(count == 1 for count in self.items.values()):
+            raise PydanticCustomError(
+                "secret_echo", "custom error quoting {value}", {"value": self.items}
+            )
+        if any(count == 2 for count in self.items.values()):
+            assert not self.items, f"assertion quoting {self.items!r}"
+        return self
+
+
+class _TagA(BaseModel):
+    kind: Literal["a"]
+
+
+class _TagB(BaseModel):
+    kind: Literal["b"]
+
+
+_Tagged = Annotated[_TagA | _TagB, Field(discriminator="kind")]
+_SecretEchoingModel.model_rebuild()
+
+
+@pytest.mark.parametrize(
+    ("payload", "kind"),
+    [
+        ({"items": {_FAKE_SECRET: -1}}, "value_error"),
+        ({"items": {_FAKE_SECRET: 1}}, "secret_echo"),
+        ({"items": {_FAKE_SECRET: 2}}, "assertion_error"),
+        ({"tagged": {"kind": _FAKE_SECRET}}, "union_tag_invalid"),
+        ({"items": {_FAKE_SECRET: "not a number"}}, "int_parsing"),
+    ],
+)
+def test_validator_messages_never_echo_their_input(payload: dict[str, Any], kind: str) -> None:
+    """A custom validator's message, a built-in message quoting the input, and an
+    artifact-authored mapping key in the location are all kept out of the detail;
+    the location, the type and a fixed description stay."""
+    with pytest.raises(ValidationError) as raised:
+        _SecretEchoingModel.model_validate(payload)
+    assert _FAKE_SECRET in str(raised.value)  # the raw pydantic text would leak it
+    detail = catalog_manifest._display_safe_error(raised.value)
+    assert _FAKE_SECRET not in detail
+    assert "FAKE0123" not in detail
+    assert f"[{kind}]" in detail
+    if kind == "int_parsing":
+        # A built-in message that names only schema facts is kept as is.
+        assert "unable to parse string as an integer" in detail
+        assert catalog_manifest._fingerprint(_FAKE_SECRET) in detail
+
+
+def test_errors_from_outside_pydantic_are_named_by_type_alone() -> None:
+    detail = catalog_manifest._display_safe_error(KeyError(_FAKE_SECRET))
+    assert detail == "KeyError while building the catalog"
+
+
+def test_a_closed_reference_failure_never_echoes_the_names_it_checks() -> None:
+    """``_require_closed_references`` formats the deployment alias and the
+    connection it names into its message; an artifact that puts a sensitive
+    value in either still gets a value-free refusal."""
+    _, blobs = _split(_catalog())
+    body = json.loads(next(iter(blobs.values())))
+    record = next(iter(body["models"].values()))
+    record["connection"] = _SENSITIVE_NAME + "-connection"
+    body["models"] = {_SENSITIVE_NAME: record}
+    with pytest.raises(ValidationError) as raw:
+        ModelArtifact.model_validate(body)
+    assert _SENSITIVE_NAME in str(raw.value)  # the validator's own message names it
+    rewritten = canonical_json_bytes(body)
+    with pytest.raises(ModelArtifactError) as raised:
+        read_model_artifact(rewritten, artifact_sha256=model_artifact_sha256(rewritten))
+    assert raised.value.reason == "unreadable"
+    assert "<root>: the value fails a validation rule [value_error]" in raised.value.detail
+    assert _SENSITIVE_NAME not in str(raised.value)
+
+
+_SENSITIVE_NAME = "tenant-private-0123456789abcdef"
+"""An identifier-shaped value an artifact may author (the catalog refuses credential shapes)."""
+
+
+def _claimant(
+    model_id: str, alias: str, connection: str, provider: str
+) -> tuple[str, LoadedModelArtifact]:
+    """A one-deployment artifact serving ``model_id`` through ``alias`` on ``connection``."""
+    return _artifact_entry(
+        {
+            "artifact_schema_version": 1,
+            "model_id": model_id,
+            "connections": {connection: {"provider": provider}},
+            "models": {
+                alias: {
+                    "connection": connection,
+                    "model": model_id,
+                    "billing_source": "customer_managed",
+                    "gateway": {"exact_model_id": model_id},
+                }
+            },
+        }
+    )
+
+
+def test_conflicting_artifact_identifiers_are_fingerprinted() -> None:
+    """Two artifacts claiming one deployment alias (and so its singleton pool)
+    and defining one connection differently are refused without naming the
+    artifact-authored alias or connection, however long they are."""
+    manifest, blobs = _split(_catalog())
+    loaded = _load_all(blobs)
+    alias = _SENSITIVE_NAME + "-" + "x" * 60
+    connection = _SENSITIVE_NAME + "-connection"
+    first_sha, first = _claimant("first", alias, connection, "openai")
+    second_sha, second = _claimant("second", alias, connection, "anthropic")
+    loaded[first_sha] = first
+    loaded[second_sha] = second
+    result = assemble_manifest_catalog(
+        _with_entries(manifest, loaded, first=first_sha, second=second_sha), loaded
+    )
+    refusals = {r.model_id: r for r in result.refusals}
+    assert set(refusals) == {"first", "second"}
+    assert result.served_model_ids == ("big", "small")
+    for refusal in refusals.values():
+        assert refusal.reason in {"connection_conflict", "deployment_conflict", "pool_conflict"}
+        assert _SENSITIVE_NAME not in refusal.detail
+        assert "<sha256:" in refusal.detail
+        assert len(refusal.detail) < 200
+    conflicts = catalog_manifest._shared_name_conflicts(
+        {"first": first.artifact, "second": second.artifact}
+    )
+    for kind, name in (("deployment", alias), ("pool", alias), ("connection", connection)):
+        (conflict,) = (c for c in conflicts if c.detail.startswith(kind))
+        assert _SENSITIVE_NAME not in conflict.detail
+        assert catalog_manifest._fingerprint(name) in conflict.detail
+
+
+def test_a_chain_naming_a_foreign_pool_fingerprints_the_pool_id() -> None:
+    """The foreign-pool refusal names the artifact-authored pool id by
+    fingerprint and the owning manifest model verbatim."""
+    manifest, blobs = _split(_catalog())
+    loaded = _load_all(blobs)
+    pool_id = _SENSITIVE_NAME + "-pool"
+    owner_sha, owner = _claimant("owner", pool_id, "openai", "openai")
+    off_sha, off = _off_chain_naming(pool_id)
+    loaded[owner_sha] = owner
+    loaded[off_sha] = off
+    result = assemble_manifest_catalog(
+        _with_entries(manifest, loaded, owner=owner_sha, off=off_sha), loaded
+    )
+    (refusal,) = result.refusals
+    assert (refusal.model_id, refusal.reason) == ("off", "pool_conflict")
+    assert _SENSITIVE_NAME not in refusal.detail
+    assert catalog_manifest._fingerprint(pool_id) in refusal.detail
+    assert "'owner'" in refusal.detail
+
+
+def test_a_manifest_schema_of_another_type_is_not_echoed() -> None:
+    manifest, _ = _split(_catalog())
+    body = json.loads(canonical_json_bytes(manifest))
+    body["manifest_schema_version"] = _FAKE_SECRET
+    with pytest.raises(ValueError, match="of type str") as raised:
+        read_catalog_manifest(json.dumps(body))
+    assert _FAKE_SECRET not in str(raised.value)
+
+
+def test_a_micro_usd_price_refusal_does_not_name_the_deployment() -> None:
+    _, blobs = _split(_catalog())
+    body = json.loads(next(iter(blobs.values())))
+    alias, record = next(iter(body["models"].items()))
+    record.setdefault("gateway", {})["prices"] = {"input_micro_usd_per_million_tokens": 1}
+    body["models"] = {_FAKE_SECRET: record}
+    rewritten = canonical_json_bytes(body)
+    with pytest.raises(ModelArtifactError, match="not nano-USD") as raised:
+        read_model_artifact(rewritten, artifact_sha256=model_artifact_sha256(rewritten))
+    assert alias
+    assert _FAKE_SECRET not in str(raised.value)
+    assert raised.value.__cause__ is None

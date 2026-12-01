@@ -79,6 +79,18 @@ rows that a host reports (for example as a negative acknowledgement):
 | `invalid_artifact` | the artifact would normalize to nothing servable (no gateway deployment survives normalization, which drops excluded providers and SFT sampling handles, and no chain marks the model unavailable), or the artifact, together with the models it depends on, fails catalog validation or normalization (for example a chain naming a pool it does not carry, or a provider that needs explicit capabilities without them) |
 | `dependency_refused` | a model this artifact depends on was refused (closed to a fixpoint) |
 
+A refusal's `detail` (and a `ModelArtifactError`'s text) never echoes a value
+the artifact authored, since an artifact is untrusted input that can carry
+credentials and details reach NACK receipts and logs. Names the host's own
+manifest carries (its model ids) are shown verbatim; every other
+artifact-authored identifier (a deployment alias, connection name, pool id,
+unknown feature, or a mapping key in a validation location) appears only as
+`<sha256:{12 hex}, {length} chars>`. A validation failure keeps each error's
+location and pydantic type, and its message only when that type's message
+cannot quote the input; a custom validator's message (`value_error`,
+`assertion_error`, any custom type) is replaced by a fixed description of the
+type. An error raised outside pydantic while normalizing is named by its type.
+
 Assembly is an explicit fixpoint over the set of accepted artifacts:
 
 1. **Each entry alone.** Its bytes were loaded, it serves exactly its own

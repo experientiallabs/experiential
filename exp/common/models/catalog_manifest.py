@@ -21,13 +21,18 @@ See ``docs/reference/catalog-manifests.md`` for the full contract.
 
 from __future__ import annotations
 
+import enum
+import functools
 import hashlib
 import json
+import types
+import typing
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from exp.common.core.artifacts import ContractModel, Sha256
 from exp.common.core.verified_cache import VerifiedCache
@@ -89,6 +94,13 @@ ArtifactRefusalReason = Literal[
     "chain_conflict",
     "invalid_artifact",
 ]
+
+
+_JSON_INTEGER_REQUIRED = "json_integer_required"
+"""The error type a manifest version field that is not a JSON integer raises."""
+
+_JSON_INTEGER_REQUIRED_DESCRIPTION = "manifest version fields must be integers"
+"""Its fixed, value-free description (also what a refusal reports for it)."""
 
 
 class ArtifactDependency(ContractModel):
@@ -210,7 +222,7 @@ class CatalogManifest(ContractModel):
     def _require_json_integers(cls, value: object) -> object:
         """Refuse a version that is not a JSON integer (``true`` or ``1.0`` never coerce)."""
         if type(value) is not int:
-            raise ValueError("manifest version fields must be integers")
+            raise PydanticCustomError(_JSON_INTEGER_REQUIRED, _JSON_INTEGER_REQUIRED_DESCRIPTION)
         return value
 
     @model_validator(mode="after")
@@ -358,8 +370,13 @@ def read_model_artifact(data: bytes, *, artifact_sha256: str) -> LoadedModelArti
         upgrade_model_catalog_document(
             {"schema_version": MODEL_CATALOG_SCHEMA_VERSION, "models": raw.get("models", {})}
         )
-    except CatalogSnapshotUnitError as error:
-        raise ModelArtifactError("unreadable", f"prices are not nano-USD: {error}") from error
+    except CatalogSnapshotUnitError:
+        # The unit error's text names the deployment alias, an artifact-authored
+        # value, so only the fixed fact is reported (and nothing is chained).
+        raise ModelArtifactError(
+            "unreadable",
+            "prices are not nano-USD: a price card carries a micro-USD key or a non-integer price",
+        ) from None
     try:
         artifact, dropped = load_forward_compatible(ModelArtifact, data)
     except (ValidationError, ValueError) as error:
@@ -373,14 +390,164 @@ def read_model_artifact(data: bytes, *, artifact_sha256: str) -> LoadedModelArti
     )
 
 
-def _display_safe_error(error: Exception) -> str:
-    """Describe a parse or validation failure without echoing the input.
+class _ValueFreeError(ValueError):
+    """A failure this module raises with an authored message that names no artifact value."""
 
-    A pydantic ``ValidationError``'s text includes each offending input value,
-    and an artifact can carry credentials (connection headers, keys), so only
-    each error's location, type and message are kept; ``input``, ``ctx`` and
-    the documentation URL never are. Other errors are raised by this package
-    with authored, value-free messages and are passed through.
+
+_VALUE_FREE_ERROR_TYPES = frozenset(
+    {
+        "missing",
+        "extra_forbidden",
+        "frozen_field",
+        "frozen_instance",
+        "invalid_key",
+        "model_type",
+        "model_attributes_type",
+        "dataclass_type",
+        "dataclass_exact_type",
+        "none_required",
+        "greater_than",
+        "greater_than_equal",
+        "less_than",
+        "less_than_equal",
+        "multiple_of",
+        "finite_number",
+        "too_short",
+        "too_long",
+        "iterable_type",
+        "string_type",
+        "string_sub_type",
+        "string_unicode",
+        "string_too_short",
+        "string_too_long",
+        "string_pattern_mismatch",
+        "string_not_ascii",
+        "enum",
+        "dict_type",
+        "list_type",
+        "tuple_type",
+        "set_type",
+        "set_item_not_hashable",
+        "frozen_set_type",
+        "bool_type",
+        "bool_parsing",
+        "int_type",
+        "int_parsing",
+        "int_parsing_size",
+        "int_from_float",
+        "float_type",
+        "float_parsing",
+        "bytes_type",
+        "bytes_too_short",
+        "bytes_too_long",
+        "literal_error",
+        "date_type",
+        "time_type",
+        "datetime_type",
+        "timezone_naive",
+        "timezone_aware",
+        "is_instance_of",
+        "is_subclass_of",
+        "union_tag_not_found",
+        "url_type",
+        "url_too_long",
+        "url_scheme",
+        "uuid_type",
+        "decimal_type",
+        "decimal_parsing",
+    }
+)
+"""Built-in pydantic error types whose message is fixed or names only schema facts.
+
+Every other type keeps no message: a custom validator (``value_error``,
+``assertion_error``, any ``PydanticCustomError`` type) can format artifact
+values into its text, and several built-in types (``union_tag_invalid``, the
+``*_parsing`` types carrying a parser ``error``, ``json_invalid``) quote part
+of the input. Their entries are reported by location, type and the fixed
+description in :data:`_FIXED_ERROR_DESCRIPTIONS`.
+"""
+
+_FIXED_ERROR_DESCRIPTIONS: Mapping[str, str] = {
+    "value_error": "the value fails a validation rule",
+    "assertion_error": "the value fails a validation assertion",
+    "union_tag_invalid": "the discriminator names no known variant",
+    "json_invalid": "the value is not valid JSON",
+    _JSON_INTEGER_REQUIRED: _JSON_INTEGER_REQUIRED_DESCRIPTION,
+}
+"""Fixed descriptions for error types whose own message may quote the input."""
+
+_DEFAULT_ERROR_DESCRIPTION = "the value is not valid"
+"""The description of any error type neither allowlisted nor described above."""
+
+
+@functools.cache
+def _location_vocabulary() -> frozenset[str]:
+    """Location segments the reader itself defines: field names, aliases and type tags.
+
+    A validation error's location also carries mapping keys (deployment
+    aliases, connection names, pool ids), which an artifact authors, so any
+    segment outside this vocabulary is fingerprinted rather than shown.
+    """
+    vocabulary: set[str] = {"[key]"}
+    seen: set[object] = set()
+    pending: list[object] = [ModelArtifact, CatalogManifest]
+    while pending:
+        annotation = pending.pop()
+        if annotation in seen:
+            continue
+        seen.add(annotation)
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            vocabulary.add(annotation.__name__)
+            for name, field in annotation.model_fields.items():
+                vocabulary.add(name)
+                if field.alias:
+                    vocabulary.add(field.alias)
+                pending.append(field.annotation)
+            continue
+        if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+            vocabulary.update(str(member.value) for member in annotation)
+            continue
+        if isinstance(annotation, type):
+            vocabulary.add(annotation.__name__)
+            continue
+        if isinstance(annotation, typing.TypeAliasType):
+            pending.append(annotation.__value__)
+            continue
+        origin = typing.get_origin(annotation)
+        if origin is typing.Annotated:
+            # Only the annotated type; the metadata (constraints, validators) is not a type.
+            pending.append(typing.get_args(annotation)[0])
+            continue
+        if origin is Literal:
+            vocabulary.update(str(item) for item in typing.get_args(annotation))
+            continue
+        if origin is not None and origin is not types.UnionType:
+            pending.append(origin)
+        pending.extend(typing.get_args(annotation))
+    return frozenset(vocabulary)
+
+
+def _display_safe_location(location: tuple[str | int, ...]) -> str:
+    """Join a validation error's location, fingerprinting every artifact-authored key."""
+    vocabulary = _location_vocabulary()
+    return ".".join(
+        str(item) if isinstance(item, int) or item in vocabulary else _fingerprint(item)
+        for item in location
+    )
+
+
+def _display_safe_error(error: Exception) -> str:
+    """Describe a parse or validation failure without echoing artifact-authored values.
+
+    An artifact can carry credentials (connection headers, keys) anywhere, and
+    this text reaches host NACK receipts and logs. For a pydantic
+    ``ValidationError`` each error keeps its location (mapping keys an
+    artifact authored are fingerprinted), its type, and its message only when
+    that type's message cannot carry a value (:data:`_VALUE_FREE_ERROR_TYPES`);
+    any other type, a custom validator's above all, gets a fixed description.
+    ``input``, ``ctx`` and the documentation URL are never kept. Any other
+    exception is named by type alone unless this module authored it
+    value-free, since catalog normalization formats aliases into its errors.
 
     Args:
         error: The failure to describe.
@@ -388,13 +555,20 @@ def _display_safe_error(error: Exception) -> str:
     Returns:
         A display-safe one-line description.
     """
-    if not isinstance(error, ValidationError):
+    if isinstance(error, _ValueFreeError):
         return str(error)
-    parts = [
-        f"{'.'.join(str(item) for item in detail['loc']) or '<root>'}: "
-        f"{detail['msg']} [{detail['type']}]"
-        for detail in error.errors(include_url=False, include_context=False, include_input=False)
-    ]
+    if not isinstance(error, ValidationError):
+        return f"{type(error).__name__} while building the catalog"
+    parts = []
+    for detail in error.errors(include_url=False, include_context=False, include_input=False):
+        kind = detail["type"]
+        message = (
+            detail["msg"]
+            if kind in _VALUE_FREE_ERROR_TYPES
+            else _FIXED_ERROR_DESCRIPTIONS.get(kind, _DEFAULT_ERROR_DESCRIPTION)
+        )
+        location = _display_safe_location(tuple(detail["loc"])) or "<root>"
+        parts.append(f"{location}: {message} [{kind}]")
     return f"{error.error_count()} validation error(s) for {error.title}: " + "; ".join(parts)
 
 
@@ -414,7 +588,8 @@ def read_catalog_manifest(data: bytes | str) -> CatalogManifest:
         raise ValueError("catalog manifest carries no manifest_schema_version")
     version = raw["manifest_schema_version"]
     if type(version) is not int or version != CATALOG_MANIFEST_SCHEMA_VERSION:
-        raise ValueError(f"catalog manifest schema {version!r} is not readable by this build")
+        shown = str(version) if type(version) is int else f"of type {type(version).__name__}"
+        raise ValueError(f"catalog manifest schema {shown} is not readable by this build")
     try:
         manifest, _dropped = load_forward_compatible(CatalogManifest, json.dumps(raw))
     except ValidationError as error:
@@ -651,7 +826,7 @@ def _catalog_or_error(
         chains.update(artifact.gateway_model_chains)
     if not connections:
         if any(chain.available or chain.rungs for chain in chains.values()):
-            return ValueError("a chain names a pool or deployment that no artifact carries")
+            return _ValueFreeError("a chain names a pool or deployment that no artifact carries")
         return None
     try:
         catalog = ModelCatalog(
@@ -784,7 +959,11 @@ def _conflict_round(
             if any(owner not in references for owner in found[1])
         }
         for model_id, (pool_id, owners) in sorted((settled or references).items()):
-            refuse(model_id, "pool_conflict", f"chain names pool {pool_id!r} of {owners[0]!r}")
+            refuse(
+                model_id,
+                "pool_conflict",
+                f"chain names pool {_describe_values((pool_id,))} of {owners[0]!r}",
+            )
         return True
     return False
 
@@ -809,7 +988,9 @@ def _shared_name_conflicts(accepted: Mapping[str, ModelArtifact]) -> list[_Confl
         if any(value != values[0] for value in values[1:]):
             conflicts.append(
                 _Conflict(
-                    "connection_conflict", f"connection {name!r} differs", frozenset(by_definer)
+                    "connection_conflict",
+                    f"connection {_describe_values((name,))} differs",
+                    frozenset(by_definer),
                 )
             )
     reasons: dict[str, ArtifactRefusalReason] = {
@@ -819,7 +1000,7 @@ def _shared_name_conflicts(accepted: Mapping[str, ModelArtifact]) -> list[_Confl
     }
     for (kind, name), claimants in sorted(owners.items()):
         if len(claimants) > 1:
-            detail = f"{kind} {name!r} is claimed by {len(claimants)}"
+            detail = f"{kind} {_describe_values((name,))} is claimed by {len(claimants)}"
             conflicts.append(_Conflict(reasons[kind], detail, frozenset(claimants)))
     return conflicts
 
