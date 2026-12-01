@@ -408,7 +408,11 @@ def read_catalog_manifest(data: bytes | str) -> CatalogManifest:
     raw = json.loads(data)
     if not isinstance(raw, dict):
         raise ValueError("catalog manifest is not a JSON object")
-    version = raw.get("manifest_schema_version", CATALOG_MANIFEST_SCHEMA_VERSION)
+    if "manifest_schema_version" not in raw:
+        # Every writer emits the marker; an unversioned document never enters
+        # the version-1 parser on the field default.
+        raise ValueError("catalog manifest carries no manifest_schema_version")
+    version = raw["manifest_schema_version"]
     if type(version) is not int or version != CATALOG_MANIFEST_SCHEMA_VERSION:
         raise ValueError(f"catalog manifest schema {version!r} is not readable by this build")
     try:
@@ -614,7 +618,8 @@ def _judge_entries(
             refuse(
                 model_id,
                 "dependency_mismatch",
-                "model dependency not at the manifest's hash: " + ", ".join(mismatched),
+                "model dependency not at the manifest's hash: "
+                + _describe_values(mismatched, trusted=by_model.keys()),
             )
             continue
         loaded[model_id] = artifact

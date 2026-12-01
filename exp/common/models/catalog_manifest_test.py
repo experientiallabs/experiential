@@ -472,6 +472,15 @@ def test_manifest_schema_marker_must_be_an_integer() -> None:
             read_catalog_manifest(json.dumps(body))
 
 
+def test_manifest_without_a_schema_marker_is_refused() -> None:
+    """An unversioned document never falls through to the version-1 parser."""
+    manifest, _ = _split(_catalog())
+    body = json.loads(canonical_json_bytes(manifest))
+    del body["manifest_schema_version"]
+    with pytest.raises(ValueError, match="no manifest_schema_version"):
+        read_catalog_manifest(json.dumps(body))
+
+
 def test_artifact_must_serve_only_its_declared_model() -> None:
     manifest, blobs = _split(_catalog())
     hashes = {entry.model_id: entry.artifact_sha256 for entry in manifest.entries}
@@ -1177,3 +1186,24 @@ def test_refusal_details_never_echo_artifact_authored_values() -> None:
     assert refusal.reason == "model_mismatch"
     assert "sk-live-" not in refusal.detail
     assert "<sha256:" in refusal.detail
+
+
+def test_dependency_mismatch_detail_names_only_manifest_models() -> None:
+    """An artifact-authored model dependency key is fingerprinted and bounded;
+    a dependency the manifest itself names is still shown."""
+    manifest, blobs = _split(_catalog())
+    hashes = {entry.model_id: entry.artifact_sha256 for entry in manifest.entries}
+    secret = "sk-live-" + "d" * 200
+    dependencies = [
+        {"kind": "model", "key": f"{secret}-{index}", "sha256": _DIGEST} for index in range(20)
+    ]
+    dependencies.append({"kind": "model", "key": "big", "sha256": _DIGEST})
+    sha, small = _rewrite(blobs[hashes["small"]], dependencies=dependencies)
+    loaded = _load_all(blobs)
+    loaded[sha] = read_model_artifact(small, artifact_sha256=sha)
+    result = assemble_manifest_catalog(_with_entries(manifest, loaded, small=sha), loaded)
+    (refusal,) = (r for r in result.refusals if r.model_id == "small")
+    assert refusal.reason == "dependency_mismatch"
+    assert "sk-live-" not in refusal.detail
+    assert "'big'" in refusal.detail
+    assert "and 18 more" in refusal.detail
