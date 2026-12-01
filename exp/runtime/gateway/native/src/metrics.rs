@@ -130,6 +130,8 @@ pub struct Metrics {
     open_retries: AtomicU64,
     encrypted_reasoning_stripped: AtomicU64,
     encrypted_reasoning_stripped_proactive: AtomicU64,
+    rejected_control_dropped: AtomicU64,
+    rejected_control_dropped_proactive: AtomicU64,
     settlement_retries: AtomicU64,
     settlement_give_ups: AtomicU64,
     active_requests: AtomicU64,
@@ -159,6 +161,8 @@ impl Metrics {
             open_retries: AtomicU64::new(0),
             encrypted_reasoning_stripped: AtomicU64::new(0),
             encrypted_reasoning_stripped_proactive: AtomicU64::new(0),
+            rejected_control_dropped: AtomicU64::new(0),
+            rejected_control_dropped_proactive: AtomicU64::new(0),
             settlement_retries: AtomicU64::new(0),
             settlement_give_ups: AtomicU64::new(0),
             active_requests: AtomicU64::new(0),
@@ -220,6 +224,20 @@ impl Metrics {
             .fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Count one same-rung re-dial without an optional sampling control the
+    /// rung just refused (`rejected_controls`).
+    pub fn record_rejected_control_dropped(&self) {
+        self.rejected_control_dropped
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count one dial that removed a sampling control its lane refused
+    /// earlier, before the provider was asked.
+    pub fn record_rejected_control_dropped_proactive(&self) {
+        self.rejected_control_dropped_proactive
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Count one retried settlement delivery after a failed write.
     pub fn record_settlement_retry(&self) {
         self.settlement_retries.fetch_add(1, Ordering::Relaxed);
@@ -261,6 +279,8 @@ impl Metrics {
             "open_retries": load(&self.open_retries),
             "encrypted_reasoning_stripped": load(&self.encrypted_reasoning_stripped),
             "encrypted_reasoning_stripped_proactive": load(&self.encrypted_reasoning_stripped_proactive),
+            "rejected_control_dropped": load(&self.rejected_control_dropped),
+            "rejected_control_dropped_proactive": load(&self.rejected_control_dropped_proactive),
             "settlement_retries": load(&self.settlement_retries),
             "settlement_give_ups": load(&self.settlement_give_ups),
             "active_requests": load(&self.active_requests),
@@ -385,6 +405,8 @@ mod tests {
                 "open_retries",
                 "encrypted_reasoning_stripped",
                 "encrypted_reasoning_stripped_proactive",
+                "rejected_control_dropped",
+                "rejected_control_dropped_proactive",
                 "settlement_retries",
                 "settlement_give_ups",
                 "active_requests",

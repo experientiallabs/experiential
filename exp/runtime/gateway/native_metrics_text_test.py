@@ -81,6 +81,8 @@ def _snapshot() -> JsonObject:
             "open_retries": 2,
             "encrypted_reasoning_stripped": 1,
             "encrypted_reasoning_stripped_proactive": 3,
+            "rejected_control_dropped": 2,
+            "rejected_control_dropped_proactive": 5,
             "settlement_retries": 1,
             "settlement_give_ups": 0,
             "active_requests": 1,
@@ -205,6 +207,12 @@ exp_gateway_encrypted_reasoning_stripped_total 1
 # HELP exp_gateway_encrypted_reasoning_stripped_proactive_total Strips from remembered refusals.
 # TYPE exp_gateway_encrypted_reasoning_stripped_proactive_total counter
 exp_gateway_encrypted_reasoning_stripped_proactive_total 3
+# HELP exp_gateway_rejected_control_dropped_total Redials without a refused sampling control.
+# TYPE exp_gateway_rejected_control_dropped_total counter
+exp_gateway_rejected_control_dropped_total 2
+# HELP exp_gateway_rejected_control_dropped_proactive_total Drops from remembered control refusals.
+# TYPE exp_gateway_rejected_control_dropped_proactive_total counter
+exp_gateway_rejected_control_dropped_proactive_total 5
 # HELP exp_gateway_settlement_retries_total Settlement deliveries retried after a failed write.
 # TYPE exp_gateway_settlement_retries_total counter
 exp_gateway_settlement_retries_total 1

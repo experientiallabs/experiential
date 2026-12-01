@@ -35,6 +35,7 @@ use crate::encode::compact_json;
 use crate::errors::{Failure, FailureClass, PublicError, RefusalReason};
 use crate::events::{Event, Usage};
 use crate::metrics::METRICS;
+use crate::rejected_controls;
 use crate::relay::{collection_public_error, remaining, UpstreamRelay};
 use crate::settlement::AttemptGuard;
 use crate::throttle_backoff::{track_retry_after, with_largest_retry_after};
@@ -91,6 +92,10 @@ pub struct CommittedAttempt {
     pub pace: Option<f64>,
     /// See [`Served::rate_limit_headers`].
     pub rate_limit_headers: Vec<(String, String)>,
+    /// `x-experiential-ignored-parameters` entries for the sampling controls
+    /// removed from this attempt's dial because its lane refused them
+    /// (`rejected_controls`); empty on every other attempt.
+    pub dropped_controls: Vec<String>,
     /// The failure the waterfall already met draining this attempt for a
     /// buffered surface (`WaterfallContext::buffered`) when the ladder could
     /// not restart it; `collect_committed` answers with it instead of reading
@@ -111,6 +116,8 @@ pub struct SettledAttempt {
     pub tool_search_rounds: Vec<ToolSearchRound>,
     /// See [`Served::rate_limit_headers`].
     pub rate_limit_headers: Vec<(String, String)>,
+    /// See [`CommittedAttempt::dropped_controls`].
+    pub dropped_controls: Vec<String>,
 }
 
 /// The facts of the attempt that served, as the response surfaces name them.
@@ -286,6 +293,15 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
     // spent by then) stops bounding the restart, and the request deadline
     // governs every later dial.
     let mut restarted_after_commit = false;
+    // Per depth, the sampling controls its dials leave out: the ones this
+    // worker remembers the lane refusing, recalled at the depth's first dial,
+    // plus one this request's own pre-output refusal named (`rejected_controls`).
+    let mut refused_controls: Vec<Option<Vec<&'static rejected_controls::Control>>> =
+        vec![None; ctx.route.len()];
+    let mut control_redial_spent = false;
+    // Whether this reservation re-dials after a refused sampling control: a
+    // same-rung repair for the control plane, never an encrypted-reasoning one.
+    let mut control_redial = false;
     let mut unbudgeted: Option<WaterfallContext<'_>> = None;
     loop {
         if restarted_after_commit && unbudgeted.is_none() {
@@ -469,6 +485,21 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
             .then(|| validated_tools::validated(dial_wire))
             .flatten();
         let dial_wire = validated_wire.as_ref().unwrap_or(dial_wire);
+        let recalled = refused_controls[depth].is_none();
+        let refused =
+            refused_controls[depth].get_or_insert_with(|| rejected_controls::MEMORY.recall(wire));
+        let control_wire = rejected_controls::without(dial_wire, refused);
+        let (dial_wire, dropped) = match &control_wire {
+            Some((control_wire, dropped)) => (control_wire, dropped.as_slice()),
+            None => (dial_wire, &[][..]),
+        };
+        if recalled && !dropped.is_empty() {
+            rejected_controls::record(ctx.request_id, wire, dropped, false);
+        }
+        let dropped_controls: Vec<String> = dropped
+            .iter()
+            .map(|c| rejected_controls::disclosure(c))
+            .collect();
         // Whether a timeout of this dial would leave the ladder anywhere to
         // go; when it would not, the dial waits out the request's budget
         // rather than its own allowance (`run_attempt`).
@@ -505,7 +536,7 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
             dial_wire,
             depth,
             &mut repaired[depth],
-            repair_redial,
+            repair_redial && !std::mem::take(&mut control_redial),
             &tool_search_rounds,
             sole_rung,
             filter_refusal_successor,
@@ -537,6 +568,26 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
                     .record(&Event::Failed(failure.clone()));
             }
         }
+        // A pre-output refusal of one allow-listed sampling control re-dials
+        // this rung once without it; every later dial of the lane skips it.
+        if let Some((control, failure)) = control_refusal(&end, dial_wire) {
+            rejected_controls::MEMORY.remember(wire, control);
+            if !std::mem::replace(&mut control_redial_spent, true) {
+                refused_controls[depth]
+                    .get_or_insert_with(Vec::new)
+                    .push(control);
+                if let Some(payload) = repaired[depth].as_mut() {
+                    rejected_controls::remove_from(payload, control);
+                }
+                rejected_controls::record(ctx.request_id, wire, &[control], true);
+                control_redial = true;
+                end = AttemptEnd::Repair {
+                    failure,
+                    usage: None,
+                    tool_names: Vec::new(),
+                };
+            }
+        }
         match end {
             AttemptEnd::Committed(mut committed) => {
                 // The committed stream has parsed at least its first
@@ -545,10 +596,12 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
                 guard.record_upstream_provider(committed.relay.upstream_provider());
                 committed.tool_search_rounds = std::mem::take(&mut tool_search_rounds);
                 committed.pace = attempt_pace;
+                committed.dropped_controls = dropped_controls;
                 return Won::Committed(committed);
             }
             AttemptEnd::Settled(mut settled) => {
                 settled.tool_search_rounds = std::mem::take(&mut tool_search_rounds);
+                settled.dropped_controls = dropped_controls;
                 return Won::Settled(settled);
             }
             AttemptEnd::ToolSearchRound {
@@ -835,6 +888,7 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
                         empty_completion: false,
                         tool_search_rounds: Vec::new(),
                         rate_limit_headers: Vec::new(),
+                        dropped_controls,
                     });
                 }
                 if failure.failure_class == FailureClass::EmptyCompletion {
@@ -858,6 +912,7 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
                         empty_completion: true,
                         tool_search_rounds: std::mem::take(&mut tool_search_rounds),
                         rate_limit_headers: Vec::new(),
+                        dropped_controls,
                     });
                 }
                 let boundary = with_largest_retry_after(boundary, largest_retry_after);
@@ -874,6 +929,9 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
 
 mod attempt;
 use attempt::run_attempt;
+
+mod control_refusal;
+use control_refusal::control_refusal;
 
 mod buffered;
 
@@ -919,6 +977,8 @@ mod malformed_tool_ladder_tests;
 mod progress_tests;
 #[cfg(test)]
 mod provider_cost_ladder_tests;
+#[cfg(test)]
+mod rejected_control_ladder_tests;
 #[cfg(test)]
 mod repair_ladder_tests;
 #[cfg(test)]
