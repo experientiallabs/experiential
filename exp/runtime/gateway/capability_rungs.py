@@ -76,6 +76,7 @@ from exp.runtime.models.providers.errors import ProviderParameterError
 from exp.runtime.models.providers.generation_parameter_validation import (
     profile_reasoning_efforts,
     resolve_level_less_enable,
+    rides_minimal_for_none,
 )
 from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
@@ -91,7 +92,10 @@ TOOLS_RUNG_DISCLOSURE = "tools->routed(tools_rung)"
 REASONING_RUNG_SUFFIX = "->routed(reasoning_rung)"
 """Disclosure suffix recorded when explicit thinking moves the request off the lead rung."""
 
-REASONING_OFF_RUNG_DISCLOSURE = "thinking->routed(reasoning_off_rung)"
+REASONING_OFF_RUNG_SUFFIX = "->routed(reasoning_off_rung)"
+"""Disclosure suffix recorded when a reasoning off switch moves the request off the lead rung."""
+
+REASONING_OFF_RUNG_DISCLOSURE = "thinking" + REASONING_OFF_RUNG_SUFFIX
 """Disclosure recorded when a thinking off switch moves the request off the lead rung."""
 
 PROMPT_CACHE_TTL_RUNG_DISCLOSURE = "prompt_cache_options.ttl->routed(prompt_cache_ttl_12h_rung)"
@@ -177,6 +181,24 @@ def _honors_thinking_off(profile: GatewayWireProfile) -> bool:
         or not profile.supports_reasoning
         or "none" in profile_reasoning_efforts(profile)
     )
+
+
+def _effort_none_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
+    """Rungs that serve an explicit ``none`` effort without a thinking tier, best tier first.
+
+    An exact honorer (a rung that never reasons, or whose ladder offers
+    ``none``, an unknown ladder included) beats a Gemini 3 Flash rung that
+    rides ``minimal``, which still thinks a little. Rungs that would need
+    ``none`` raised to a thinking tier are never kept while either exists.
+    """
+    exact = tuple(
+        index
+        for index, profile in enumerate(profiles)
+        if not profile.supports_reasoning or "none" in profile_reasoning_efforts(profile)
+    )
+    if exact:
+        return exact
+    return tuple(index for index, profile in enumerate(profiles) if rides_minimal_for_none(profile))
 
 
 def _thinking_parameter(request: GatewayRequest) -> str:
@@ -400,13 +422,24 @@ def narrow_to_capable_rungs(
             disclosures,
         )
     config = request.provider_thinking_config
+    profiles = tuple(profile for profile, _client in resolved_wires)
     if config is not None and config.get("type") == "disabled":
-        profiles = tuple(profile for profile, _client in resolved_wires)
         route, resolved_wires = _narrow(
             route,
             resolved_wires,
             tuple(index for index, profile in enumerate(profiles) if _honors_thinking_off(profile)),
             REASONING_OFF_RUNG_DISCLOSURE,
+            disclosures,
+        )
+    elif request.reasoning_effort == "none":
+        # The off switch spelled as an effort: rungs that can honor it lead, so
+        # admission never has to raise "none" to a thinking tier while a rung
+        # that stops reasoning (or never reasons) stands on the route.
+        route, resolved_wires = _narrow(
+            route,
+            resolved_wires,
+            _effort_none_indexes(profiles),
+            request.caller_effort_parameter + REASONING_OFF_RUNG_SUFFIX,
             disclosures,
         )
     return route, resolved_wires, tuple(disclosures)

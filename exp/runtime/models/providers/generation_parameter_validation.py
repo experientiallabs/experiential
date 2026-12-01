@@ -20,7 +20,8 @@ from exp.runtime.models.providers.reasoning_compat import (
     GEMINI_NONE_SUBSTITUTE_EFFORT,
     REASONING_EFFORTS,
     gemini_none_rides_minimal,
-    supported_reasoning_efforts,
+    maintained_reasoning_mandatory,
+    reasoning_effort_ladder,
 )
 from exp.runtime.models.providers.thinking_budget import thinking_budget_value
 
@@ -129,14 +130,37 @@ def effective_profile_reasoning_effort(
 
 
 def profile_reasoning_efforts(profile: GatewayWireProfile) -> tuple[str, ...]:
-    """Return exact accepted efforts for one deployment wire profile."""
+    """Return the efforts one deployment wire profile accepts.
+
+    A rung whose ladder is unknown (see :func:`profile_reasoning_ladder`)
+    accepts every level: the caller's effort passes through as requested and
+    the provider decides it, never a ladder invented from the catalog default.
+    """
+    ladder = profile_reasoning_ladder(profile)
+    return REASONING_EFFORTS if ladder is None else ladder
+
+
+def profile_reasoning_ladder(profile: GatewayWireProfile) -> tuple[str, ...] | None:
+    """Return one rung's known effort ladder, empty when it never reasons, ``None`` if unknown."""
     if not profile.supports_reasoning or profile.reasoning_wire_format == "none":
         return ()
-    return supported_reasoning_efforts(
+    return reasoning_effort_ladder(
         profile.model_id,
         profile.reasoning_wire_format,
-        configured_effort=profile.reasoning_effort,
         explicit_efforts=profile.supported_reasoning_efforts or None,
+    )
+
+
+def profile_reasoning_mandatory(profile: GatewayWireProfile) -> bool:
+    """Whether one rung's contract says it reasons on every request (no off switch).
+
+    The catalog declares it (``reasoning_mandatory``), or a maintained provider
+    table documents it for the model's family. Only such a rung may serve a
+    caller's ``none`` at a thinking tier; an unknown off switch never may.
+    """
+    return profile.supports_reasoning and (
+        profile.reasoning_mandatory
+        or maintained_reasoning_mandatory(profile.model_id, profile.reasoning_wire_format)
     )
 
 
@@ -152,8 +176,9 @@ def require_route_reasoning_effort(
     MINIMAL. A caller's ``none`` on a route whose only rungs lacking ``none``
     are such deployments dispatches as ``minimal``: the public request keeps
     ``none`` and the rewrite is disclosed (``<effort field>->minimal``),
-    because minimal is not zero thinking. Every other effort must be on every
-    rung's exact ladder.
+    because minimal is not zero thinking. A rung that never reasons serves
+    ``none`` as it is (no reasoning field is sent). Every other effort must be
+    on every rung's ladder; an unknown ladder accepts it as requested.
 
     Args:
         profiles: The route's wire profiles.
@@ -173,6 +198,10 @@ def require_route_reasoning_effort(
             ignored.append(disclosure)
     portable = set(REASONING_EFFORTS)
     for profile in profiles:
+        if effort == "none" and not profile.supports_reasoning:
+            # A rung that never reasons already serves "none": its payload
+            # carries no reasoning field, which is exactly no thinking.
+            continue
         portable.intersection_update(profile_reasoning_efforts(profile))
     if effort not in portable:
         raise UnsupportedReasoningEffortError(
@@ -180,6 +209,47 @@ def require_route_reasoning_effort(
             supported_efforts=tuple(level for level in REASONING_EFFORTS if level in portable),
             param=request.caller_effort_parameter,
         )
+
+
+def raisable_efforts(
+    profiles: Sequence[GatewayWireProfile], requested: str, ladder: set[str]
+) -> set[str]:
+    """Return the tiers an unservable effort may rise to on this route.
+
+    ``none`` is the off switch: it may rise to a thinking tier only on a rung
+    that reasons on every request (:func:`profile_reasoning_mandatory`), so
+    only those rungs' ladders count. A rung whose off switch is merely
+    unknown never turns ``none`` into thinking; the request is refused
+    instead. Any other effort rises over the route's whole ladder.
+    """
+    if requested != "none":
+        return ladder
+    return {
+        effort
+        for profile in profiles
+        if profile_reasoning_mandatory(profile)
+        for effort in profile_reasoning_efforts(profile)
+    }
+
+
+def raise_stays_mandatory(
+    profiles: Sequence[GatewayWireProfile], requested: str | None, indexes: Sequence[int]
+) -> bool:
+    """Whether a raised ``none`` would dispatch only to rungs that always reason."""
+    return requested != "none" or all(
+        profile_reasoning_mandatory(profiles[index]) for index in indexes
+    )
+
+
+def rides_minimal_for_none(profile: GatewayWireProfile) -> bool:
+    """Whether one rung dispatches a caller's ``none`` as ``minimal`` (Gemini 3 Flash)."""
+    efforts = profile_reasoning_efforts(profile)
+    return (
+        GEMINI_NONE_SUBSTITUTE_EFFORT in efforts
+        and "none" not in efforts
+        and profile.reasoning_wire_format in {"gemini_thinking", "reasoning"}
+        and gemini_none_rides_minimal(profile.model_id)
+    )
 
 
 def _none_rides_minimal(profiles: Sequence[GatewayWireProfile]) -> bool:

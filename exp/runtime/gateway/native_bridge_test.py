@@ -6459,15 +6459,17 @@ def test_any_effort_drops_with_disclosure_on_a_reasoning_less_route(
             }
         )
 
-    for attempt, effort in enumerate(("none", "high"), start=1):
+    # ``none`` is served as it is (a rung that never reasons already thinks
+    # not at all), so it needs no coercion; a real effort is dropped, disclosed.
+    for effort, disclosed, coercions in (("none", [], 0), ("high", ["reasoning_effort"], 1)):
         admission = _flatten_started(control, _admit(control, raw_key, chat_body(effort)))
-        assert admission["ignored_parameters"] == ["reasoning_effort"], effort
+        assert admission["ignored_parameters"] == disclosed, effort
         upstream = admission["upstream_payload"]
         assert isinstance(upstream, dict)
         assert "reasoning_effort" not in upstream
         assert "reasoning" not in upstream
         control_plane = cast("JsonObject", control.metrics_snapshot()["control_plane"])
-        assert control_plane["admission_parameter_coercions"] == attempt
+        assert control_plane["admission_parameter_coercions"] == coercions
 
 
 def test_effort_carrying_marked_request_serves_native_with_caching_intact(
