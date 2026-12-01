@@ -366,6 +366,7 @@ def openai_compatible_stream_payload(
     reasoning_off_via_chat_template: bool = False,
     reasoning_via_thinking_toggle: bool = False,
     reasoning_off_via_thinking_disabled: bool = False,
+    reasoning_off_via_enable_thinking: bool = False,
     anthropic_thinking_model: str | None = None,
 ) -> JsonObject:
     """Translate one canonical request to streaming Chat Completions JSON.
@@ -392,6 +393,10 @@ def openai_compatible_stream_payload(
             off with ``thinking: {"type": "disabled"}`` while its other efforts
             stay ``reasoning_effort`` (Huawei MaaS DeepSeek-V4), so effort
             ``none`` is sent as that switch and no ``reasoning_effort`` field.
+        reasoning_off_via_enable_thinking: Whether this origin turns thinking off
+            with DashScope's top-level ``enable_thinking: false`` while its other
+            efforts stay ``reasoning_effort``, so effort ``none`` is sent as that
+            switch and no ``reasoning_effort`` field.
         anthropic_thinking_model: The Anthropic model id when this origin is a
             Claude passthrough that takes Anthropic's own thinking fields
             (Novita ``pa/claude-*-hs``): an effort other than ``none`` is sent as
@@ -532,6 +537,8 @@ def openai_compatible_stream_payload(
             }
         elif effective_reasoning_effort == "none" and reasoning_off_via_thinking_disabled:
             payload["thinking"] = {"type": "disabled"}
+        elif effective_reasoning_effort == "none" and reasoning_off_via_enable_thinking:
+            payload["enable_thinking"] = False
         elif effective_reasoning_effort == "none" and reasoning_off_via_chat_template:
             template_kwargs = payload.get("chat_template_kwargs")
             payload["chat_template_kwargs"] = {

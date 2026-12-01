@@ -519,6 +519,28 @@ def reasoning_off_via_thinking_disabled(profile: GatewayWireProfile) -> bool:
     return _huawei_maas(profile) and profile.model_id.lower().startswith("deepseek-v4")
 
 
+# Alibaba Cloud Model Studio (DashScope) OpenAI-compatible hosts.
+_DASHSCOPE_HOSTS = frozenset(
+    {"dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}
+)
+
+
+def reasoning_off_via_enable_thinking(profile: GatewayWireProfile) -> bool:
+    """Return whether effort ``none`` is sent as DashScope's top-level ``enable_thinking: false``.
+
+    Alibaba Cloud Model Studio's deep-thinking guide for the OpenAI-compatible
+    API (https://www.alibabacloud.com/help/en/model-studio/deep-thinking, read
+    2026-11-30) turns thinking off on hybrid models with the non-standard
+    request parameter ``enable_thinking: false`` (``extra_body`` in the OpenAI
+    SDK, so a top-level body field on the wire); thinking is on by default for
+    several of them. ``reasoning_effort: "none"`` is not a DashScope value and
+    answers 400. Every other effort stays a ``reasoning_effort``. Scoped to the
+    DashScope hosts so no other origin changes its wire.
+    """
+    host = (urlsplit(profile.url).hostname or "").lower()
+    return profile.dialect == "openai_compatible" and host in _DASHSCOPE_HOSTS
+
+
 _NOVITA_HOST = "api.novita.ai"
 # Novita's Anthropic passthrough ids: ``pa/<anthropic model id>-hs``.
 _NOVITA_CLAUDE_PREFIX = "pa/claude-"
@@ -852,6 +874,7 @@ def dialect_stream_payload(
             reasoning_off_via_chat_template=reasoning_off_via_chat_template(profile),
             reasoning_via_thinking_toggle=reasoning_via_zai_thinking(profile),
             reasoning_off_via_thinking_disabled=reasoning_off_via_thinking_disabled(profile),
+            reasoning_off_via_enable_thinking=reasoning_off_via_enable_thinking(profile),
             anthropic_thinking_model=novita_claude_thinking_model(profile),
         )
         qwen_budget_payload(profile, provider_request, payload)
