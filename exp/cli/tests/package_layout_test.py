@@ -29,6 +29,7 @@ CLI_PACKAGES = frozenset(
         "optimize",
         "providers",
         "shared",
+        "traces",
     }
 )
 

@@ -7,7 +7,8 @@ results, and plans do not live here.
 
 | File | Purpose |
 |---|---|
-| `usage.md` | CLI map for build, bounded optimize model, optimize router, run, config, login, code, and foreground macOS capture. |
+| `usage.md` | CLI map for build, bounded optimize model, optimize router, run, config, login, code, traces, and foreground macOS capture. |
+| `reference/traces-cli.md` | `exp traces`: the hosted trace, session and request reads, their API routes, output, filters, cursors, retries and exit statuses. |
 | `reference/prompt-hill-climbing.md` | Manual one-edit-per-round system-prompt hill climbing: lineage split, A/A floor, keep rule, train-only analyst proposals and the final fresh test line. |
 | `reference/learning-retirement.md` | Retiring a learning trace whose identical request is refused deterministically, or by operator: bound, evidence, reports and limits. |
 | `reference/task-hardening.md` | Task-validity checks (leakage, closed-book, controls) and bounded hardening of saturated factory worlds: specs, rules, bands and limits. |

@@ -43,7 +43,7 @@ uv run pytest -q
   may not import optimize or cli; optimize may not import cli. Optimize owns application
   orchestration and may depend inward on common, runtime, and simulation. The AST gate rejects
   every current forbidden edge directly and proves that the package graph is acyclic.
-- The root CLI command set is exact: `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, and `run`.
+- The root CLI command set is exact: `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, `run`, and `traces`.
   An invocation without a subcommand opens the default gateway home screen.
   `exp/cli/app_test.py` and the release tests
   enforce the current command and distribution shape.
@@ -51,7 +51,7 @@ uv run pytest -q
 ## CLI package ownership
 
 - `exp/cli/app.py` owns root command composition only. Command implementations live in the
-  `build/`, `capture/`, `code/`, `config/`, `evaluation/`, `judge/`, `optimize/`, and `gateway/` packages. Gateway serving and the
+  `build/`, `capture/`, `code/`, `config/`, `evaluation/`, `judge/`, `optimize/`, `traces/`, and `gateway/` packages. Gateway serving and the
   default home screen live under `gateway/`.
 - `exp/cli/providers/` owns provider discovery, model selection, and catalog setup shared by
   commands. Command-specific orchestration stays with its command package. In particular,
@@ -155,11 +155,12 @@ uv run pytest -q
   orchestration lives in `automatic/`, manual judge calibration in `judging/`, offline policy work
   in `fit/`, and evaluation preparation in `evaluation/`. The durable judgment ledger remains at
   `judgment_budget.py`.
-- The root CLI is locked to `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, and `run`. `code`
+- The root CLI is locked to `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, `run`, and `traces`. `code`
   passes every argument to the pinned exp-code release and owns no options of its own. Capture runs
   in the foreground with no management subcommands. The optimize group is locked
   to `router` and `model`; the config group is locked to `budget`, `gateway`, `judge`, `providers`,
-  and `telemetry`. Widening any of those three sets, whether with a command, an alias, or a flag, is a
+  and `telemetry`; the traces group is locked to `list`, `get`, `search`, `sessions`, and `requests`.
+  Widening any of those four sets, whether with a command, an alias, or a flag, is a
   deliberate change to the locked surface and needs the same scrutiny as a public API change.
 - Every paid CLI command uses `exp.cli.shared.consent.require_spend_consent` after a credential-free
   conservative estimate and before credential or provider-client construction. The setting in

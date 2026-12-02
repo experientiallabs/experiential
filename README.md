@@ -96,6 +96,19 @@ Use Experiential's gateway as middleware to control costs, enforce guardrails, a
 costs, and speed. Leave the terminal open while you work. Press Ctrl+C to stop capture.
 View your [capture telemetry](https://platform.experientiallabs.ai/api-keys?section=capture).
 
+## Read Traces
+
+`exp traces` lists, opens and searches your hosted traces, sessions and requests with the
+`exp login` key. Output is JSON by default (span trees nested, a `next_cursor` on every page):
+
+```bash
+exp traces list --window 7d --status failed
+exp traces get TRACE_ID
+exp traces requests search timeout
+```
+
+See [docs/reference/traces-cli.md](docs/reference/traces-cli.md).
+
 ## Optimize from Traffic
 
 First, collect OpenTelemetry traces from your current agent. If you just want to try it out, grab
