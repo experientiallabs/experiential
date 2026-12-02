@@ -467,9 +467,12 @@ export const PI_PATCHES: FilePatch[] = [
         find: '"Only showing models from configured providers. Use /login to add providers."',
         replace: '"Every model runs through the Experiential gateway."'
       },
+      // A gateway model the organization calls for free (`<slug>:free`, listed only to an
+      // organization a free promotion covers) says so: the plain slug beside it may be charged.
       {
         find: 'const providerBadge = theme.fg("muted", `[${item.provider}]`);',
-        replace: 'const providerBadge = item.provider === "experiential" ? "" : theme.fg("muted", ` [${item.provider}]`);'
+        replace:
+          'const providerBadge = item.provider === "experiential" ? (item.id.endsWith(":free") ? theme.fg("success", " · free") : "") : theme.fg("muted", ` [${item.provider}]`);'
       },
       { find: "${modelText}${nameText} ${providerBadge}${defaultBadge}", replace: "${modelText}${nameText}${providerBadge}${defaultBadge}" },
       // Enter remembers the model too (interactive-mode.js below), so the separate key is not offered.
@@ -756,6 +759,19 @@ export const PI_PATCHES: FilePatch[] = [
     file: "modes/interactive/components/footer.js",
     edits: [
       { find: "return `${(count / 1000000).toFixed(1)}M`;", replace: "return `${Number((count / 1000000).toFixed(2))}M`;" },
+      // The session cost counts what was charged; a call a free promotion or the plan paid for
+      // charges nothing, so the footer adds the list value given away ("$0.000 (+$0.042 free)"),
+      // from the billing the gateway reported for each response (gatewayBilling, provider.ts).
+      {
+        find: '            else if (entry.type === "message" && entry.message.role === "assistant") {\n                addUsageToTotals(usageTotals, entry.message.usage);',
+        replace:
+          '            else if (entry.type === "message" && entry.message.role === "assistant") {\n                addUsageToTotals(usageTotals, entry.message.usage);\n                const expBilling = entry.message.gatewayBilling;\n                if (expBilling && typeof expBilling.listUsd === "number" && expBilling.listUsd > expBilling.cost)\n                    usageTotals.expFree = (usageTotals.expFree ?? 0) + expBilling.listUsd - expBilling.cost;'
+      },
+      {
+        find: '        if (usageTotals.cost || usingSubscription) {\n            const costStr = `$${usageTotals.cost.toFixed(3)}${usingSubscription ? " (sub)" : ""}`;',
+        replace:
+          '        if (usageTotals.cost || usingSubscription || usageTotals.expFree) {\n            const costStr = `$${usageTotals.cost.toFixed(3)}${usingSubscription ? " (sub)" : ""}${usageTotals.expFree ? ` (+$${usageTotals.expFree.toFixed(3)} free)` : ""}`;'
+      },
       // When the stats and the model do not fit on one line (a narrow terminal), Pi cut the model
       // name ("experiential-small-mo"). The model moves to a line of its own instead.
       {

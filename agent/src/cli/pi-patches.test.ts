@@ -188,3 +188,19 @@ describe("remembered choices", () => {
     expect(patched("modes/interactive/components/model-selector.js")).toContain("to select (remembered for next time)");
   });
 });
+
+describe("free models", () => {
+  const patched = (file: string) => patchSource(installedFile("pi-coding-agent", file), readFileSync(installedFile("pi-coding-agent", file), "utf8"));
+
+  it("marks a <slug>:free gateway model free in /model", () => {
+    const source = patched("modes/interactive/components/model-selector.js");
+    expect(source).toContain('item.id.endsWith(":free") ? theme.fg("success", " · free") : ""');
+  });
+
+  it("adds the list value a free call gave away to the footer's cost", () => {
+    const source = patched("modes/interactive/components/footer.js");
+    expect(source).toContain("usageTotals.expFree = (usageTotals.expFree ?? 0) + expBilling.listUsd - expBilling.cost;");
+    expect(source).toContain("if (usageTotals.cost || usingSubscription || usageTotals.expFree) {");
+    expect(source).toContain("(+$${usageTotals.expFree.toFixed(3)} free)");
+  });
+});
