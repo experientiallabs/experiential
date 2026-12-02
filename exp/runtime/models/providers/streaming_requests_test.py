@@ -1249,6 +1249,7 @@ def test_a_bedrock_route_carries_tool_result_images_inside_the_tool_result() -> 
             ),
             _tool_image_message(),
         ),
+        tools=(GatewayToolDefinition(name="shot", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
