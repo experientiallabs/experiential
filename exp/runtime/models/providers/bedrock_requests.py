@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Sequence
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models import CachePointPosition, ModelMessage, ModelRequest, ToolChoice
@@ -33,8 +33,12 @@ from exp.runtime.models.providers.images import bedrock_image_block
 from exp.runtime.models.providers.instruction_turns import (
     fold_instruction_turns_after_the_leading_run,
 )
+from exp.runtime.models.providers.prompt_cache_options import cache_marker_spelling
 from exp.runtime.models.providers.videos import bedrock_video_block
 from exp.runtime.models.providers.wire_messages import retained_cache_marked_blocks
+
+if TYPE_CHECKING:
+    from exp.runtime.models.providers.base import GatewayWireProfile
 
 BEDROCK_MAXIMUM_INLINE_MEDIA_BYTES = 25_000_000
 """Converse accepts inline media only while the whole request payload stays
@@ -696,3 +700,34 @@ def _tool_config(
     elif isinstance(request.tool_choice, (ToolChoice, GatewayNamedToolChoice)):
         config["toolChoice"] = {"tool": {"name": request.tool_choice.name}}
     return config
+
+
+def disclose_cache_point_drops(
+    profiles: Sequence[GatewayWireProfile], request: GatewayRequest, ignored: list[str]
+) -> None:
+    """Disclose, once per position, the cache markers a declared Bedrock rung drops.
+
+    The markers stay on the shared request (another rung may honor them); a
+    rung declaring ``cache_point_positions`` drops a checkpoint at any other
+    position when it builds its payload. A checkpoint changes cost, not the
+    answer, so the drop is disclosed, never rejected.
+
+    Args:
+        profiles: Ordered wire profiles of the route.
+        request: The canonical gateway request.
+        ignored: The route's disclosure list, appended in place.
+    """
+    declared = [
+        profile.cache_point_positions
+        for profile in profiles
+        if profile.dialect == "bedrock_converse_stream"
+        and profile.cache_point_positions is not None
+    ]
+    if not declared:
+        return
+    marker = cache_marker_spelling(request)
+    for position in sorted(cache_marker_positions(request)):
+        if any(position not in accepted for accepted in declared):
+            dropped = CACHE_POINT_DROPPED_DISCLOSURE.format(marker=marker, position=position)
+            if dropped not in ignored:
+                ignored.append(dropped)
