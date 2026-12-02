@@ -14,6 +14,7 @@ from exp.common.models.content import (
     VideoContentPart,
 )
 from exp.common.tasks import ToolSchema
+from exp.runtime.gateway.contracts import GatewayRequest
 from exp.runtime.models.providers.bedrock_requests import converse_request
 from exp.runtime.models.providers.errors import ProviderParameterError
 
@@ -423,3 +424,127 @@ def test_converse_request_keeps_native_tool_blocks_when_tools_are_declared() -> 
     messages = cast("list[JsonObject]", payload["messages"])
     assert "toolUse" in cast("list[JsonObject]", messages[1]["content"])[0]
     assert "toolResult" in cast("list[JsonObject]", messages[2]["content"])[0]
+
+
+def _every_position_marked_request() -> GatewayRequest:
+    """Return a Messages request whose cache markers land on every checkpoint position."""
+    from exp.runtime.anthropic_protocol.requests import decode_messages
+
+    marker = {"type": "ephemeral"}
+    return decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 32,
+            "system": [{"type": "text", "text": "be terse", "cache_control": marker}],
+            "tools": [
+                {"name": "lookup", "input_schema": {"type": "object"}, "cache_control": marker}
+            ],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "hi", "cache_control": marker}],
+                },
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": "looking", "cache_control": marker},
+                        {
+                            "type": "tool_use",
+                            "id": "call_1",
+                            "name": "lookup",
+                            "input": {},
+                            "cache_control": marker,
+                        },
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "call_1",
+                            "content": "found",
+                            "cache_control": marker,
+                        },
+                        {"type": "text", "text": "go on", "cache_control": marker},
+                    ],
+                },
+            ],
+        }
+    ).request
+
+
+def _checkpoint_count(blocks: object) -> int:
+    """Count the ``cachePoint`` blocks in one Converse block list."""
+    assert isinstance(blocks, list)
+    return sum(1 for block in blocks if isinstance(block, dict) and "cachePoint" in block)
+
+
+def test_declared_positions_drop_every_checkpoint_the_rung_refuses() -> None:
+    """A rung accepting only system and user-text checkpoints keeps exactly those.
+
+    Some Bedrock models refuse a checkpoint in an assistant turn, after a
+    ``toolResult`` block, or among the tools; the declared rung drops them and
+    keeps the rest, while an undeclared rung keeps every checkpoint.
+    """
+    from exp.runtime.models.providers.bedrock_requests import cache_marker_positions
+    from exp.runtime.models.providers.messages_payloads import bedrock_converse_stream_payload
+
+    request = _every_position_marked_request()
+    assert cache_marker_positions(request) == {
+        "system",
+        "tools",
+        "user_text",
+        "assistant",
+        "tool_result",
+    }
+    undeclared = bedrock_converse_stream_payload("us.vendor.model-1", request)
+    declared = bedrock_converse_stream_payload(
+        "us.vendor.model-1",
+        request,
+        cache_point_positions=frozenset({"system", "user_text"}),
+    )
+    tool_config = declared["toolConfig"]
+    assert isinstance(tool_config, dict)
+    assert _checkpoint_count(tool_config["tools"]) == 0
+    assert _checkpoint_count(declared["system"]) == 1
+    messages = cast(list[JsonObject], declared["messages"])
+    assert [_checkpoint_count(message["content"]) for message in messages] == [1, 0, 1]
+    # The tool turn keeps only the checkpoint after its text, not the one after the result.
+    assert cast(list[JsonObject], messages[2]["content"])[-1] == {"cachePoint": {"type": "default"}}
+    assert "cachePoint" not in cast(list[JsonObject], messages[2]["content"])[1]
+    undeclared_messages = cast(list[JsonObject], undeclared["messages"])
+    assert [_checkpoint_count(message["content"]) for message in undeclared_messages] == [1, 2, 2]
+
+
+def test_declared_positions_drop_the_moving_breakpoint_after_a_tool_result() -> None:
+    """Automatic caching's breakpoint follows the last block, a refused position here."""
+    from exp.runtime.anthropic_protocol.requests import decode_messages
+    from exp.runtime.models.providers.bedrock_requests import cache_marker_positions
+    from exp.runtime.models.providers.messages_payloads import bedrock_converse_stream_payload
+
+    request = decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 32,
+            "cache_control": {"type": "ephemeral"},
+            "tools": [{"name": "lookup", "input_schema": {"type": "object"}}],
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "c1", "name": "lookup", "input": {}}],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "x"}],
+                },
+            ],
+        }
+    ).request
+    assert cache_marker_positions(request) == {"tool_result"}
+    payload = bedrock_converse_stream_payload(
+        "us.vendor.model-1", request, cache_point_positions=frozenset({"user_text"})
+    )
+    messages = cast(list[JsonObject], payload["messages"])
+    assert sum(_checkpoint_count(message["content"]) for message in messages) == 0

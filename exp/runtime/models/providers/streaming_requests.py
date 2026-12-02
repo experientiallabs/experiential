@@ -21,6 +21,10 @@ from exp.runtime.models.providers.allowed_tools import (
     restrict_to_allowed_tools,
 )
 from exp.runtime.models.providers.anthropic_annotations import anthropic_annotation_disclosures
+from exp.runtime.models.providers.bedrock_requests import (
+    CACHE_POINT_DROPPED_DISCLOSURE,
+    cache_marker_positions,
+)
 from exp.runtime.models.providers.codex_tools import (
     convert_native_history,
     translate_native_tools,
@@ -623,6 +627,24 @@ def route_generation_parameter_requests(
         if content_marker not in ignored:
             ignored.append(content_marker)
     ignored.extend(d for d in prompt_cache_disclosures(profiles, request) if d not in ignored)
+    # A Bedrock rung that declares where it accepts checkpoints drops a marker
+    # at any other position when it builds its payload; the drop is disclosed
+    # once per refused position, never rejected (a checkpoint changes cost, not
+    # the answer).
+    declared_positions = [
+        profile.cache_point_positions
+        for profile in profiles
+        if profile.dialect == "bedrock_converse_stream"
+        and profile.cache_point_positions is not None
+    ]
+    if declared_positions:
+        requested_positions = cache_marker_positions(request)
+        marker = cache_marker_spelling(request)
+        for position in sorted(requested_positions):
+            if any(position not in accepted for accepted in declared_positions):
+                dropped = CACHE_POINT_DROPPED_DISCLOSURE.format(marker=marker, position=position)
+                if dropped not in ignored:
+                    ignored.append(dropped)
 
     # LiteLLM's echoed provider_specific_fields: no wire takes it; dropped with disclosure.
     if any(message.provider_specific_fields for message in request.messages):

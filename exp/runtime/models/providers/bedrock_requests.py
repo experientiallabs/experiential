@@ -10,11 +10,11 @@ builders import it without creating a cycle through the streaming stack.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import cast
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.models import ModelMessage, ModelRequest, ToolChoice
+from exp.common.models import CachePointPosition, ModelMessage, ModelRequest, ToolChoice
 from exp.runtime.gateway.contracts import (
     TOOL_ERROR_TEXT_PREFIX,
     GatewayMessage,
@@ -57,6 +57,7 @@ def converse_request(
     structured_output_schema: JsonObject | None = None,
     strict_tool_names: Collection[str] = (),
     json_object_instruction: str | None = None,
+    cache_point_positions: Collection[CachePointPosition] | None = None,
 ) -> JsonObject:
     """Translate one EXP request into boto Converse keyword arguments.
 
@@ -75,6 +76,8 @@ def converse_request(
         strict_tool_names: Tool definitions whose schemas Bedrock must enforce.
         json_object_instruction: Optional trailing system text requesting
             schema-free JSON output (Converse has no native JSON mode).
+        cache_point_positions: Positions where this deployment accepts a
+            ``cachePoint`` block; ``None`` keeps every checkpoint.
 
     Returns:
         Keyword arguments accepted by ``bedrock-runtime`` Converse.
@@ -96,6 +99,7 @@ def converse_request(
             structured_output_schema=structured_output_schema,
             strict_tool_names=strict_tool_names,
             json_object_instruction=json_object_instruction,
+            cache_point_positions=cache_point_positions,
         ),
     }
 
@@ -113,6 +117,7 @@ def converse_body(
     structured_output_schema: JsonObject | None = None,
     strict_tool_names: Collection[str] = (),
     json_object_instruction: str | None = None,
+    cache_point_positions: Collection[CachePointPosition] | None = None,
 ) -> JsonObject:
     """Translate one EXP request into the Converse wire document.
 
@@ -132,6 +137,9 @@ def converse_body(
         strict_tool_names: Tool definitions whose schemas Bedrock must enforce.
         json_object_instruction: Optional trailing system text requesting
             schema-free JSON output (Converse has no native JSON mode).
+        cache_point_positions: Positions where this deployment accepts a
+            ``cachePoint`` block; a checkpoint anywhere else is dropped.
+            ``None`` keeps every checkpoint.
 
     Returns:
         The native Converse request document.
@@ -241,8 +249,168 @@ def converse_body(
             last_content = cast(list[JsonObject], messages[-1]["content"])
             if "cachePoint" not in last_content[-1]:
                 _append_cache_point(last_content, request.provider_cache_control)
+    if cache_point_positions is not None:
+        _drop_unaccepted_cache_points(payload, frozenset(cache_point_positions))
     _require_inline_media_within_payload(request, payload)
     return payload
+
+
+CACHE_POINT_DROPPED_DISCLOSURE = "{marker}->dropped({position};unsupported_by_provider)"
+"""Disclosure for cache markers a declared Bedrock rung cannot place as checkpoints.
+
+``{marker}`` is the caller's own marker name and ``{position}`` the
+``CachePointPosition`` the rung refuses. Caching changes cost, never the
+answer, so the checkpoint is dropped rather than the request refused."""
+
+_MEDIA_BLOCK_KEYS = frozenset({"image", "document", "video"})
+
+
+def _checkpoint_position(role: str, preceding: JsonObject | None) -> CachePointPosition | None:
+    """Return the position a message checkpoint occupies, or ``None`` with nothing before it.
+
+    Args:
+        role: The Converse message role.
+        preceding: The block the checkpoint follows, if any.
+
+    Returns:
+        The checkpoint's position, or ``None`` when it would cache nothing.
+    """
+    if preceding is None or "cachePoint" in preceding:
+        return None
+    if role == "assistant":
+        return "assistant"
+    if "toolResult" in preceding:
+        return "tool_result"
+    if _MEDIA_BLOCK_KEYS & preceding.keys():
+        return "user_media"
+    return "user_text"
+
+
+def _kept_checkpoints(
+    blocks: list[JsonObject],
+    accepted: frozenset[CachePointPosition],
+    position_of: Callable[[JsonObject | None], CachePointPosition | None],
+) -> list[JsonObject]:
+    """Return ``blocks`` without the checkpoints whose position is not accepted.
+
+    Args:
+        blocks: One ordered Converse block list.
+        accepted: Positions the rung accepts.
+        position_of: Maps the block a checkpoint follows to its position.
+
+    Returns:
+        The blocks in order, each refused checkpoint removed.
+    """
+    kept: list[JsonObject] = []
+    for block in blocks:
+        if "cachePoint" in block:
+            position = position_of(kept[-1] if kept else None)
+            if position is None or position not in accepted:
+                continue
+        kept.append(block)
+    return kept
+
+
+def _drop_unaccepted_cache_points(
+    payload: JsonObject, accepted: frozenset[CachePointPosition]
+) -> None:
+    """Remove every ``cachePoint`` block outside the rung's accepted positions, in place.
+
+    A checkpoint with nothing to cache before it is dropped on any declared rung.
+
+    Args:
+        payload: The assembled Converse body.
+        accepted: Positions the rung accepts.
+    """
+
+    def leading(
+        position: CachePointPosition,
+    ) -> Callable[[JsonObject | None], CachePointPosition | None]:
+        """Position a checkpoint in a block list that is not a message."""
+        return lambda preceding: (
+            position if preceding is not None and "cachePoint" not in preceding else None
+        )
+
+    system = payload.get("system")
+    if isinstance(system, list):
+        payload["system"] = _kept_checkpoints(
+            cast("list[JsonObject]", system), accepted, leading("system")
+        )
+    tool_config = payload.get("toolConfig")
+    if isinstance(tool_config, dict):
+        tools = cast("list[JsonObject]", tool_config["tools"])
+        tool_config["tools"] = _kept_checkpoints(tools, accepted, leading("tools"))
+    for message in cast("list[JsonObject]", payload["messages"]):
+        role = cast(str, message["role"])
+        message["content"] = _kept_checkpoints(
+            cast("list[JsonObject]", message["content"]),
+            accepted,
+            lambda preceding, role=role: _checkpoint_position(role, preceding),
+        )
+
+
+def cache_marker_positions(request: GatewayRequest) -> frozenset[CachePointPosition]:
+    """Return the checkpoint positions this request's cache markers ask Converse for.
+
+    The route-level disclosure reads this to name the positions a declared
+    rung drops. It follows the Converse builder: instruction turns past the
+    leading run fold into user text, a tool message's marker follows its
+    ``toolResult``, and automatic caching's moving breakpoint follows the
+    last message.
+
+    Args:
+        request: The canonical gateway request.
+
+    Returns:
+        Every position at which the builder would place a checkpoint.
+    """
+    positions: set[CachePointPosition] = set()
+    messages = fold_instruction_turns_after_the_leading_run(request.messages)
+    for message in messages:
+        text_marked = any(
+            isinstance(block.get("cache_control"), dict) for block in message.provider_text_blocks
+        )
+        part_positions: set[CachePointPosition] = set()
+        for part in message.content_parts:
+            if part.kind == "text" and part.cache_control is not None:
+                part_positions.add("user_text")
+            elif (part.kind == "image" or part.kind == "document") and (
+                part.cache_control is not None
+            ):
+                part_positions.add("user_media")
+        match message.role:
+            case "system" | "developer":
+                if text_marked:
+                    positions.add("system")
+            case "tool":
+                if message.cache_control is not None:
+                    positions.add("tool_result")
+            case "assistant":
+                if (
+                    text_marked
+                    or part_positions
+                    or any(call.cache_control is not None for call in message.tool_calls)
+                ):
+                    positions.add("assistant")
+            case _:
+                if text_marked:
+                    positions.add("user_text")
+                positions |= part_positions
+    if request.tools and request.tool_choice != "none":
+        if any(tool.cache_control is not None for tool in request.tools):
+            positions.add("tools")
+    conversation = [m for m in messages if m.role not in {"system", "developer"}]
+    if request.provider_cache_control is not None and conversation:
+        last = conversation[-1]
+        if last.role == "tool":
+            positions.add("tool_result")
+        elif last.role == "assistant":
+            positions.add("assistant")
+        elif last.content_parts and last.content_parts[-1].kind in {"image", "document"}:
+            positions.add("user_media")
+        else:
+            positions.add("user_text")
+    return frozenset(positions)
 
 
 def _render_tool_history_as_text(messages: list[JsonObject]) -> None:

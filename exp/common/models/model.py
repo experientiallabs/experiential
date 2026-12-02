@@ -33,6 +33,17 @@ _JSON_OBJECT_ADAPTER = TypeAdapter(JsonObject)
 
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "ultra", "max"]
 ChatMaxTokensField = Literal["max_tokens", "max_completion_tokens"]
+CachePointPosition = Literal[
+    "system", "tools", "user_text", "user_media", "tool_result", "assistant"
+]
+"""Where a Bedrock Converse ``cachePoint`` block may sit.
+
+``system``: after a system text block. ``tools``: after a tool definition in
+``toolConfig.tools``. ``user_text``: after a text block in a user turn.
+``user_media``: after an image or document block in a user turn.
+``tool_result``: after a ``toolResult`` block. ``assistant``: anywhere in an
+assistant turn.
+"""
 ToolArgumentsTreatment = Literal[
     "double_encoded_json", "truncated_json", "non_object_json", "invalid_json"
 ]
@@ -667,6 +678,20 @@ class ModelCapabilities(ContractModel):
     identity digest, and an unset value stays out of serialization, so a structured completion
     profile that binds these capabilities changes only when a catalog declares the fact.
     """
+    cache_point_positions: tuple[CachePointPosition, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """Where this Bedrock rung accepts a Converse ``cachePoint`` block.
+
+    ``None`` is unknown and keeps every checkpoint the caller's cache markers produce. A
+    declared tuple names the only positions the model accepts; the Converse builder drops a
+    checkpoint anywhere else (with an ``ignored_parameters`` disclosure on the route) instead
+    of sending a request the provider refuses. Some Bedrock models refuse a checkpoint in an
+    assistant turn, after a ``toolResult`` block, or in ``toolConfig.tools``, while Claude on
+    Bedrock accepts all of them, so this is a per-rung declaration, never a model-id rule.
+    Like the other wire declarations it stays out of the identity digest, and an unset value
+    stays out of serialization.
+    """
     chat_max_tokens_field: ChatMaxTokensField | None = None
     minimum_temperature: float | None = Field(default=None, ge=0, le=2)
     maximum_temperature: float | None = Field(default=None, ge=0, le=2)
@@ -764,6 +789,7 @@ class ModelCapabilities(ContractModel):
             "reasoning_content_native",
             "system_messages_leading_only",
             "supports_forced_tool_choice",
+            "cache_point_positions",
             "chat_max_tokens_field",
             "minimum_temperature",
             "maximum_temperature",

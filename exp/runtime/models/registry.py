@@ -388,6 +388,7 @@ class RuntimeModelCatalog:
                 supports_logprobs=_supports_flag(capabilities, "supports_logprobs"),
                 supports_reasoning=capabilities.supports_reasoning is True,
                 reasoning_effort=capabilities.reasoning_effort,
+                cache_point_positions=capabilities.cache_point_positions,
             )
             client = BoundedBedrockClient(bedrock_client)
             return ResolvedModel(
