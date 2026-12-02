@@ -487,11 +487,11 @@ def test_declared_positions_drop_every_checkpoint_the_rung_refuses() -> None:
     ``toolResult`` block, or among the tools; the declared rung drops them and
     keeps the rest, while an undeclared rung keeps every checkpoint.
     """
-    from exp.runtime.models.providers.bedrock_requests import cache_marker_positions
+    from exp.runtime.models.providers.bedrock_requests import request_cache_point_positions
     from exp.runtime.models.providers.messages_payloads import bedrock_converse_stream_payload
 
     request = _every_position_marked_request()
-    assert cache_marker_positions(request) == {
+    assert request_cache_point_positions(request) == {
         "system",
         "tools",
         "user_text",
@@ -520,7 +520,7 @@ def test_declared_positions_drop_every_checkpoint_the_rung_refuses() -> None:
 def test_declared_positions_drop_the_moving_breakpoint_after_a_tool_result() -> None:
     """Automatic caching's breakpoint follows the last block, a refused position here."""
     from exp.runtime.anthropic_protocol.requests import decode_messages
-    from exp.runtime.models.providers.bedrock_requests import cache_marker_positions
+    from exp.runtime.models.providers.bedrock_requests import request_cache_point_positions
     from exp.runtime.models.providers.messages_payloads import bedrock_converse_stream_payload
 
     request = decode_messages(
@@ -542,9 +542,86 @@ def test_declared_positions_drop_the_moving_breakpoint_after_a_tool_result() -> 
             ],
         }
     ).request
-    assert cache_marker_positions(request) == {"tool_result"}
+    assert request_cache_point_positions(request) == {"tool_result"}
     payload = bedrock_converse_stream_payload(
         "us.vendor.model-1", request, cache_point_positions=frozenset({"user_text"})
     )
     messages = cast(list[JsonObject], payload["messages"])
     assert sum(_checkpoint_count(message["content"]) for message in messages) == 0
+
+
+def test_a_tool_result_rendered_as_text_is_classified_by_its_wire_position() -> None:
+    """Without ``toolConfig`` the result becomes text, so its checkpoint follows text.
+
+    The positions come from the body the builder would send, so a rung
+    accepting user text keeps that checkpoint and nothing is disclosed for it.
+    """
+    from exp.runtime.anthropic_protocol.requests import decode_messages
+    from exp.runtime.models.providers.bedrock_requests import request_cache_point_positions
+    from exp.runtime.models.providers.messages_payloads import bedrock_converse_stream_payload
+
+    request = decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 32,
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "c1", "name": "lookup", "input": {}}],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "c1",
+                            "content": "x",
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ],
+                },
+            ],
+        }
+    ).request
+    assert request_cache_point_positions(request) == {"user_text"}
+    payload = bedrock_converse_stream_payload(
+        "us.vendor.model-1", request, cache_point_positions=frozenset({"user_text"})
+    )
+    messages = cast(list[JsonObject], payload["messages"])
+    assert _checkpoint_count(messages[-1]["content"]) == 1
+
+
+def test_cache_ordering_counts_a_declared_rung_only_where_a_marker_lands() -> None:
+    """A rung that would drop every marker is not a cache-capable rung for this request."""
+    from exp.runtime.models.providers.base import GatewayWireProfile
+    from exp.runtime.models.providers.prompt_cache_options import honors_markers
+
+    request = _every_position_marked_request()
+    url = "https://bedrock-runtime.us-east-1.amazonaws.com/model/m/converse-stream"
+    assistant_only = GatewayWireProfile(
+        dialect="bedrock_converse_stream", url=url, cache_point_positions=frozenset({"assistant"})
+    )
+    nothing = GatewayWireProfile(
+        dialect="bedrock_converse_stream", url=url, cache_point_positions=frozenset()
+    )
+    undeclared = GatewayWireProfile(dialect="bedrock_converse_stream", url=url)
+    assert honors_markers(assistant_only, request)
+    assert not honors_markers(nothing, request)
+    assert honors_markers(undeclared, request)
+
+
+def test_the_gateway_breakpoint_is_dropped_where_a_declared_rung_refuses_it() -> None:
+    """Automatic caching's checkpoint after an assistant turn is removed on such a rung."""
+    from exp.runtime.gateway.automatic_prompt_caching import with_automatic_prompt_caching
+    from exp.runtime.models.providers.bedrock_requests import drop_unaccepted_cache_points
+
+    payload: JsonObject = {
+        "messages": [
+            {"role": "user", "content": [{"text": "hi"}]},
+            {"role": "assistant", "content": [{"text": "prefill"}]},
+        ]
+    }
+    marked = with_automatic_prompt_caching(payload, "bedrock_converse_stream")
+    drop_unaccepted_cache_points(marked, frozenset({"user_text"}))
+    assert marked["messages"] == payload["messages"]

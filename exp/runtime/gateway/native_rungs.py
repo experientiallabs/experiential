@@ -77,6 +77,7 @@ from exp.runtime.models.providers import (
 )
 from exp.runtime.models.providers.anthropic import safeguards_for_upstream
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.bedrock_requests import drop_unaccepted_cache_points
 from exp.runtime.models.providers.claude_plan_billing import with_claude_code_billing_header
 from exp.runtime.models.providers.code_assist_envelope import wrap_code_assist_request
 from exp.runtime.models.providers.errors import ProviderCapabilityError
@@ -239,6 +240,10 @@ def build_rung_dispatch(
         # A Chat or Responses caller with no markers of its own: ask an
         # Anthropic-wire rung for its five-minute automatic cache.
         upstream_payload = with_automatic_prompt_caching(upstream_payload, profile.dialect)
+        if profile.cache_point_positions is not None:
+            # A Bedrock rung that declares its checkpoint positions keeps the
+            # gateway's own breakpoint only where the model accepts one.
+            drop_unaccepted_cache_points(upstream_payload, profile.cache_point_positions)
     upstream_payload, sampling_disclosures = forward_sampling_extras(
         upstream_payload,
         rung_request.sampling_extras,

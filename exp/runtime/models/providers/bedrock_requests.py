@@ -28,14 +28,17 @@ from exp.runtime.gateway.tool_contracts import GatewayAllowedToolsChoice, Gatewa
 from exp.runtime.models.providers.anthropic_tool_compat import anthropic_input_schema
 from exp.runtime.models.providers.audios import reject_audio_part
 from exp.runtime.models.providers.documents import bedrock_document_block
-from exp.runtime.models.providers.errors import ProviderParameterError
+from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.images import bedrock_image_block
 from exp.runtime.models.providers.instruction_turns import (
     fold_instruction_turns_after_the_leading_run,
 )
 from exp.runtime.models.providers.prompt_cache_options import cache_marker_spelling
 from exp.runtime.models.providers.videos import bedrock_video_block
-from exp.runtime.models.providers.wire_messages import retained_cache_marked_blocks
+from exp.runtime.models.providers.wire_messages import (
+    fold_tool_result_attachments,
+    retained_cache_marked_blocks,
+)
 
 if TYPE_CHECKING:
     from exp.runtime.models.providers.base import GatewayWireProfile
@@ -254,7 +257,7 @@ def converse_body(
             if "cachePoint" not in last_content[-1]:
                 _append_cache_point(last_content, request.provider_cache_control)
     if cache_point_positions is not None:
-        _drop_unaccepted_cache_points(payload, frozenset(cache_point_positions))
+        drop_unaccepted_cache_points(payload, frozenset(cache_point_positions))
     _require_inline_media_within_payload(request, payload)
     return payload
 
@@ -315,7 +318,7 @@ def _kept_checkpoints(
     return kept
 
 
-def _drop_unaccepted_cache_points(
+def drop_unaccepted_cache_points(
     payload: JsonObject, accepted: frozenset[CachePointPosition]
 ) -> None:
     """Remove every ``cachePoint`` block outside the rung's accepted positions, in place.
@@ -353,68 +356,78 @@ def _drop_unaccepted_cache_points(
         )
 
 
-def cache_marker_positions(request: GatewayRequest) -> frozenset[CachePointPosition]:
-    """Return the checkpoint positions this request's cache markers ask Converse for.
+def payload_cache_point_positions(payload: JsonObject) -> frozenset[CachePointPosition]:
+    """Return the position of every ``cachePoint`` block in one assembled Converse body.
 
-    The route-level disclosure reads this to name the positions a declared
-    rung drops. It follows the Converse builder: instruction turns past the
-    leading run fold into user text, a tool message's marker follows its
-    ``toolResult``, and automatic caching's moving breakpoint follows the
-    last message.
+    Args:
+        payload: A Converse body.
+
+    Returns:
+        The positions its checkpoints occupy, classified exactly as the drop pass does.
+    """
+    positions: set[CachePointPosition] = set()
+
+    def record(
+        blocks: object, position_of: Callable[[JsonObject | None], CachePointPosition | None]
+    ) -> None:
+        """Classify every checkpoint in one block list."""
+        if not isinstance(blocks, list):
+            return
+        typed = cast("list[JsonObject]", blocks)
+        for index, block in enumerate(typed):
+            if "cachePoint" in block:
+                position = position_of(typed[index - 1] if index else None)
+                if position is not None:
+                    positions.add(position)
+
+    def after(
+        position: CachePointPosition,
+    ) -> Callable[[JsonObject | None], CachePointPosition | None]:
+        """Position a checkpoint in a block list that is not a message."""
+        return lambda preceding: (
+            position if preceding is not None and "cachePoint" not in preceding else None
+        )
+
+    record(payload.get("system"), after("system"))
+    tool_config = payload.get("toolConfig")
+    if isinstance(tool_config, dict):
+        record(tool_config.get("tools"), after("tools"))
+    for message in cast("list[JsonObject]", payload.get("messages") or []):
+        role = cast(str, message["role"])
+        record(
+            message["content"], lambda preceding, role=role: _checkpoint_position(role, preceding)
+        )
+    return frozenset(positions)
+
+
+def request_cache_point_positions(request: GatewayRequest) -> frozenset[CachePointPosition]:
+    """Return the checkpoint positions this request's cache markers produce on Converse.
+
+    Builds the undeclared Converse body the streaming builder would send (tool
+    documents folded into the following user turn, tool history rendered as
+    text without ``toolConfig``, the moving breakpoint appended) and reads its
+    checkpoints, so the disclosure and cache-aware ordering name exactly the
+    positions the drop pass would see. A request the builder refuses yields no
+    positions; the payload build reports that refusal itself.
 
     Args:
         request: The canonical gateway request.
 
     Returns:
-        Every position at which the builder would place a checkpoint.
+        Every position at which the builder places a checkpoint.
     """
-    positions: set[CachePointPosition] = set()
-    messages = fold_instruction_turns_after_the_leading_run(request.messages)
-    for message in messages:
-        text_marked = any(
-            isinstance(block.get("cache_control"), dict) for block in message.provider_text_blocks
+    folded = request.model_copy(
+        update={"messages": fold_tool_result_attachments(request.messages, kinds=("document",))}
+    )
+    try:
+        payload = converse_body(
+            folded,
+            stop_sequences=request.stop,
+            strict_tool_names=tuple(tool.name for tool in request.tools if tool.strict),
         )
-        part_positions: set[CachePointPosition] = set()
-        for part in message.content_parts:
-            if part.kind == "text" and part.cache_control is not None:
-                part_positions.add("user_text")
-            elif (part.kind == "image" or part.kind == "document") and (
-                part.cache_control is not None
-            ):
-                part_positions.add("user_media")
-        match message.role:
-            case "system" | "developer":
-                if text_marked:
-                    positions.add("system")
-            case "tool":
-                if message.cache_control is not None:
-                    positions.add("tool_result")
-            case "assistant":
-                if (
-                    text_marked
-                    or part_positions
-                    or any(call.cache_control is not None for call in message.tool_calls)
-                ):
-                    positions.add("assistant")
-            case _:
-                if text_marked:
-                    positions.add("user_text")
-                positions |= part_positions
-    if request.tools and request.tool_choice != "none":
-        if any(tool.cache_control is not None for tool in request.tools):
-            positions.add("tools")
-    conversation = [m for m in messages if m.role not in {"system", "developer"}]
-    if request.provider_cache_control is not None and conversation:
-        last = conversation[-1]
-        if last.role == "tool":
-            positions.add("tool_result")
-        elif last.role == "assistant":
-            positions.add("assistant")
-        elif last.content_parts and last.content_parts[-1].kind in {"image", "document"}:
-            positions.add("user_media")
-        else:
-            positions.add("user_text")
-    return frozenset(positions)
+    except (ValueError, ProviderParameterError, ProviderCapabilityError):
+        return frozenset()
+    return payload_cache_point_positions(payload)
 
 
 def _render_tool_history_as_text(messages: list[JsonObject]) -> None:
@@ -726,7 +739,7 @@ def disclose_cache_point_drops(
     if not declared:
         return
     marker = cache_marker_spelling(request)
-    for position in sorted(cache_marker_positions(request)):
+    for position in sorted(request_cache_point_positions(request)):
         if any(position not in accepted for accepted in declared):
             dropped = CACHE_POINT_DROPPED_DISCLOSURE.format(marker=marker, position=position)
             if dropped not in ignored:
