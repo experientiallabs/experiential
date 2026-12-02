@@ -26,7 +26,12 @@ disclosed as `reasoning_effort->none(max_tokens_headroom)`, so the reply is text
 thinking cut off at the ceiling), and validates `cache_control`. Both Messages and Chat
 Completions retain message/text breakpoints on canonical carriers. Anthropic (including Claude
 on Azure Foundry) forwards them, Bedrock translates them into `cachePoint` blocks, and OpenRouter
-forwards them on its Chat wire. Generic Chat adapters disclose marker omission in
+forwards them on its Chat wire. A Bedrock rung whose model refuses a checkpoint at some
+positions declares the positions it accepts (`ModelCapabilities.cache_point_positions`: `system`,
+`tools`, `user_text`, `user_media`, `tool_result`, `assistant`); the Converse builder drops a
+checkpoint anywhere else and the route discloses each dropped position as
+`cache_control->dropped(<position>;unsupported_by_provider)`. An undeclared rung keeps every
+checkpoint. Generic Chat adapters disclose marker omission in
 `x-experiential-ignored-parameters`; a provider label or cached price does not prove support.
 `maximize_cache` prefers marker-preserving adapters but may fall back to another provider or
 an adapter that drops markers; it is not a cache-capability requirement or hit guarantee.

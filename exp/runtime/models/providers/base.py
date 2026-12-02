@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.models import (
+    CachePointPosition,
     ChatMaxTokensField,
     ModelRequest,
     ModelResponse,
@@ -352,6 +353,13 @@ class GatewayWireProfile:
     an OpenAI-compatible rung, never a hostname rule: the rung declines a forced
     choice as ``forced_tool_choice`` before dispatch, so admission prefers a rung
     that can force the tool and otherwise discloses the relaxation to ``auto``."""
+
+    cache_point_positions: frozenset[CachePointPosition] | None = None
+    """Where this Bedrock rung accepts a Converse ``cachePoint`` block.
+
+    A catalog stamp (``ModelCapabilities.cache_point_positions``). ``None`` keeps
+    every checkpoint; a declared set makes the Converse builder drop a checkpoint
+    at any other position before dispatch, disclosed on the route."""
 
     token_limit_key: ChatMaxTokensField = "max_tokens"
     """Wire field carrying the output-token ceiling on Chat Completions."""

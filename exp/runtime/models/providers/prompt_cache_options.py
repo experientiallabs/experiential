@@ -120,5 +120,19 @@ def cache_marker_spelling(request: GatewayRequest) -> str:
 
 
 def honors_markers(profile: GatewayWireProfile, request: GatewayRequest) -> bool:
-    """Whether a rung caches at this request's markers (OpenAI breakpoints included)."""
-    return profile.honors_cache_markers(openai_breakpoints=request.prompt_cache_breakpoints)
+    """Whether a rung caches at this request's markers (OpenAI breakpoints included).
+
+    A Bedrock rung that declares its checkpoint positions honors the markers
+    only when at least one of them lands at an accepted position; otherwise it
+    drops them all and caches nothing the caller asked for.
+    """
+    if not profile.honors_cache_markers(openai_breakpoints=request.prompt_cache_breakpoints):
+        return False
+    accepted = profile.cache_point_positions
+    if profile.dialect != "bedrock_converse_stream" or accepted is None:
+        return True
+    # Imported here: the Converse builder imports this module.
+    from exp.runtime.models.providers.bedrock_requests import request_cache_point_positions
+
+    requested = request_cache_point_positions(request)
+    return not requested or bool(requested & accepted)
