@@ -14,7 +14,11 @@ from exp.common.models.content import (
     VideoContentPart,
 )
 from exp.common.tasks import ToolSchema
-from exp.runtime.models.providers.bedrock_requests import converse_request
+from exp.runtime.models.providers.bedrock_requests import (
+    ERGO_MINIMUM_OUTPUT_TOKENS,
+    apply_bedrock_model_limits,
+    converse_request,
+)
 from exp.runtime.models.providers.errors import ProviderParameterError
 
 
@@ -423,3 +427,133 @@ def test_converse_request_keeps_native_tool_blocks_when_tools_are_declared() -> 
     messages = cast("list[JsonObject]", payload["messages"])
     assert "toolUse" in cast("list[JsonObject]", messages[1]["content"])[0]
     assert "toolResult" in cast("list[JsonObject]", messages[2]["content"])[0]
+
+
+def _ergo_body() -> JsonObject:
+    """A Converse body carrying every cache point and bound Ergo refuses."""
+    return {
+        "messages": [
+            {"role": "user", "content": [{"text": "context"}, {"cachePoint": {"type": "default"}}]},
+            {
+                "role": "assistant",
+                "content": [
+                    {"toolUse": {"toolUseId": "t1", "name": "lookup", "input": {}}},
+                    {"cachePoint": {"type": "default"}},
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"toolResult": {"toolUseId": "t1", "content": [{"text": "done"}]}},
+                    {"cachePoint": {"type": "default"}},
+                ],
+            },
+            {"role": "assistant", "content": [{"text": "ok"}, {"cachePoint": {"type": "default"}}]},
+            {"role": "user", "content": [{"text": "next"}, {"cachePoint": {"type": "default"}}]},
+        ],
+        "inferenceConfig": {"maxTokens": 4},
+    }
+
+
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "us.amazon.ergo-1.0",
+        "global.amazon.ergo-1.0",
+        "amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.amazon.ergo-1.0",
+    ],
+)
+def test_ergo_body_drops_refused_cache_points_and_raises_tiny_bounds(model_id: str) -> None:
+    """Ergo keeps cache points only after user text and never below 16 output tokens."""
+    body = apply_bedrock_model_limits(model_id, _ergo_body())
+
+    messages = cast("list[JsonObject]", body["messages"])
+    assert [message["content"] for message in messages] == [
+        [{"text": "context"}, {"cachePoint": {"type": "default"}}],
+        [{"toolUse": {"toolUseId": "t1", "name": "lookup", "input": {}}}],
+        [{"toolResult": {"toolUseId": "t1", "content": [{"text": "done"}]}}],
+        [{"text": "ok"}],
+        [{"text": "next"}, {"cachePoint": {"type": "default"}}],
+    ]
+    assert body["inferenceConfig"] == {"maxTokens": ERGO_MINIMUM_OUTPUT_TOKENS}
+
+
+def test_ergo_body_keeps_an_admissible_output_bound() -> None:
+    """A bound at or above the Ergo minimum travels unchanged."""
+    body: JsonObject = {"messages": [], "inferenceConfig": {"maxTokens": 4096}}
+
+    assert apply_bedrock_model_limits("us.amazon.ergo-1.0", body)["inferenceConfig"] == {
+        "maxTokens": 4096
+    }
+
+
+@pytest.mark.parametrize(
+    "model_id", ["us.anthropic.claude-sonnet-4-5-20250929-v1:0", "us.amazon.nova-pro-v1:0"]
+)
+def test_other_bedrock_models_keep_their_cache_points_and_bounds(model_id: str) -> None:
+    """The Ergo limits never touch another foundation model's body."""
+    expected = _ergo_body()
+
+    assert apply_bedrock_model_limits(model_id, _ergo_body()) == expected
+
+
+def test_converse_request_applies_the_ergo_limits() -> None:
+    """The blocking client's request carries the Ergo-fitted body."""
+    request = ModelRequest(
+        messages=(ModelMessage(role="user", content="hi"),), maximum_output_tokens=4
+    )
+
+    payload = converse_request("global.amazon.ergo-1.0", request)
+
+    assert payload["modelId"] == "global.amazon.ergo-1.0"
+    assert payload["inferenceConfig"] == {"maxTokens": ERGO_MINIMUM_OUTPUT_TOKENS}
+
+
+def test_gateway_converse_fits_ergo_cache_points_and_output_bound() -> None:
+    """A Messages request marked like Claude Code's serves on Ergo's narrower shape."""
+    from exp.runtime.anthropic_protocol.requests import decode_messages
+    from exp.runtime.models.providers.messages_payloads import bedrock_converse_stream_payload
+
+    request = decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 1,
+            "tools": [{"name": "lookup", "input_schema": {"type": "object"}}],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}}
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": "calling", "cache_control": {"type": "ephemeral"}},
+                        {"type": "tool_use", "id": "call_1", "name": "lookup", "input": {}},
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "call_1",
+                            "content": "found",
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ],
+                },
+            ],
+        }
+    ).request
+
+    payload = bedrock_converse_stream_payload("us.amazon.ergo-1.0", request)
+
+    checkpoint = {"cachePoint": {"type": "default"}}
+    messages = cast("list[JsonObject]", payload["messages"])
+    assert messages[0]["content"] == [{"text": "hello"}, checkpoint]
+    assert checkpoint not in cast("list[JsonObject]", messages[1]["content"])
+    assert checkpoint not in cast("list[JsonObject]", messages[2]["content"])
+    assert payload["inferenceConfig"] == {"maxTokens": ERGO_MINIMUM_OUTPUT_TOKENS}

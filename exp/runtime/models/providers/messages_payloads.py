@@ -20,7 +20,7 @@ from exp.runtime.models.providers.anthropic_tool_compat import (
     anthropic_rejects_forced_tool_choice,
     anthropic_strict_schema_unsupported,
 )
-from exp.runtime.models.providers.bedrock_requests import converse_body
+from exp.runtime.models.providers.bedrock_requests import apply_bedrock_model_limits, converse_body
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
@@ -668,7 +668,7 @@ def bedrock_converse_stream_payload(
             merged: JsonObject = dict(fields) if isinstance(fields, dict) else {}
             merged.update(thinking)
             payload["additionalModelRequestFields"] = merged
-    return payload
+    return apply_bedrock_model_limits(model_id, payload)
 
 
 def _bedrock_claude_thinking_fields(

@@ -10,6 +10,7 @@ builders import it without creating a cycle through the streaming stack.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Collection, Sequence
 from typing import cast
 
@@ -41,6 +42,67 @@ BEDROCK_MAXIMUM_INLINE_MEDIA_BYTES = 25_000_000
 under 25 MB. Per-file gateway ceilings do not bound the sum, so a request that
 carries inline media is measured as the complete serialized body: media, text,
 system prompts, tools, and output configuration together."""
+
+
+_AMAZON_ERGO_MODEL = re.compile(r"(?:^|[.:/])amazon\.ergo-")
+"""Bedrock model ids (bare, inference profile, or ARN) of the Amazon Ergo family."""
+
+ERGO_MINIMUM_OUTPUT_TOKENS = 16
+"""Ergo refuses ``maxTokens`` below 16 with a bare "The provided request is not
+valid" (probed 2026-12-02 on ``us.`` and ``global.amazon.ergo-1.0``: 15 fails,
+16 serves)."""
+
+_ERGO_CACHE_POINT_BLOCKERS = frozenset({"toolResult", "toolUse", "reasoningContent"})
+"""Blocks Ergo refuses a following ``cachePoint`` after ("Cache point cannot be
+inserted after the preceding content block for this model"); text, image and
+document blocks accept one."""
+
+
+def apply_bedrock_model_limits(model_id: str, body: JsonObject) -> JsonObject:
+    """Fit one built Converse body to the request limits of its foundation model.
+
+    The shared builder emits Anthropic-compatible cache points and the caller's
+    output bound. Amazon Ergo accepts a narrower shape, and each refusal is a
+    terminal ValidationException the waterfall cannot route around, so the
+    body is adjusted here instead (probed 2026-12-02):
+
+    * no ``cachePoint`` on an assistant message ("This model doesn't support
+      the cachePoint field for assistant messages");
+    * no ``cachePoint`` right after a tool use, tool result or reasoning block;
+    * ``maxTokens`` at least :data:`ERGO_MINIMUM_OUTPUT_TOKENS`.
+
+    Dropping a cache point only forgoes an explicit breakpoint; the prompt is
+    unchanged. Raising a tiny output bound lets the request serve instead of
+    failing; billing follows the tokens actually produced.
+
+    Args:
+        model_id: Exact Bedrock model or inference-profile identifier.
+        body: The Converse document, adjusted in place.
+
+    Returns:
+        The same ``body``, for chaining.
+    """
+    if not _AMAZON_ERGO_MODEL.search(model_id):
+        return body
+    for message in cast("list[JsonObject]", body.get("messages") or []):
+        content = cast("list[JsonObject]", message.get("content") or [])
+        kept: list[JsonObject] = []
+        for block in content:
+            if "cachePoint" in block and (
+                message.get("role") == "assistant"
+                or not kept
+                or "cachePoint" in kept[-1]
+                or _ERGO_CACHE_POINT_BLOCKERS.intersection(kept[-1])
+            ):
+                continue
+            kept.append(block)
+        message["content"] = kept
+    inference = body.get("inferenceConfig")
+    if isinstance(inference, dict):
+        bound = inference.get("maxTokens")
+        if isinstance(bound, int) and bound < ERGO_MINIMUM_OUTPUT_TOKENS:
+            inference["maxTokens"] = ERGO_MINIMUM_OUTPUT_TOKENS
+    return body
 
 
 def converse_request(
@@ -84,18 +146,21 @@ def converse_request(
     """
     return {
         "modelId": model_id,
-        **converse_body(
-            request,
-            supports_temperature=supports_temperature,
-            supports_top_p=supports_top_p,
-            supports_top_k=supports_top_k,
-            supports_logprobs=supports_logprobs,
-            stop_sequences=stop_sequences,
-            structured_output_name=structured_output_name,
-            structured_output_description=structured_output_description,
-            structured_output_schema=structured_output_schema,
-            strict_tool_names=strict_tool_names,
-            json_object_instruction=json_object_instruction,
+        **apply_bedrock_model_limits(
+            model_id,
+            converse_body(
+                request,
+                supports_temperature=supports_temperature,
+                supports_top_p=supports_top_p,
+                supports_top_k=supports_top_k,
+                supports_logprobs=supports_logprobs,
+                stop_sequences=stop_sequences,
+                structured_output_name=structured_output_name,
+                structured_output_description=structured_output_description,
+                structured_output_schema=structured_output_schema,
+                strict_tool_names=strict_tool_names,
+                json_object_instruction=json_object_instruction,
+            ),
         ),
     }
 
