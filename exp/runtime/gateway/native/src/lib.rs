@@ -46,6 +46,7 @@ mod rate_limit_headers;
 mod reasoning_display;
 mod reasoning_estimate;
 mod reasonless_rejection;
+mod rejected_controls;
 mod rejection_shapes;
 mod relay;
 mod relayed_gemini_block;

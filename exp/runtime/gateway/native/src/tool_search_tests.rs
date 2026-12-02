@@ -812,11 +812,17 @@ fn adopt_outcome_moves_a_settled_attempts_rounds_onto_the_admission() {
         empty_completion: false,
         tool_search_rounds: vec![round("call_x", Some("weather"), None, &["get_weather"])],
         rate_limit_headers: Vec::new(),
+        dropped_controls: vec!["temperature->dropped(rejected_by_provider)".to_string()],
     });
     adopt_outcome(&mut admission, &mut won);
     assert_eq!(admission.tool_search_rounds.len(), 1);
     assert_eq!(admission.tool_search_rounds[0].call_id, "call_x");
-    assert!(admission.ignored_parameters.is_empty());
+    // A control the serving lane refused is disclosed once to the caller.
+    assert_eq!(
+        admission.ignored_parameters,
+        ["temperature->dropped(rejected_by_provider)"]
+    );
+    admission.ignored_parameters.clear();
     match &won {
         Won::Settled(settled) => assert!(settled.tool_search_rounds.is_empty()),
         _ => panic!("the outcome keeps its shape"),

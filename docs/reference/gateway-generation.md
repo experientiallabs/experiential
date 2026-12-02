@@ -30,6 +30,23 @@ only `temperature` 1.0, so a caller's 0.1 serves as `temperature->1.0(route_mini
 a 400. A rung that does not declare the control serves by dropping it
 (`temperature->dropped(unsupported_by_provider)`), so its presence leaves the value unclamped.
 
+A rung whose catalog entry claims a control its model refuses is healed at dispatch. When the
+provider answers a dial with a client error before any output, and the error sentence names
+exactly one optional sampling field the dial carried (Bedrock "This model doesn't support the
+temperature field", OpenAI "Unsupported parameter: 'temperature'", Anthropic "`top_k` is not
+supported", Gemini `Unknown name "seed" at 'generation_config'`), the data plane settles that dial
+as an unbilled failure and re-dials the same rung once without the field. Only the sampling
+allow-list qualifies: `temperature`, `top_p`, `top_k`, `min_p`, `repetition_penalty`,
+`frequency_penalty`, `presence_penalty`, `seed`, `stop`, `logprobs` and `top_logprobs`, in each
+dialect's spelling (Converse `inferenceConfig.temperature`/`topP`/`stopSequences` and
+`additionalModelRequestFields.top_k`, Gemini `generationConfig.*`). Messages, tools, tool choice,
+structured output, output limits and reasoning settings are never removed, a request re-dials at
+most once for this, and a refusal after the stream opened is answered as before. The caller
+reads `<field>->dropped(rejected_by_provider)`; a refused stop sequence is enforced by the gateway
+instead and reads `stop->emulated(rejected_by_provider)`. Each worker remembers the refusal for
+an hour per lane and reasoning mode (bounded, least recently used first out), so later requests
+leave the field out before the first dial.
+
 ## Structured output routing
 
 A `response_format` (Chat) or `text.format` (Responses) json_schema request is a hard capability:

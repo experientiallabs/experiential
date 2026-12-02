@@ -602,21 +602,30 @@ fn disclose_dropped(ignored_parameters: &mut Vec<String>) {
     }
 }
 
-/// Move the waterfall's tool-search facts onto the admission the response
-/// surfaces render from: the completed rounds, and the disclosure of a search
-/// call dropped because the rung had already committed on other output.
+/// Move the waterfall's outcome facts onto the admission the response
+/// surfaces render from: the completed tool-search rounds, the disclosure of a
+/// search call dropped because the rung had already committed on other output,
+/// and the sampling controls removed from the serving dial because its lane
+/// refused them (`rejected_controls`).
 pub(crate) fn adopt_outcome(admission: &mut Admission, won: &mut Won) {
-    match won {
+    let dropped_controls = match won {
         Won::Committed(committed) => {
             admission.tool_search_rounds = std::mem::take(&mut committed.tool_search_rounds);
             if dropped_search_call(committed) {
                 disclose_dropped(&mut admission.ignored_parameters);
             }
+            std::mem::take(&mut committed.dropped_controls)
         }
         Won::Settled(settled) => {
             admission.tool_search_rounds = std::mem::take(&mut settled.tool_search_rounds);
+            std::mem::take(&mut settled.dropped_controls)
         }
-        Won::Failed(_) => {}
+        Won::Failed(_) => Vec::new(),
+    };
+    for entry in dropped_controls {
+        if !admission.ignored_parameters.contains(&entry) {
+            admission.ignored_parameters.push(entry);
+        }
     }
 }
 

@@ -417,6 +417,7 @@ pub(super) async fn run_attempt(
                         tool_search_dropped_after_output,
                         pace: None,
                         rate_limit_headers: caller_rate_limits,
+                        dropped_controls: Vec::new(),
                         collection_failure: None,
                     }));
                 }
@@ -498,6 +499,7 @@ pub(super) async fn run_attempt(
                         tool_search_dropped_after_output,
                         pace: None,
                         rate_limit_headers: caller_rate_limits,
+                        dropped_controls: Vec::new(),
                         collection_failure: None,
                     }));
                 }
@@ -530,6 +532,7 @@ pub(super) async fn run_attempt(
                     tool_search_dropped_after_output,
                     pace: None,
                     rate_limit_headers: caller_rate_limits,
+                    dropped_controls: Vec::new(),
                     collection_failure: None,
                 }));
             }
