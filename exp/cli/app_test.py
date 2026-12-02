@@ -16,6 +16,7 @@ EXPECTED_SUBCOMMANDS = {
     "capture": set(),
     "config": {"budget", "gateway", "judge", "providers", "telemetry"},
     "optimize": {"model", "router"},
+    "traces": {"get", "list", "requests", "search", "sessions"},
 }
 
 
@@ -36,6 +37,7 @@ def test_root_cli_and_subgroups_are_exact() -> None:
         "login",
         "optimize",
         "run",
+        "traces",
     }
 
     for name, expected in EXPECTED_SUBCOMMANDS.items():

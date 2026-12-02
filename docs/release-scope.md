@@ -6,12 +6,16 @@ on the exact release checkout.
 
 ## Supported and verified
 
-- Root CLI commands are exactly `build`, `capture`, `config`, `eval`, `login`, `optimize`, and `run`; an invocation with no subcommand
+- Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, `run`, and `traces`; an invocation with no subcommand
   opens the default gateway home screen. Optimizer commands are exactly `router` and `model`.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is
   written to the project.
+- `exp traces` reads hosted traces, sessions and requests through the public organization API
+  with the key `exp login` saved (or `EXPLABS_API_KEY`). It is read-only, prints JSON by default
+  with span trees nested and a `next_cursor` on every page, retries a 429 once after
+  `Retry-After`, and exits non-zero with the API's message on any refusal.
 - `exp capture` is an experimental foreground macOS HTTPS collector on Python 3.13+ with normal
   Platform login, streamed OpenAI/Anthropic protocol capture, asynchronous trace uploads, and
   bounded private retry files. It uses pinned Experiential mitmproxy forks and defaults to supported

@@ -39,6 +39,14 @@ add_deferred_typer(
     help="Optimize supported frozen project artifacts.",
     known_names=("router", "model"),
 )
+add_deferred_typer(
+    app,
+    name="traces",
+    module="exp.cli.traces.app",
+    attr="traces_app",
+    help="List, open and search hosted traces, sessions and requests with the exp login key.",
+    known_names=("list", "get", "search", "sessions", "requests"),
+)
 app.command("eval", help="Evaluate models on a project and inspect saved results.")(evaluate)
 app.command("build", help="Import traces, mine scenarios, and build a grounded world model.")(build)
 app.command("run", help="Run the local gateway, optionally with one project-backed alias.")(run)
