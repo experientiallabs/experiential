@@ -369,3 +369,57 @@ def test_gateway_converse_retains_tool_breakpoints_and_automatic_cache() -> None
         content = message["content"]
         assert isinstance(content, list) and content[-1] == checkpoint
         assert content.count(checkpoint) == 1
+
+
+def test_converse_request_renders_tool_history_as_text_without_tool_config() -> None:
+    """Replayed tool blocks become transcript text when the request sends no tools.
+
+    Converse refuses ``toolUse``/``toolResult`` blocks unless ``toolConfig``
+    is present, so a follow-up turn without tools keeps the exchange as text.
+    """
+    request = _tool_transcript_request().model_copy(update={"tools": (), "tool_choice": None})
+
+    payload = converse_request("us.amazon.nova-pro-v1:0", request)
+
+    assert "toolConfig" not in payload
+    messages = cast("list[JsonObject]", payload["messages"])
+    assert messages[1] == {
+        "role": "assistant",
+        "content": [{"text": '[tool call create_ticket id=call-old] {"priority":"normal"}'}],
+    }
+    assert messages[2] == {
+        "role": "user",
+        "content": [{"text": "[tool result id=call-old]"}, {"text": "created"}],
+    }
+    assert "toolUse" not in str(payload)
+    assert "toolResult" not in str(payload)
+
+
+def test_converse_request_with_none_choice_never_offers_tools_to_tool_history() -> None:
+    """A ``none`` choice over tool history sends no tools and keeps the history as text."""
+    request = _tool_transcript_request().model_copy(update={"tool_choice": "none"})
+    screenshot = ModelMessage(
+        role="tool",
+        tool_call_id="call-old",
+        content="",
+        content_parts=(ImageContentPart(media_type="image/png", data="aGk="),),
+    )
+    request = request.model_copy(update={"messages": request.messages[:-1] + (screenshot,)})
+
+    payload = converse_request("us.anthropic.claude-sonnet-4-5", request)
+
+    assert "toolConfig" not in payload
+    messages = cast("list[JsonObject]", payload["messages"])
+    assert messages[2]["content"] == [
+        {"text": "[tool result id=call-old]"},
+        {"image": {"format": "png", "source": {"bytes": "aGk="}}},
+    ]
+
+
+def test_converse_request_keeps_native_tool_blocks_when_tools_are_declared() -> None:
+    """Declared tools keep the native ``toolUse``/``toolResult`` blocks untouched."""
+    payload = converse_request("us.anthropic.claude-sonnet-4-5", _tool_transcript_request())
+
+    messages = cast("list[JsonObject]", payload["messages"])
+    assert "toolUse" in cast("list[JsonObject]", messages[1]["content"])[0]
+    assert "toolResult" in cast("list[JsonObject]", messages[2]["content"])[0]
