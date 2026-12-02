@@ -233,6 +233,8 @@ def converse_body(
                 _append_cache_point(marked_tools, tool.cache_control)
             tool_config["tools"] = marked_tools
         payload["toolConfig"] = tool_config
+    else:
+        _render_tool_history_as_text(messages)
     if isinstance(request, GatewayRequest) and request.provider_cache_control is not None:
         # Automatic caching's moving breakpoint follows the last message.
         if messages:
@@ -241,6 +243,50 @@ def converse_body(
                 _append_cache_point(last_content, request.provider_cache_control)
     _require_inline_media_within_payload(request, payload)
     return payload
+
+
+def _render_tool_history_as_text(messages: list[JsonObject]) -> None:
+    """Rewrite replayed tool blocks as text when the request sends no ``toolConfig``.
+
+    Converse refuses ``toolUse`` and ``toolResult`` blocks unless the request
+    declares ``toolConfig``, and it has no tool choice that forbids a call.
+    A request that sends no tools, or chose ``none``, therefore keeps its
+    earlier tool exchange as plain transcript text: the model still reads
+    every call and result, and it is never offered a tool to call. Result
+    images stay image blocks beside their text, which a user turn accepts;
+    an empty result text is dropped, since Converse refuses empty text.
+
+    Args:
+        messages: Converse messages, rewritten in place.
+    """
+    for message in messages:
+        content = cast("list[JsonObject]", message["content"])
+        if not any("toolUse" in block or "toolResult" in block for block in content):
+            continue
+        rewritten: list[JsonObject] = []
+        for block in content:
+            tool_use = block.get("toolUse")
+            tool_result = block.get("toolResult")
+            if isinstance(tool_use, dict):
+                arguments = json.dumps(
+                    tool_use.get("input"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                )
+                rewritten.append(
+                    {
+                        "text": f"[tool call {tool_use.get('name')} "
+                        f"id={tool_use.get('toolUseId')}] {arguments}"
+                    }
+                )
+            elif isinstance(tool_result, dict):
+                rewritten.append({"text": f"[tool result id={tool_result.get('toolUseId')}]"})
+                rewritten.extend(
+                    part
+                    for part in cast("list[JsonObject]", tool_result.get("content") or [])
+                    if part.get("text") != ""
+                )
+            else:
+                rewritten.append(block)
+        message["content"] = rewritten
 
 
 def _carries_inline_media(request: ModelRequest | GatewayRequest) -> bool:

@@ -1139,6 +1139,7 @@ def test_a_bedrock_route_folds_documents_but_keeps_tool_result_images() -> None:
             ),
             _tool_document_message(with_image=True),
         ),
+        tools=(GatewayToolDefinition(name="Read", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
@@ -1248,6 +1249,7 @@ def test_a_bedrock_route_carries_tool_result_images_inside_the_tool_result() -> 
             ),
             _tool_image_message(),
         ),
+        tools=(GatewayToolDefinition(name="shot", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
