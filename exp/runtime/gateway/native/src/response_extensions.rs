@@ -290,7 +290,11 @@ fn headers_from(entries: &[Value]) -> Result<Vec<(String, String)>, &'static str
         if !token {
             return Err("header_name_invalid");
         }
-        if RESERVED_HEADERS.contains(&name.as_str()) || RESERVED_HEADER_PREFIXES.iter().any(|prefix| name.starts_with(prefix)) {
+        if RESERVED_HEADERS.contains(&name.as_str())
+            || RESERVED_HEADER_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        {
             return Err("header_name_reserved");
         }
         if !value.bytes().all(|byte| (0x20..0x7f).contains(&byte)) {
