@@ -1,8 +1,8 @@
 apiVersion: v2
 name: experiential-recipes
-description: Train LoRA adapters with Miles from grouped traces or written feedback.
+description: Train LoRA adapters with Miles from grouped traces, written feedback, or live inference.
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/experientiallabs/experiential

@@ -125,6 +125,25 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
                 "custom-loss-function-path": hook + "loss.loss_function",
             }
         )
+    if config.recipe == "claas":
+        assert config.live is not None
+        for key in ("prompt-data", "rollout-function-path", "custom-rm-path"):
+            del options[key]
+        options.update(
+            {
+                "data-source-path": hook + "live.buffer.LiveDataSource",
+                "custom-async-data-buffer-path": hook + "live.engine.MilesBuffer",
+                "async-unused-samples-handler": "drop",
+                "use-session-server": "v1",
+                "session-server-workers": 1,
+                "tito-model": "default",
+                "sglang-served-model-name": config.live.model_alias,
+                "sglang-tool-call-parser": "qwen3_coder",
+                "sglang-reasoning-parser": "qwen3",
+                # The final drain stays available for inference after the last update.
+                "num-rollout": config.optimizer_steps + 1,
+            }
+        )
     result = [part for key, value in options.items() for part in (f"--{key}", str(value))]
     result += ["--target-modules", ",".join(TARGET_MODULES)]
     result += [
@@ -133,6 +152,8 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
         "--lora-base-cpu-backup",
         "--use-checkpoint-opt-param-scheduler",
     ]
+    if config.recipe == "claas":
+        result.append("--fully-async")
     if config.recipe == "dapo":
         result.append("--use-tis")
     else:
@@ -178,7 +199,12 @@ def find_resume_step(config: RunConfig) -> int | None:
         if not (cursor_file.parent.parent / "executor" / "state.pt").is_file():
             continue
         if not cursor_file.is_file() or (
-            config.recipe == "sdpo" and not (directory / "sdpo.pt").is_file()
+            config.recipe != "dapo" and not (directory / "sdpo.pt").is_file()
+        ):
+            continue
+        if (
+            config.recipe == "claas"
+            and not (cursor_file.parent.parent / "generate_rollout" / "state.pt").is_file()
         ):
             continue
         if not _native_adapter_saved(directory / "adapter", step):
@@ -216,13 +242,20 @@ def main() -> None:
     parser.add_argument(
         "--expect-config-sha256", help="Optional digest of the normalized configuration"
     )
-    parser.add_argument("--resume", action="store_true")
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument("--resume", action="store_true")
+    recovery.add_argument(
+        "--resume-if-exists", action="store_true", help="Start or recover a continual service"
+    )
     parser.add_argument(
         "--download-model", action="store_true", help="Fetch the pinned HF snapshot if needed"
     )
     cli = parser.parse_args()
     config = RunConfig.model_validate_json(cli.config.read_text())
-    step = find_resume_step(config) if cli.resume else None
+    if cli.resume_if_exists and config.recipe != "claas":
+        raise ValueError("Automatic recovery requires a continual recipe")
+    recover = cli.resume or cli.resume_if_exists
+    step = find_resume_step(config) if recover else None
     arguments = native_arguments(config, step)
     if not cli.launch:
         sys.stdout.write(

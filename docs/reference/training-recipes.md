@@ -44,10 +44,86 @@ config:
 
 ```sh
 helm install first oci://ghcr.io/experientiallabs/experiential/charts/experiential-recipes \
-  --version 0.1.0 -f train.yaml
+  --version 0.2.0 -f train.yaml
 kubectl logs -f job/first-recipes -c trainer
 ```
 
 For DAPO, supply the grouped trace file and set `config.recipe: dapo`. The batch size counts attempts and must be divisible by the group size. The dataset must supply at least a batch of informative groups. For SDPO, a seeded permutation selects rows each epoch. Both recipes save the adapter and optimizer on the claim. SDPO also saves the teacher. After an interruption, install with a new Helm release name, the same values and `--set resume=true`. The worker finds the most recent complete checkpoint and verifies the data and run identity before continuing.
 
-To inspect the native command and configuration digest locally, pass the configuration object as JSON to `python -m exp.optimize.model.rl.run --config run.json`. The chart invokes the worker with `--launch`. The reference configuration targets text training on a single model with BF16 and LoRA, using one GPU for each role. Longer contexts and larger batches require measuring memory fit for the chosen hardware.
+To inspect the native command and configuration digest locally, pass the configuration object as JSON to `python -m exp.optimize.model.rl.run --config run.json`. Set `expectedConfigSha256` to the displayed digest to enforce the exact configuration at launch. Set `suspend: true` to render a suspended Job or a zero-replica Deployment. The reference configuration targets text training on a single model with BF16 and LoRA, using one GPU for each role. Longer contexts and larger batches require measuring memory fit for the chosen hardware.
+
+## Continual SDPO with Oh My Pi
+
+CLaaS runs the same optimizer and EMA teacher as batch SDPO. One GPU serves Qwen3.5-9B and one trains its adapter. A completed chat request contributes its actual prompt IDs, response IDs, mask, sampling log probabilities and engine weight version. Feedback makes that request eligible for training. The learner samples a complete batch across distinct requests, saves the adapter, optimizer, teacher and replay selection, and then updates the serving engine. New requests use the acknowledged adapter automatically. Training waits when there is insufficient eligible feedback. After the configured number of updates the service continues answering requests.
+
+Use a persistent, POSIX-locking, single-writer volume. Supply an existing Kubernetes Secret whose `token` entry contains one bearer key per line. The following values use the same pinned model snapshot as the batch example.
+
+```yaml
+dataClaim: my-run-data
+authSecret: my-claas-key
+config:
+  recipe: claas
+  model_revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+  model_path: /data/hf/hub/models--Qwen--Qwen3.5-9B/snapshots/c202236235762e1c871ad0ccb60c8ee5ba337b9a
+  output_dir: /data/runs/claas
+  batch_size: 4
+  checkpoint_interval: 1
+  optimizer_steps: 1000
+  warmup_steps: 5
+  max_output_tokens: 2048
+  live:
+    model_alias: claas
+    port: 8100
+    capacity: 512
+    max_reuse: 4
+    max_age_steps: 5
+    retention_seconds: 86400
+```
+
+```sh
+helm install learner oci://ghcr.io/experientiallabs/experiential/charts/experiential-recipes \
+  --version 0.2.0 -f live.yaml
+kubectl port-forward deployment/learner-recipes 8100:8100
+```
+
+Configure Oh My Pi in `~/.omp/agent/models.yml`. Set `CLAAS_API_KEY` in the client environment to one of the mounted keys. The standard OpenAI completions interface also works with other text and function-tool harnesses. Use the configured temperature and output limit.
+
+```yaml
+providers:
+  continual:
+    baseUrl: http://127.0.0.1:8100/v1
+    api: openai-completions
+    apiKey: CLAAS_API_KEY
+    models:
+      - id: claas
+        name: Continual SDPO
+        reasoning: false
+        input: [text]
+        contextWindow: 8192
+        maxTokens: 2048
+```
+
+The authenticated `GET /v1/models` response reports the current `x-policy-step` and `x-engine-version`. Eligible chat responses report the version that actually generated their tokens. The Miles v0.2.0 session server returns a completed chat as one SSE chunk when the client requests streaming. Time to first visible text therefore includes the full decode. Text messages and function calls are supported. Mixed-policy or incomplete token evidence is ineligible for training.
+
+### Implementing feedback in your application
+
+Save the `x-request-id` response header from `POST /v1/chat/completions`. Your application can implement `POST /v1/feedback` itself and forward the same contract to this learner. Associate the original request with its authenticated caller, and forward using that caller's inference credential. A user interface can send a free-form comment, a complete correction, or both.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8100/v1/feedback \
+  -H "Authorization: Bearer $CLAAS_API_KEY" \
+  -H "request-id: $REQUEST_ID" -H 'Idempotency-Key: edit-1' \
+  -H 'Content-Type: application/json' \
+  -d '{"feedback":"Look up the line items before computing the total."}'
+```
+
+| Response | Meaning |
+| --- | --- |
+| 201 | A new observation was committed. The JSON receipt contains `id`, `object: "feedback"`, `request_id` and `created_at`. |
+| 200 | An exact retry with the same caller and idempotency key returns the original receipt. |
+| 400 | The payload or headers are invalid. Supply a nonblank comment up to 64 KiB or a correction up to 1 MiB. An empty correction is valid. |
+| 401 / 404 | The bearer key is invalid, or the request is unknown, expired, evicted or belongs to another caller. |
+| 409 | The inference capture is unavailable or the caller reused a key with different feedback. |
+| 429 | The bounded feedback ledger is full. |
+
+Idempotency lasts for the retained observation. The replay buffer retains up to `capacity` completed requests in the order their responses are recorded. Replay selections survive eviction and process restarts. Restarting the Deployment with the same configuration and claim recovers the most recent complete native checkpoint and any in-flight selection. Each release trains one shared adapter. Use separate releases and volumes for adapters that need independent training data.

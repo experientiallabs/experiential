@@ -5,8 +5,16 @@
 !exp/optimize/model/rl/
 !exp/optimize/model/rl/*.py
 exp/optimize/model/rl/*_test.py
+!exp/optimize/model/rl/live/
+!exp/optimize/model/rl/live/*.py
+exp/optimize/model/rl/live/*_test.py
 !exp/common/
+!exp/common/traces/
+!exp/common/traces/feedback.py
+!exp/common/sqlite/
+!exp/common/sqlite/connection.py
 !exp/common/core/
+!exp/common/core/artifacts.py
 !exp/common/core/files.py
 !exp/common/core/host_scope.py
 !exp/common/core/locks.py

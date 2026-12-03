@@ -46,6 +46,27 @@ class Algorithm(BaseModel):
     projection_chunk_size: int = Field(default=128, ge=1, le=512)
 
 
+class LiveSettings(BaseModel):
+    """Limits for the persistent replay buffer and the local learning endpoint.
+
+    Attributes:
+        model_alias: Model name advertised to agent clients.
+        port: Authenticated loopback port inside the training pod.
+        capacity: Maximum number of retained request captures and eligible observations.
+        max_reuse: Maximum times a feedback observation can contribute to training.
+        max_age_steps: Maximum difference between the serving and behavior policy steps.
+        retention_seconds: Maximum time to keep an unselected capture available for feedback.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_alias: str = Field(default="claas", pattern=r"^[A-Za-z0-9._-]{1,128}$")
+    port: int = Field(default=8100, ge=1024, le=65535)
+    capacity: int = Field(default=512, ge=1, le=100000)
+    max_reuse: int = Field(default=4, ge=1, le=100)
+    max_age_steps: int = Field(default=5, ge=0, le=1000)
+    retention_seconds: int = Field(default=86400, ge=1, le=2592000)
+
+
 class RunConfig(BaseModel):
     """One reviewable native Miles run, with explicit model and dataset identity.
 
@@ -63,6 +84,7 @@ class RunConfig(BaseModel):
         model_path: Local Hugging Face cache snapshot directory for that exact revision.
         dataset_path: Path to the trace JSONL for a batch recipe.
         dataset_sha256: SHA-256 of the exact batch dataset bytes.
+        live: Bounds and endpoint settings required for the continual recipe.
         output_dir: Durable per-run workspace for frozen configuration and checkpoints.
         optimizer_steps: Number of successful optimizer updates requested, at least one, default 50.
         batch_size: Samples per optimizer step, default 64. Must divide evenly into DAPO groups.
@@ -87,7 +109,7 @@ class RunConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     schema_version: Literal[1] = 1
-    recipe: Literal["sdpo", "dapo"] = "sdpo"
+    recipe: Literal["sdpo", "dapo", "claas"] = "sdpo"
     group_size: int = Field(default=4, ge=2)
     overlong_buffer_fraction: float = Field(default=0.25, gt=0, le=1)
     overlong_penalty: float = Field(default=1.0, ge=0)
@@ -96,8 +118,9 @@ class RunConfig(BaseModel):
     model_revision: str = Field(pattern=r"^[0-9a-f]{40}$")
     model_type: Literal["qwen3.5-9B"] = "qwen3.5-9B"
     model_path: Path
-    dataset_path: Path
-    dataset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_path: Path | None = None
+    dataset_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    live: LiveSettings | None = None
     output_dir: Path
     optimizer_steps: int = Field(default=50, ge=1)
     batch_size: int = Field(default=64, ge=1)
@@ -121,6 +144,19 @@ class RunConfig(BaseModel):
     @model_validator(mode="after")
     def validate_schedule(self) -> "RunConfig":
         """Refuse a warmup or learning-rate schedule with no valid training interval."""
+        if self.recipe == "claas":
+            if (
+                self.dataset_path is not None
+                or self.dataset_sha256 is not None
+                or self.live is None
+            ):
+                raise ValueError("Set live limits for CLaaS and omit the batch dataset")
+            if self.live.capacity < self.batch_size or self.checkpoint_interval != 1:
+                raise ValueError("CLaaS needs capacity for a full batch and checkpoint_interval=1")
+        elif self.live is not None or self.dataset_path is None or self.dataset_sha256 is None:
+            raise ValueError(
+                "A batch recipe requires a dataset path and SHA256 and no live settings"
+            )
         if self.recipe == "dapo" and self.batch_size % self.group_size:
             raise ValueError("DAPO batch_size must be a multiple of group_size")
         if self.warmup_steps >= self.optimizer_steps:

@@ -13,3 +13,11 @@ modelTokenSecret: ""
 nodeSelector: {}
 tolerations: []
 sharedMemory: 16Gi
+# Existing Secret containing newline-separated CLaaS bearer keys in its token entry.
+authSecret: ""
+# Optional digest from the configuration preview. The launcher verifies it before training.
+expectedConfigSha256: ""
+# Prepare the workload with no active Pods until the operator is ready.
+suspend: false
+# Additional trainer CPU and memory resources. The recipe always reserves two GPUs.
+trainerResources: {}

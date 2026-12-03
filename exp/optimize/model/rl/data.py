@@ -94,6 +94,8 @@ def render_views(
 
 def dataset_lines(config: RunConfig) -> list[bytes]:
     """Verify the approved dataset bytes before exposing any row to Miles."""
+    if config.dataset_path is None:
+        raise ValueError("A batch recipe requires dataset_path")
     payload = config.dataset_path.read_bytes()
     if hashlib.sha256(payload).hexdigest() != config.dataset_sha256:
         raise ValueError("Dataset SHA256 differs from the approved configuration")

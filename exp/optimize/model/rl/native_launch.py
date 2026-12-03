@@ -23,7 +23,7 @@ from exp.optimize.model.rl.run import check_model_snapshot, find_resume_step, na
 
 def start(cli: argparse.Namespace, config: RunConfig) -> None:
     """Own the persistent volume exclusively while preparing and running the native trainer."""
-    recover = cli.resume
+    recover = cli.resume or cli.resume_if_exists
     config.output_dir.mkdir(parents=True, exist_ok=True)
     with CoordinationLock(config.output_dir / ".trainer.lock", timeout=0):
         step = find_resume_step(config) if recover else None
@@ -37,12 +37,12 @@ def launch(cli: argparse.Namespace, config: RunConfig, step: int | None) -> None
         raise ValueError("Run configuration differs from the expected SHA256")
     if cli.resume and step is None:
         raise ValueError("No complete checkpoint exists to resume")
-    if not cli.resume and (config.output_dir / "checkpoints").exists():
+    if not (cli.resume or cli.resume_if_exists) and (config.output_dir / "checkpoints").exists():
         raise ValueError("Existing checkpoints require explicit --resume or a new output directory")
     os.environ[CONFIG_ENV] = str(cli.config.resolve())
     if config.recipe == "sdpo":
         read_rows(config)
-    else:
+    elif config.recipe == "dapo":
         TraceDataset(None)
     if cli.download_model:
         snapshot = snapshot_download(
@@ -82,6 +82,8 @@ def launch(cli: argparse.Namespace, config: RunConfig, step: int | None) -> None
             "RAY_USAGE_STATS_ENABLED",
         )
     }
+    if "EXP_CLAAS_KEYS_FILE" in os.environ:
+        inherited["EXP_CLAAS_KEYS_FILE"] = os.environ["EXP_CLAAS_KEYS_FILE"]
     ray.init(num_gpus=2, include_dashboard=False, runtime_env={"env_vars": inherited})
     try:
         runpy.run_path(str(cli.miles_root / "train_async.py"), run_name="__main__")
