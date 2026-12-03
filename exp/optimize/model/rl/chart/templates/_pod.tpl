@@ -20,6 +20,10 @@ args:
   - --config
   - /etc/recipes/config.json
   - --launch
+  {{- with .Values.expectedConfigSha256 }}
+  - --expect-config-sha256
+  - {{ . | quote }}
+  {{- end }}
   {{- if eq (.Values.config.recipe | default "sdpo") "claas" }}
   - --resume-if-exists
   {{- else if .Values.resume }}
@@ -36,7 +40,13 @@ env:
     valueFrom: {secretKeyRef: {name: {{ . | quote }}, key: token}}
   {{- end }}
 resources:
-  limits: {nvidia.com/gpu: 2}
+  {{- $resources := deepCopy (.Values.trainerResources | default dict) }}
+  {{- range $key := list "requests" "limits" }}
+  {{- $items := get $resources $key | default dict }}
+  {{- $_ := set $items "nvidia.com/gpu" 2 }}
+  {{- $_ = set $resources $key $items }}
+  {{- end }}
+  {{- toYaml $resources | nindent 2 }}
 volumeMounts:
   - {name: recipe-code, mountPath: /opt/recipes, readOnly: true}
   - {name: recipe-config, mountPath: /etc/recipes, readOnly: true}

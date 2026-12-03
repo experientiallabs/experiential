@@ -48,7 +48,7 @@ kubectl logs -f job/first-recipes -c trainer
 
 For DAPO, supply the grouped trace file and set `config.recipe: dapo`. The batch size counts attempts and must be divisible by the group size. The dataset must supply at least a batch of informative groups. For SDPO, a seeded permutation selects rows each epoch. Both recipes save the adapter and optimizer on the claim. SDPO also saves the teacher. After an interruption, install with a new Helm release name, the same values and `--set resume=true`. The worker finds the most recent complete checkpoint and verifies the data and run identity before continuing.
 
-To inspect the native command and configuration digest locally, pass the configuration object as JSON to `python -m exp.optimize.model.rl.run --config run.json`. The chart invokes the worker with `--launch`. The reference configuration targets text training on a single model with BF16 and LoRA, using one GPU for each role. Longer contexts and larger batches require measuring memory fit for the chosen hardware.
+To inspect the native command and configuration digest locally, pass the configuration object as JSON to `python -m exp.optimize.model.rl.run --config run.json`. Set `expectedConfigSha256` to the displayed digest to enforce the exact configuration at launch. Set `suspend: true` to render a suspended Job or a zero-replica Deployment. The reference configuration targets text training on a single model with BF16 and LoRA, using one GPU for each role. Longer contexts and larger batches require measuring memory fit for the chosen hardware.
 
 ## Continual SDPO with Oh My Pi
 

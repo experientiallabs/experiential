@@ -21,11 +21,12 @@ metadata:
   name: {{ include "experiential-recipes.v1.name" . }}
 spec:
   {{- if $live }}
-  replicas: 1
+  replicas: {{ ternary 0 1 .Values.suspend }}
   strategy: {type: Recreate}
   selector:
     matchLabels: {app.kubernetes.io/instance: {{ include "experiential-recipes.v1.name" . }}}
   {{- else }}
+  suspend: {{ .Values.suspend }}
   backoffLimit: 0
   {{- end }}
   template:
