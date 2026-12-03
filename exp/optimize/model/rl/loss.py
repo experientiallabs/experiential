@@ -91,7 +91,14 @@ def token_divergence(
 
 
 class LossBatch(BaseModel):
-    """Validate the native transport boundary before the teacher uses any token IDs."""
+    """Validate the native transport boundary before the teacher uses any token IDs.
+
+    Attributes:
+        unconcat_tokens: Per-sequence concatenated prompt and response IDs.
+        response_lengths: Number of continuation tokens for each sequence.
+        target_tokens: Privileged teacher prefix IDs by sequence.
+        rollout_log_probs: Behavior-policy log probabilities aligned with each response.
+    """
 
     model_config = ConfigDict(extra="ignore", arbitrary_types_allowed=True)
     unconcat_tokens: list[torch.Tensor] = Field(min_length=1, max_length=1)

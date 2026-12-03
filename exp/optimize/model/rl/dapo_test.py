@@ -15,6 +15,7 @@ REVISION = "a" * 40
 def test_lengths_observations_and_shaped_group(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Verify token masks, overlength penalties and group-normalized advantages."""
     config_path = tmp_path / "run.json"
     good = Attempt(tokens=[6, 20, 9], loss_mask=[1, 0, 1], logprobs=[-0.3, 0, -0.2], reward=1.0)
     bad = good.model_copy(update={"truncated": True})
@@ -55,6 +56,7 @@ def test_lengths_observations_and_shaped_group(
 
 
 def test_refuses_to_train_misaligned_probabilities() -> None:
+    """Reject groups with missing or invalid behavior evidence."""
     with pytest.raises(ValidationError, match="same length"):
         Attempt(tokens=[2], loss_mask=[1], logprobs=[], reward=0)
     with pytest.raises(ValidationError, match="zero placeholder"):

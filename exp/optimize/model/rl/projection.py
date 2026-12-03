@@ -21,7 +21,12 @@ class ProjectionConfig(Protocol):
 
 @dataclass(frozen=True)
 class ProjectionResult:
-    """Response-aligned losses and detached diagnostic vectors."""
+    """Response-aligned losses and detached diagnostic vectors.
+
+    Attributes:
+        losses: Differentiable loss per sampled response position.
+        metrics: Detached per-position diagnostic tensors.
+    """
 
     losses: torch.Tensor
     metrics: dict[str, torch.Tensor]

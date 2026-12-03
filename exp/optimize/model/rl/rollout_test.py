@@ -7,6 +7,7 @@ from exp.optimize.model.rl.rollout import attach_teacher_context
 
 
 def test_teacher_context_preserves_response_ids() -> None:
+    """Verify that adding the teacher prefix leaves the continuation unchanged."""
     sample = SimpleNamespace(
         tokens=[1, 8, 900, 7],
         response_length=2,

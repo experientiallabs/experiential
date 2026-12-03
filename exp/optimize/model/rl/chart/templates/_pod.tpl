@@ -20,7 +20,9 @@ args:
   - --config
   - /etc/recipes/config.json
   - --launch
-  {{- if .Values.resume }}
+  {{- if eq (.Values.config.recipe | default "sdpo") "claas" }}
+  - --resume-if-exists
+  {{- else if .Values.resume }}
   - --resume
   {{- end }}
   {{- if .Values.downloadModel }}
@@ -38,6 +40,9 @@ resources:
 volumeMounts:
   - {name: recipe-code, mountPath: /opt/recipes, readOnly: true}
   - {name: recipe-config, mountPath: /etc/recipes, readOnly: true}
+  {{- if eq (.Values.config.recipe | default "sdpo") "claas" }}
+  - {name: recipe-auth, mountPath: /etc/recipe-auth, readOnly: true}
+  {{- end }}
   - {name: recipe-data, mountPath: /data}
   - {name: recipe-shm, mountPath: /dev/shm}
 {{- end -}}
@@ -49,6 +54,10 @@ volumeMounts:
   configMap: {name: {{ include "experiential-recipes.v1.name" . }}-config}
 - name: recipe-data
   persistentVolumeClaim: {claimName: {{ required "Set dataClaim to a persistent volume claim" .Values.dataClaim | quote }}}
+{{- if eq (.Values.config.recipe | default "sdpo") "claas" }}
+- name: recipe-auth
+  secret: {secretName: {{ required "Set authSecret to a Secret with a token key for CLaaS" .Values.authSecret | quote }}}
+{{- end }}
 - name: recipe-shm
   emptyDir: {medium: Memory, sizeLimit: {{ .Values.sharedMemory | quote }}}
 {{- end -}}

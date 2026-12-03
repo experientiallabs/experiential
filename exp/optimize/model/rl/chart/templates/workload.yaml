@@ -1,6 +1,6 @@
 {{- if .Values.standalone }}
 {{- $config := required "Set config to the training run configuration" .Values.config }}
-{{- if not (has ($config.recipe | default "sdpo") (list "dapo" "sdpo")) -}}{{ fail "config.recipe must be dapo or sdpo" }}{{- end }}
+{{- if not (has ($config.recipe | default "sdpo") (list "dapo" "sdpo" "claas")) -}}{{ fail "config.recipe must be dapo, sdpo or claas" }}{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,15 +9,30 @@ immutable: true
 data:
   config.json: {{ toJson $config | quote }}
 ---
+{{- $live := eq $config.recipe "claas" }}
+{{ if $live -}}
+apiVersion: apps/v1
+kind: Deployment
+{{- else -}}
 apiVersion: batch/v1
 kind: Job
+{{- end }}
 metadata:
   name: {{ include "experiential-recipes.v1.name" . }}
 spec:
+  {{- if $live }}
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ include "experiential-recipes.v1.name" . }}}
+  {{- else }}
   backoffLimit: 0
+  {{- end }}
   template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ include "experiential-recipes.v1.name" . }}}
     spec:
-      restartPolicy: Never
+      restartPolicy: {{ ternary "Always" "Never" $live }}
       automountServiceAccountToken: false
       {{- with .Values.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
@@ -30,4 +45,16 @@ spec:
       containers:
         - {{ include "experiential-recipes.v1.trainer" . | nindent 10 }}
       volumes: {{ include "experiential-recipes.v1.volumes" . | nindent 8 }}
+{{- if $live }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "experiential-recipes.v1.name" . }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ include "experiential-recipes.v1.name" . }}}
+  policyTypes: [Ingress]
+  ingress: []
+{{- end }}
 {{- end }}

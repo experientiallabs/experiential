@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - exp/optimize/model/rl/**
+      - exp/common/traces/feedback.py
       - .github/workflows/rl-recipes.yml
   push:
     tags: ["rl-recipes-v*"]
@@ -17,16 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {persist-credentials: false}
-      - name: Render the batch recipes and build the init image
+      - name: Render the training recipes and build the init image
         run: |
-          for recipe in dapo sdpo; do
-            helm lint --strict "$CHART" --set dataClaim=data --set config.recipe="$recipe"
-            helm template test "$CHART" --set dataClaim=data --set config.recipe="$recipe" > "$RUNNER_TEMP/$recipe.yaml"
+          for recipe in dapo sdpo claas; do
+            helm lint --strict "$CHART" --set authSecret=existing --set dataClaim=data --set config.recipe="$recipe"
+            helm template test "$CHART" --set authSecret=existing --set dataClaim=data --set config.recipe="$recipe" > "$RUNNER_TEMP/$recipe.yaml"
           done
           test -z "$(helm template embedded "$CHART" --set standalone=false)"
           docker build -f exp/optimize/model/rl/Dockerfile -t recipes-check .
           docker run --rm -v "$RUNNER_TEMP:/opt/recipes" recipes-check
-          test -f "$RUNNER_TEMP/exp/optimize/model/rl/run.py"
+          test -f "$RUNNER_TEMP/exp/optimize/model/rl/live/buffer.py"
+          test -f "$RUNNER_TEMP/exp/common/traces/feedback.py"
   publish:
     if: github.event_name == 'push' && github.ref_protected && github.repository == 'experientiallabs/experiential'
     needs: chart

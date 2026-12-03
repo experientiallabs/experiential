@@ -11,7 +11,13 @@ from exp.optimize.model.rl.runtime import TeacherMetadata
 
 
 class Metadata(BaseModel):
-    """Pre-rendered privileged prompt; outcome fields never enter student input."""
+    """Pre-rendered privileged prompt; outcome fields never enter student input.
+
+    Attributes:
+        teacher_prompt: Rendered feedback-conditioned prompt.
+        example_id: Original trace example identifier.
+        feedback_source: Origin of the written supervision.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
     teacher_prompt: str

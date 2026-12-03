@@ -13,3 +13,5 @@ modelTokenSecret: ""
 nodeSelector: {}
 tolerations: []
 sharedMemory: 16Gi
+# Existing Secret containing newline-separated CLaaS bearer keys in its token entry.
+authSecret: ""

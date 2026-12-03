@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 from exp.optimize.model.rl.config import CONFIG_ENV, RunConfig
-from exp.optimize.model.rl.data import read_rows
 
 # Use Miles's canonical groups in both presets, including Qwen3.5 hybrid attention.
 TARGET_MODULES = ["attn", "mlp"]
@@ -126,6 +125,25 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
                 "custom-loss-function-path": hook + "loss.loss_function",
             }
         )
+    if config.recipe == "claas":
+        assert config.live is not None
+        for key in ("prompt-data", "rollout-function-path", "custom-rm-path"):
+            del options[key]
+        options.update(
+            {
+                "data-source-path": hook + "live.buffer.LiveDataSource",
+                "custom-async-data-buffer-path": hook + "live.buffer.LiveBuffer",
+                "async-unused-samples-handler": "drop",
+                "use-session-server": "v1",
+                "session-server-workers": 1,
+                "tito-model": "default",
+                "sglang-served-model-name": config.live.model_alias,
+                "sglang-tool-call-parser": "qwen3_coder",
+                "sglang-reasoning-parser": "qwen3",
+                # The final drain stays available for inference after the last update.
+                "num-rollout": config.optimizer_steps + 1,
+            }
+        )
     result = [part for key, value in options.items() for part in (f"--{key}", str(value))]
     result += ["--target-modules", ",".join(TARGET_MODULES)]
     result += [
@@ -134,6 +152,8 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
         "--lora-base-cpu-backup",
         "--use-checkpoint-opt-param-scheduler",
     ]
+    if config.recipe == "claas":
+        result.append("--fully-async")
     if config.recipe == "dapo":
         result.append("--use-tis")
     else:
@@ -155,7 +175,12 @@ def find_resume_step(config: RunConfig) -> int | None:
         step = int(directory.name.removeprefix("iter_"))
         cursor_file = root / "rollout" / str(step) / "data_source" / "dataset.sha256"
         if not cursor_file.is_file() or (
-            config.recipe == "sdpo" and not (directory / "sdpo.pt").is_file()
+            config.recipe != "dapo" and not (directory / "sdpo.pt").is_file()
+        ):
+            continue
+        if (
+            config.recipe == "claas"
+            and not (cursor_file.parent.parent / "generate_rollout" / "state.pt").is_file()
         ):
             continue
         if not all(
@@ -199,13 +224,20 @@ def main() -> None:
     parser.add_argument(
         "--expect-config-sha256", help="Optional digest of the normalized configuration"
     )
-    parser.add_argument("--resume", action="store_true")
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument("--resume", action="store_true")
+    recovery.add_argument(
+        "--resume-if-exists", action="store_true", help="Start or recover a continual service"
+    )
     parser.add_argument(
         "--download-model", action="store_true", help="Fetch the pinned HF snapshot if needed"
     )
     cli = parser.parse_args()
     config = RunConfig.model_validate_json(cli.config.read_text())
-    step = find_resume_step(config) if cli.resume else None
+    if cli.resume_if_exists and config.recipe != "claas":
+        raise ValueError("Automatic recovery requires a continual recipe")
+    recover = cli.resume or cli.resume_if_exists
+    step = find_resume_step(config) if recover else None
     arguments = native_arguments(config, step)
     if not cli.launch:
         sys.stdout.write(
@@ -220,16 +252,30 @@ def main() -> None:
             + "\n"
         )
         return
+    import fcntl
+
+    config.output_dir.mkdir(parents=True, exist_ok=True)
+    with (config.output_dir / ".trainer.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        step = find_resume_step(config) if recover else None
+        launch(cli, config, step)
+
+
+def launch(cli: argparse.Namespace, config: RunConfig, step: int | None) -> None:
+    """Start the pinned two-GPU trainer under exclusive ownership of its output volume."""
+    arguments = native_arguments(config, step)
     if cli.expect_config_sha256 is not None and cli.expect_config_sha256 != config.digest:
         raise ValueError("Run configuration differs from the expected SHA256")
     if cli.resume and step is None:
         raise ValueError("No complete checkpoint exists to resume")
-    if not cli.resume and (config.output_dir / "checkpoints").exists():
+    if not (cli.resume or cli.resume_if_exists) and (config.output_dir / "checkpoints").exists():
         raise ValueError("Existing checkpoints require explicit --resume or a new output directory")
     os.environ[CONFIG_ENV] = str(cli.config.resolve())
     if config.recipe == "sdpo":
+        from exp.optimize.model.rl.data import read_rows
+
         read_rows(config)
-    else:
+    elif config.recipe == "dapo":
         from exp.optimize.model.rl.dapo import DapoSource
 
         DapoSource(None)
@@ -280,6 +326,8 @@ def main() -> None:
             "RAY_USAGE_STATS_ENABLED",
         )
     }
+    if "EXP_CLAAS_KEYS_FILE" in os.environ:
+        inherited["EXP_CLAAS_KEYS_FILE"] = os.environ["EXP_CLAAS_KEYS_FILE"]
     ray.init(num_gpus=2, include_dashboard=False, runtime_env={"env_vars": inherited})
     try:
         runpy.run_path(str(cli.miles_root / "train_async.py"), run_name="__main__")
