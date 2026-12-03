@@ -9,6 +9,7 @@ from typing import Protocol
 
 from aiohttp import web
 
+from exp.common.core.artifacts import JsonObject
 from exp.common.core.files import write_text_atomic
 from exp.optimize.model.rl.config import RunConfig, load_config
 from exp.optimize.model.rl.live.api import Endpoint, application, load_keys
@@ -116,11 +117,11 @@ class LiveBuffer:
             "live/served_policy_step": float(self.served[0]),
         }
 
-    def state_dict(self) -> dict:
+    def state_dict(self) -> JsonObject:
         """Bind the native rollout checkpoint to the SQLite transaction containing its batch."""
         return self.store.checkpoint(self.next_step).model_dump()
 
-    def load_state_dict(self, state: dict) -> None:
+    def load_state_dict(self, state: JsonObject) -> None:
         """Resume at the first step absent from the matched model and replay checkpoint."""
         self.next_step = self.store.restore(Checkpoint.model_validate(state))
 

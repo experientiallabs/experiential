@@ -19,7 +19,7 @@ from exp.common.traces.feedback import FeedbackInput
 from exp.optimize.model.rl.config import RunConfig
 from exp.optimize.model.rl.live.buffer import ConstructorInput, LiveBuffer
 from exp.optimize.model.rl.live.capture import Completion, experience
-from exp.optimize.model.rl.live.records import Experience, ReplaySample
+from exp.optimize.model.rl.live.records import ChatRequest, Experience, ReplaySample
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ class MilesEndpoint:
             raise ValueError("Teacher context exceeds the configured token limit")
         return ids
 
-    async def complete(self, body: dict, origin: int) -> Completion:
+    async def complete(self, body: ChatRequest, origin: int) -> Completion:
         """Forward one request and collect its TITO record from the same session."""
 
         tracer = await OpenAIEndpointTracer.create(

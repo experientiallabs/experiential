@@ -12,19 +12,19 @@ from exp.common.traces.feedback import FeedbackInput
 from exp.optimize.model.rl.config import LiveSettings, RunConfig
 from exp.optimize.model.rl.live.api import application, chat_body
 from exp.optimize.model.rl.live.capture import Completion
-from exp.optimize.model.rl.live.records import Experience
+from exp.optimize.model.rl.live.records import ChatRequest, Experience
 from exp.optimize.model.rl.live.replay import ReplayStore
 
 
 class Backend:
     """A deterministic tool-call response with a versioned token trace."""
 
-    async def complete(self, body: dict, origin: int) -> Completion:
+    async def complete(self, body: ChatRequest, origin: int) -> Completion:
         """Simulate the backend capturing the tokens actually used for a tool call."""
         capture = Experience.model_validate(
             dict(
                 messages=body["messages"],
-                tools=body["tools"],
+                tools=body.get("tools", []),
                 response="call total",
                 prompt_ids=[700],
                 response_ids=[31, 2],

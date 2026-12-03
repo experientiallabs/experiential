@@ -6,7 +6,7 @@ import hmac
 import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 import httpx
 from aiohttp import web
@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from exp.common.traces.feedback import FeedbackInput, header_value
 from exp.optimize.model.rl.config import RunConfig
 from exp.optimize.model.rl.live.capture import Completion
-from exp.optimize.model.rl.live.records import Experience
+from exp.optimize.model.rl.live.records import ChatRequest, Experience
 from exp.optimize.model.rl.live.replay import (
     BufferFull,
     FeedbackUnavailable,
@@ -28,7 +28,7 @@ from exp.optimize.model.rl.live.replay import (
 class Endpoint(Protocol):
     """Boundary between the HTTP contract and the inference engine."""
 
-    async def complete(self, body: dict, origin: int) -> Completion:
+    async def complete(self, body: ChatRequest, origin: int) -> Completion:
         """Run a single OpenAI chat request against the current serving adapter."""
         ...
 
@@ -69,7 +69,7 @@ _ALLOWED_CHAT = frozenset(
 )
 
 
-def chat_body(raw: bytes, config: RunConfig) -> dict:
+def chat_body(raw: bytes, config: RunConfig) -> ChatRequest:
     """Validate chat fields and enforce the training sampling distribution."""
     data = json.loads(raw)
     if (
@@ -130,7 +130,7 @@ def chat_body(raw: bytes, config: RunConfig) -> dict:
         raise ValueError("Completion token limit exceeds this model's configured maximum")
     data["max_tokens"] = limit
     data.pop("store", None)
-    return data
+    return cast(ChatRequest, data)
 
 
 def load_keys(path: Path) -> tuple[bytes, ...]:

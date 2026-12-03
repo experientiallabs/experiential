@@ -1,10 +1,29 @@
 """Immutable replay records for a single request and sampled policy revision."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from exp.common.core.artifacts import JsonObject
 from exp.optimize.model.rl.dapo import Token
+
+
+class ChatRequest(TypedDict):
+    """Normalized fields read by the live endpoint; supported OpenAI options pass through.
+
+    Attributes:
+        model: Configured serving alias.
+        messages: Original text and function-call history.
+        tools: Optional function definitions for generation and teacher rendering.
+        max_tokens: Normalized output-token limit.
+        chat_template_kwargs: Pinned template options for this policy.
+    """
+
+    model: str
+    messages: list[JsonObject]
+    tools: NotRequired[list[JsonObject]]
+    max_tokens: int
+    chat_template_kwargs: dict[str, bool]
 
 
 class Experience(BaseModel):
@@ -23,8 +42,8 @@ class Experience(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
-    messages: list[dict[str, JsonValue]] = Field(min_length=1)
-    tools: list[dict[str, JsonValue]] = Field(default_factory=list)
+    messages: list[JsonObject] = Field(min_length=1)
+    tools: list[JsonObject] = Field(default_factory=list)
     response: str
     prompt_ids: list[Token] = Field(min_length=1)
     response_ids: list[Token] = Field(min_length=1)

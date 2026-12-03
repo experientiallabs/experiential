@@ -4,8 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from pydantic import JsonValue
-
+from exp.common.core.artifacts import JsonObject
 from exp.optimize.model.rl.config import RunConfig
 from exp.optimize.model.rl.live.records import Experience
 
@@ -38,8 +37,8 @@ class CapturedSample(Protocol):
 
 def experience(
     sample: CapturedSample,
-    messages: list[dict[str, JsonValue]],
-    tools: list[dict[str, JsonValue]],
+    messages: list[JsonObject],
+    tools: list[JsonObject],
     origin: int,
     config: RunConfig,
 ) -> Experience:
