@@ -933,7 +933,7 @@ Gemini `modelStatus` is not preserved; catalogs must leave `reports_model_status
 
 Commit-independent headers are available before streaming begins. Route-dependent headers are
 emitted only after an execution snapshot exists. Stable public IDs do not expose raw key,
-idempotency, request, or provider values.
+idempotency, request, or provider values. Every served answer names its rung in `x-gateway-provider` (the rung's provider id) and `x-gateway-deployment`. A host that presents providers under its own names supplies `ExecutionSnapshot.public_providers` (deployment id to one header-safe token, at most 64 bytes) at resolve time; the data plane then puts that label on `x-gateway-provider` from the first byte of a stream, and a labelled route's unnamed rung answers with no `x-gateway-provider` at all rather than its provider id. The label is presentation only: attempts, settlement and capture keep the real provider. `serve_native_gateway(publish_deployment_header=False)` removes `x-gateway-deployment` from every answer as it leaves the server, after capture has recorded the deployment id.
 
 `GET /v1/models` lists only the aliases granted to the presented key. The envelope contains
 only the OpenAI `object` and `data` fields, and every entry contains only `id`, `object`,
