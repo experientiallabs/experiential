@@ -33,15 +33,12 @@ _HEADER_NAME = re.compile(r"[a-z0-9-]+")
 _RESERVED_HEADERS: Final = frozenset(
     {
         "connection",
-        "content-encoding",
-        "content-length",
-        "content-type",
         "retry-after",
         "transfer-encoding",
         "x-request-id",
     }
 )
-_RESERVED_HEADER_PREFIX: Final = "x-gateway-"
+_RESERVED_HEADER_PREFIXES: Final = ("content-", "x-gateway-")
 
 
 class GatewayResponseExtensions(BaseModel):
@@ -76,7 +73,7 @@ class GatewayResponseExtensions(BaseModel):
             if not _HEADER_NAME.fullmatch(name):
                 message = f"header name {name!r} must be lower-case letters, digits or '-'"
                 raise ValueError(message)
-            if name in _RESERVED_HEADERS or name.startswith(_RESERVED_HEADER_PREFIX):
+            if name in _RESERVED_HEADERS or name.startswith(_RESERVED_HEADER_PREFIXES):
                 message = f"header {name!r} is owned by the data plane"
                 raise ValueError(message)
             if not all(0x20 <= ord(char) < 0x7F for char in value):

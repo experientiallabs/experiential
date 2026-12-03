@@ -44,16 +44,14 @@ const MAXIMUM_EXTENSION_HEADERS: usize = 8;
 /// Header names the engine owns on every answer; a host never sets them.
 const RESERVED_HEADERS: &[&str] = &[
     "connection",
-    "content-encoding",
-    "content-length",
-    "content-type",
     "retry-after",
     "transfer-encoding",
     "x-request-id",
 ];
 
-/// Header name prefix the engine owns for its own routing facts.
-const RESERVED_HEADER_PREFIX: &str = "x-gateway-";
+/// Header name prefixes the engine owns: the whole `content-*` family (it
+/// describes the body the engine encoded) and its own routing facts.
+const RESERVED_HEADER_PREFIXES: &[&str] = &["content-", "x-gateway-"];
 
 /// The validated additive members one settlement reply carried.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -76,7 +74,10 @@ impl ResponseExtensions {
             log_rejected("oversized");
             return None;
         }
-        let parsed: Value = serde_json::from_str(reply).ok()?;
+        let Ok(parsed) = serde_json::from_str::<Value>(reply) else {
+            log_rejected("not_json");
+            return None;
+        };
         let extension = parsed.get("response_extensions")?;
         match Self::from_value(extension) {
             Ok(extensions) if !extensions.is_empty() => Some(extensions),
@@ -289,7 +290,7 @@ fn headers_from(entries: &[Value]) -> Result<Vec<(String, String)>, &'static str
         if !token {
             return Err("header_name_invalid");
         }
-        if RESERVED_HEADERS.contains(&name.as_str()) || name.starts_with(RESERVED_HEADER_PREFIX) {
+        if RESERVED_HEADERS.contains(&name.as_str()) || RESERVED_HEADER_PREFIXES.iter().any(|prefix| name.starts_with(prefix)) {
             return Err("header_name_reserved");
         }
         if !value.bytes().all(|byte| (0x20..0x7f).contains(&byte)) {
@@ -345,6 +346,8 @@ mod tests {
             json!({"response_extensions": {"headers": [["x-request-id", "forged"]]}}),
             json!({"response_extensions": {"headers": [["x-gateway-provider", "forged"]]}}),
             json!({"response_extensions": {"headers": [["content-length", "1"]]}}),
+            json!({"response_extensions": {"headers": [["content-disposition", "attachment"]]}}),
+            json!({"response_extensions": {"headers": [["content-range", "bytes 0-1/2"]]}}),
             json!({"response_extensions": {"headers": [["bad name", "v"]]}}),
             json!({"response_extensions": {"headers": [["x-ok", "line\r\nbreak"]]}}),
             json!({"response_extensions": {"headers": [["x-ok"]]}}),
@@ -357,6 +360,11 @@ mod tests {
         }
         let oversized = json!({"response_extensions": {"body": {"pad": "x".repeat(20_000)}}});
         assert_eq!(ResponseExtensions::from_reply(&oversized.to_string()), None);
+        // A truncated reply is refused through the same logged rejection path.
+        assert_eq!(
+            ResponseExtensions::from_reply(r#"{"response_extensions": {"usage": {"cost""#),
+            None
+        );
     }
 
     #[test]

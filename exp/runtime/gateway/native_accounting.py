@@ -784,9 +784,10 @@ class NativeAttemptAccounting:
         with entry.execution_lock:
             if self.entry(request_id) is not entry or entry.pending_settlement is not data:
                 return "{}"
-            return self._commit_settlement(request_id, entry, data)
+            self._commit_settlement(request_id, entry, data)
+            return settlement_reply(self._write_ledger, data)
 
-    def _commit_settlement(self, request_id: str, entry: InflightRequest, data: JsonObject) -> str:
+    def _commit_settlement(self, request_id: str, entry: InflightRequest, data: JsonObject) -> None:
         """Write the exact observed meter while holding the request execution gate."""
         attempt_id = str(data["attempt_id"])
         finalize = bool(data.get("finalize", True))
@@ -856,7 +857,6 @@ class NativeAttemptAccounting:
                 discard_guardrails(self._fence.drop(self._inflight, request_id))
             elif entry.active_attempt_id == attempt_id:
                 entry.active_attempt_id = None
-        return settlement_reply(self._write_ledger, request_id, finalize=finalize)
 
     def abandon(self, argument: str) -> str:
         """Terminalize one accepted request with no settleable outcome.

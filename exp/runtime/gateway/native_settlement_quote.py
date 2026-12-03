@@ -27,28 +27,32 @@ from exp.runtime.gateway.native_settlement import (
 )
 
 if TYPE_CHECKING:
+    from exp.common.core.artifacts import JsonObject
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
     from exp.runtime.gateway.native_components import SyncWriteLedger
 
 logger = logging.getLogger(__name__)
 
 
-def settlement_reply(ledger: SyncWriteLedger, request_id: str, *, finalize: bool) -> str:
+def settlement_reply(ledger: SyncWriteLedger, settlement: JsonObject) -> str:
     """Reply to one landed price or settlement, carrying the host's response extensions.
 
-    Only a finalizing call can carry them: its reply is what the data plane
+    Only the data plane's own price or settle asks (the recovery sweep's
+    commit never does, so it cannot consume a quote's one-shot extensions),
+    and only a finalizing call can carry them: its reply is what the data plane
     awaits before the request's terminal bytes. A ledger that cannot supply
     extensions, has none for the request, or fails to produce them answers the
     plain empty reply, so the settlement outcome never depends on them.
 
     Args:
         ledger: The durable write ledger that just priced or settled the request.
-        request_id: The finalized request.
-        finalize: Whether the call finalized the request.
+        settlement: The decided settlement payload that was priced or settled.
 
     Returns:
         ``{"response_extensions": ...}`` when the ledger supplied members, else ``{}``.
     """
+    request_id = str(settlement["request_id"])
+    finalize = bool(settlement.get("finalize", True))
     if not finalize or not isinstance(ledger, ResponseExtensionSource):
         return "{}"
     try:
@@ -119,6 +123,4 @@ def quote_settlement(accounting: NativeAttemptAccounting, argument: str) -> str:
             if entry.pending_settlement is not None:
                 raise NativeBridgeError(accounting_recovering_error())
             entry.pending_settlement = data
-    return settlement_reply(
-        ledger, str(data["request_id"]), finalize=bool(data.get("finalize", True))
-    )
+    return settlement_reply(ledger, data)

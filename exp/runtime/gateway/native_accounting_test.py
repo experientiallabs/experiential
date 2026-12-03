@@ -63,6 +63,7 @@ from exp.runtime.gateway.native_settlement import (
     ledger_failure,
     terminal_from_settlement,
 )
+from exp.runtime.gateway.native_settlement_quote import settlement_reply
 from exp.runtime.gateway.recovery import (
     FrozenRecoveryBinding,
     RecoveryHost,
@@ -5679,6 +5680,21 @@ def test_a_finalizing_settle_reply_carries_extensions_and_a_continuing_one_does_
     reply = json.loads(registry.settle(_completed(entry, second["attempt_id"], finalize=True)))
     assert reply["response_extensions"]["usage"]["cost"] == 0.0016
     assert len(ledger.finished) == 2
+
+
+def test_the_recovery_sweep_leaves_a_quoted_settlements_extensions_for_the_quote_reply() -> None:
+    """A sweep that commits a just-quoted settlement does not consume the quote's extensions."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    data = json.loads(_completed(entry, started["attempt_id"], finalize=True))
+    request_id = entry.authorization.request_id
+    entry.pending_settlement = data
+    assert settle_swept(registry, request_id, entry, data)
+    assert ledger.taken == []
+    assert len(ledger.finished) == 1
+    reply = json.loads(settlement_reply(ledger, data))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
 
 
 def test_a_failing_extension_source_never_changes_the_settlement() -> None:

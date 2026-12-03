@@ -37,6 +37,8 @@ def test_the_reply_is_the_compact_shape_the_data_plane_reads() -> None:
         ("x-request-id", "forged"),
         ("x-gateway-provider", "forged"),
         ("content-length", "1"),
+        ("content-disposition", "attachment"),
+        ("content-range", "bytes 0-1/2"),
         ("x-ok", "line\r\nbreak"),
     ],
 )
