@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Experiential Labs. All rights reserved.
-"""Privileged teacher context transport based on Miles PRs 2074 and 3292."""
+"""Pair the feedback-conditioned teacher prompt with the student's sampled response tokens."""
 
 from typing import Protocol
 

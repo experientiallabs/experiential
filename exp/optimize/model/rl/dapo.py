@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from exp.common.core.files import write_text_atomic
 from exp.optimize.model.rl.config import RunConfig, load_config
 from exp.optimize.model.rl.data import dataset_lines
 
@@ -104,7 +105,7 @@ class TraceDataset:
     def save(self, directory: Path) -> None:
         """Checkpoint the data and settings that define the schedule for each update."""
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "dataset.sha256").write_text(self.config.digest)
+        write_text_atomic(directory / "dataset.sha256", self.config.digest)
 
     def load(self, directory: Path) -> None:
         """Require the same schedule when resuming a native optimizer checkpoint."""

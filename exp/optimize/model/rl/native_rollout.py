@@ -17,6 +17,7 @@ from miles.utils.processing_utils import (  # ty: ignore[unresolved-import]
 )
 from miles.utils.types import Sample  # ty: ignore[unresolved-import]
 
+from exp.common.core.files import write_text_atomic
 from exp.optimize.model.rl.config import load_config
 from exp.optimize.model.rl.dapo import TraceDataset
 from exp.optimize.model.rl.data import RandomCursor, read_rows, render_views
@@ -110,7 +111,7 @@ class FeedbackDataSource:
     def save(self, directory: Path) -> None:
         """Write the cursor inside Miles's atomic rollout-checkpoint directory."""
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "dataset.sha256").write_text(self.config.digest)
+        write_text_atomic(directory / "dataset.sha256", self.config.digest)
 
     def load(self, directory: Path) -> None:
         """Resume the exact next random sample, refusing configuration drift."""
