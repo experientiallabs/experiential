@@ -219,13 +219,13 @@ def application(
     async def chat(request: web.Request) -> web.Response:
         """Link the request ID to its behavior trace before acknowledging the client."""
         body = chat_body(await request.read(), config)
-        owner = request[_OWNER]
         step, version = versions()
-        request_id = await asyncio.to_thread(store.begin, owner)
         result = await endpoint.complete(body, step - version)
+        request_id = await asyncio.to_thread(
+            store.record_completion, request[_OWNER], result.capture
+        )
         headers = {"content-type": result.content_type, "x-request-id": request_id}
         if result.capture is not None:
-            await asyncio.to_thread(store.finish, owner, request_id, result.capture)
             headers.update(
                 {
                     "x-policy-step": str(result.capture.policy_step),

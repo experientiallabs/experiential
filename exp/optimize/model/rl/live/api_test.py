@@ -122,6 +122,70 @@ def test_feedback_linked_to_tool_completion(tmp_path: Path) -> None:
     asyncio.run(run())
 
 
+def test_feedback_on_last_completion_when_requests_overlap(tmp_path: Path) -> None:
+    """At capacity one, a slow request stays eligible when a later request finishes first."""
+
+    async def run() -> None:
+        """Control completion order through the HTTP API and check both feedback receipts."""
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class OrderedBackend(Backend):
+            """Keep the first inference request open while a second request completes."""
+
+            async def complete(self, body: ChatRequest, origin: int) -> Completion:
+                """Wait for the second response before completing the slow request."""
+                if body["messages"][0]["content"] == "slow":
+                    started.set()
+                    await release.wait()
+                return await super().complete(body, origin)
+
+        cfg = config(tmp_path).model_copy(update={"live": LiveSettings(capacity=1)})
+        assert cfg.live is not None
+        store = ReplayStore(tmp_path / "db", cfg.digest, cfg.live, 1)
+        key = "overlap-fixture-key"
+        auth = {"Authorization": "Bearer " + key}
+        app = application(
+            cfg,
+            store,
+            OrderedBackend(),
+            lambda: (4, 7),
+            (hashlib.sha256(key.encode()).digest(),),
+            asyncio.Event(),
+        )
+        async with asyncio.timeout(10), TestClient(TestServer(app)) as client:
+
+            async def chat(text: str) -> str:
+                """Send a tool-enabled chat and return its authenticated feedback reference."""
+                response = await client.post(
+                    "/v1/chat/completions",
+                    headers=auth,
+                    json={
+                        "model": "claas",
+                        "messages": [{"role": "user", "content": text}],
+                        "tools": [{"type": "function", "function": {"name": "total"}}],
+                    },
+                )
+                assert response.status == 200 and response.headers["x-policy-step"] == "4"
+                return response.headers["x-request-id"]
+
+            slow = asyncio.create_task(chat("slow"))
+            await started.wait()
+            try:
+                fast_id = await chat("fast")
+            finally:
+                release.set()
+            slow_id = await slow
+            for request_id, status in ((slow_id, 201), (fast_id, 404)):
+                reply = await client.post(
+                    "/v1/feedback",
+                    headers={**auth, "request-id": request_id},
+                    json={"correction": "Use total"},
+                )
+                assert reply.status == status
+
+    asyncio.run(run())
+
+
 def test_unsupported_sampling_and_media(tmp_path: Path) -> None:
     """Prevent an unsupported decode distribution or image from becoming training evidence."""
 

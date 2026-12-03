@@ -105,30 +105,24 @@ class ReplayStore:
             (time.time() - self.settings.retention_seconds,),
         )
 
-    def begin(self, owner: str) -> str:
-        """Allocate a caller-owned response identity before sending the first stream byte."""
+    def record_completion(self, owner: str, capture: Experience | None) -> str:
+        """Insert the completed response and enforce replay capacity in completion order."""
         request_id = "req-" + uuid4().hex
+        step = capture.policy_step if capture is not None else None
+        encoded = capture.model_dump_json() if capture is not None else None
         with self._transaction() as db:
             self._expire(db)
             db.execute(
-                "INSERT INTO captures(request_id,owner,created) VALUES(?,?,?)",
-                (request_id, owner, time.time()),
+                "INSERT INTO captures(request_id,owner,created,policy_step,experience) "
+                "VALUES(?,?,?,?,?)",
+                (request_id, owner, time.time(), step, encoded),
             )
             db.execute(
                 "DELETE FROM captures WHERE request_id IN (SELECT request_id FROM captures "
-                "ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET ?)",
+                "ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
                 (self.settings.capacity,),
             )
         return request_id
-
-    def finish(self, owner: str, request_id: str, capture: Experience) -> None:
-        """Store the original tokens if this caller still owns a pending capture."""
-        with self._transaction() as db:
-            db.execute(
-                "UPDATE captures SET policy_step=?,experience=? "
-                "WHERE request_id=? AND owner=? AND experience IS NULL",
-                (capture.policy_step, capture.model_dump_json(), request_id, owner),
-            )
 
     def _existing(
         self, db: sqlite3.Connection, owner: str, key: str | None, digest: str

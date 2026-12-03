@@ -47,7 +47,6 @@ def test_drain_restart_and_final_serving_wait(
 
     def submit(b: LiveBuffer, step: int) -> None:
         """Commit feedback and wake the optimizer through the service's event."""
-        rid = b.store.begin("key")
         record = Experience(
             messages=[{"role": "user", "content": "Hi"}],
             response="ok",
@@ -58,7 +57,7 @@ def test_drain_restart_and_final_serving_wait(
             engine_version=step + 3,
             policy_step=step,
         )
-        b.store.finish("key", rid, record)
+        rid = b.store.record_completion("key", record)
         b.store.feedback(
             "key", rid, FeedbackInput(feedback="Keep this style"), None, lambda c, f: [5, 3]
         )

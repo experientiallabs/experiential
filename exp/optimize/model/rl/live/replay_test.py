@@ -36,16 +36,16 @@ def teacher(item: Experience, feedback: FeedbackInput) -> list[int]:
     return [19, 312, 8]
 
 
-def test_retry_race_owner_and_pending(tmp_path: Path) -> None:
+def test_retry_race_owner_and_unavailable_capture(tmp_path: Path) -> None:
     """Concurrent retries produce one receipt and never expose another caller's capture."""
     store = ReplayStore(tmp_path / "replay.db", "x", LiveSettings(), 42)
-    req = store.begin("one")
+    unavailable = store.record_completion("one", None)
     body = FeedbackInput(feedback="Use the sum")
     with pytest.raises(FeedbackUnavailable):
-        store.feedback("one", req, body, "k", teacher)
+        store.feedback("one", unavailable, body, "k", teacher)
     with pytest.raises(UnknownRequest):
-        store.feedback("two", req, body, "k", teacher)
-    store.finish("one", req, capture())
+        store.feedback("two", unavailable, body, "k", teacher)
+    req = store.record_completion("one", capture())
     with ThreadPoolExecutor(max_workers=6) as pool:
         outcomes = list(
             pool.map(lambda _: store.feedback("one", req, body, "k", teacher), range(6))
@@ -61,8 +61,7 @@ def test_restart_and_eviction_preserve_selected_tokens(tmp_path: Path) -> None:
     path = tmp_path / "replay.db"
     settings = LiveSettings(capacity=1, max_reuse=2)
     store = ReplayStore(path, "a", settings, 31)
-    req = store.begin("one")
-    store.finish("one", req, capture())
+    req = store.record_completion("one", capture())
     store.feedback("one", req, FeedbackInput(correction=""), None, teacher)
     first = store.reserve(0, 1)
     saved = store.checkpoint(1)
@@ -71,7 +70,7 @@ def test_restart_and_eviction_preserve_selected_tokens(tmp_path: Path) -> None:
         first == second and first[0].response_ids == [911, 3] and first[0].logprobs == [-0.7, -0.21]
     )
     assert not store.reserve(2, 1)
-    store.begin("two")
+    store.record_completion("two", capture())
     restored = ReplayStore(path, "a", settings, 31)
     assert restored.restore(saved) == 1 and restored.reserve(1, 1) == second
     with pytest.raises(UnknownRequest):
@@ -90,8 +89,7 @@ def test_require_distinct_eligible_requests_and_never_charge_partial_batch(tmp_p
     """Two feedback messages for one request cannot fill a batch, and stale samples stay out."""
     store = ReplayStore(tmp_path / "replay.db", "x", LiveSettings(max_age_steps=0, max_reuse=1), 2)
     for i in range(2):
-        req = store.begin("one")
-        store.finish("one", req, capture())
+        req = store.record_completion("one", capture())
         for j in range(2):
             store.feedback("one", req, FeedbackInput(feedback=str(j)), None, teacher)
         if i == 0:

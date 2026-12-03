@@ -126,4 +126,4 @@ curl --fail-with-body http://127.0.0.1:8100/v1/feedback \
 | 409 | The inference capture is unavailable or the caller reused a key with different feedback. |
 | 429 | The bounded feedback ledger is full. |
 
-Idempotency lasts for the retained observation. Replay selections survive eviction and process restarts. Restarting the Deployment with the same configuration and claim recovers the most recent complete native checkpoint and any in-flight selection. Each release trains one shared adapter. Use separate releases and volumes for adapters that need independent training data.
+Idempotency lasts for the retained observation. The replay buffer retains up to `capacity` completed requests in the order their responses are recorded. Replay selections survive eviction and process restarts. Restarting the Deployment with the same configuration and claim recovers the most recent complete native checkpoint and any in-flight selection. Each release trains one shared adapter. Use separate releases and volumes for adapters that need independent training data.
