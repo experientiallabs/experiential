@@ -2,6 +2,8 @@
 
 The `experiential-recipes` Helm chart runs one Miles trainer and one SGLang inference engine on a node with two NVIDIA GPUs. The chart pins the CUDA image for Miles v0.2.0 and installs the recipe code from a small matching image. The gateway installation does not need CUDA, Ray, or Megatron. Allocate a persistent single-writer block volume for the model and run state. The trainer binds the run directory to its Kubernetes node and takes an exclusive coordination lock. A recreated pod on that node can resume. Moving a run to another node requires fencing the old writer, restoring a verified checkpoint and following the host-binding recovery instructions reported by the lock.
 
+Maintainers publish the chart and its matching recipe image by tagging a merged commit with `v<chart-version>-rl-recipes`. The release workflow verifies that the protected tag matches both versions in `Chart.yaml`, then records the published image digest in the packaged chart.
+
 ## Choose a dataset
 
 For **SDPO**, save one JSON object per line. The student sees the original messages and samples a fresh answer. An exponential-moving-average teacher sees the same messages plus the historical answer and its feedback. Both score the student's exact sampled token IDs. The student minimizes token-mean Jensen-Shannon divergence on its top 100 tokens plus a tail bucket.
