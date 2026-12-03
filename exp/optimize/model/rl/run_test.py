@@ -55,11 +55,23 @@ def test_partial_checkpoint_is_never_restored(tmp_path: Path) -> None:
         data = root / "rollout" / str(step) / "data_source"
         data.mkdir(parents=True)
         (data / "dataset.sha256").write_text(cfg.digest)
+        executor = data.parent / "executor"
+        executor.mkdir()
+        (executor / "state.pt").write_bytes(b"executor")
     (root / "iter_0000004" / "sdpo.pt").touch()
     assert find_resume_step(cfg) == 4
     arguments = native_arguments(cfg, 4)
     assert arguments[arguments.index("--start-rollout-id") + 1] == "5"
     (root / "iter_0000009" / "sdpo.pt").touch()
     assert find_resume_step(cfg) == 9
+    executor_state = root / "rollout/9/executor/state.pt"
+    executor_state.unlink()
+    assert find_resume_step(cfg) == 4
+    executor_state.write_bytes(b"executor")
     (root / "iter_0000009" / "adapter" / "adapter_state" / "__0_0.distcp").unlink()
     assert find_resume_step(cfg) == 4
+    adapter = root / "iter_0000004" / "adapter"
+    (adapter / "training_state.json").unlink()
+    for obsolete in ("adapter_megatron_rank0.pt", "training_state_rank0.pt"):
+        (adapter / obsolete).write_bytes(b"old-format")
+    assert find_resume_step(cfg) is None

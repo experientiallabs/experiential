@@ -2,6 +2,9 @@ name: Training recipes
 on:
   pull_request:
     paths:
+      - exp/common/core/files.py
+      - exp/common/core/host_scope.py
+      - exp/common/core/locks.py
       - exp/optimize/model/rl/**
       - exp/common/traces/feedback.py
       - exp/common/sqlite/connection.py
@@ -31,6 +34,8 @@ jobs:
           test -f "$RUNNER_TEMP/exp/optimize/model/rl/live/buffer.py"
           test -f "$RUNNER_TEMP/exp/common/traces/feedback.py"
           test -f "$RUNNER_TEMP/exp/common/sqlite/connection.py"
+          for module in files host_scope locks; do test -f "$RUNNER_TEMP/exp/common/core/$module.py"; done
+          test -f "$RUNNER_TEMP/exp/optimize/model/rl/run.py"
   publish:
     if: github.event_name == 'push' && github.ref_protected && github.repository == 'experientiallabs/experiential'
     needs: chart

@@ -166,11 +166,7 @@ def _native_adapter_saved(adapter: Path, step: int) -> bool:
     """Check for a committed Miles adapter and the native optimizer and scheduler state."""
     state_file = adapter / "training_state.json"
     if not state_file.is_file():
-        # Miles can also restore the two rank-local files from its older Megatron format.
-        return all(
-            path.is_file() and path.stat().st_size
-            for path in (adapter / "adapter_megatron_rank0.pt", adapter / "training_state_rank0.pt")
-        )
+        return False
     shards = adapter / "adapter_state"
     required = [
         adapter / "adapter_parametrization.json",
@@ -199,6 +195,8 @@ def find_resume_step(config: RunConfig) -> int | None:
     for directory in sorted(root.glob("iter_[0-9]*"), reverse=True):
         step = int(directory.name.removeprefix("iter_"))
         cursor_file = root / "rollout" / str(step) / "data_source" / "dataset.sha256"
+        if not (cursor_file.parent.parent / "executor" / "state.pt").is_file():
+            continue
         if not cursor_file.is_file() or (
             config.recipe != "dapo" and not (directory / "sdpo.pt").is_file()
         ):
