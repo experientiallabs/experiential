@@ -141,6 +141,32 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
     return result
 
 
+def _native_adapter_saved(adapter: Path, step: int) -> bool:
+    """Check for a committed Miles adapter and the native optimizer and scheduler state."""
+    state_file = adapter / "training_state.json"
+    if not state_file.is_file():
+        # Miles can also restore the two rank-local files from its older Megatron format.
+        return all(
+            path.is_file() and path.stat().st_size
+            for path in (adapter / "adapter_megatron_rank0.pt", adapter / "training_state_rank0.pt")
+        )
+    shards = adapter / "adapter_state"
+    required = [
+        adapter / "adapter_parametrization.json",
+        shards / ".metadata",
+        shards / "__0_0.distcp",
+    ]
+    if not all(path.is_file() and path.stat().st_size for path in required):
+        return False
+    state = json.loads(state_file.read_text())
+    return (
+        isinstance(state, dict)
+        and state.get("iteration") == step
+        and isinstance(state.get("first_rollout"), int)
+        and isinstance(state.get("opt_param_scheduler"), dict)
+    )
+
+
 def find_resume_step(config: RunConfig) -> int | None:
     """Select a checkpoint with native, teacher, and rollout state all present.
 
@@ -156,13 +182,7 @@ def find_resume_step(config: RunConfig) -> int | None:
             config.recipe == "sdpo" and not (directory / "sdpo.pt").is_file()
         ):
             continue
-        if not all(
-            (directory / "adapter" / name).is_file()
-            for name in (
-                "adapter_megatron_rank0.pt",
-                "training_state_rank0.pt",
-            )
-        ):
+        if not _native_adapter_saved(directory / "adapter", step):
             continue
         if cursor_file.read_text() != config.digest:
             raise ValueError("Checkpoint configuration differs from this run")
