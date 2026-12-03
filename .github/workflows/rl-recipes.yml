@@ -4,6 +4,7 @@ on:
     paths:
       - exp/optimize/model/rl/**
       - exp/common/traces/feedback.py
+      - exp/common/sqlite/connection.py
       - .github/workflows/rl-recipes.yml
   push:
     tags: ["rl-recipes-v*"]
@@ -29,6 +30,7 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP:/opt/recipes" recipes-check
           test -f "$RUNNER_TEMP/exp/optimize/model/rl/live/buffer.py"
           test -f "$RUNNER_TEMP/exp/common/traces/feedback.py"
+          test -f "$RUNNER_TEMP/exp/common/sqlite/connection.py"
   publish:
     if: github.event_name == 'push' && github.ref_protected && github.repository == 'experientiallabs/experiential'
     needs: chart

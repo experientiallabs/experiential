@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS batches (
 CREATE TABLE IF NOT EXISTS published (
     id INTEGER PRIMARY KEY CHECK(id=1), step INTEGER NOT NULL
 );
+INSERT OR IGNORE INTO published VALUES(1,0);
 """
 
 
@@ -265,19 +266,10 @@ class ReplayStore:
     def publish(self, step: int) -> None:
         """Record the acknowledged policy before exposing it, including after a restart."""
         with self._transaction() as db:
-            row = db.execute("SELECT step FROM published WHERE id=1").fetchone()
-            if row is None:
-                # A batch can only be reserved after serving that step.
-                previous = db.execute("SELECT COALESCE(MAX(step),0) FROM batches").fetchone()[0]
-            else:
-                previous = row[0]
+            previous = db.execute("SELECT step FROM published WHERE id=1").fetchone()[0]
             if step not in (previous, previous + 1):
                 raise ValueError("Cannot serve an older policy or skip a published optimizer step")
-            db.execute(
-                "INSERT INTO published VALUES(1,?) "
-                "ON CONFLICT(id) DO UPDATE SET step=excluded.step",
-                (step,),
-            )
+            db.execute("UPDATE published SET step=? WHERE id=1", (step,))
 
     def checkpoint(self, next_step: int) -> Checkpoint:
         """Bind the optimizer's completed step to its replay selection."""
