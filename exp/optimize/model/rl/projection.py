@@ -9,7 +9,7 @@ import torch
 from torch.utils.checkpoint import checkpoint
 
 from exp.optimize.model.rl.config import Algorithm
-from exp.optimize.model.rl.loss import token_divergence
+from exp.optimize.model.rl.divergence import token_divergence
 
 
 class ProjectionConfig(Protocol):

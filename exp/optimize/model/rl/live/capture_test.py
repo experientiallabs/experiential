@@ -69,4 +69,4 @@ def test_native_async_args_exclude_synthetic_jobs(tmp_path: Path) -> None:
     assert "--fully-async" in flags
     assert "--prompt-data" not in flags and "--rollout-function-path" not in flags
     assert flags[flags.index("--num-rollout") + 1] == str(cfg.optimizer_steps + 1)
-    assert flags[flags.index("--custom-async-data-buffer-path") + 1].endswith(".LiveBuffer")
+    assert flags[flags.index("--custom-async-data-buffer-path") + 1].endswith(".MilesBuffer")

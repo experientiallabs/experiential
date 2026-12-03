@@ -3,14 +3,14 @@
 import asyncio
 import os
 from argparse import Namespace
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
 from aiohttp import web
 
-from exp.optimize.model.rl.config import load_config
-from exp.optimize.model.rl.live.api import application, load_keys
-from exp.optimize.model.rl.live.capture import MilesEndpoint
+from exp.optimize.model.rl.config import RunConfig, load_config
+from exp.optimize.model.rl.live.api import Endpoint, application, load_keys
 from exp.optimize.model.rl.live.records import ReplaySample
 from exp.optimize.model.rl.live.replay import Checkpoint, ReplayStore
 
@@ -21,42 +21,23 @@ class ConstructorInput(Protocol):
     args: Namespace
 
 
-def native_group(item: ReplaySample, index: int) -> object:
-    """Build a trainable group without rerunning inference or retokenizing any student data."""
-    from miles.rollout.fully_async_data_buffer import (  # ty: ignore[unresolved-import]
-        DataBufferInput,
-    )
-    from miles.utils.types import Sample  # ty: ignore[unresolved-import]
-
-    sample = Sample(
-        group_index=index,
-        index=index,
-        tokens=[*item.prompt_ids, *item.response_ids],
-        response_length=len(item.response_ids),
-        rollout_log_probs=item.logprobs,
-        loss_mask=item.loss_mask,
-        reward=0.0,
-        status=Sample.Status.COMPLETED,
-        metadata={
-            "request_id": item.request_id,
-            "behavior_policy_step": item.policy_step,
-            "engine_version": item.engine_version,
-        },
-        train_metadata={"teacher_prompt_ids": item.teacher_ids, "response_ids": item.response_ids},
-    )
-    return DataBufferInput(prompt_group=[sample], group=[sample])
-
-
 class LiveBuffer:
     """Deliver one durable batch per optimizer step and keep the inference endpoint alive."""
 
-    def __init__(self, input: ConstructorInput) -> None:
+    def __init__(
+        self,
+        input: ConstructorInput,
+        make_endpoint: Callable[[Namespace, RunConfig], Endpoint],
+        group: Callable[[ReplaySample, int], object],
+    ) -> None:
         """Open replay and defer listening until Miles publishes its initial weights."""
         self.config = load_config()
         if self.config.live is None:
             raise ValueError("The live buffer requires a CLaaS run")
         self.settings = self.config.live
         self.args = input.args
+        self.make_endpoint = make_endpoint
+        self.group = group
         self.store = ReplayStore(
             self.config.output_dir / "replay.sqlite3",
             self.config.digest,
@@ -72,7 +53,7 @@ class LiveBuffer:
     async def _listen(self) -> None:
         """Bind only the public authenticated facade to the pod loopback."""
         keys = load_keys(Path(os.environ.get("EXP_CLAAS_KEYS_FILE", "/etc/recipe-auth/token")))
-        endpoint = MilesEndpoint(self.args, self.config)
+        endpoint = self.make_endpoint(self.args, self.config)
         runner = web.AppRunner(
             application(self.config, self.store, endpoint, lambda: self.served, keys, self.ready),
             access_log=None,
@@ -119,7 +100,7 @@ class LiveBuffer:
             selected = await asyncio.to_thread(self.store.reserve, self.next_step, num_groups)
             if selected:
                 groups = [
-                    native_group(item, self.next_step * num_groups + i)
+                    self.group(item, self.next_step * num_groups + i)
                     for i, item in enumerate(selected)
                 ]
                 self.next_step += 1

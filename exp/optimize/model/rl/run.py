@@ -3,13 +3,10 @@
 
 import argparse
 import json
-import os
-import runpy
-import shlex
 import sys
 from pathlib import Path
 
-from exp.optimize.model.rl.config import CONFIG_ENV, RunConfig
+from exp.optimize.model.rl.config import RunConfig
 
 # Use Miles's canonical groups in both presets, including Qwen3.5 hybrid attention.
 TARGET_MODULES = ["attn", "mlp"]
@@ -96,15 +93,15 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
     if config.recipe == "dapo":
         options.update(
             {
-                "rollout-function-path": "exp.optimize.model.rl.dapo.generate",
-                "data-source-path": "exp.optimize.model.rl.dapo.DapoSource",
+                "rollout-function-path": "exp.optimize.model.rl.native_rollout.generate",
+                "data-source-path": "exp.optimize.model.rl.native_rollout.DapoSource",
                 "loss-type": "policy_loss",
                 "advantage-estimator": "grpo",
                 "rollout-batch-size": config.batch_size // config.group_size,
                 "over-sampling-batch-size": config.batch_size // config.group_size,
                 "n-samples-per-prompt": config.group_size,
                 "custom-reward-post-process-path": hook + "dapo.rewards",
-                "custom-megatron-before-train-step-hook-path": hook + "dapo.before_step",
+                "custom-megatron-before-train-step-hook-path": hook + "native_training.before_step",
                 "rollout-temperature": 1.0,
                 "eps-clip": 0.2,
                 "eps-clip-high": 0.28,
@@ -115,12 +112,14 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
     else:
         options.update(
             {
-                "data-source-path": hook + "data.FeedbackDataSource",
-                "rollout-function-path": hook + "rollout.generate_rollout",
-                "custom-convert-samples-to-train-data-path": hook + "rollout.convert_samples",
-                "custom-megatron-before-train-step-hook-path": hook + "runtime.before_train_step",
+                "data-source-path": hook + "native_rollout.FeedbackDataSource",
+                "rollout-function-path": hook + "native_rollout.generate_rollout",
+                "custom-convert-samples-to-train-data-path": hook
+                + "native_rollout.convert_samples",
+                "custom-megatron-before-train-step-hook-path": hook
+                + "native_training.before_train_step",
                 "custom-megatron-post-save-hook-path": hook + "runtime.post_save",
-                "custom-rm-path": hook + "rollout.reward_func",
+                "custom-rm-path": hook + "native_rollout.reward_func",
                 "loss-type": "custom_loss",
                 "custom-loss-function-path": hook + "loss.loss_function",
             }
@@ -132,7 +131,7 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
         options.update(
             {
                 "data-source-path": hook + "live.buffer.LiveDataSource",
-                "custom-async-data-buffer-path": hook + "live.buffer.LiveBuffer",
+                "custom-async-data-buffer-path": hook + "live.engine.MilesBuffer",
                 "async-unused-samples-handler": "drop",
                 "use-session-server": "v1",
                 "session-server-workers": 1,
@@ -252,87 +251,10 @@ def main() -> None:
             + "\n"
         )
         return
-    import fcntl
-
-    config.output_dir.mkdir(parents=True, exist_ok=True)
-    with (config.output_dir / ".trainer.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        step = find_resume_step(config) if recover else None
-        launch(cli, config, step)
-
-
-def launch(cli: argparse.Namespace, config: RunConfig, step: int | None) -> None:
-    """Start the pinned two-GPU trainer under exclusive ownership of its output volume."""
-    arguments = native_arguments(config, step)
-    if cli.expect_config_sha256 is not None and cli.expect_config_sha256 != config.digest:
-        raise ValueError("Run configuration differs from the expected SHA256")
-    if cli.resume and step is None:
-        raise ValueError("No complete checkpoint exists to resume")
-    if not (cli.resume or cli.resume_if_exists) and (config.output_dir / "checkpoints").exists():
-        raise ValueError("Existing checkpoints require explicit --resume or a new output directory")
-    os.environ[CONFIG_ENV] = str(cli.config.resolve())
-    if config.recipe == "sdpo":
-        from exp.optimize.model.rl.data import read_rows
-
-        read_rows(config)
-    elif config.recipe == "dapo":
-        from exp.optimize.model.rl.dapo import DapoSource
-
-        DapoSource(None)
-    if cli.download_model:
-        from huggingface_hub import snapshot_download
-
-        snapshot = snapshot_download(
-            config.model_id,
-            revision=config.model_revision,
-            cache_dir=config.model_path.parent.parent.parent,
-        )
-        if Path(snapshot).resolve() != config.model_path.resolve():
-            raise ValueError("model_path must match the pinned Hugging Face cache snapshot")
-    check_model_snapshot(config)
-    for key in ("TMPDIR", "RAY_TMPDIR", "HF_HOME"):
-        if path := os.environ.get(key):
-            Path(path).mkdir(parents=True, exist_ok=True)
-    config.output_dir.mkdir(parents=True, exist_ok=True)
-    frozen_config = config.output_dir / "approved-config.json"
-    if (
-        frozen_config.exists()
-        and RunConfig.model_validate_json(frozen_config.read_text()) != config
-    ):
-        raise ValueError("Output directory belongs to a different approved configuration")
-    temporary = frozen_config.with_suffix(".tmp")
-    temporary.write_text(config.model_dump_json(indent=2))
-    temporary.replace(frozen_config)
-    os.environ[CONFIG_ENV] = str(frozen_config.resolve())
-    os.environ["WANDB_MODE"] = "disabled"
-    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-    os.environ["RAY_USAGE_STATS_ENABLED"] = "0"
     sys.path.insert(0, str(cli.miles_root))
-    import ray  # ty: ignore[unresolved-import] -- supplied by the Miles image
-    from miles.utils.external_utils.model_args_utils import (  # ty: ignore[unresolved-import] -- supplied by the Miles image
-        load_model_args,
-    )
+    from exp.optimize.model.rl.native_launch import start
 
-    model_arguments = shlex.split(load_model_args(config.model_type))
-    sys.argv = [str(cli.miles_root / "train_async.py"), *model_arguments, *arguments]
-    if ray.is_initialized():
-        raise ValueError("Launch SDPO in its own two-GPU job, outside an existing Ray session")
-    inherited = {
-        key: os.environ[key]
-        for key in (
-            CONFIG_ENV,
-            "WANDB_MODE",
-            "HF_HUB_DISABLE_TELEMETRY",
-            "RAY_USAGE_STATS_ENABLED",
-        )
-    }
-    if "EXP_CLAAS_KEYS_FILE" in os.environ:
-        inherited["EXP_CLAAS_KEYS_FILE"] = os.environ["EXP_CLAAS_KEYS_FILE"]
-    ray.init(num_gpus=2, include_dashboard=False, runtime_env={"env_vars": inherited})
-    try:
-        runpy.run_path(str(cli.miles_root / "train_async.py"), run_name="__main__")
-    finally:
-        ray.shutdown()
+    start(cli, config)
 
 
 if __name__ == "__main__":

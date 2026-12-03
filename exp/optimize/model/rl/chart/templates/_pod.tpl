@@ -35,6 +35,8 @@ args:
 env:
   - {name: PYTHONPATH, value: "/opt/recipes:/root/miles:/root/Megatron-LM"}
   - {name: HF_HOME, value: /data/hf}
+  - name: EXP_MACHINE_ID
+    valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
   {{- with .Values.modelTokenSecret }}
   - name: HF_TOKEN
     valueFrom: {secretKeyRef: {name: {{ . | quote }}, key: token}}

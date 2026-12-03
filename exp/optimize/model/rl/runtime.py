@@ -9,9 +9,14 @@ from typing import Protocol
 import torch
 from pydantic import BaseModel, ConfigDict
 
-from exp.optimize.model.rl.config import RunConfig, load_config
-from exp.optimize.model.rl.projection import ProjectionConfig
-from exp.optimize.model.rl.teacher import TeacherState, trainable_parameters
+from exp.optimize.model.rl.config import RunConfig
+from exp.optimize.model.rl.projection import (
+    ProjectionConfig,
+    hidden_output,
+    make_projector,
+    response_bounds,
+)
+from exp.optimize.model.rl.teacher import TeacherState
 
 
 class BackendArgs(Protocol):
@@ -88,60 +93,6 @@ def teacher_inputs(
         prefix = torch.tensor(item.teacher_prompt_ids, device=sequence.device, dtype=sequence.dtype)
         result.append(torch.cat((prefix, response)))
     return result
-
-
-def _validate_runtime(args: RuntimeArgs, config: RunConfig) -> None:
-    """Refuse paths whose packing, parallelism, or objective would change the experiment."""
-    from miles.backends.training_utils.parallel import (  # ty: ignore[unresolved-import]
-        get_parallel_state,
-    )
-
-    state = get_parallel_state()
-    if any(group.size != 1 for group in (state.tp, state.cp, state.pp, state.effective_dp)):
-        raise ValueError("This SDPO image requires one training GPU (TP=CP=PP=DP=1)")
-    if args.train_backend != "megatron" or args.backend.micro_batch_size != 1:
-        raise ValueError("SDPO requires Megatron with micro_batch_size=1")
-    if args.qkv_format != "bshd":
-        raise ValueError("SDPO hidden-state projection requires unpacked bshd microbatches")
-    if args.backend.seq_length < config.max_teacher_input_tokens + config.max_output_tokens:
-        raise ValueError(
-            "Native sequence length is below the approved teacher plus response budget"
-        )
-    if args.compute_advantages_and_returns or args.use_opd or args.true_on_policy_mode:
-        raise ValueError(
-            "Disable native OPD, RL advantages, and true_on_policy_mode for direct JSD"
-        )
-    if args.use_dynamic_global_batch_size or args.backend.async_save:
-        raise ValueError("SDPO requires a fixed batch and synchronous complete checkpoints")
-    if (
-        args.loss_type != "custom_loss"
-        or args.custom_loss_function_path.path != "exp.optimize.model.rl.loss.loss_function"
-    ):
-        raise ValueError("SDPO requires its differentiable custom loss")
-    if (
-        args.global_batch_size != config.batch_size
-        or args.rollout_temperature != config.algorithm.temperature
-    ):
-        raise ValueError(
-            "Miles batch size or sampling temperature differs from the approved config"
-        )
-    if args.backend.calculate_per_token_loss != (config.algorithm.reduction == "token_mean"):
-        raise ValueError("Native loss reduction differs from the approved SDPO objective")
-    if args.lora_rank != config.lora_rank:
-        raise ValueError("Miles LoRA rank differs from the approved config")
-
-
-def _parameters(models: Sequence[torch.nn.Module]) -> dict[str, torch.nn.Parameter]:
-    """Use Miles's adapter ownership rules instead of assuming HF-style tensor names."""
-    from miles.backends.megatron_utils.lora.utils import (  # ty: ignore[unresolved-import]
-        adapter_named_parameters,
-    )
-
-    parameters = trainable_parameters(models)
-    owned = {id(value) for group in adapter_named_parameters(models) for value in group.values()}
-    if any(id(value) not in owned for value in parameters.values()):
-        raise ValueError("SDPO requires LoRA-only trainable parameters and a frozen base")
-    return parameters
 
 
 class Scheduler(Protocol):
@@ -233,7 +184,6 @@ class Runtime:
         **unused: object,
     ) -> torch.Tensor:
         """Capture the frozen head and return normalized states without vocabulary logits."""
-        from exp.optimize.model.rl.projection import hidden_output, make_projector
 
         del unused
         self.project = make_projector(
@@ -256,7 +206,6 @@ class Runtime:
 
     def score_teacher(self, tokens: torch.Tensor, response_length: int) -> torch.Tensor:
         """Run the EMA adapter over the privileged prompt and exact student response."""
-        from exp.optimize.model.rl.projection import response_bounds
 
         if self.teacher_parameters is None:
             self.teacher_parameters = {
@@ -285,65 +234,14 @@ class Runtime:
         return states
 
 
-_RUNTIME: Runtime | None = None
+active_runtime: Runtime | None = None
 
 
 def current_runtime() -> Runtime:
     """Require initialization by the supported native before-train-step hook."""
-    if _RUNTIME is None:
+    if active_runtime is None:
         raise RuntimeError("Miles did not invoke the SDPO before-train-step hook")
-    return _RUNTIME
-
-
-def before_train_step(
-    args: RuntimeArgs,
-    rollout_id: int,
-    step_id: int,
-    model: Sequence[torch.nn.Module],
-    optimizer: object,
-    opt_param_scheduler: Scheduler,
-) -> None:
-    """Restore/init the teacher and synchronize it before each fresh batch's update."""
-    from megatron.core.utils import (  # ty: ignore[unresolved-import]
-        get_model_config,
-        unwrap_model,
-    )
-
-    del optimizer
-    config = load_config()
-    _validate_runtime(args, config)
-    # The pinned Bridge LoRA provider omits this CLI field. At DP=CP=1 its
-    # initialization-time gradient scaling is one in either mode; set the live
-    # configuration before MCore chooses schedule/finalization normalization.
-    configure_loss_reduction(
-        get_model_config(model[0]), token_mean=args.backend.calculate_per_token_loss
-    )
-    if step_id != 0:
-        raise ValueError("SDPO requires one optimizer update per fresh global batch")
-    global _RUNTIME
-    if _RUNTIME is None:
-        modules = unwrap_model(model)
-        if len(modules) != 1:
-            raise ValueError("SDPO requires one unwrapped training model")
-        parameters = _parameters(modules)
-        teacher = TeacherState(parameters, config.algorithm.teacher_update_rate, config.digest)
-        if rollout_id > 0:
-            teacher.restore(
-                config.output_dir / "checkpoints" / f"iter_{rollout_id - 1:07d}", rollout_id - 1
-            )
-        _RUNTIME = Runtime(
-            modules[0],
-            parameters,
-            teacher,
-            opt_param_scheduler,
-            config,
-            config_vocab_size=args.backend.vocab_size,
-            padding_multiple=args.data_pad_size_multiplier,
-        )
-        modules[0].register_forward_pre_hook(_RUNTIME.forward_pre_hook, with_kwargs=True)
-        model[0].register_forward_pre_hook(_RUNTIME.preserve_hidden_dtype, with_kwargs=True)
-    runtime = current_runtime()
-    runtime.synchronize(rollout_id - 1)
+    return active_runtime
 
 
 def post_save(

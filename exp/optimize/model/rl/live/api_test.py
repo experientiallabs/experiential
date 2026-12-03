@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,6 @@ def test_feedback_linked_to_tool_completion(tmp_path: Path) -> None:
 
 def test_unsupported_sampling_and_media(tmp_path: Path) -> None:
     """Prevent an unsupported decode distribution or image from becoming training evidence."""
-    import json
 
     base = {"model": "claas", "messages": [{"role": "user", "content": "hi"}]}
     for update in (
