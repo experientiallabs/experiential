@@ -9,7 +9,7 @@ from typing import Protocol
 import torch
 from pydantic import BaseModel, ConfigDict
 
-from exp.optimize.model.rl.config import RunConfig
+from exp.optimize.model.rl.config import TOKEN_ALIGNMENT, RunConfig
 from exp.optimize.model.rl.projection import (
     ProjectionConfig,
     hidden_output,
@@ -202,7 +202,7 @@ class Runtime:
         )
 
     config_vocab_size: int = 0
-    padding_multiple: int = 128
+    padding_multiple: int = TOKEN_ALIGNMENT
 
     def score_teacher(self, tokens: torch.Tensor, response_length: int) -> torch.Tensor:
         """Run the EMA adapter over the privileged prompt and exact student response."""

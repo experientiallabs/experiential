@@ -15,7 +15,7 @@ from miles.backends.training_utils.parallel import (  # ty: ignore[unresolved-im
 )
 
 from exp.optimize.model.rl import runtime as state
-from exp.optimize.model.rl.config import RunConfig, load_config
+from exp.optimize.model.rl.config import TOKEN_ALIGNMENT, RunConfig, load_config
 from exp.optimize.model.rl.runtime import (
     Runtime,
     RuntimeArgs,
@@ -36,10 +36,11 @@ def _validate_runtime(args: RuntimeArgs, config: RunConfig) -> None:
         raise ValueError("SDPO requires Megatron with micro_batch_size=1")
     if args.qkv_format != "bshd":
         raise ValueError("SDPO hidden-state projection requires unpacked bshd microbatches")
-    if args.backend.seq_length < config.max_teacher_input_tokens + config.max_output_tokens:
-        raise ValueError(
-            "Native sequence length is below the approved teacher plus response budget"
-        )
+    if (
+        args.data_pad_size_multiplier != TOKEN_ALIGNMENT
+        or args.backend.seq_length < config.training_sequence_length
+    ):
+        raise ValueError("Native sequence length or alignment cannot hold the padded token budget")
     if args.compute_advantages_and_returns or args.use_opd or args.true_on_policy_mode:
         raise ValueError(
             "Disable native OPD, RL advantages, and true_on_policy_mode for direct JSD"

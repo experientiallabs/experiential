@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from exp.optimize.model.rl.config import RunConfig
+from exp.optimize.model.rl.config import TOKEN_ALIGNMENT, RunConfig
 
 # Use Miles's canonical groups in both presets, including Qwen3.5 hybrid attention.
 TARGET_MODULES = ["attn", "mlp"]
@@ -33,7 +33,8 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
         "context-parallel-size": 1,
         "micro-batch-size": 1,
         "qkv-format": "bshd",
-        "seq-length": config.max_teacher_input_tokens + config.max_output_tokens,
+        "seq-length": config.training_sequence_length,
+        "data-pad-size-multiplier": TOKEN_ALIGNMENT,
         "lora-rank": config.lora_rank,
         "lora-alpha": config.lora_alpha,
         "lora-dropout": 0,
@@ -67,7 +68,7 @@ def native_arguments(config: RunConfig, resume_step: int | None = None) -> list[
         "recompute-granularity": "full",
         "recompute-method": "uniform",
         "recompute-num-layers": 1,
-        "max-tokens-per-gpu": config.max_teacher_input_tokens + config.max_output_tokens,
+        "max-tokens-per-gpu": config.training_sequence_length,
         "sglang-context-length": (
             config.max_student_input_tokens + config.max_output_tokens + SGLANG_CONTEXT_HEADROOM
         ),
