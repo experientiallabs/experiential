@@ -99,7 +99,7 @@ from exp.runtime.gateway.native_settlement import (
     web_search_requests_from_terminal,
     web_search_requests_kwarg,
 )
-from exp.runtime.gateway.native_settlement_quote import quote_settlement
+from exp.runtime.gateway.native_settlement_quote import quote_settlement, settlement_reply
 from exp.runtime.gateway.recovery import RecoveryHost, SessionRecoveryRegistry
 from exp.runtime.gateway.rung_admission import RungLoadRegistry, RungShed
 from exp.runtime.gateway.sticky_affinity import StickySpillRegistry
@@ -751,7 +751,7 @@ class NativeAttemptAccounting:
                 finalization flag, and witnessed provider metadata.
 
         Returns:
-            An empty JSON object; repeated settlement is a no-op.
+            The reply, with host response extensions when finalizing; a repeat is a no-op.
 
         Raises:
             NativeBridgeError: The write failed; the data plane or deadline sweep retries it.
@@ -773,20 +773,20 @@ class NativeAttemptAccounting:
         request_id = str(data["request_id"])
         with self._lock:
             entry = self._inflight.get(request_id)
-            if entry is None:
-                return "{}"
-            if entry.pending_settlement is not None:
+            if entry is not None and entry.pending_settlement is not None:
                 if entry.pending_settlement["attempt_id"] != data["attempt_id"]:
                     raise NativeBridgeError(accounting_recovering_error())
                 data = entry.pending_settlement
-            else:
+            elif entry is not None:
                 entry.pending_settlement = data
+        if entry is None:  # Already committed (or never live): reply outside the lock.
+            return settlement_reply(self._write_ledger, data)
         with entry.execution_lock:
-            if self.entry(request_id) is not entry or entry.pending_settlement is not data:
-                return "{}"
-            return self._commit_settlement(request_id, entry, data)
+            if self.entry(request_id) is entry and entry.pending_settlement is data:
+                self._commit_settlement(request_id, entry, data)
+            return settlement_reply(self._write_ledger, data)
 
-    def _commit_settlement(self, request_id: str, entry: InflightRequest, data: JsonObject) -> str:
+    def _commit_settlement(self, request_id: str, entry: InflightRequest, data: JsonObject) -> None:
         """Write the exact observed meter while holding the request execution gate."""
         attempt_id = str(data["attempt_id"])
         finalize = bool(data.get("finalize", True))
@@ -856,7 +856,6 @@ class NativeAttemptAccounting:
                 discard_guardrails(self._fence.drop(self._inflight, request_id))
             elif entry.active_attempt_id == attempt_id:
                 entry.active_attempt_id = None
-        return "{}"
 
     def abandon(self, argument: str) -> str:
         """Terminalize one accepted request with no settleable outcome.
