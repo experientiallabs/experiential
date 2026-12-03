@@ -14,7 +14,23 @@ CONFIG_ENV = "EXP_RL_CONFIG"
 
 
 class Algorithm(BaseModel):
-    """The SDPO mathematical contract, independent of the dataset or launcher."""
+    """The SDPO mathematical contract, independent of the dataset or launcher.
+
+    Attributes:
+        teacher_update_rate: Fraction of the post-step adapter mixed into the EMA teacher, from
+            zero (fixed) to one (copy), default 0.01.
+        alpha: Divergence weight, default 0.5. Zero selects forward KL, one selects reverse KL,
+            and interior values select generalized Jensen-Shannon divergence.
+        temperature: Positive sampling and distillation temperature, default 0.7.
+        top_k: Number of student-selected vocabulary entries to compare, or None for the full
+            vocabulary.
+        add_tail: Include residual probability mass in top-k comparisons, enabled by default.
+        is_clip: Optional positive upper bound on the detached behavior importance ratio.
+        reduction: Weight every response token equally by default, or weight each sequence equally.
+        max_teacher_cache_bytes: Positive bound on cached teacher hidden states, default 64 GiB.
+        projection_chunk_size: Vocabulary projection processes 1 to 512 response positions at
+            once, default 128.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
@@ -30,7 +46,42 @@ class Algorithm(BaseModel):
 
 
 class RunConfig(BaseModel):
-    """One reviewable native Miles run, with explicit model and dataset identity."""
+    """One reviewable native Miles run, with explicit model and dataset identity.
+
+    Attributes:
+        schema_version: Wire schema version, currently 1.
+        recipe: Training recipe selector. The default is SDPO.
+        group_size: DAPO attempts required per shared prompt, at least two, default four.
+        overlong_buffer_fraction: Fraction of output budget where DAPO's length penalty ramps up,
+            default 0.25.
+        overlong_penalty: Nonnegative maximum DAPO length penalty, default one.
+        algorithm: SDPO objective, with top-k 100 and importance clipping at two by default.
+        model_id: Hugging Face model repository, default Qwen/Qwen3.5-9B.
+        model_revision: Immutable 40-character snapshot commit shared by serving and training.
+        model_type: Miles architecture preset, currently qwen3.5-9B.
+        model_path: Local Hugging Face cache snapshot directory for that exact revision.
+        dataset_path: Path to the trace JSONL for a batch recipe.
+        dataset_sha256: SHA-256 of the exact batch dataset bytes.
+        output_dir: Durable per-run workspace for frozen configuration and checkpoints.
+        optimizer_steps: Number of successful optimizer updates requested, at least one, default 50.
+        batch_size: Samples per optimizer step, default 64. Must divide evenly into DAPO groups.
+        lora_rank: Adapter rank from 1 to 256, default 128.
+        lora_alpha: Positive LoRA scaling numerator, default 256.
+        enable_thinking: Enable the native chat template's thinking mode, true by default.
+        learning_rate: Positive Adam learning rate, default 5e-6.
+        min_learning_rate: Minimum learning rate, equal to learning_rate for constant scheduling.
+        warmup_steps: Initial warmup updates, default five and strictly below optimizer_steps.
+        weight_decay: Nonnegative decoupled weight decay, default 0.01.
+        beta1: Adam first-moment decay in [0, 1), default 0.9.
+        beta2: Adam second-moment decay in [0, 1), default 0.95.
+        adam_epsilon: Positive Adam denominator offset, default 1e-8.
+        gradient_clip: Positive gradient norm limit, default one.
+        max_student_input_tokens: Maximum deployment-visible prompt length, default 8192 tokens.
+        max_teacher_input_tokens: Maximum feedback-conditioned prompt length, default 12288 tokens.
+        max_output_tokens: Maximum response length, default 2048 tokens.
+        checkpoint_interval: Positive number of training steps between native saves, default five.
+        seed: Nonnegative selection and training seed, default 20261115.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 

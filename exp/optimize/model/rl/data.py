@@ -15,7 +15,12 @@ from exp.optimize.model.rl.rollout import Metadata
 
 
 class Message(BaseModel):
-    """A deployment-visible message supplied independently of historical labels."""
+    """A deployment-visible message supplied independently of historical labels.
+
+    Attributes:
+        role: System, user, or assistant role visible at deployment.
+        content: Nonempty original message text.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     role: Literal["system", "user", "assistant"]
@@ -23,7 +28,15 @@ class Message(BaseModel):
 
 
 class FeedbackRow(BaseModel):
-    """A student brief with separate privileged evidence, never a supervised target."""
+    """A student brief with separate privileged evidence, never a supervised target.
+
+    Attributes:
+        example_id: Required unique trace example identifier.
+        student_messages: Nonempty sequence available to the deployment model.
+        previous_response: Historical response supplied only to the teacher.
+        feedback: Required written feedback for the teacher.
+        correction: Optional replacement answer supplied only to the teacher.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
     example_id: str = Field(min_length=1)

@@ -51,7 +51,12 @@ class RuntimeArgs(Protocol):
 
 
 class TeacherMetadata(BaseModel):
-    """Exact token identities transferred from the rollout into the learner."""
+    """Exact token identities transferred from the rollout into the learner.
+
+    Attributes:
+        teacher_prompt_ids: Privileged input IDs without the continuation.
+        response_ids: Exact sampled continuation shared by the student and teacher.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     teacher_prompt_ids: list[int]
@@ -162,7 +167,19 @@ def configure_loss_reduction(model_config: ModelConfig, *, token_mean: bool) -> 
 
 @dataclass
 class Runtime:
-    """Process-local model references and teacher state owned by public hooks."""
+    """Process-local model references and teacher state owned by public hooks.
+
+    Attributes:
+        model: Unwrapped native training module.
+        parameters: Trainable student LoRA tensors indexed by native names.
+        teacher: EMA adapter snapshots and completed-update identity.
+        scheduler: Native optimizer scheduler used to verify successful updates.
+        config: Immutable run specification.
+        project: Frozen output-head projection installed by the hook or None before setup.
+        teacher_parameters: Temporary EMA parameter overrides, absent outside teacher evaluation.
+        config_vocab_size: Unpadded model vocabulary size supplied at initialization.
+        padding_multiple: Native token padding alignment, default 128.
+    """
 
     model: torch.nn.Module
     parameters: dict[str, torch.nn.Parameter]

@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 from exp.optimize.model.rl.config import CONFIG_ENV, RunConfig
-from exp.optimize.model.rl.data import read_rows
 
 # Use Miles's canonical groups in both presets, including Qwen3.5 hybrid attention.
 TARGET_MODULES = ["attn", "mlp"]
@@ -228,6 +227,8 @@ def main() -> None:
         raise ValueError("Existing checkpoints require explicit --resume or a new output directory")
     os.environ[CONFIG_ENV] = str(cli.config.resolve())
     if config.recipe == "sdpo":
+        from exp.optimize.model.rl.data import read_rows
+
         read_rows(config)
     else:
         from exp.optimize.model.rl.dapo import DapoSource
