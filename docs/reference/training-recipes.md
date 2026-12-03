@@ -1,6 +1,6 @@
 # Train a LoRA adapter from traces
 
-The `experiential-recipes` Helm chart runs one Miles trainer and one SGLang inference engine on a node with two NVIDIA GPUs. The chart pins the CUDA image for Miles v0.2.0 and installs the recipe code from a small matching image. The gateway installation does not need CUDA, Ray, or Megatron. Allocate a persistent volume for the model, input JSONL, and optimizer checkpoints.
+The `experiential-recipes` Helm chart runs one Miles trainer and one SGLang inference engine on a node with two NVIDIA GPUs. The chart pins the CUDA image for Miles v0.2.0 and installs the recipe code from a small matching image. The gateway installation does not need CUDA, Ray, or Megatron. Allocate a persistent single-writer block volume for the model and run state. The trainer binds the run directory to its Kubernetes node and takes an exclusive coordination lock. A recreated pod on that node can resume. Moving a run to another node requires fencing the old writer, restoring a verified checkpoint and following the host-binding recovery instructions reported by the lock.
 
 ## Choose a dataset
 

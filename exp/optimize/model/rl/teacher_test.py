@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import torch
+from torch.utils.checkpoint import checkpoint
 
 from exp.optimize.model.rl.teacher import TeacherState
 
@@ -37,7 +38,6 @@ def test_teacher_updates_and_restores(rate: float, tmp_path: Path) -> None:
 @pytest.mark.parametrize("recompute", [False, True])
 def test_functional_teacher_preserves_student_graph(recompute: bool) -> None:
     """Teacher scoring preserves student gradients and parameter identity."""
-    from torch.utils.checkpoint import checkpoint
 
     class Model(torch.nn.Module):
         """A real trainable adapter with optional activation recomputation."""

@@ -7,9 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from torch.utils.checkpoint import checkpoint
 
-from exp.optimize.model.rl.config import RunConfig
-from exp.optimize.model.rl.runtime import TeacherMetadata, teacher_inputs
+from exp.optimize.model.rl.config import Algorithm, RunConfig
+from exp.optimize.model.rl.loss import loss_function, token_divergence
+from exp.optimize.model.rl.runtime import Runtime, TeacherMetadata, teacher_inputs
+from exp.optimize.model.rl.teacher import TeacherState, trainable_parameters
 
 
 class NativeShapeModel(torch.nn.Module):
@@ -31,7 +34,6 @@ class NativeShapeModel(torch.nn.Module):
         output_processor: Callable[..., torch.Tensor] | None = None,
     ) -> torch.Tensor:
         """Use causal context and checkpoint recomputation before the frozen head."""
-        from torch.utils.checkpoint import checkpoint
 
         del position_ids, attention_mask, packed_seq_params
         if output_processor is None:
@@ -103,10 +105,6 @@ def test_hook_loss_teacher_and_student_gradients(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The public hook path matches direct JSD, including causal alignment and masking."""
-    from exp.optimize.model.rl.config import Algorithm
-    from exp.optimize.model.rl.loss import loss_function, token_divergence
-    from exp.optimize.model.rl.runtime import Runtime
-    from exp.optimize.model.rl.teacher import TeacherState, trainable_parameters
 
     torch.manual_seed(8)
     model = NativeShapeModel()
@@ -120,7 +118,7 @@ def test_hook_loss_teacher_and_student_gradients(
     scheduler = SimpleNamespace(num_steps=0)
     runtime = Runtime(model, parameters, teacher, scheduler, config, config_vocab_size=13)
     model.register_forward_pre_hook(runtime.forward_pre_hook, with_kwargs=True)
-    monkeypatch.setattr("exp.optimize.model.rl.runtime._RUNTIME", runtime)
+    monkeypatch.setattr("exp.optimize.model.rl.runtime.active_runtime", runtime)
     tokens = torch.tensor([[1, 2, 3, 4, 5]])
     output = model(input_ids=tokens)
     old = torch.tensor([-2.0, -3.0, -2.5])
@@ -169,8 +167,6 @@ def test_hook_loss_teacher_and_student_gradients(
 
 def test_ema_cadence_skipped_updates_checkpoint_and_resume(tmp_path: Path) -> None:
     """EMA advances exactly once per proven optimizer update, including across save/resume."""
-    from exp.optimize.model.rl.runtime import Runtime
-    from exp.optimize.model.rl.teacher import TeacherState, trainable_parameters
 
     model = NativeShapeModel()
     parameters = trainable_parameters([model])

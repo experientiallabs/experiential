@@ -2,14 +2,13 @@
 
 import math
 import statistics
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from exp.optimize.model.rl.config import RunConfig, load_config
-from exp.optimize.model.rl.data import RandomCursor, dataset_lines
+from exp.optimize.model.rl.data import dataset_lines
 
 Token = Annotated[int, Field(strict=True, ge=0)]
 
@@ -88,7 +87,7 @@ class TraceGroup(BaseModel):
         return result
 
 
-class DapoSource:
+class TraceDataset:
     """Select only informative groups from verified trace bytes, deterministically by update."""
 
     def __init__(self, args: object) -> None:
@@ -101,38 +100,6 @@ class DapoSource:
         self.dataset = [(g, a) for g in groups if (a := g.advantages(self.config))]
         if len(self.dataset) < self.config.batch_size // self.config.group_size:
             raise ValueError("Need at least one complete batch of informative DAPO groups")
-
-    def batch(self, update: int) -> list[list[object]]:
-        """Construct new Miles samples, preserving observed tokens, masks and probabilities."""
-        from miles.utils.types import Sample  # ty: ignore[unresolved-import]
-
-        count = self.config.batch_size // self.config.group_size
-        cursor = RandomCursor(len(self.dataset), self.config.seed, update * count)
-        batch = []
-        for position, selected in enumerate(cursor.take(count), start=update * count):
-            group, advantages = self.dataset[selected]
-            samples = []
-            for offset, (attempt, advantage) in enumerate(
-                zip(group.attempts, advantages, strict=True)
-            ):
-                samples.append(
-                    Sample(
-                        index=position * self.config.group_size + offset,
-                        group_index=position,
-                        prompt=group.example_id,
-                        tokens=[*group.prompt_ids, *attempt.tokens],
-                        response_length=len(attempt.tokens),
-                        rollout_log_probs=list(attempt.logprobs),
-                        loss_mask=list(attempt.loss_mask),
-                        reward=attempt.shaped_reward(self.config),
-                        metadata={"dapo_advantage": advantage},
-                        status=Sample.Status.TRUNCATED
-                        if attempt.truncated
-                        else Sample.Status.COMPLETED,
-                    )
-                )
-            batch.append(samples)
-        return batch
 
     def save(self, directory: Path) -> None:
         """Checkpoint the data and settings that define the schedule for each update."""
@@ -160,34 +127,3 @@ def rewards(args: object, samples: list[ScoredSample]) -> tuple[list[float], lis
     """Supply frozen group advantages while preserving the shaped verifier scores in metrics."""
     del args
     return [s.reward for s in samples], [s.metadata["dapo_advantage"] for s in samples]
-
-
-def generate(
-    args: object, rollout_id: int, data_source: DapoSource, evaluation: bool = False
-) -> object:
-    """Return a complete training batch to the native Miles rollout executor."""
-    from miles.rollout.base_types import RolloutFnTrainOutput  # ty: ignore[unresolved-import]
-
-    del args
-    if evaluation:
-        raise ValueError("Use a separate held-out dataset for evaluation")
-    return RolloutFnTrainOutput(samples=data_source.batch(rollout_id))
-
-
-def before_step(
-    args: object,
-    rollout_id: int,
-    step_id: int,
-    model: Sequence[object],
-    optimizer: object,
-    opt_param_scheduler: object,
-) -> None:
-    """Configure Bridge's gradient normalization before the native token-mean PPO step."""
-    from megatron.core.utils import get_model_config  # ty: ignore[unresolved-import]
-
-    from exp.optimize.model.rl.runtime import configure_loss_reduction
-
-    del args, rollout_id, optimizer, opt_param_scheduler
-    if step_id != 0 or len(model) != 1:
-        raise ValueError("DAPO requires one update per full batch on a single trainer")
-    configure_loss_reduction(get_model_config(model[0]), token_mean=True)

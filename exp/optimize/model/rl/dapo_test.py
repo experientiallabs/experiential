@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from exp.optimize.model.rl.config import CONFIG_ENV, RunConfig, load_config
-from exp.optimize.model.rl.dapo import Attempt, DapoSource, TraceGroup
+from exp.optimize.model.rl.dapo import Attempt, TraceDataset, TraceGroup
 
 REVISION = "a" * 40
 
@@ -40,7 +40,7 @@ def test_lengths_observations_and_shaped_group(
     monkeypatch.setenv(CONFIG_ENV, str(config_path))
     load_config.cache_clear()
     try:
-        source = DapoSource(None)
+        source = TraceDataset(None)
         assert len(source.dataset) == 1
         assert source.dataset[0][1] == pytest.approx([1, -1], abs=3e-6)
         source.save(tmp_path / "saved")
@@ -50,7 +50,7 @@ def test_lengths_observations_and_shaped_group(
             source.load(tmp_path / "saved")
         data.write_text(data.read_text() + "\n")
         with pytest.raises(ValueError, match="SHA256"):
-            DapoSource(None)
+            TraceDataset(None)
     finally:
         load_config.cache_clear()
 
