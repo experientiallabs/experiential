@@ -2,9 +2,12 @@
 """Current-policy, frozen, and EMA teachers that share the actor's frozen base."""
 
 from collections.abc import Mapping, Sequence
+from io import BytesIO
 from pathlib import Path
 
 import torch
+
+from exp.common.core.files import write_bytes_atomic
 
 
 def trainable_parameters(models: Sequence[torch.nn.Module]) -> dict[str, torch.nn.Parameter]:
@@ -67,7 +70,7 @@ class TeacherState:
         if rollout_id != self.completed_rollout_id:
             raise ValueError("Checkpoint and teacher optimizer-step identities differ")
         directory.mkdir(parents=True, exist_ok=True)
-        temporary = directory / "sdpo.pt.partial"
+        buffer = BytesIO()
         torch.save(
             {
                 "config_sha256": self.digest,
@@ -75,9 +78,9 @@ class TeacherState:
                 "teacher_update_rate": self.rate,
                 "weights": self.weights,
             },
-            temporary,
+            buffer,
         )
-        temporary.replace(directory / "sdpo.pt")
+        write_bytes_atomic(directory / "sdpo.pt", buffer.getvalue())
 
     def restore(self, directory: Path, expected_rollout_id: int) -> None:
         """Load only tensor/primitive state and require the exact configuration and step."""

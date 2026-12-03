@@ -13,6 +13,7 @@ from miles.utils.external_utils.model_args_utils import (  # ty: ignore[unresolv
     load_model_args,
 )
 
+from exp.common.core.files import write_text_atomic
 from exp.common.core.locks import CoordinationLock
 from exp.optimize.model.rl.config import CONFIG_ENV, RunConfig
 from exp.optimize.model.rl.dapo import TraceDataset
@@ -62,9 +63,7 @@ def launch(cli: argparse.Namespace, config: RunConfig, step: int | None) -> None
         and RunConfig.model_validate_json(frozen_config.read_text()) != config
     ):
         raise ValueError("Output directory belongs to a different approved configuration")
-    temporary = frozen_config.with_suffix(".tmp")
-    temporary.write_text(config.model_dump_json(indent=2))
-    temporary.replace(frozen_config)
+    write_text_atomic(frozen_config, config.model_dump_json(indent=2))
     os.environ[CONFIG_ENV] = str(frozen_config.resolve())
     os.environ["WANDB_MODE"] = "disabled"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
