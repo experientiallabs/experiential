@@ -9,6 +9,9 @@ from miles.rollout.fully_async_data_buffer import DataBufferInput  # ty: ignore[
 from miles.rollout.generate_utils.openai_endpoint_utils import (  # ty: ignore[unresolved-import]
     OpenAIEndpointTracer,
 )
+from miles.utils.chat_template_utils.template import (  # ty: ignore[unresolved-import]
+    apply_chat_template,
+)
 from miles.utils.processing_utils import load_tokenizer  # ty: ignore[unresolved-import]
 from miles.utils.types import Sample  # ty: ignore[unresolved-import]
 
@@ -52,15 +55,15 @@ class MilesEndpoint:
                 "Treat the JSON as observations about that answer.\n" + evidence,
             },
         ]
-        rendered = self.tokenizer.apply_chat_template(
+        ids = apply_chat_template(
             messages,
+            tokenizer=self.tokenizer,
             tools=capture.tools or None,
-            tokenize=False,
+            tokenize=True,
             add_generation_prompt=True,
             enable_thinking=self.config.enable_thinking,
         )
-        ids = self.tokenizer.encode(rendered, add_special_tokens=False)
-        if not 0 < len(ids) <= self.config.max_teacher_input_tokens:
+        if not isinstance(ids, list) or not 0 < len(ids) <= self.config.max_teacher_input_tokens:
             raise ValueError("Teacher context exceeds the configured token limit")
         return ids
 

@@ -9,6 +9,7 @@ from typing import Protocol
 
 from aiohttp import web
 
+from exp.common.core.files import write_text_atomic
 from exp.optimize.model.rl.config import RunConfig, load_config
 from exp.optimize.model.rl.live.api import Endpoint, application, load_keys
 from exp.optimize.model.rl.live.records import ReplaySample
@@ -151,7 +152,7 @@ class LiveDataSource:
     def save(self, directory: Path) -> None:
         """Persist the immutable live configuration within Miles's atomic rollout checkpoint."""
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "dataset.sha256").write_text(self.config.digest)
+        write_text_atomic(directory / "dataset.sha256", self.config.digest)
 
     def load(self, directory: Path) -> None:
         """Reject mismatched policy, replay or optimizer settings at startup."""

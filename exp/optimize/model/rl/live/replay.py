@@ -6,13 +6,14 @@ import random
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from exp.common.sqlite.connection import persistent_connection
 from exp.common.traces.feedback import FeedbackInput, FeedbackReceipt
 from exp.optimize.model.rl.config import LiveSettings
 from exp.optimize.model.rl.live.records import Experience, ReplaySample
@@ -79,8 +80,7 @@ class ReplayStore:
         """Create the store or verify it belongs to this exact configuration."""
         self.path, self.run_digest, self.settings, self.seed = path, run_digest, settings, seed
         path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(path, timeout=10)) as db:
-            db.execute("PRAGMA journal_mode=WAL")
+        with persistent_connection(path, busy_timeout_ms=10_000) as db:
             db.executescript(_SCHEMA)
             db.execute("INSERT OR IGNORE INTO identity VALUES(1,?,?)", (run_digest, uuid4().hex))
             stored, self.database = db.execute(
@@ -88,13 +88,11 @@ class ReplayStore:
             ).fetchone()
             if stored != run_digest:
                 raise ValueError("Replay database belongs to a different run configuration")
-            db.commit()
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
-        """Run one atomic operation on its own WAL connection."""
-        with closing(sqlite3.connect(self.path, timeout=10)) as db:
-            db.execute("PRAGMA foreign_keys=ON")
+        """Run one atomic operation on the current thread's durable WAL connection."""
+        with persistent_connection(self.path, busy_timeout_ms=10_000) as db:
             db.execute("BEGIN IMMEDIATE")
             with db:
                 yield db
@@ -276,7 +274,8 @@ class ReplayStore:
             if step not in (previous, previous + 1):
                 raise ValueError("Cannot serve an older policy or skip a published optimizer step")
             db.execute(
-                "INSERT INTO published VALUES(1,?) ON CONFLICT(id) DO UPDATE SET step=excluded.step",
+                "INSERT INTO published VALUES(1,?) "
+                "ON CONFLICT(id) DO UPDATE SET step=excluded.step",
                 (step,),
             )
 

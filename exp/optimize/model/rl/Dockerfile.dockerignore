@@ -11,6 +11,8 @@ exp/optimize/model/rl/live/*_test.py
 !exp/common/
 !exp/common/traces/
 !exp/common/traces/feedback.py
+!exp/common/sqlite/
+!exp/common/sqlite/connection.py
 !exp/common/core/
 !exp/common/core/files.py
 !exp/common/core/host_scope.py
