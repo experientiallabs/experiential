@@ -69,7 +69,9 @@ def test_drain_restart_and_final_serving_wait(
         b = new()
         assert not b.admits(in_flight=0)
         initial = asyncio.create_task(b.get(num_groups=1, current_version=3))
-        await asyncio.sleep(0)
+        async with asyncio.timeout(3):
+            while b.served != (0, 3):
+                await asyncio.sleep(0.001)
         assert b.served == (0, 3) and not initial.done()
         submit(b, 0)
         first = await asyncio.wait_for(initial, 3)
@@ -84,10 +86,18 @@ def test_drain_restart_and_final_serving_wait(
         assert len(second) == 1 and resumed.served == (1, 0) and resumed.next_step == 2
         assert isinstance(second[0], tuple) and isinstance(second[0][0], ReplaySample)
         idle = asyncio.create_task(resumed.get(num_groups=1, current_version=1))
-        await asyncio.sleep(0)
+        async with asyncio.timeout(3):
+            while resumed.served != (2, 1):
+                await asyncio.sleep(0.001)
         assert resumed.served == (2, 1) and not idle.done()
         idle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await idle
+        stale = new()
+        stale.load_state_dict(saved)
+        with pytest.raises(ValueError, match="older policy"):
+            await stale.get(num_groups=1, current_version=0)
+        with pytest.raises(ValueError, match="older policy"):
+            await new().get(num_groups=1, current_version=0)
 
     asyncio.run(run())

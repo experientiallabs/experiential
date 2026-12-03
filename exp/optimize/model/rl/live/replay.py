@@ -33,6 +33,9 @@ CREATE INDEX IF NOT EXISTS observations_request ON observations(request_id);
 CREATE TABLE IF NOT EXISTS batches (
     step INTEGER PRIMARY KEY, bytes BLOB NOT NULL, digest TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS published (
+    id INTEGER PRIMARY KEY CHECK(id=1), step INTEGER NOT NULL
+);
 """
 
 
@@ -260,6 +263,22 @@ class ReplayStore:
             # checkpoint's selection alongside the in-flight one across a failed update or restart.
             db.execute("DELETE FROM batches WHERE step < ?", (step - 1,))
             return batch
+
+    def publish(self, step: int) -> None:
+        """Record the acknowledged policy before exposing it, including after a restart."""
+        with self._transaction() as db:
+            row = db.execute("SELECT step FROM published WHERE id=1").fetchone()
+            if row is None:
+                # A batch can only be reserved after serving that step.
+                previous = db.execute("SELECT COALESCE(MAX(step),0) FROM batches").fetchone()[0]
+            else:
+                previous = row[0]
+            if step not in (previous, previous + 1):
+                raise ValueError("Cannot serve an older policy or skip a published optimizer step")
+            db.execute(
+                "INSERT INTO published VALUES(1,?) ON CONFLICT(id) DO UPDATE SET step=excluded.step",
+                (step,),
+            )
 
     def checkpoint(self, next_step: int) -> Checkpoint:
         """Bind the optimizer's completed step to its replay selection."""

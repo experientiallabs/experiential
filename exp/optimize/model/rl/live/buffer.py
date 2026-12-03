@@ -90,6 +90,7 @@ class LiveBuffer:
             raise RuntimeError(
                 "The serving engine did not acknowledge the expected optimizer update"
             )
+        await asyncio.to_thread(self.store.publish, self.next_step)
         self.served = (self.next_step, current_version)
         if self.runner is None:
             await self._listen()
