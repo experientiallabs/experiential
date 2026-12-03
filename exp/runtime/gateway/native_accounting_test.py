@@ -5771,3 +5771,84 @@ def test_an_expired_priced_settlement_is_replayed_not_abandoned() -> None:
     # The data plane's own delivery afterwards is a no-op, not a second write.
     assert registry.settle(json.dumps(payload)) == "{}"
     assert len(ledger.finished) == 1
+
+
+class TestStrictLaneShare:
+    """Strict per-organization lane share end to end through ``overflow_target`` (lane_share)."""
+
+    @staticmethod
+    def _flood_then_neighbor(
+        strict: bool, *, priority_admission: int, dispatch: GatewayRungDispatchPolicy | None
+    ) -> tuple[NativeAttemptAccounting, _RecordingLedger, JsonObject, JsonObject]:
+        """Org A fills a bound of four alone, free org B arrives, then A sends one more.
+
+        Returns:
+            The accounting, its ledger, B's start answer, and A's fifth start answer.
+        """
+        ledger = _RecordingLedger()
+        registry = NativeAttemptAccounting(
+            ledger, default_lane_bound=4 if dispatch is None else None, strict_lane_share=strict
+        )
+        only = (_deployment("deployment-a", connection_sha256="b" * 64, dispatch=dispatch),)
+        for index in range(5):
+            _admit(
+                registry,
+                only,
+                request_id=f"flood-{index}",
+                organization_id="organization-flood",
+                priority_admission=priority_admission,
+            )
+        _admit(registry, only, request_id="neighbor", organization_id="organization-neighbor")
+        for index in range(4):
+            assert _start(registry, ordinal=0, request_id=f"flood-{index}")["route_depth"] == 0
+        neighbor = _start(registry, ordinal=0, request_id="neighbor")
+        flood = _start(registry, ordinal=0, request_id="flood-4")
+        return registry, ledger, neighbor, flood
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_priority_over_share_flood_is_refused_and_the_neighbor_served(
+        self, strict: bool
+    ) -> None:
+        """Default bound: off refuses the free neighbor and overflows the Pro flooder."""
+        registry, ledger, neighbor, flood = self._flood_then_neighbor(
+            strict, priority_admission=2, dispatch=None
+        )
+        if not strict:
+            assert neighbor["exhausted"] is True
+            assert cast("JsonObject", neighbor["failure"])["failure_class"] == "throttled"
+            assert flood["route_depth"] == 0
+            assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+            assert registry.loads.share_counters() == []
+            return
+        # Borrow-back serves the neighbor past the full bound, and the over-share
+        # Pro flooder gets the retryable lane_saturated 429, not an overflow.
+        assert neighbor["route_depth"] == 0
+        assert ledger.started[-1]["dispatch_reason"] != "saturated_overflow"
+        assert flood["exhausted"] is True
+        failure = cast("JsonObject", flood["failure"])
+        assert failure["failure_class"] == "throttled"
+        assert failure["retry_after_seconds"] == 5
+        assert len(ledger.started) == 5
+        assert registry.rung_admission_counters()[1:] == (0, 1)
+        counts = {c.organization_id: c for c in registry.loads.share_counters()}
+        assert counts["organization-flood"].share_refusals == 1
+        assert counts["organization-neighbor"].share_borrows == 1
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_free_over_share_flood_on_an_overflow_bound_is_refused(self, strict: bool) -> None:
+        """An authored overflow bound: off force-admits the free flooder, on refuses it."""
+        _registry, ledger, neighbor, flood = self._flood_then_neighbor(
+            strict,
+            priority_admission=0,
+            dispatch=GatewayRungDispatchPolicy(concurrency_bound=4),
+        )
+        assert neighbor["route_depth"] == 0
+        if not strict:
+            assert ledger.started[4]["dispatch_reason"] == "saturated_overflow"
+            assert flood["route_depth"] == 0
+            assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+            return
+        assert ledger.started[4]["dispatch_reason"] != "saturated_overflow"
+        assert flood["exhausted"] is True
+        assert cast("JsonObject", flood["failure"])["failure_class"] == "throttled"
+        assert len(ledger.started) == 5

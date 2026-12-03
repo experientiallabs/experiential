@@ -115,7 +115,6 @@ DEADLINE_BEFORE_ANSWER_MESSAGE: Final = (
 
 _logger = logging.getLogger(__name__)
 
-
 TOOL_SEARCH_ROUND: Final = "tool_search_round"
 """Dispatch reason of a same-rung re-dial after a gateway tool-search round."""
 
@@ -136,6 +135,7 @@ class NativeAttemptAccounting:
         cache_sample_gate: Callable[[str], bool] | None = None,
         recovery_host: RecoveryHost | None = None,
         default_lane_bound: int | None = None,
+        strict_lane_share: bool = False,
         background_recovery: bool = True,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -145,6 +145,7 @@ class NativeAttemptAccounting:
             write_ledger: Blocking durable request and attempt ledger.
             budget_error_factory: Optional mapping for a rejected reservation.
             default_lane_bound: Per-worker cap for rungs authoring no bound (lane_saturation).
+            strict_lane_share: Enforce strict per-organization lane share (lane_share).
             background_recovery: Start the owned recovery thread. False requires
                 the host to serialize periodic sweeps and keep doing so through close.
             clock: Aware wall clock that dates each attempt's start for off-peak pricing.
@@ -161,7 +162,9 @@ class NativeAttemptAccounting:
         self.recovery_host = recovery_host
         self.recovery = SessionRecoveryRegistry()
         self._health = DeploymentHealthRegistry()
-        self._loads = RungLoadRegistry(default_bound=default_lane_bound)
+        self._loads = RungLoadRegistry(
+            default_bound=default_lane_bound, strict_share=strict_lane_share
+        )
         # Cache-affinity spills stay on the rung holding the warmed conversation.
         self._sticky = StickySpillRegistry()
         self._inflight: dict[str, InflightRequest] = {}
@@ -184,15 +187,12 @@ class NativeAttemptAccounting:
         self._rung_admission_sheds = 0
         self._rung_saturated_overflows = 0
         self._rung_saturation_refusals = 0
-        self._rung_rate_limit_sheds = 0
-        self._rung_fresh_session_spills = 0
-        # Cache-stakes throttle dispositions on pools authoring a
-        # throttle_cache_threshold (surfaced: no further attempt row, so the
-        # only worker-side trace; failed over cold: fallback reserved), plus
-        # post-backoff redials on pools authoring a throttle_redial schedule
-        # and the redials force-admitted past the warm rung's own rate shed.
-        self._throttles_surfaced = 0
-        self._throttles_failed_over = 0
+        self._rung_rate_limit_sheds = self._rung_fresh_session_spills = 0
+        # Cache-stakes throttle dispositions on pools authoring a throttle_cache_threshold
+        # (surfaced: no further attempt row, so the only worker-side trace; failed over cold:
+        # fallback reserved), plus post-backoff redials on pools authoring a throttle_redial
+        # schedule and the redials force-admitted past the warm rung's own rate shed.
+        self._throttles_surfaced = self._throttles_failed_over = 0
         self._throttle_backoff_redials = 0
         self._throttle_backoff_forced = 0
         # Reconcile retained writes and abandoned requests even without new traffic.

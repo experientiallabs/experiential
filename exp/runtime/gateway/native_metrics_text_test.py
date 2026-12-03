@@ -44,6 +44,10 @@ def _control_plane() -> JsonObject:
         "rung_admission_sheds": 0,
         "rung_saturated_overflows": 0,
         "rung_saturation_refusals": 2,
+        "rung_share_refusals": 4,
+        "rung_share_borrows": 1,
+        # JSON-snapshot-only, like the learned ceilings.
+        "rung_share_counters": {"dep-house:abcd1234": {"share_refusals": 4, "share_borrows": 1}},
         "rung_rate_limit_sheds": 3,
         "rung_fresh_session_spills": 1,
         "throttle_surfaced_cache_preserving": 2,
@@ -134,6 +138,12 @@ exp_gateway_rung_saturated_overflows_total 0
 # HELP exp_gateway_rung_saturation_refusals_total Requests refused with every rung at its bound.
 # TYPE exp_gateway_rung_saturation_refusals_total counter
 exp_gateway_rung_saturation_refusals_total 2
+# HELP exp_gateway_rung_share_refusals_total Dispatches refused by strict lane share.
+# TYPE exp_gateway_rung_share_refusals_total counter
+exp_gateway_rung_share_refusals_total 4
+# HELP exp_gateway_rung_share_borrows_total Dispatches admitted past a full bound by borrow-back.
+# TYPE exp_gateway_rung_share_borrows_total counter
+exp_gateway_rung_share_borrows_total 1
 # HELP exp_gateway_rung_rate_limit_sheds_total Dispatches shed by a rung's rate window.
 # TYPE exp_gateway_rung_rate_limit_sheds_total counter
 exp_gateway_rung_rate_limit_sheds_total 3

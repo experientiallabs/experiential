@@ -201,6 +201,7 @@ class NativeControlPlane(
         capture: CaptureController | None = None,
         web_search: WebSearchBackend | None = None,
         default_lane_bound: int | None = None,
+        strict_lane_share: bool = False,
         explicit_cache: ExplicitCacheHost | None = None,
         automatic_cache: AutomaticCacheHost | None = None,
         background_recovery: bool = True,
@@ -228,6 +229,8 @@ class NativeControlPlane(
             web_search: Gateway web-search backend; ``None`` binds Exa from ``EXA_API_KEY``.
             default_lane_bound: Default per-worker in-flight cap for rungs without
                 an authored ``concurrency_bound``; ``None`` leaves them unbounded.
+            strict_lane_share: Enforce strict per-organization lane share on every
+                bounded rung (``lane_share``); ``False`` (default) changes nothing.
             automatic_cache: Opt-in Vertex prefix selection and durable host accounting.
                 No client markers are required; content never enters host callbacks.
             explicit_cache: Durable host policy and resource accounting for marked Google
@@ -279,6 +282,7 @@ class NativeControlPlane(
             cache_sample_gate=cache_sample_gate,
             recovery_host=recovery_host,
             default_lane_bound=default_lane_bound,
+            strict_lane_share=strict_lane_share,
             background_recovery=background_recovery,
         )
         if fleet_lane_gate is not None:

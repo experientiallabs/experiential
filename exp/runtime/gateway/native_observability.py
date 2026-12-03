@@ -22,6 +22,7 @@ from exp.runtime.gateway.discovery import (
     public_model_object,
     require_granted_authority,
 )
+from exp.runtime.gateway.lane_share import LaneShareCounter
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.native_accounting import (
     NativeAttemptAccounting,
@@ -161,6 +162,20 @@ class NativeObservabilityMixin:
             identity_id=identity_id,
         )
 
+    def lane_share_counters(self, *, per_rung: bool = False) -> list[LaneShareCounter]:
+        """Return strict lane share counts per (rung, organization), or per rung.
+
+        Args:
+            per_rung: Return each rung's aggregate (``organization_id=None``)
+                instead of the per-organization entries (at most
+                ``lane_share.SHARE_COUNTER_ORGANIZATIONS_PER_RUNG`` per rung).
+
+        Returns:
+            Monotonic counters for this worker since start; empty while strict
+            lane share is off.
+        """
+        return self._accounting.loads.share_counters(per_rung=per_rung)
+
     def metrics_snapshot(self) -> JsonObject:
         """Compose the one content-free observability snapshot.
 
@@ -180,6 +195,7 @@ class NativeObservabilityMixin:
         throttles_surfaced, throttles_failed_over, throttle_backoffs, throttle_backoffs_forced = (
             self._accounting.throttle_cache_counters()
         )
+        share_rungs = self._accounting.loads.share_counters(per_rung=True)
         control_plane: JsonObject = {
             "sweep_retained_settlements_replayed": retained_replayed,
             "sweep_abandoned_attempts_cancelled": abandoned_cancelled,
@@ -189,6 +205,17 @@ class NativeObservabilityMixin:
             "rung_admission_sheds": rung_sheds,
             "rung_saturated_overflows": rung_overflows,
             "rung_saturation_refusals": rung_refusals,
+            # Strict lane share (lane_share): worker totals render as text; the
+            # per-rung split stays JSON-only, like the learned ceilings.
+            "rung_share_refusals": sum(counter.share_refusals for counter in share_rungs),
+            "rung_share_borrows": sum(counter.share_borrows for counter in share_rungs),
+            "rung_share_counters": {
+                f"{counter.deployment_id}:{counter.connection[:8]}": {
+                    "share_refusals": counter.share_refusals,
+                    "share_borrows": counter.share_borrows,
+                }
+                for counter in share_rungs
+            },
             "rung_rate_limit_sheds": rate_limit_sheds,
             "rung_fresh_session_spills": fresh_session_spills,
             # Cache-stakes throttle dispositions on pools authoring a
