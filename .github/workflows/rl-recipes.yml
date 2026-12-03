@@ -2,6 +2,9 @@ name: Training recipes
 on:
   pull_request:
     paths:
+      - exp/common/core/files.py
+      - exp/common/core/host_scope.py
+      - exp/common/core/locks.py
       - exp/optimize/model/rl/**
       - .github/workflows/rl-recipes.yml
   push:
@@ -26,6 +29,7 @@ jobs:
           test -z "$(helm template embedded "$CHART" --set standalone=false)"
           docker build -f exp/optimize/model/rl/Dockerfile -t recipes-check .
           docker run --rm -v "$RUNNER_TEMP:/opt/recipes" recipes-check
+          for module in files host_scope locks; do test -f "$RUNNER_TEMP/exp/common/core/$module.py"; done
           test -f "$RUNNER_TEMP/exp/optimize/model/rl/run.py"
   publish:
     if: github.event_name == 'push' && github.ref_protected && github.repository == 'experientiallabs/experiential'
