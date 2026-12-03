@@ -11,7 +11,7 @@ on:
       - exp/common/sqlite/connection.py
       - .github/workflows/rl-recipes.yml
   push:
-    tags: ["rl-recipes-v*"]
+    tags: ["v*-rl-recipes"]
 permissions:
   contents: read
 env:
@@ -53,7 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          version="${GITHUB_REF_NAME#rl-recipes-v}"
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%-rl-recipes}"
           test "$version" = "$(awk '/^version:/ { print $2 }' "$CHART/Chart.yaml")"
           test "$version" = "$(awk -F'\"' '/^appVersion:/ { print $2 }' "$CHART/Chart.yaml")"
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
