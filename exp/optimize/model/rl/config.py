@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MILES_COMMIT = "8e419cc739fb09b5f21085aeacc7f6fd951084e1"
 CONFIG_ENV = "EXP_RL_CONFIG"
+TOKEN_ALIGNMENT = 128
 
 
 class Algorithm(BaseModel):
@@ -165,6 +166,13 @@ class RunConfig(BaseModel):
                 "Constant scheduling requires min_learning_rate equal to learning_rate"
             )
         return self
+
+    @property
+    def training_sequence_length(self) -> int:
+        """Fit the longest allowed student or teacher sequence after native BSHD padding."""
+        longest = max(self.max_student_input_tokens, self.max_teacher_input_tokens)
+        length = longest + self.max_output_tokens
+        return length + (-length % TOKEN_ALIGNMENT)
 
     @property
     def digest(self) -> str:

@@ -75,3 +75,19 @@ def test_partial_checkpoint_is_never_restored(tmp_path: Path) -> None:
     for obsolete in ("adapter_megatron_rank0.pt", "training_state_rank0.pt"):
         (adapter / obsolete).write_bytes(b"old-format")
     assert find_resume_step(cfg) is None
+
+
+def test_non_aligned_training_budget_includes_both_views(tmp_path: Path) -> None:
+    """Each full-length input must still fit after adding the response and native padding."""
+    for student_limit, teacher_limit in [(200, 256), (256, 200)]:
+        cfg = config(tmp_path).model_copy(
+            update={
+                "max_student_input_tokens": student_limit,
+                "max_teacher_input_tokens": teacher_limit,
+                "max_output_tokens": 1,
+            }
+        )
+        args = native_arguments(cfg)
+        assert args[args.index("--seq-length") + 1] == "384"
+        assert args[args.index("--max-tokens-per-gpu") + 1] == "384"
+        assert args[args.index("--data-pad-size-multiplier") + 1] == "128"
