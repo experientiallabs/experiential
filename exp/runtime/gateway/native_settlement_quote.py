@@ -38,9 +38,10 @@ def settlement_reply(ledger: SyncWriteLedger, settlement: JsonObject) -> str:
     """Reply to one landed price or settlement, carrying the host's response extensions.
 
     Only the data plane's own price or settle asks (the recovery sweep's
-    commit never does, so it cannot consume a quote's one-shot extensions),
-    and only a finalizing call can carry them: its reply is what the data plane
-    awaits before the request's terminal bytes. A ledger that cannot supply
+    commit never does, so it cannot consume a quote's one-shot extensions); a
+    settle whose settlement the sweep already committed still asks, so its
+    reply keeps the members. Only a finalizing call can carry them: its reply
+    is what the data plane awaits before the request's terminal bytes. A ledger that cannot supply
     extensions, has none for the request, or fails to produce them answers the
     plain empty reply, so the settlement outcome never depends on them.
 

@@ -5697,6 +5697,20 @@ def test_the_recovery_sweep_leaves_a_quoted_settlements_extensions_for_the_quote
     assert reply["response_extensions"]["usage"]["cost"] == 0.0016
 
 
+def test_a_settle_the_recovery_sweep_already_committed_still_replies_with_extensions() -> None:
+    """When the sweep wins the gate first, the data plane's settle reply keeps the members."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    encoded = _completed(entry, started["attempt_id"], finalize=True)
+    data = json.loads(encoded)
+    entry.pending_settlement = data
+    assert settle_swept(registry, entry.authorization.request_id, entry, data)
+    reply = json.loads(registry.settle(encoded))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+    assert len(ledger.finished) == 1
+
+
 def test_a_failing_extension_source_never_changes_the_settlement() -> None:
     """An extension failure answers the plain reply; the write already landed."""
     ledger = _ExtendingLedger(fail=True)
