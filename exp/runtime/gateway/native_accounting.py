@@ -773,14 +773,14 @@ class NativeAttemptAccounting:
         request_id = str(data["request_id"])
         with self._lock:
             entry = self._inflight.get(request_id)
-            if entry is None:
-                return settlement_reply(self._write_ledger, data)
-            if entry.pending_settlement is not None:
+            if entry is not None and entry.pending_settlement is not None:
                 if entry.pending_settlement["attempt_id"] != data["attempt_id"]:
                     raise NativeBridgeError(accounting_recovering_error())
                 data = entry.pending_settlement
-            else:
+            elif entry is not None:
                 entry.pending_settlement = data
+        if entry is None:  # Already committed (or never live): reply outside the lock.
+            return settlement_reply(self._write_ledger, data)
         with entry.execution_lock:
             if self.entry(request_id) is entry and entry.pending_settlement is data:
                 self._commit_settlement(request_id, entry, data)
