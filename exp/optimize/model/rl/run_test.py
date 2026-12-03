@@ -1,5 +1,6 @@
 """Native recipe selection, distinct probability conventions, and complete restart state."""
 
+import json
 from pathlib import Path
 
 from exp.optimize.model.rl.config import RunConfig
@@ -35,9 +36,22 @@ def test_partial_checkpoint_is_never_restored(tmp_path: Path) -> None:
     root = tmp_path / "checkpoints"
     for step in [4, 9]:
         actor = root / f"iter_{step:07d}"
-        (actor / "adapter").mkdir(parents=True)
-        for name in ["adapter_megatron_rank0.pt", "training_state_rank0.pt"]:
-            (actor / "adapter" / name).touch()
+        physical = actor / ".adapter.0123456789abcdef"
+        shards = physical / "adapter_state"
+        shards.mkdir(parents=True)
+        (actor / "adapter").symlink_to(physical.name)
+        (physical / "adapter_parametrization.json").write_text("{}")
+        (physical / "training_state.json").write_text(
+            json.dumps(
+                {
+                    "iteration": step,
+                    "first_rollout": 0,
+                    "opt_param_scheduler": {"num_steps": step + 1},
+                }
+            )
+        )
+        (shards / ".metadata").write_bytes(b"metadata")
+        (shards / "__0_0.distcp").write_bytes(b"state")
         data = root / "rollout" / str(step) / "data_source"
         data.mkdir(parents=True)
         (data / "dataset.sha256").write_text(cfg.digest)
@@ -45,3 +59,7 @@ def test_partial_checkpoint_is_never_restored(tmp_path: Path) -> None:
     assert find_resume_step(cfg) == 4
     arguments = native_arguments(cfg, 4)
     assert arguments[arguments.index("--start-rollout-id") + 1] == "5"
+    (root / "iter_0000009" / "sdpo.pt").touch()
+    assert find_resume_step(cfg) == 9
+    (root / "iter_0000009" / "adapter" / "adapter_state" / "__0_0.distcp").unlink()
+    assert find_resume_step(cfg) == 4
