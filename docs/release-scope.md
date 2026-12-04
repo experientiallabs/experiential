@@ -13,7 +13,7 @@ on the exact release checkout.
   hosted provider/model identities into the secret-free project catalog; no credential value is
   written to the project.
 - `exp capture` is an experimental foreground macOS HTTPS collector on Python 3.13+ with normal
-  Platform login, streamed OpenAI/Anthropic protocol capture, asynchronous trace uploads, and
+  Platform login, streamed OpenAI/Anthropic/Gemini protocol capture, asynchronous trace uploads, and
   bounded private retry files. It uses pinned Experiential mitmproxy forks and defaults to supported
   provider hosts across all apps, with an optional exact-host override. The signed Mitmproxy
   Redirector app and its approved Network Extension own interception. Capture does not edit
