@@ -7,7 +7,7 @@
  */
 
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, normalize, relative } from "node:path";
 
 /** Byte-level file operations on absolute paths. */
 export interface MediaFileOperations {
@@ -62,7 +62,8 @@ export function slugFromPrompt(prompt: string, fallback: string): string {
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/[\s-]+/)
     .filter((word) => word !== "" && !["a", "an", "the", "of", "please", "me", "draw", "make", "generate", "create"].includes(word));
-  const slug = words.slice(0, 6).join("-").slice(0, 48).replace(/-+$/, "");
+  let slug = words.slice(0, 6).join("-").slice(0, 48);
+  while (slug.endsWith("-")) slug = slug.slice(0, -1);
   return slug === "" ? fallback : slug;
 }
 
@@ -90,4 +91,10 @@ export async function saveOutput(files: MediaFileOperations, cwd: string, stem: 
     return name;
   }
   throw new Error(`Could not find a free file name for ${stem}.${ext} in ${MEDIA_OUTPUT_DIR}/.`);
+}
+
+/** A file's name without its folder or extension: `uploads/memo.mp3` -> `memo`. */
+export function fileStem(path: string): string {
+  const name = basename(path);
+  return name.slice(0, name.length - extname(name).length);
 }

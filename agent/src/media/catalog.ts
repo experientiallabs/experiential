@@ -9,7 +9,7 @@
  * (a family that vanishes is simply not there), so a retired model is never called.
  */
 
-import type { GatewayConfig } from "../gateway/config.js";
+import { type GatewayConfig, trimTrailingSlashes } from "../gateway/config.js";
 import { expCodeUserAgent } from "../user-agent.js";
 
 export type MediaKind = "image" | "image_edit" | "speech" | "transcription" | "video";
@@ -99,7 +99,7 @@ export function parseMediaListing(body: unknown): MediaModel[] {
 
 /** The platform origin of a hosted gateway (its base URL without `/v1`), or undefined. */
 export function mediaOrigin(gateway: GatewayConfig): string | undefined {
-  const base = gateway.baseUrl.replace(/\/+$/, "");
+  const base = trimTrailingSlashes(gateway.baseUrl);
   if (gateway.kind !== "hosted" || !base.endsWith("/v1")) return undefined;
   return base.slice(0, -3);
 }

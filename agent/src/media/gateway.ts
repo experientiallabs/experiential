@@ -4,7 +4,7 @@
  * model can act on. The key never appears in a message.
  */
 
-import type { GatewayConfig } from "../gateway/config.js";
+import { type GatewayConfig, trimTrailingSlashes } from "../gateway/config.js";
 import { expCodeUserAgent } from "../user-agent.js";
 
 /** How long one media call may take (a large image can take a minute). */
@@ -70,7 +70,7 @@ export class MediaGateway {
     if (init.json !== undefined) headers["content-type"] = "application/json";
     let response: Response;
     try {
-      response = await (this.options.fetch ?? globalThis.fetch)(`${this.gateway.baseUrl.replace(/\/+$/, "")}${path}`, {
+      response = await (this.options.fetch ?? globalThis.fetch)(`${trimTrailingSlashes(this.gateway.baseUrl)}${path}`, {
         method: init.method,
         headers,
         body: init.json !== undefined ? JSON.stringify(init.json) : init.body,

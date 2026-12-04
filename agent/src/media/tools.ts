@@ -5,12 +5,13 @@
  * `details.media` list (protocol ToolMedia) a host renders inline at the tool call.
  */
 
+import { basename } from "node:path";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { literalUnion } from "../platform/format.js";
 import type { ToolMedia } from "../runner/protocol.js";
 import type { MediaCatalog } from "./catalog.js";
-import { type MediaFileOperations, saveOutput, slugFromPrompt, sniffMime, workspacePath } from "./files.js";
+import { fileStem, type MediaFileOperations, saveOutput, slugFromPrompt, sniffMime, workspacePath } from "./files.js";
 import { MediaCallError, type MediaGateway, readBounded } from "./gateway.js";
 
 /** Image sizes the gateway's images contract accepts (engine `ImageSize`). */
@@ -178,7 +179,7 @@ export function createEditImageTool(deps: MediaToolDeps) {
         if (params.size !== undefined && params.size !== "auto") form.set("size", params.size);
         const answer = await deps.gateway.postForm("/images/edits", form, signal);
         const pictures = await imagesFromAnswer(answer, deps.fetch ?? globalThis.fetch, signal);
-        const stem = `${input.relative.replace(/^.*\//, "").replace(/\.[^.]+$/, "")}-edited`;
+        const stem = `${fileStem(input.relative)}-edited`;
         const media = await saveImages(deps, cwd, slugFromPrompt(stem, "edited"), pictures, model, params.size);
         return { content: [{ type: "text", text: savedText(media, "the edited image", model, chosen.others) }], details: { model, media } as MediaToolDetails };
       } catch (error) {
@@ -247,7 +248,7 @@ export function createTranscribeTool(deps: MediaToolDeps) {
         if (sniffed !== null && sniffed.mime.startsWith("image/")) throw new MediaCallError(`${input.relative} is a picture, not audio.`, 0);
         const chosen = await deps.catalog.choose("transcription", params.model, signal);
         model = chosen.model;
-        const name = input.relative.replace(/^.*\//, "");
+        const name = basename(input.relative);
         const form = new FormData();
         form.set("model", model);
         form.set("file", new Blob([Buffer.from(input.bytes)], { type: sniffed?.mime ?? "application/octet-stream" }), name);
@@ -257,7 +258,7 @@ export function createTranscribeTool(deps: MediaToolDeps) {
         if (typeof answer?.text !== "string") throw new MediaCallError("The model returned no transcript.", 200);
         const text = answer.text.trim();
         const bytes = new TextEncoder().encode(`${text}\n`);
-        const path = await saveOutput(deps.files, cwd, slugFromPrompt(`${name.replace(/\.[^.]+$/, "")} transcript`, "transcript"), "txt", bytes);
+        const path = await saveOutput(deps.files, cwd, slugFromPrompt(`${fileStem(name)} transcript`, "transcript"), "txt", bytes);
         const media: ToolMedia[] = [
           { kind: "transcript", path, mimeType: "text/plain", bytes: bytes.byteLength, model, text: text.slice(0, TRANSCRIPT_EVENT_CHARS) }
         ];
