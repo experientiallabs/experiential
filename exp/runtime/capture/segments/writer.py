@@ -43,8 +43,6 @@ from datetime import UTC, datetime
 from typing import BinaryIO, Literal
 from uuid import UUID
 
-import zstandard
-
 from exp.runtime.capture.segments.framing import (
     DEFAULT_SEGMENT_FORMAT,
     U32,
@@ -83,6 +81,8 @@ from exp.runtime.capture.segments.writer_types import (
     SegmentHealth,
     SegmentUploader,
     SegmentWriterSettings,
+    SpanBatchRecord,
+    ThrottledCount,
     loss_facts,
     no_payload,
     pool_bytes,
@@ -92,7 +92,6 @@ from exp.runtime.capture.segments.writer_types import (
 
 logger = logging.getLogger(__name__)
 
-_LOG_INTERVAL_SECONDS = 10.0
 # Drop reports are one delta per process per minute.
 _SIGNAL_INTERVAL_SECONDS = 60.0
 
@@ -157,11 +156,12 @@ class SegmentWriter[H: SegmentHeader]:
         self._retained_held = 0
         self._lanes: list[Lane[H]] = [Lane() for _ in range(settings.lanes)]
         self._queue: list[Sealed[H]] = []
+        # Segments whose seal failed while their file stayed on disk; the sealer retries them.
+        self._unsealed: list[SegmentFile[H]] = []
         self._inflight = 0
         self._stopping = False
         self._closed = False
-        self._logged_at: float | None = None
-        self._unlogged = 0
+        self._retry_log = ThrottledCount(10.0)
         self._failing_since: float | None = None
         self._signaled = DropTiers()
         self._signaled_at = monotonic()
@@ -243,46 +243,16 @@ class SegmentWriter[H: SegmentHeader]:
         if consent.zdr_routed or consent.expires_at <= self._wall():
             self._bump(refused=1)
             return AppendResult.REFUSED
-        record_kind = RecordKind(kind)
-
-        def payload(write: Callable[[bytes], object]) -> None:
-            """Compress the record into the segment."""
-            stream = zstandard.ZstdCompressor(level=3).compressobj(size=len(record_bytes))
-            write(stream.compress(record_bytes))
-            write(stream.flush())
-
-        def header(size: int, digest: str) -> H:
-            """The span batch's header."""
-            return self._codec.build(
-                HeaderFields(
-                    kind=record_kind,
-                    org_id=org_id,
-                    request_id=request_id,
-                    complete=None,
-                    consent=consent,
-                    payload_bytes=size,
-                    payload_sha256=digest,
-                )
-            )
-
-        def loss() -> LossFacts:
-            """The metadata kept when the budget is full."""
-            return LossFacts(
-                reason="segment_budget",
-                original_kind="span_batch",
-                record_bytes=len(record_bytes),
-                record_sha256=hashlib.sha256(record_bytes).hexdigest(),
-            )
-
+        record = SpanBatchRecord(self._codec, org_id, record_bytes, consent, request_id)
         return self.write_record(
             org_id=org_id,
             request_id=request_id,
             complete=None,
             consent=consent,
             estimate=len(record_bytes) + 1024,
-            header_for=header,
-            write_payload=payload,
-            loss=loss,
+            header_for=record.header,
+            write_payload=record.payload,
+            loss=record.loss,
         )
 
     def write_record(
@@ -396,7 +366,7 @@ class SegmentWriter[H: SegmentHeader]:
         with self._lock:
             oldest = min((item.sealed_at for item in self._queue), default=now)
             return SegmentHealth(
-                pending_segments=len(self._queue) + self._inflight,
+                pending_segments=len(self._queue) + self._inflight + len(self._unsealed),
                 pending_bytes=self._held + self._metadata_held,
                 max_bytes=self._settings.max_bytes,
                 oldest_pending_seconds=max(0.0, now - oldest),
@@ -446,11 +416,15 @@ class SegmentWriter[H: SegmentHeader]:
             self._stopping = True
             self._ready.notify_all()
             left = list(self._queue)
+            unsealed, self._unsealed = self._unsealed, []
         for thread in self._threads:
             thread.join(timeout=max(drain_seconds, 1.0))
-        for item in left:
-            for header in item.headers:
+        # An unsealed segment stays on disk too: a successor reseals its whole records.
+        for headers in [*(item.headers for item in left), *(s.headers for s in unsealed)]:
+            for header in headers:
                 self._loss(header, "segment_shutdown", LossTier.LOST)
+        for segment in unsealed:
+            segment.file.close()
         # Segments left behind stay on the volume: a restarted process
         # uploads them. The marker tells it this exit was orderly.
         try:
@@ -573,7 +547,9 @@ class SegmentWriter[H: SegmentHeader]:
                     self._retained_held += charge - reserved
         sealed = None
         if segment.size >= self._settings.seal_bytes:
-            sealed = self._seal(segment)
+            # The record is already framed: a seal failure is the sealer's to retry,
+            # and the lane goes back either way.
+            sealed = self._seal_or_hold(segment)
             segment = None
         self._return_lane(lane, segment)
         if sealed is not None:
@@ -659,23 +635,53 @@ class SegmentWriter[H: SegmentHeader]:
                 if force or now - segment.opened >= self._settings.flush_seconds:
                     lane.segment = None
                     due.append(segment)
+        with self._lock:
+            retry, self._unsealed = self._unsealed, []
+        wall = self._wall()
+        for segment in retry:
+            if all(header.consent.expires_at <= wall for header in segment.headers):
+                self._lose_unsealed(segment, "segment_expired")
+            elif (sealed := self._seal_or_hold(segment)) is not None:
+                self._enqueue(sealed)
         for segment in due:
-            try:
-                sealed = self._seal(segment)
-            except (OSError, ValueError):
-                # One segment that cannot be sealed (deleted, disk error) loses
-                # its records, counted; it must never stop the sealer, which
-                # would quietly end all capture for the process.
-                logger.exception(
-                    "capture segment could not be sealed; its records are lost",
-                    extra={"operation": "capture_segment_seal", "row_count": len(segment.headers)},
-                )
-                for header in segment.headers:
-                    self._loss(header, "seal_failed", LossTier.LOST)
-                with contextlib.suppress(OSError):
-                    segment.file.close()
-                continue
-            self._enqueue(sealed)
+            if (sealed := self._seal_or_hold(segment)) is not None:
+                self._enqueue(sealed)
+
+    def _seal_or_hold(self, segment: SegmentFile[H]) -> Sealed[H] | None:
+        """Seal a segment; one whose seal fails is held for a retry, or lost if it is gone.
+
+        Never raises: a seal failure must not stop the sealer (which would end
+        all capture for the process) nor strand the lane that sealed it.
+        """
+        try:
+            return self._seal(segment)
+        except (OSError, ValueError):
+            if not segment.on_disk():
+                self._lose_unsealed(segment, "seal_failed")
+                return None
+            logger.warning(
+                "capture segment could not be sealed; retrying",
+                exc_info=True,
+                extra={"operation": "capture_segment_seal", "row_count": len(segment.headers)},
+            )
+            with self._lock:
+                self._unsealed.append(segment)
+            return None
+
+    def _lose_unsealed(self, segment: SegmentFile[H], cause: str) -> None:
+        """Count an unsealable segment's records lost, remove it and release its budget."""
+        logger.warning(
+            "capture segment could not be sealed; its records are lost",
+            extra={"operation": "capture_segment_seal", "row_count": len(segment.headers)},
+        )
+        for header in segment.headers:
+            self._loss(header, cause, LossTier.LOST)
+        if segment.on_disk():
+            segment.path.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            segment.file.close()
+        pools = pool_bytes(segment.index_so_far(), segment.headers)
+        self._release(pools.content, retained=pools.retained, metadata=pools.metadata)
 
     def _enqueue(self, item: Sealed[H]) -> None:
         """Queue a sealed segment for upload."""
@@ -978,13 +984,10 @@ class SegmentWriter[H: SegmentHeader]:
 
     def _log_retry(self, error: BaseException) -> None:
         """Log a failed upload at most once per interval, with the count since."""
-        now = self._monotonic()
         with self._lock:
-            self._unlogged += 1
-            if self._logged_at is not None and now - self._logged_at < _LOG_INTERVAL_SECONDS:
-                return
-            self._logged_at = now
-            failures, self._unlogged = self._unlogged, 0
+            failures = self._retry_log.count(self._monotonic())
+        if failures is None:
+            return
         logger.warning(
             "capture segment upload failed; retrying",
             exc_info=error,

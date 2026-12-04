@@ -10,8 +10,9 @@ Each writer holds an exclusive ``flock`` on its own owner file
 live and skipped. A dead owner's file is claimed by renaming it to the
 claimant's name: the rename is atomic, so of two writers recovering at once
 exactly one wins. A file without an owner tag (written before tags existed) is
-claimed only while the claimant holds the file's own lock, which an older
-writer holds while the file is open.
+claimed only while the claimant holds the file's own lock, which every writer
+holds while the file is open; a tagged file is checked the same way, so a
+segment still being appended after its writer released ownership is skipped.
 """
 
 from __future__ import annotations
@@ -129,21 +130,17 @@ class SegmentOwner:
         if owner == self.owner_id:
             return path
         target = self.segment_path(segment_id_of(path))
-        if owner is not None:
-            if owner_alive(self.directory, owner):
-                return None
-            try:
-                path.rename(target)
-            except FileNotFoundError:
-                return None
-            return target
+        if owner is not None and owner_alive(self.directory, owner):
+            return None
         try:
             if path.stat().st_size == 0:
-                # An untagged writer locks a file only after creating it: an
-                # empty file may be one being opened right now.
+                # A writer locks a file only after creating it: an empty file
+                # may be one being opened right now.
                 return None
         except FileNotFoundError:
             return None
+        # An open segment holds its own lock until sealed, even past its
+        # owner's release: a thread still appending after its writer closed.
         file = lock_existing(path)
         if file is None:
             return None

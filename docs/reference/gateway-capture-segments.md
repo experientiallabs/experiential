@@ -40,6 +40,8 @@ soon as a record is framed on disk, never after the upload.
 - A full budget keeps a metadata-only record instead of the content and never refuses
   the request; a budget reserve keeps retention-required traffic from being stored
   metadata-only without being counted, and `accepting_retained()` lets admission refuse it instead.
+- A segment whose seal fails stays on disk and is sealed again on the next pass; its
+  records are counted lost only when its file is gone or every deadline has passed.
 - Sealed segments upload from a bounded retry loop. A record is never uploaded after its
   consent deadline; the segment is rewritten without it.
 - The budget charges every record its frame and its footer index entry, and the record that
@@ -47,7 +49,8 @@ soon as a record is framed on disk, never after the upload.
 - After a restart the writer uploads what an earlier process left and reseals torn files.
   Several live writers may share one directory: each holds a lock on its own owner file and
   names its segments `<segment id>.<owner id>.xseg`, and a start claims (by an atomic
-  rename) only the files of a writer whose owner lock is free.
+  rename) only the files of a writer whose owner lock is free and that no writer still
+  holds open.
 - An optional announcer sends an object-created notification for each uploaded segment.
 - Loss counters and per-tier drop reports are callbacks (`on_loss`, `on_drops`).
 

@@ -476,7 +476,15 @@ class SegmentFile[H: SegmentHeader]:
         # Held until the file is sealed and closed: another process recovering
         # "a predecessor's leftovers" in the same directory skips a locked file
         # instead of resealing and deleting a segment still being written.
-        fcntl.flock(self.file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(self.file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if not self.on_disk():
+                # Claimed between create and lock: the path names another file now.
+                msg = f"segment {self.segment_id} was taken before it was locked"
+                raise FileNotFoundError(msg)
+        except BaseException:
+            self.file.close()
+            raise
         self.file.write(SEGMENT_MAGIC)
         self.size = len(SEGMENT_MAGIC)
 
@@ -528,9 +536,10 @@ class SegmentFile[H: SegmentHeader]:
 
     def fixed_bytes(self) -> int:
         """This segment's bytes that belong to no record (:func:`segment_fixed_bytes`)."""
-        return segment_fixed_bytes(self._index())
+        return segment_fixed_bytes(self.index_so_far())
 
-    def _index(self) -> SegmentIndex:
+    def index_so_far(self) -> SegmentIndex:
+        """The footer this segment would carry if sealed now."""
         return SegmentIndex(
             format=self._format.index_format,
             segment_id=self.segment_id,
@@ -539,15 +548,39 @@ class SegmentFile[H: SegmentHeader]:
             records=tuple(self.entries),
         )
 
+    def on_disk(self) -> bool:
+        """Whether the file is still open and its path still names it."""
+        if self.file.closed:
+            return False
+        try:
+            named = os.stat(self.path)
+        except FileNotFoundError:
+            return False
+        opened = os.fstat(self.file.fileno())
+        return (named.st_dev, named.st_ino) == (opened.st_dev, opened.st_ino)
+
     def seal(self) -> SegmentIndex:
-        """Write the footer, fsync and close; the file is then immutable."""
-        index = self._index()
+        """Write the footer, fsync and close; the file is then immutable.
+
+        A seal that failed part way may be tried again: each attempt first
+        cuts the file back to its last whole record.
+
+        Raises:
+            OSError: The footer could not be written, or the file is no longer at its path.
+        """
+        if not self.on_disk():
+            msg = f"segment {self.segment_id} is no longer on disk"
+            raise FileNotFoundError(msg)
+        index = self.index_so_far()
         body = index.model_dump_json().encode()
+        self.file.seek(self.size)
+        self.file.truncate(self.size)
         self.file.write(b"F" + U32.pack(len(body)) + body + U32.pack(len(body)) + SEGMENT_END)
         self.file.flush()
         os.fsync(self.file.fileno())
+        end = self.file.tell()
         self.file.close()
-        self.size = self.path.stat().st_size
+        self.size = end
         return index
 
     def discard(self) -> None:

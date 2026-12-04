@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import threading
 import tracemalloc
 from collections.abc import Callable
@@ -800,3 +801,101 @@ def test_a_sealed_segment_is_charged_exactly_its_size(tmp_path: Path) -> None:
     [item] = w._queue  # noqa: SLF001
     assert pool_bytes(item.index, item.headers).total == item.size
     assert w.health().pending_bytes == item.size
+
+
+class _FailingSeal:
+    """Makes SegmentFile.seal raise a disk error a set number of times."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, failures: int) -> None:
+        from exp.runtime.capture.segments import framing
+
+        self.failures = failures
+        real = framing.SegmentFile.seal
+
+        def seal(segment: framing.SegmentFile[SegmentRecordHeader]) -> object:
+            if self.failures > 0:
+                self.failures -= 1
+                # A partial footer reaches the file before the disk fails.
+                segment.file.write(b"F\x00\x00")
+                raise OSError(5, "Input/output error")
+            return real(segment)
+
+        monkeypatch.setattr(framing.SegmentFile, "seal", seal)
+
+
+def test_a_size_triggered_seal_that_fails_returns_the_lane_and_keeps_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record is framed before the seal: it stays stored, the lane goes back."""
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(tmp_path, clock, uploader, losses=losses, seal_bytes=64 * 1024)
+    failing = _FailingSeal(monkeypatch, failures=2)
+    for _ in range(2):
+        noise = os.urandom(70_000)  # incompressible: each record alone crosses seal_bytes
+        stored = w.append(ORG, noise, kind="span_batch", consent=consent(clock))
+        assert stored is AppendResult.STORED
+    outcome: list[AppendResult] = []
+    thread = threading.Thread(
+        target=lambda: outcome.append(
+            w.append(ORG, b"after", kind="span_batch", consent=consent(clock))
+        ),
+        daemon=True,
+    )
+    thread.start()
+    thread.join(timeout=5)
+    assert outcome == [AppendResult.STORED], "a lane stayed busy after the failed seal"
+    assert failing.failures == 0
+    w.flush()
+    w.tick()
+    headers = [h for data in uploader.objects.values() for h in read_back(data)]
+    assert len(headers) == 3
+    assert losses == []
+    assert w.health().pending_bytes == 0
+
+
+def test_a_periodic_seal_that_fails_is_retried_and_expires_with_its_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient seal failure keeps the segment and its budget for a retry."""
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(tmp_path, clock, uploader, losses=losses)
+    failing = _FailingSeal(monkeypatch, failures=1)
+    w.append(ORG, b"kept", kind="span_batch", consent=consent(clock))
+    clock.advance(3)
+    assert w.tick() == 0
+    assert losses == []
+    assert w.health().pending_segments == 1
+    assert w.tick() == 1  # the sealer retried; the record uploads
+    [data] = uploader.objects.values()
+    assert [h.kind for h in read_back(data)] == [RecordKind.SPAN_BATCH]
+    assert w.health().pending_bytes == 0
+    # A segment that never seals is lost at its deadline, file and budget released.
+    failing.failures = 10**6
+    w.append(ORG, b"doomed", kind="span_batch", consent=consent(clock, minutes=1))
+    clock.advance(3)
+    w.tick()
+    assert losses == []
+    clock.advance(120)
+    w.tick()
+    assert losses == [("segment_expired:lost", False)]
+    assert not list((tmp_path / "segments").glob("*.xseg"))
+    assert w.health().pending_bytes == 0
+    assert w.health().pending_segments == 0
+
+
+def test_close_never_hands_a_segment_still_being_appended_to_a_peer(tmp_path: Path) -> None:
+    """A thread still framing into an open segment when its writer closes keeps that segment."""
+    clock, uploader = Clock(), MemoryUploader()
+    first = writer(tmp_path, clock, uploader)
+    first.append(ORG, b"in flight", kind="span_batch", consent=consent(clock))
+    [lane] = [lane for lane in first._lanes if lane.segment is not None]  # noqa: SLF001
+    lane.busy = True  # another thread is mid-append: close cannot seal this lane
+    first.close(drain_seconds=0)
+    [open_segment] = list((tmp_path / "segments").glob("*.xseg"))
+    peer = writer(tmp_path, clock, uploader)
+    assert peer.counts().recovered == 0
+    assert open_segment.exists()
+    assert lane.segment is not None
+    assert lane.segment.on_disk()

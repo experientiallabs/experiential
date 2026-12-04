@@ -80,3 +80,13 @@ def test_dead_owner_files_are_removed_and_the_live_one_kept(tmp_path: Path) -> N
     live.release()
     live.release()
     assert not list(tmp_path.iterdir())
+
+
+def test_an_empty_file_of_a_released_owner_is_left_alone(tmp_path: Path) -> None:
+    """A writer creates a file before locking it: an empty one may still be in that gap."""
+    released = SegmentOwner(tmp_path)
+    opening = released.segment_path(SEGMENT)
+    opening.touch()
+    released.release()
+    assert SegmentOwner(tmp_path).claim(opening) is None
+    assert opening.exists()

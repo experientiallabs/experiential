@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, Protocol
+from uuid import UUID
 
+import zstandard
 from pydantic import BaseModel, ConfigDict, Field
 
 from exp.runtime.capture.segments.framing import (
+    HeaderFields,
     LossFacts,
     RecordKind,
+    SegmentConsent,
     SegmentFile,
     SegmentHeader,
+    SegmentHeaderCodec,
     SegmentIndex,
     SegmentIndexEntry,
     framed_bytes,
@@ -238,6 +244,78 @@ def with_overhead(size: int) -> int:
 def loss_facts(loss: LossFacts | Callable[[], LossFacts]) -> LossFacts:
     """The loss facts, built now when the caller passed a factory."""
     return loss if isinstance(loss, LossFacts) else loss()
+
+
+@dataclass(frozen=True, slots=True)
+class SpanBatchRecord[H: SegmentHeader]:
+    """The framing callbacks of one appended span batch.
+
+    Attributes:
+        codec: The record header schema's codec.
+        org_id: The organization.
+        record_bytes: The uncompressed batch.
+        consent: The batch's frozen consent.
+        request_id: The request, when the batch has one.
+    """
+
+    codec: SegmentHeaderCodec[H]
+    org_id: UUID
+    record_bytes: bytes
+    consent: SegmentConsent
+    request_id: str | None
+
+    def payload(self, write: Callable[[bytes], object]) -> None:
+        """Compress the batch into the segment."""
+        stream = zstandard.ZstdCompressor(level=3).compressobj(size=len(self.record_bytes))
+        write(stream.compress(self.record_bytes))
+        write(stream.flush())
+
+    def header(self, size: int, digest: str) -> H:
+        """The batch's header."""
+        return self.codec.build(
+            HeaderFields(
+                kind=RecordKind.SPAN_BATCH,
+                org_id=self.org_id,
+                request_id=self.request_id,
+                complete=None,
+                consent=self.consent,
+                payload_bytes=size,
+                payload_sha256=digest,
+            )
+        )
+
+    def loss(self) -> LossFacts:
+        """The metadata kept when the budget is full."""
+        return LossFacts(
+            reason="segment_budget",
+            original_kind="span_batch",
+            record_bytes=len(self.record_bytes),
+            record_sha256=hashlib.sha256(self.record_bytes).hexdigest(),
+        )
+
+
+@dataclass(slots=True)
+class ThrottledCount:
+    """Counts events and reports the count at most once per ``interval`` seconds.
+
+    Attributes:
+        interval: Seconds between reports.
+        pending: Events since the last report.
+        reported_at: When the last report was made (the caller's clock).
+    """
+
+    interval: float
+    pending: int = 0
+    reported_at: float | None = None
+
+    def count(self, now: float) -> int | None:
+        """Count one event; return the events to report now, or None while throttled."""
+        self.pending += 1
+        if self.reported_at is not None and now - self.reported_at < self.interval:
+            return None
+        self.reported_at = now
+        reported, self.pending = self.pending, 0
+        return reported
 
 
 def no_payload(_write: Callable[[bytes], object]) -> None:
