@@ -63,8 +63,8 @@ describe("generate_video", () => {
   });
 
   it("reports a failed job and gives up after the wait", async () => {
-    const failed = await createGenerateVideoTool(setup([{ status: "failed", progress: 0, error: { message: "policy" } }]).deps, { sleep: async () => undefined }).execute("t", { prompt: "x" }, undefined, undefined, undefined as never);
-    expect(failed.content[0]).toEqual({ type: "text", text: "The video failed: policy" });
+    const failed = await createGenerateVideoTool(setup([{ status: "failed", progress: 0, error: { message: "policy for xpl_secret" } }]).deps, { sleep: async () => undefined }).execute("t", { prompt: "x" }, undefined, undefined, undefined as never);
+    expect(failed.content[0]).toEqual({ type: "text", text: "The video failed: policy for [redacted key]" });
     let clock = 0;
     const slow = await createGenerateVideoTool(setup([{ status: "in_progress", progress: 5 }]).deps, { sleep: async () => void (clock += 60_000), now: () => clock, waitMs: 120_000 }).execute(
       "t",

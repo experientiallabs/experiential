@@ -11,8 +11,8 @@ import { Type } from "typebox";
 import { literalUnion } from "../platform/format.js";
 import type { ToolMedia } from "../runner/protocol.js";
 import type { MediaCatalog } from "./catalog.js";
-import { fileStem, type MediaFileOperations, saveOutput, slugFromPrompt, sniffMime, workspacePath } from "./files.js";
-import { MediaCallError, type MediaGateway, readBounded } from "./gateway.js";
+import { FileTooLargeError, fileStem, type MediaFileOperations, saveOutput, slugFromPrompt, sniffMime, workspacePath } from "./files.js";
+import { MEDIA_CALL_TIMEOUT_MS, MediaCallError, type MediaGateway, readBounded } from "./gateway.js";
 
 /** Image sizes the gateway's images contract accepts (engine `ImageSize`). */
 export const IMAGE_SIZES = ["auto", "1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792", "512x512", "256x256"] as const;
@@ -68,7 +68,11 @@ export async function imagesFromAnswer(answer: unknown, fetchImpl: typeof global
     if (typeof entry?.b64_json === "string" && entry.b64_json !== "") {
       out.push(new Uint8Array(Buffer.from(entry.b64_json, "base64")));
     } else if (typeof entry?.url === "string" && entry.url.startsWith("https://")) {
-      const response = await fetchImpl(entry.url, { signal });
+      // The provider's own host: bounded like a gateway call, the deadline held through the body.
+      const deadline = AbortSignal.timeout(MEDIA_CALL_TIMEOUT_MS);
+      const response = await fetchImpl(entry.url, { signal: signal === undefined ? deadline : AbortSignal.any([signal, deadline]) }).catch((error: unknown) => {
+        throw new MediaCallError(deadline.aborted ? "The generated image could not be downloaded in time." : `The generated image could not be downloaded: ${(error as Error).message}`, 0);
+      });
       if (!response.ok) throw new MediaCallError(`The generated image could not be downloaded (${response.status}).`, response.status);
       out.push(await readBounded(response));
     }
@@ -99,12 +103,12 @@ async function readInput(deps: MediaToolDeps, cwd: string, path: string, what: s
   if (resolved === undefined) throw new MediaCallError(`${path} is outside the working directory. Copy the ${what} into it first.`, 0);
   let bytes: Uint8Array;
   try {
-    bytes = await deps.files.readFile(resolved.absolute);
+    bytes = await deps.files.readFile(resolved.absolute, MAX_UPLOAD_BYTES);
   } catch (error) {
+    if (error instanceof FileTooLargeError) throw new MediaCallError(`${resolved.relative} is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`, 0);
     throw new MediaCallError(`Could not read ${resolved.relative}: ${(error as Error).message}`, 0);
   }
   if (bytes.byteLength === 0) throw new MediaCallError(`${resolved.relative} is empty.`, 0);
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new MediaCallError(`${resolved.relative} is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`, 0);
   return { bytes, relative: resolved.relative };
 }
 

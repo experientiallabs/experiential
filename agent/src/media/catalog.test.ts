@@ -80,4 +80,17 @@ describe("media catalog", () => {
     fail = false;
     await expect(catalog.choose("video", undefined)).rejects.toThrow(/No model for video generation/);
   });
+
+  it("lets one caller stop waiting without failing the shared read", async () => {
+    let answer: (value: Response) => void = () => undefined;
+    const fetch = (() => new Promise<Response>((resolve) => (answer = resolve))) as unknown as typeof globalThis.fetch;
+    const catalog = new MediaCatalog(hosted, { fetch });
+    const controller = new AbortController();
+    const first = catalog.models(controller.signal);
+    const second = catalog.models();
+    controller.abort();
+    await expect(first).rejects.toThrow(/cancelled/);
+    answer(Response.json(LISTING));
+    expect((await second).length).toBe(LISTING.data.length);
+  });
 });

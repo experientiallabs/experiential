@@ -87,14 +87,14 @@ describe("sandbox operations", () => {
     }
   });
 
-  it("reads and writes media bytes as the account", async () => {
+  it("creates media files exclusively and reads them under a cap, as the account", async () => {
     const ops = sandboxMediaFileOperations({ ...self, env: accountEnvironment("user", dir) });
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255, 10, 13]);
     const path = join(dir, "generated", "a.png");
-    expect(await ops.exists(path)).toBe(false);
-    await ops.writeFile(path, bytes);
-    expect(await ops.exists(path)).toBe(true);
-    expect(await ops.readFile(path)).toEqual(bytes);
+    expect(await ops.createFile(path, bytes)).toBe(true);
+    expect(await ops.createFile(path, new Uint8Array([1]))).toBe(false);
+    expect(await ops.readFile(path, 100)).toEqual(bytes);
     expect(new Uint8Array(await readFile(path))).toEqual(bytes);
+    await expect(ops.readFile(path, 4)).rejects.toThrow(/larger than/);
   });
 });

@@ -23,7 +23,8 @@ export class MediaCallError extends Error {
   }
 }
 
-const redact = (text: string) => text.replace(/\bxpl[a-z]*_[A-Za-z0-9_-]+/g, "[redacted key]");
+/** Replace anything shaped like an Experiential key, so a message can never echo one. */
+export const redact = (text: string) => text.replace(/\bxpl[a-z]*_[A-Za-z0-9_-]+/g, "[redacted key]");
 
 /** The gateway's own error text from a body, or its first characters. */
 export function errorText(raw: string): string {
@@ -110,11 +111,33 @@ export class MediaGateway {
   }
 }
 
-/** A response body, refusing one past the size cap. */
+/** A response body, read incrementally and abandoned as soon as it passes the size cap. */
 export async function readBounded(response: Response, limit = MAX_MEDIA_ANSWER_BYTES): Promise<Uint8Array> {
+  const tooLarge = () => new MediaCallError(`The answer is larger than ${Math.round(limit / 1024 / 1024)} MB.`, response.status);
   const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > limit) throw new MediaCallError(`The answer is larger than ${Math.round(limit / 1024 / 1024)} MB.`, response.status);
-  const buffer = new Uint8Array(await response.arrayBuffer());
-  if (buffer.byteLength > limit) throw new MediaCallError(`The answer is larger than ${Math.round(limit / 1024 / 1024)} MB.`, response.status);
-  return buffer;
+  if (Number.isFinite(declared) && declared > limit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (response.body === null) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }

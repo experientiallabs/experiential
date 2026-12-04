@@ -12,7 +12,7 @@ import { Type } from "typebox";
 import { literalUnion } from "../platform/format.js";
 import type { ToolMedia, ToolProgress } from "../runner/protocol.js";
 import { saveOutput, slugFromPrompt, sniffMime } from "./files.js";
-import { MediaCallError } from "./gateway.js";
+import { MediaCallError, redact } from "./gateway.js";
 import { cwdOf, mediaFailure, type MediaToolDeps, type MediaToolDetails, othersLine } from "./tools.js";
 
 /** Video sizes the gateway's videos contract renders (engine `VIDEO_SIZES`). */
@@ -118,7 +118,7 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
           await sleep(options.pollMs ?? VIDEO_POLL_MS, signal);
           job = parseVideoJob(await deps.gateway.getJson(`/videos/${job.id}`, signal));
         }
-        if (job.status === "failed") throw new MediaCallError(`The video failed${job.error === null ? "" : `: ${job.error}`}`, 200);
+        if (job.status === "failed") throw new MediaCallError(`The video failed${job.error === null ? "" : `: ${redact(job.error).slice(0, 500)}`}`, 200);
         const content = await deps.gateway.bytes(`/videos/${job.id}/content`, undefined, signal);
         const sniffed = sniffMime(content.bytes);
         if (sniffed === null || !sniffed.mime.startsWith("video/")) throw new MediaCallError("The model did not return a video.", 200);

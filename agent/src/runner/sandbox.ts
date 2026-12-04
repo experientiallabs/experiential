@@ -18,7 +18,7 @@ import {
   type ReadOperations,
   type WriteOperations
 } from "@earendil-works/pi-coding-agent";
-import type { MediaFileOperations } from "../media/files.js";
+import { FileTooLargeError, type MediaFileOperations } from "../media/files.js";
 
 export interface SandboxAccount {
   uid: number;
@@ -189,14 +189,26 @@ export function sandboxEditOperations(account: SandboxAccount): EditOperations {
   };
 }
 
+/** Exit status the create script uses for "that name is taken". */
+const NAME_TAKEN = 17;
+
 /** Byte reads and writes for the media tools, made by the account like every other file tool. */
 export function sandboxMediaFileOperations(account: SandboxAccount): MediaFileOperations {
   return {
-    readFile: async (path) => new Uint8Array(await readAs(account, path)),
-    writeFile: async (path, bytes) => {
-      await mkdirAs(account, dirname(path));
-      await asAccount(account, ["sh", "-c", 'cat > "$1"', "sh", path], `writing ${path}`, bytes);
+    readFile: async (path, maxBytes) => {
+      // One byte past the cap tells an oversized file apart without reading all of it.
+      const bytes = await asAccount(account, ["head", "-c", String(maxBytes + 1), "--", path], `reading ${path}`);
+      if (bytes.byteLength > maxBytes) throw new FileTooLargeError(maxBytes);
+      return new Uint8Array(bytes);
     },
-    exists: async (path) => (await runAsAccount(account, ["test", "-e", path])).code === 0
+    createFile: async (path, bytes) => {
+      await mkdirAs(account, dirname(path));
+      // noclobber makes the empty create exclusive (O_EXCL); only then are the bytes written.
+      const script = `set -C; true > "$1" 2>/dev/null || { test -e "$1" && exit ${NAME_TAKEN}; exit 1; }; set +C; cat > "$1"`;
+      const result = await runAsAccount(account, ["sh", "-c", script, "sh", path], bytes);
+      if (result.code === NAME_TAKEN) return false;
+      if (result.code !== 0) throw new Error(result.stderr || `writing ${path} failed`);
+      return true;
+    }
   };
 }

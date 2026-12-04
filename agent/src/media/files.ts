@@ -6,29 +6,47 @@
  * the files the agent makes belong to the account that runs its commands.
  */
 
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, normalize, relative } from "node:path";
 
 /** Byte-level file operations on absolute paths. */
 export interface MediaFileOperations {
-  readFile(path: string): Promise<Uint8Array>;
-  writeFile(path: string, bytes: Uint8Array): Promise<void>;
-  exists(path: string): Promise<boolean>;
+  /** A file's bytes, refusing (FileTooLargeError) one larger than `maxBytes` before reading it whole. */
+  readFile(path: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Create a new file with these bytes, atomically refusing an existing one: false when the name
+   * is taken (another call may have just claimed it), so two saves never overwrite each other.
+   */
+  createFile(path: string, bytes: Uint8Array): Promise<boolean>;
+}
+
+/** A file past the size a tool reads. */
+export class FileTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`larger than ${Math.round(maxBytes / 1024 / 1024)} MB`);
+    this.name = "FileTooLargeError";
+  }
 }
 
 /** The current user's own file operations. */
 export const localMediaFileOperations: MediaFileOperations = {
-  readFile: async (path) => new Uint8Array(await readFile(path)),
-  writeFile: async (path, bytes) => {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes);
-  },
-  exists: async (path) => {
+  readFile: async (path, maxBytes) => {
+    const handle = await open(path, "r");
     try {
-      await access(path);
+      if ((await handle.stat()).size > maxBytes) throw new FileTooLargeError(maxBytes);
+      return new Uint8Array(await handle.readFile());
+    } finally {
+      await handle.close();
+    }
+  },
+  createFile: async (path, bytes) => {
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await writeFile(path, bytes, { flag: "wx" });
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw error;
     }
   }
 };
@@ -85,10 +103,7 @@ export function workspacePath(cwd: string, path: string): { absolute: string; re
 export async function saveOutput(files: MediaFileOperations, cwd: string, stem: string, ext: string, bytes: Uint8Array): Promise<string> {
   for (let attempt = 1; attempt < 1000; attempt += 1) {
     const name = `${MEDIA_OUTPUT_DIR}/${stem}${attempt === 1 ? "" : `-${attempt}`}.${ext}`;
-    const absolute = join(cwd, name);
-    if (await files.exists(absolute)) continue;
-    await files.writeFile(absolute, bytes);
-    return name;
+    if (await files.createFile(join(cwd, name), bytes)) return name;
   }
   throw new Error(`Could not find a free file name for ${stem}.${ext} in ${MEDIA_OUTPUT_DIR}/.`);
 }

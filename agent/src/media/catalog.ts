@@ -119,23 +119,26 @@ export class MediaCatalog {
     private readonly options: MediaCatalogOptions = {}
   ) {}
 
-  private async read(signal?: AbortSignal): Promise<MediaModel[]> {
+  private async read(): Promise<MediaModel[]> {
     const origin = mediaOrigin(this.gateway);
     if (origin === undefined) throw new Error("Media tools need the hosted Experiential gateway.");
-    const timeout = AbortSignal.timeout(LISTING_TIMEOUT_MS);
     const response = await (this.options.fetch ?? globalThis.fetch)(`${origin}/api/v1/models`, {
       headers: { accept: "application/json", authorization: `Bearer ${this.gateway.apiKey}`, "user-agent": expCodeUserAgent() },
-      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+      signal: AbortSignal.timeout(LISTING_TIMEOUT_MS)
     });
     if (!response.ok) throw new Error(`The model list could not be read (${response.status}).`);
     return parseMediaListing(await response.json());
   }
 
-  /** Every callable model with its modalities. A failed read is retried on the next call. */
+  /**
+   * Every callable model with its modalities. Concurrent calls share one read, bounded by its own
+   * timeout; each caller stops waiting when its own signal aborts. A failed read is retried on the
+   * next call.
+   */
   async models(signal?: AbortSignal): Promise<MediaModel[]> {
     const now = (this.options.now ?? Date.now)();
     if (this.cached !== undefined && now - this.cached.at < MEDIA_CATALOG_TTL_MS) return this.cached.models;
-    this.pending ??= this.read(signal)
+    this.pending ??= this.read()
       .then((models) => {
         this.cached = { at: now, models };
         return models;
@@ -143,7 +146,13 @@ export class MediaCatalog {
       .finally(() => {
         this.pending = undefined;
       });
-    return this.pending;
+    if (signal === undefined) return this.pending;
+    if (signal.aborted) throw new Error("The request was cancelled.");
+    return new Promise<MediaModel[]>((resolve, reject) => {
+      const onAbort = () => reject(new Error("The request was cancelled."));
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.pending!.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   /**

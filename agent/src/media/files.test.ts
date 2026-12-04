@@ -34,6 +34,11 @@ describe("media files", () => {
       expect(await saveOutput(localMediaFileOperations, cwd, "fox", "png", PNG)).toBe("generated/fox.png");
       expect(await saveOutput(localMediaFileOperations, cwd, "fox", "png", PNG)).toBe("generated/fox-2.png");
       expect(new Uint8Array(await readFile(join(cwd, "generated/fox-2.png")))).toEqual(PNG);
+      // Saves running at once never share a name.
+      const names = await Promise.all([1, 2, 3, 4].map(() => saveOutput(localMediaFileOperations, cwd, "owl", "png", PNG)));
+      expect(new Set(names).size).toBe(4);
+      expect(await localMediaFileOperations.readFile(join(cwd, "generated/fox.png"), 100)).toEqual(PNG);
+      await expect(localMediaFileOperations.readFile(join(cwd, "generated/fox.png"), 4)).rejects.toThrow(/larger than/);
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }
