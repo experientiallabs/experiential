@@ -119,12 +119,15 @@ def normalize_exchange(
             raise
         response_bytes = b""
     sse = "text/event-stream" in exchange.response_content_type
+    feedback = None
     if exchange.protocol == "generate_content":
-        response_bytes, sse = _gemini_wire(
+        response_bytes, sse, feedback = _gemini_wire(
             response_bytes, sse=sse, wrapped=exchange.path.startswith(_CODE_ASSIST_PREFIX)
         )
     captured = CaptureResponse(exchange.protocol, response_bytes, sse)
     response = _object(captured.body_json)
+    if feedback is not None:
+        response.setdefault("promptFeedback", feedback)
     events: list[JsonValue] = json.loads(captured.events_json) if captured.events_json else []
     if events and not response.get("capture_incomplete"):
         for event in reversed(events):
@@ -487,12 +490,14 @@ def _path_model(path: str) -> str | None:
     return matched.group("model") or matched.group("vertex_model")
 
 
-def _gemini_wire(body: bytes, *, sse: bool, wrapped: bool) -> tuple[bytes, bool]:
+def _gemini_wire(body: bytes, *, sse: bool, wrapped: bool) -> tuple[bytes, bool, JsonObject | None]:
     """Present a Gemini reply to the shared collector as plain `GenerateContentResponse` frames.
 
     Without `alt=sse` a stream arrives as one JSON array of responses; it becomes SSE frames,
     keeping every complete element of an interrupted array. Cloud Code Assist nests each
     response under `response`, which is unwrapped with any envelope-level error retained.
+    The stream assembler keeps candidates and usage only, so a streamed prompt block's
+    `promptFeedback` is returned beside the frames.
 
     Args:
         body: The decoded reply copy.
@@ -500,37 +505,72 @@ def _gemini_wire(body: bytes, *, sse: bool, wrapped: bool) -> tuple[bytes, bool]
         wrapped: Whether the reply is a Cloud Code Assist envelope.
 
     Returns:
-        The reply bytes for the collector and whether they are SSE.
+        The reply bytes for the collector, whether they are SSE, and the first streamed
+        `promptFeedback` that names a block reason.
     """
     if sse:
-        return (_unwrap_sse(body) if wrapped else body), True
+        events, feedback = _present_frames(_sse_payloads(body), wrapped=wrapped)
+        return events, True, feedback
     if body.lstrip().startswith(b"["):
         frames = _json_array_prefix(body)
-        if frames is not None:
-            return b"".join(
-                _sse_event(json.dumps(_unwrap(frame) if wrapped else frame).encode())
-                for frame in frames
-            ), True
-        return body, False
+        if frames is None:
+            return body, False, None
+        events, feedback = _present_frames(frames, wrapped=wrapped)
+        return events, True, feedback
     if not wrapped:
-        return body, False
+        return body, False, None
     try:
         parsed: JsonValue = json.loads(body)
     except (ValueError, RecursionError):
-        return body, False
+        return body, False, None
     unwrapped = _unwrap(parsed)
-    return (body if unwrapped is parsed else json.dumps(unwrapped).encode()), False
+    return (body if unwrapped is parsed else json.dumps(unwrapped).encode()), False, None
 
 
-def _json_array_prefix(body: bytes) -> list[JsonValue] | None:
+def _present_frames(
+    frames: list[JsonValue | bytes], *, wrapped: bool
+) -> tuple[bytes, JsonObject | None]:
+    """Encode stream frames as SSE, unwrapped and with empty candidate lists removed.
+
+    An empty `candidates` list carries no output and is not a shape the native assembler
+    accepts, so the key is dropped. Payloads that are not JSON pass through unchanged.
+    """
+    events: list[bytes] = []
+    feedback: JsonObject | None = None
+    for frame in frames:
+        value: JsonValue
+        if isinstance(frame, bytes):
+            try:
+                value = json.loads(frame)
+            except (ValueError, RecursionError):
+                events.append(_sse_event(frame))
+                continue
+        else:
+            value = frame
+        if wrapped:
+            value = _unwrap(value)
+        if isinstance(value, dict):
+            if value.get("candidates") == []:
+                value = {key: item for key, item in value.items() if key != "candidates"}
+            reported = value.get("promptFeedback")
+            if feedback is None and isinstance(reported, dict) and reported.get("blockReason"):
+                feedback = reported
+        events.append(_sse_event(json.dumps(value, ensure_ascii=False).encode()))
+    return b"".join(events), feedback
+
+
+def _json_array_prefix(body: bytes) -> list[JsonValue | bytes] | None:
     """Decode the complete leading elements of a JSON array, or None for other text."""
     try:
         text = body.decode()
-    except UnicodeDecodeError:
-        return None
+    except UnicodeDecodeError as exc:
+        # An interrupted stream can end inside a multibyte character; keep what precedes it.
+        if exc.reason != "unexpected end of data":
+            return None
+        text = body[: exc.start].decode()
     decoder = json.JSONDecoder()
     index = text.index("[") + 1
-    frames: list[JsonValue] = []
+    frames: list[JsonValue | bytes] = []
     while True:
         while index < len(text) and text[index] in " \t\r\n,":
             index += 1
@@ -543,31 +583,20 @@ def _json_array_prefix(body: bytes) -> list[JsonValue] | None:
         frames.append(frame)
 
 
-def _unwrap_sse(body: bytes) -> bytes:
-    """Rewrite complete Code Assist SSE events as their nested Gemini responses."""
-    events: list[bytes] = []
+def _sse_payloads(body: bytes) -> list[JsonValue | bytes]:
+    """Split complete SSE events into their joined `data:` payloads."""
+    payloads: list[JsonValue | bytes] = []
     data: list[bytes] = []
     # The final element follows the last newline and is an incomplete line.
     for raw in body.split(b"\n")[:-1]:
         line = raw.removesuffix(b"\r")
         if not line:
             if data:
-                events.append(_rewrap_event(b"\n".join(data)))
+                payloads.append(b"\n".join(data))
                 data = []
         elif line.startswith(b"data:"):
-            payload = line.removeprefix(b"data:")
-            data.append(payload.removeprefix(b" "))
-    return b"".join(events)
-
-
-def _rewrap_event(payload: bytes) -> bytes:
-    """Unwrap one event payload, passing unparsed payloads through for the collector."""
-    try:
-        parsed: JsonValue = json.loads(payload)
-    except (ValueError, RecursionError):
-        return _sse_event(payload)
-    unwrapped = _unwrap(parsed)
-    return _sse_event(payload if unwrapped is parsed else json.dumps(unwrapped).encode())
+            data.append(line.removeprefix(b"data:").removeprefix(b" "))
+    return payloads
 
 
 def _sse_event(payload: bytes) -> bytes:
@@ -644,7 +673,8 @@ def _gemini_messages(content: JsonObject, *, assistant: bool) -> list[JsonValue]
                     "role": "tool",
                     "tool_call_id": result["id"] if isinstance(result.get("id"), str) else name,
                     "name": name,
-                    "content": json.dumps(result.get("response"), ensure_ascii=False),
+                    # Serialized after redaction: string content gets text redaction only.
+                    "content": json.dumps(_sanitize(result.get("response")), ensure_ascii=False),
                 }
             )
         elif isinstance(text := part.get("text"), str):

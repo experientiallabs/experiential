@@ -1242,3 +1242,95 @@ def test_gemini_media_parts_keep_type_and_reference() -> None:
     ]
     assert attributes["gen_ai.prompt"] == "What is in this image?"
     assert "gen_ai.usage.input_tokens" not in attributes
+
+
+def test_gemini_tool_results_redact_credential_fields_before_serializing() -> None:
+    """A tool result's credential fields are redacted in the message copy, not only the raw one."""
+    request = {
+        "contents": [
+            {"role": "user", "parts": [{"text": "Log in"}]},
+            {"role": "model", "parts": [{"functionCall": {"name": "login", "args": {}}}]},
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "functionResponse": {
+                            "name": "login",
+                            "response": {"password": "private-password-123", "ok": True},
+                        }
+                    }
+                ],
+            },
+        ]
+    }
+    exchange = _exchange(
+        protocol="generate_content",
+        host="generativelanguage.googleapis.com",
+        path="/v1beta/models/gemini-2.5-flash:generateContent",
+        request=json.dumps(request).encode(),
+        response=b'{"candidates":[{"content":{"role":"model","parts":[{"text":"Done."}]},'
+        b'"finishReason":"STOP"}],"modelVersion":"gemini-2.5-flash"}',
+    )
+    payload = normalize_exchange(exchange, max_body_bytes=8192)[0]
+    assert b"private-password-123" not in payload
+    messages = _span_json(_attributes_with_limit(exchange, 8192), "gen_ai.input.messages")
+    assert isinstance(messages, list)
+    assert messages[2] == {
+        "role": "tool",
+        "tool_call_id": "login",
+        "name": "login",
+        "content": '{"password": "[REDACTED]", "ok": true}',
+    }
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_streamed_prompt_block_with_empty_candidates_is_a_refusal_with_usage(
+    wrapped: bool,
+) -> None:
+    """A candidate-less blocked stream frame is refused, keeps input usage, and never panics."""
+    block: JsonObject = {
+        "candidates": [],
+        "promptFeedback": {"blockReason": "PROHIBITED_CONTENT"},
+        "usageMetadata": {"promptTokenCount": 17, "totalTokenCount": 17},
+        "modelVersion": "gemini-2.5-pro",
+    }
+    frame: JsonObject = {"response": block, "traceId": "t"} if wrapped else block
+    exchange = _gemini_exchange(
+        host="cloudcode-pa.googleapis.com" if wrapped else "generativelanguage.googleapis.com",
+        path=(
+            "/v1internal:streamGenerateContent"
+            if wrapped
+            else "/v1beta/models/gemini-2.5-pro:streamGenerateContent"
+        ),
+        response=_sse([frame]),
+    )
+    attributes = _attributes_with_limit(exchange, 65536)
+    assert attributes["exp.capture.refused"] is True
+    assert attributes["gen_ai.usage.input_tokens"] == 17
+    assert attributes["gen_ai.usage.output_tokens"] == 0
+    response = _span_json(attributes, "exp.capture.response")
+    assert isinstance(response, dict)
+    assert response["promptFeedback"] == {"blockReason": "PROHIBITED_CONTENT"}
+
+
+def test_interrupted_array_stream_inside_a_multibyte_character_keeps_complete_frames() -> None:
+    """A JSON-array stream cut mid-character keeps the elements before the cut."""
+    first = {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "Bonjour "}]}}],
+        "modelVersion": "gemini-2.5-flash",
+    }
+    second = '{"candidates":[{"content":{"role":"model","parts":[{"text":"café'
+    body = ("[" + json.dumps(first) + ",\r\n").encode() + second.encode()[:-1]
+    exchange = _exchange(
+        protocol="generate_content",
+        host="generativelanguage.googleapis.com",
+        path="/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+        request=b'{"contents":[{"role":"user","parts":[{"text":"Greet me"}]}]}',
+        response=body,
+        response_content_type="application/json; charset=UTF-8",
+        failed=True,
+    )
+    attributes = _attributes_with_limit(exchange, 8192)
+    assert attributes["exp.capture.interrupted"] is True
+    output = _span_json(attributes, "gen_ai.output.messages")
+    assert output == [{"role": "assistant", "content": "Bonjour "}]
