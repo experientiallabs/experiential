@@ -12,6 +12,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _OWNER = REPO_ROOT / "exp" / "common" / "core" / "locks.py"
+# The capture segment spool: each open segment file holds an exclusive non-blocking `flock` until it
+# is sealed, so a second writer on the same local spool directory can tell a live segment from a
+# predecessor's torn one. It is a liveness probe on a pod-local directory, never mutual exclusion
+# over shared state, so the directory-level host binding of `CoordinationLock` does not apply.
+_SEGMENT_SPOOL = REPO_ROOT / "exp" / "runtime" / "capture" / "segments" / "framing.py"
 _RAW_LOCKS = frozenset({"FileLock", "SoftFileLock", "UnixFileLock", "WindowsFileLock"})
 _RAW_CALLS = frozenset({("fcntl", "flock"), ("fcntl", "lockf"), ("msvcrt", "locking")})
 
@@ -39,7 +44,9 @@ def test_production_code_creates_cross_process_locks_only_through_the_guard() ->
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
         for path in sorted((REPO_ROOT / "exp").rglob("*.py"))
-        if not path.name.endswith("_test.py") and path != _OWNER and "tests" not in path.parts
+        if not path.name.endswith("_test.py")
+        and path not in {_OWNER, _SEGMENT_SPOOL}
+        and "tests" not in path.parts
         for line in _raw_lock_calls(path.read_text(encoding="utf-8"))
     ]
     assert not offenders, f"unguarded cross-process locks: {offenders}"

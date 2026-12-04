@@ -1,0 +1,247 @@
+"""Settings, ports, counters and bookkeeping of the segment writer."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Final, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from exp.runtime.capture.segments.framing import (
+    RecordKind,
+    SegmentFile,
+    SegmentHeader,
+    SegmentIndex,
+    framed_bytes,
+)
+
+# Flush every 2 s or at 16 MiB, whichever comes first.
+DEFAULT_FLUSH_SECONDS: Final = 2.0
+# Gateway captures seal every second: the seal wait is the largest stage of
+# capture-to-visible latency.
+GATEWAY_FLUSH_SECONDS: Final = 1.0
+DEFAULT_SEAL_BYTES: Final = 16 * 1024 * 1024
+# Retention-required traffic is refused after uploads fail continuously this long.
+RETAINED_REFUSE_FAILING_SECONDS: Final = 60.0
+# Written by an orderly close; its absence at start means the last exit was unclean.
+CLEAN_SHUTDOWN_MARKER: Final = ".clean-shutdown"
+# The local disk budget per process.
+DEFAULT_MAX_BYTES: Final = 2 * 1024**3
+# Share of the budget only retention-required records may use.
+RETAINED_RESERVE_FRACTION: Final = 0.25
+# Metadata-only records come from their own reserve so a full budget still records them.
+METADATA_RESERVE_BYTES: Final = 64 * 1024 * 1024
+# A span batch or other appended record (the collector bounds a capture record at 16 MiB).
+APPEND_MAX_BYTES: Final = 8 * 1024 * 1024
+RETRY_INITIAL_SECONDS: Final = 1.0
+RETRY_MAX_SECONDS: Final = 60.0
+
+type LossCallback = Callable[[str, bool], None]
+"""``(cause, retention_required)``: one capture not stored with content."""
+
+type DropCallback = Callable[[str, int], None]
+"""``(scope, count)``: captures dropped in one tier since the last report."""
+
+
+class SegmentAnnouncer(Protocol):
+    """Tells a consumer's queue that a segment was uploaded."""
+
+    def announce(self, key: str, size: int) -> None:
+        """Send one announcement; raise on failure (the consumer must also sweep the bucket)."""
+        ...
+
+    def close(self) -> None:
+        """Release connections."""
+        ...
+
+
+class SegmentUploader(Protocol):
+    """Puts one sealed segment file into object storage."""
+
+    def put_segment(self, key: str, file: Path, size: int) -> None:
+        """Upload ``file`` to ``key``; raise on any failure (the writer retries)."""
+        ...
+
+    def close(self) -> None:
+        """Release connections."""
+        ...
+
+
+class SegmentCounts(BaseModel):
+    """Cumulative, content-free per-tier outcomes of one writer.
+
+    Attributes:
+        stored: Records stored with content.
+        stored_retained: Of those, retention-required records.
+        metadata_only: Captures reduced to metadata under pressure.
+        metadata_only_retained: Of those, retention-required records.
+        lost: Captures lost entirely.
+        lost_retained: Of those, retention-required records.
+        refused: Records refused before framing (no consent, expired).
+        segments_uploaded: Sealed segments uploaded.
+        upload_failures: Failed upload attempts.
+        recovered: Records recovered from a previous process's segments.
+        announced: Uploaded segments this writer announced.
+        announce_failures: Announcements that failed.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    stored: int = Field(default=0, ge=0)
+    stored_retained: int = Field(default=0, ge=0)
+    metadata_only: int = Field(default=0, ge=0)
+    metadata_only_retained: int = Field(default=0, ge=0)
+    lost: int = Field(default=0, ge=0)
+    lost_retained: int = Field(default=0, ge=0)
+    refused: int = Field(default=0, ge=0)
+    segments_uploaded: int = Field(default=0, ge=0)
+    upload_failures: int = Field(default=0, ge=0)
+    recovered: int = Field(default=0, ge=0)
+    announced: int = Field(default=0, ge=0)
+    announce_failures: int = Field(default=0, ge=0)
+
+
+class SegmentHealth(BaseModel):
+    """Gauges of the local buffer.
+
+    Attributes:
+        pending_segments: Sealed segments waiting for or in upload.
+        pending_bytes: Bytes held on disk, reservations included.
+        max_bytes: The disk budget.
+        oldest_pending_seconds: Age of the oldest sealed, unsent segment.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    pending_segments: int = Field(ge=0)
+    pending_bytes: int = Field(ge=0)
+    max_bytes: int = Field(ge=0)
+    oldest_pending_seconds: float = Field(ge=0)
+
+
+class SegmentWriterSettings(BaseModel):
+    """Where and how a process buffers segments.
+
+    Attributes:
+        directory: The local segment directory; it should survive a process restart.
+        source: The writer's name, the leading part of every segment key.
+        max_bytes: The disk budget, metadata reserve included.
+        flush_seconds: Seal an open segment this long after it opened.
+        seal_bytes: Seal an open segment once it holds this many bytes.
+        lanes: Open segments that frame records at once.
+        upload_workers: Upload threads.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    directory: Path
+    source: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
+    max_bytes: int = Field(default=DEFAULT_MAX_BYTES, gt=METADATA_RESERVE_BYTES)
+    flush_seconds: float = Field(default=DEFAULT_FLUSH_SECONDS, gt=0, le=60)
+    seal_bytes: int = Field(default=DEFAULT_SEAL_BYTES, ge=64 * 1024)
+    lanes: int = Field(default=2, ge=1, le=16)
+    upload_workers: int = Field(default=2, ge=1, le=16)
+
+
+@dataclass(frozen=True)
+class DropTiers:
+    """Cumulative drops per reporting scope.
+
+    Attributes:
+        contract: Retention-required captures reduced to metadata or lost.
+        content: Ordinary captures reduced to metadata.
+        metadata: Ordinary captures lost entirely.
+    """
+
+    contract: int = 0
+    content: int = 0
+    metadata: int = 0
+
+    @classmethod
+    def of(cls, counts: SegmentCounts) -> DropTiers:
+        """Fold the per-tier counts into the three scopes."""
+        return cls(
+            contract=counts.metadata_only_retained + counts.lost_retained,
+            content=counts.metadata_only - counts.metadata_only_retained,
+            metadata=counts.lost - counts.lost_retained,
+        )
+
+    def minus(self, earlier: DropTiers) -> DropTiers:
+        """Counts since ``earlier``."""
+        return DropTiers(
+            max(0, self.contract - earlier.contract),
+            max(0, self.content - earlier.content),
+            max(0, self.metadata - earlier.metadata),
+        )
+
+    def scopes(self) -> dict[str, int]:
+        """The counts by scope name."""
+        return {"contract": self.contract, "content": self.content, "metadata": self.metadata}
+
+
+@dataclass
+class Lane[H: SegmentHeader]:
+    """One open segment slot; a framing thread borrows it exclusively.
+
+    Attributes:
+        segment: The open segment, or None until a record needs one.
+        busy: A framing thread holds the lane.
+    """
+
+    segment: SegmentFile[H] | None = None
+    busy: bool = False
+
+
+@dataclass(order=True)
+class Sealed[H: SegmentHeader]:
+    """A sealed segment waiting for its upload.
+
+    Attributes:
+        not_before: Monotonic time before which it is not retried.
+        sequence: Tie breaker in the upload queue.
+        path: The sealed file.
+        index: Its footer.
+        headers: Its record headers, in order.
+        size: Its size.
+        sealed_at: Monotonic time it was sealed.
+        backoff: The next retry delay.
+    """
+
+    not_before: float
+    sequence: int
+    path: Path = field(compare=False)
+    index: SegmentIndex = field(compare=False)
+    headers: list[H] = field(compare=False)
+    size: int = field(compare=False)
+    sealed_at: float = field(compare=False)
+    backoff: float = field(default=RETRY_INITIAL_SECONDS, compare=False)
+
+
+def no_payload(_write: Callable[[bytes], object]) -> None:
+    """A record without payload bytes (metadata-only, discard)."""
+
+
+def metadata_bytes[H: SegmentHeader](index: SegmentIndex, headers: list[H]) -> int:
+    """On-disk bytes of a segment's metadata-only and discard records (the metadata reserve)."""
+    return sum(
+        framed_bytes(entry)
+        for entry, header in zip(index.records, headers, strict=True)
+        if header.kind in (RecordKind.METADATA_ONLY, RecordKind.DISCARD)
+    )
+
+
+def retained_bytes[H: SegmentHeader](index: SegmentIndex, headers: list[H]) -> int:
+    """On-disk bytes of a segment's retention-required records, framing included."""
+    return sum(
+        framed_bytes(entry)
+        for entry, header in zip(index.records, headers, strict=True)
+        if header.consent.retention_required
+    )
+
+
+def wall_deadline(monotonic_deadline: float, *, monotonic: float, wall: datetime) -> datetime:
+    """Convert a monotonic permit deadline into the wall-clock deadline a segment carries."""
+    return wall + timedelta(seconds=monotonic_deadline - monotonic)
