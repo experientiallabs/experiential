@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountEnvironment, accountIds, sandboxBashOperations, sandboxEditOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
+import { accountEnvironment, accountIds, sandboxBashOperations, sandboxEditOperations, sandboxMediaFileOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
 
 let dir: string;
 beforeEach(async () => {
@@ -85,5 +85,16 @@ describe("sandbox operations", () => {
       chmodSync(join(dir, "dot.png"), 0o000);
       await expect(read.detectImageMimeType!(join(dir, "dot.png"))).rejects.toThrow();
     }
+  });
+
+  it("reads and writes media bytes as the account", async () => {
+    const ops = sandboxMediaFileOperations({ ...self, env: accountEnvironment("user", dir) });
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255, 10, 13]);
+    const path = join(dir, "generated", "a.png");
+    expect(await ops.exists(path)).toBe(false);
+    await ops.writeFile(path, bytes);
+    expect(await ops.exists(path)).toBe(true);
+    expect(await ops.readFile(path)).toEqual(bytes);
+    expect(new Uint8Array(await readFile(path))).toEqual(bytes);
   });
 });

@@ -18,6 +18,7 @@ import {
   type ReadOperations,
   type WriteOperations
 } from "@earendil-works/pi-coding-agent";
+import type { MediaFileOperations } from "../media/files.js";
 
 export interface SandboxAccount {
   uid: number;
@@ -185,5 +186,17 @@ export function sandboxEditOperations(account: SandboxAccount): EditOperations {
     readFile: (path) => readAs(account, path),
     access: (path) => asAccount(account, ["sh", "-c", 'test -r "$1" && test -w "$1"', "sh", path], `${path} is not readable and writable`).then(() => undefined),
     writeFile: (path, content) => writeAs(account, path, content)
+  };
+}
+
+/** Byte reads and writes for the media tools, made by the account like every other file tool. */
+export function sandboxMediaFileOperations(account: SandboxAccount): MediaFileOperations {
+  return {
+    readFile: async (path) => new Uint8Array(await readAs(account, path)),
+    writeFile: async (path, bytes) => {
+      await mkdirAs(account, dirname(path));
+      await asAccount(account, ["sh", "-c", 'cat > "$1"', "sh", path], `writing ${path}`, bytes);
+    },
+    exists: async (path) => (await runAsAccount(account, ["test", "-e", path])).code === 0
   };
 }

@@ -1,0 +1,41 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { localMediaFileOperations, saveOutput, slugFromPrompt, sniffMime, workspacePath } from "./files.js";
+
+export const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+export const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0]);
+export const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+
+describe("media files", () => {
+  it("sniffs the types the tools produce", () => {
+    expect(sniffMime(PNG)).toEqual({ mime: "image/png", ext: "png" });
+    expect(sniffMime(MP3)).toEqual({ mime: "audio/mpeg", ext: "mp3" });
+    expect(sniffMime(MP4)).toEqual({ mime: "video/mp4", ext: "mp4" });
+    expect(sniffMime(new TextEncoder().encode("<svg"))).toBeNull();
+  });
+
+  it("names files from prompts", () => {
+    expect(slugFromPrompt("Draw me a red fox, in the snow!", "image")).toBe("red-fox-in-snow");
+    expect(slugFromPrompt("!!!", "image")).toBe("image");
+  });
+
+  it("keeps inputs inside the working directory", () => {
+    expect(workspacePath("/w", "uploads/a.png")).toEqual({ absolute: "/w/uploads/a.png", relative: "uploads/a.png" });
+    expect(workspacePath("/w", "/w/b.png")?.relative).toBe("b.png");
+    expect(workspacePath("/w", "../etc/passwd")).toBeUndefined();
+    expect(workspacePath("/w", "/etc/passwd")).toBeUndefined();
+  });
+
+  it("saves under generated/ without overwriting", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "exp-code-media-"));
+    try {
+      expect(await saveOutput(localMediaFileOperations, cwd, "fox", "png", PNG)).toBe("generated/fox.png");
+      expect(await saveOutput(localMediaFileOperations, cwd, "fox", "png", PNG)).toBe("generated/fox-2.png");
+      expect(new Uint8Array(await readFile(join(cwd, "generated/fox-2.png")))).toEqual(PNG);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
+});
