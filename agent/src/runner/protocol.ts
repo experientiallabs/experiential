@@ -19,7 +19,7 @@ export const RUNNER_PATH = "/opt/agent/runner.mjs";
 /** Pi's session file under the session directory: the conversation a host backs up and restores. */
 export const SESSION_FILE = "session.jsonl";
 /** Bumped whenever the runner bundle or the sandbox layout changes. */
-export const RUNNER_PROTOCOL_VERSION = 4;
+export const RUNNER_PROTOCOL_VERSION = 5;
 
 /** What the control plane asks one run to do. */
 export interface RunSpec {
@@ -71,6 +71,38 @@ export interface AgentFile {
   size: number;
 }
 
+/**
+ * One file a media tool (generate_image, edit_image, speak, transcribe, generate_video) wrote
+ * into the working directory, carried on its `tool_end` so a host can render it inline at the
+ * tool call. The bytes are never in the event: the host reads `path` the way it reads any other
+ * file of the working directory.
+ */
+export interface ToolMedia {
+  kind: "image" | "audio" | "video" | "transcript";
+  /** Relative to WORK_DIR (a transcript: the text file holding it). */
+  path: string;
+  /** The type the bytes were sniffed as (`image/png`, `audio/mpeg`, `video/mp4`, `text/plain`). */
+  mimeType: string;
+  bytes: number;
+  /** The catalog model that produced it. */
+  model: string;
+  /** Pixel size, when the request named one (`1024x1536`), for the host to reserve the frame. */
+  size?: string;
+  /** Clip length, when known (video). */
+  seconds?: number;
+  /** The voice a speech clip was spoken in. */
+  voice?: string;
+  /** A transcript's text, at most 4,000 characters (the file holds all of it). */
+  text?: string;
+}
+
+/** A long media job's progress (a video rendering), carried on its tool's `tool_update`. */
+export interface ToolProgress {
+  status: "queued" | "in_progress";
+  /** Approximate completion, 0 to 100. */
+  percent: number;
+}
+
 export type RunEndStatus = "complete" | "aborted" | "limit" | "error" | "interrupted";
 
 /** One line of events.jsonl and one pushed event. */
@@ -86,9 +118,10 @@ export type RunEventBody =
   | { type: "text"; delta: string; endTs?: number }
   | { type: "thinking"; delta: string; endTs?: number }
   | { type: "tool_start"; id: string; name: string; args: Record<string, unknown> }
-  /** The tail of a running tool's output so far (bash). */
-  | { type: "tool_update"; id: string; output: string }
-  | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number }
+  /** The tail of a running tool's output so far (bash), and a media job's progress when it reports one. */
+  | { type: "tool_update"; id: string; output: string; progress?: ToolProgress }
+  /** media: the files a media tool produced (absent for every other tool and on failure). */
+  | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number; media?: ToolMedia[] }
   /** The agent's task list, replaced whole on every todo_write. */
   | { type: "todo"; items: TodoItem[] }
   /** The agent asked the user something and ended its turn. */
