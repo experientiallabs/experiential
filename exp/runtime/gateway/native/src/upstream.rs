@@ -410,6 +410,7 @@ async fn non_success_failure(
     // control plane sizes throttle windows and persists them per attempt.
     let rate_limit = harvest_rate_limit_headers(response.headers());
     let retry_after = retry_after_seconds(response.headers());
+    let media_type = crate::unexplained_rejection::media_type(response.headers());
     let failure =
         transport_failure(Some(status)).with_rate_limit_facts(rate_limit.clone(), retry_after);
     // Only the generic client-error class may carry attribution: the body
@@ -466,10 +467,13 @@ async fn non_success_failure(
         ERROR_BODY_READ_TIMEOUT
     };
     let body_budget = read_timeout.min(phase_timeout.saturating_sub(phase_started.elapsed()));
-    let body = match tokio::time::timeout(body_budget, bounded_error_body(response)).await {
-        Ok(Some(body)) => Some(body),
-        _ => None,
-    };
+    let read = tokio::time::timeout(
+        body_budget,
+        crate::unexplained_rejection::read_bounded(response, ERROR_BODY_READ_LIMIT),
+    )
+    .await
+    .unwrap_or(crate::unexplained_rejection::ErrorBody::TimedOut);
+    let body = read.text().map(str::to_owned);
     if relayed_block_status {
         // Gemini blocked the response: the content's verdict, not the lane's
         // health. Any other 502 keeps its status class.
@@ -815,6 +819,19 @@ async fn non_success_failure(
     let context_window = body.as_deref().and_then(|body| {
         crate::context_window::rejected_context_window(dialect, code.as_deref(), body)
     });
+    // Nothing to tell the caller: record the response's shape (never its
+    // content) so the operator can see which kind of empty answer it was.
+    if detail.is_none() && parameter.is_none() {
+        crate::unexplained_rejection::log(&crate::unexplained_rejection::Unexplained {
+            dialect,
+            status,
+            model: payload.get("model").and_then(Value::as_str),
+            media_type: media_type.as_deref(),
+            body: &read,
+            code: code.as_deref(),
+            reasonless,
+        });
+    }
     let failure = failure
         .with_retry(false, lane_limitation || reasonless)
         .with_rejected_parameter(parameter)
@@ -941,18 +958,6 @@ const ERROR_BODY_READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// normally rides in the same segment as the headers, and a throttle's
 /// failover must not wait on a provider that dribbles its error body.
 const THROTTLE_BODY_READ_TIMEOUT: Duration = Duration::from_millis(250);
-
-/// Read at most `ERROR_BODY_READ_LIMIT` bytes of one error response body.
-async fn bounded_error_body(mut response: reqwest::Response) -> Option<String> {
-    let mut collected: Vec<u8> = Vec::new();
-    while let Ok(Some(chunk)) = response.chunk().await {
-        if collected.len() + chunk.len() > ERROR_BODY_READ_LIMIT {
-            return None;
-        }
-        collected.extend_from_slice(&chunk);
-    }
-    String::from_utf8(collected).ok()
-}
 
 #[cfg(test)]
 #[path = "upstream/gemini_block_tests.rs"]
