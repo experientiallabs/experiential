@@ -8,7 +8,7 @@ import json
 import re
 import zlib
 from dataclasses import dataclass
-from typing import Literal, TypeGuard
+from typing import Literal, TypeGuard, final
 from uuid import uuid4
 
 import brotli
@@ -112,23 +112,33 @@ def normalize_exchange(
             exchange.response,
             exchange.response_encoding,
             max_body_bytes,
-            allow_partial=exchange.failed and "text/event-stream" in exchange.response_content_type,
+            allow_partial=exchange.failed
+            and (
+                "text/event-stream" in exchange.response_content_type
+                # A Gemini stream without `alt=sse` is a JSON array whose complete
+                # elements survive an interruption like SSE records do.
+                or exchange.protocol == "generate_content"
+            ),
         )
     except ValueError:
         if not exchange.failed:
             raise
         response_bytes = b""
     sse = "text/event-stream" in exchange.response_content_type
-    feedback = None
     if exchange.protocol == "generate_content":
-        response_bytes, sse, feedback = _gemini_wire(
+        body_json, completed, sse = _gemini_capture(
             response_bytes, sse=sse, wrapped=exchange.path.startswith(_CODE_ASSIST_PREFIX)
         )
-    captured = CaptureResponse(exchange.protocol, response_bytes, sse)
-    response = _object(captured.body_json)
-    if feedback is not None:
-        response.setdefault("promptFeedback", feedback)
-    events: list[JsonValue] = json.loads(captured.events_json) if captured.events_json else []
+        events_json = None
+    else:
+        captured = CaptureResponse(exchange.protocol, response_bytes, sse)
+        body_json, completed, events_json = (
+            captured.body_json,
+            captured.completed,
+            captured.events_json,
+        )
+    response = _object(body_json)
+    events: list[JsonValue] = json.loads(events_json) if events_json else []
     if events and not response.get("capture_incomplete"):
         for event in reversed(events):
             if (
@@ -150,7 +160,6 @@ def normalize_exchange(
                 source := block.pop("capture_input_source_json", None), str
             ):
                 block["input"] = json.loads(source)
-    completed = captured.completed
     interrupted = exchange.failed and not completed
     refused = _refused(exchange.protocol, response)
     failed = (
@@ -390,8 +399,14 @@ def _prompt(messages: list[JsonValue]) -> str:
     return "Model request (no user prompt present in this request)"
 
 
-def _sanitize(value: JsonValue, depth: int = 0, *, events: bool = False) -> JsonValue:
-    """Redact credential fields and recognizable bearer secrets from copied content."""
+def _sanitize(
+    value: JsonValue, depth: int = 0, *, events: bool = False, plain: bool = False
+) -> JsonValue:
+    """Redact credential fields and recognizable bearer secrets from copied content.
+
+    `plain` redacts by field and text only, for values (such as tool output) whose
+    `arguments` fields are ordinary data rather than encoded tool-call arguments.
+    """
     if depth > 48:
         return "[REDACTED_DEEP_VALUE]"
     if isinstance(value, dict):
@@ -399,6 +414,8 @@ def _sanitize(value: JsonValue, depth: int = 0, *, events: bool = False) -> Json
         for key, item in value.items():
             if _SECRET_KEY.fullmatch(key):
                 result[key] = "[REDACTED]"
+            elif plain:
+                result[key] = _sanitize(item, depth + 1, plain=True)
             elif (events and key in {"partial_json", "arguments"}) or (
                 key == "delta" and value.get("type") == "response.function_call_arguments.delta"
             ):
@@ -409,7 +426,7 @@ def _sanitize(value: JsonValue, depth: int = 0, *, events: bool = False) -> Json
                 result[key] = _sanitize(item, depth + 1, events=events)
         return result
     if isinstance(value, list):
-        return [_sanitize(item, depth + 1, events=events) for item in value]
+        return [_sanitize(item, depth + 1, events=events, plain=plain) for item in value]
     if isinstance(value, str):
         return _SECRET_TEXT.sub("[REDACTED]", value)
     return value
@@ -490,14 +507,16 @@ def _path_model(path: str) -> str | None:
     return matched.group("model") or matched.group("vertex_model")
 
 
-def _gemini_wire(body: bytes, *, sse: bool, wrapped: bool) -> tuple[bytes, bool, JsonObject | None]:
-    """Present a Gemini reply to the shared collector as plain `GenerateContentResponse` frames.
+def _gemini_capture(body: bytes, *, sse: bool, wrapped: bool) -> tuple[str, bool, bool]:
+    """Assemble a Gemini reply through the shared collector.
 
-    Without `alt=sse` a stream arrives as one JSON array of responses; it becomes SSE frames,
-    keeping every complete element of an interrupted array. Cloud Code Assist nests each
-    response under `response`, which is unwrapped with any envelope-level error retained.
-    The stream assembler keeps candidates and usage only, so a streamed prompt block's
-    `promptFeedback` is returned beside the frames.
+    Without `alt=sse` a stream arrives as one JSON array of responses; it is assembled like
+    SSE, keeping every complete element of an interrupted array. Cloud Code Assist nests each
+    response under `response`, which is unwrapped with any envelope-level error retained. The
+    native assembler builds one candidate, so a stream carrying several (`candidateCount > 1`)
+    is assembled once per candidate index and recombined, and complete only when every
+    candidate is. A streamed prompt block's `promptFeedback`, which the assembler does not
+    keep, is restored onto the reply without inventing a candidate.
 
     Args:
         body: The decoded reply copy.
@@ -505,37 +524,119 @@ def _gemini_wire(body: bytes, *, sse: bool, wrapped: bool) -> tuple[bytes, bool,
         wrapped: Whether the reply is a Cloud Code Assist envelope.
 
     Returns:
-        The reply bytes for the collector, whether they are SSE, and the first streamed
-        `promptFeedback` that names a block reason.
+        The reply as JSON text, whether the provider finished it, and whether it streamed.
     """
+    frames: list[JsonValue | bytes] | None
     if sse:
-        events, feedback = _present_frames(_sse_payloads(body), wrapped=wrapped)
-        return events, True, feedback
-    if body.lstrip().startswith(b"["):
+        frames = _sse_payloads(body)
+    elif body.lstrip().startswith(b"["):
         frames = _json_array_prefix(body)
-        if frames is None:
-            return body, False, None
-        events, feedback = _present_frames(frames, wrapped=wrapped)
-        return events, True, feedback
-    if not wrapped:
-        return body, False, None
-    try:
-        parsed: JsonValue = json.loads(body)
-    except (ValueError, RecursionError):
-        return body, False, None
-    unwrapped = _unwrap(parsed)
-    return (body if unwrapped is parsed else json.dumps(unwrapped).encode()), False, None
+    else:
+        frames = None
+    if frames is None:
+        if wrapped:
+            try:
+                parsed: JsonValue = json.loads(body)
+            except (ValueError, RecursionError):
+                parsed = None
+            if isinstance(parsed, dict) and (unwrapped := _unwrap(parsed)) is not parsed:
+                body = json.dumps(unwrapped).encode()
+        captured = CaptureResponse("generate_content", body, False)
+        return captured.body_json, captured.completed, False
+    presented, feedback = _present_frames(frames, wrapped=wrapped)
+    indices = sorted(
+        {index for frame in presented if isinstance(frame, dict) for index, _ in _candidates(frame)}
+    )
+    if len(indices) <= 1:
+        captured = CaptureResponse("generate_content", _sse_stream(presented), True)
+        response = _object(captured.body_json)
+        completed = captured.completed
+    else:
+        assembled = [
+            CaptureResponse("generate_content", _sse_stream(_frames_for(presented, index)), True)
+            for index in indices
+        ]
+        bodies = [_object(captured.body_json) for captured in assembled]
+        response = bodies[0]
+        response["candidates"] = [
+            candidate | {"index": index}
+            for index, body_ in zip(indices, bodies, strict=True)
+            if isinstance(candidates := body_.get("candidates"), list)
+            and candidates
+            and isinstance(candidate := candidates[0], dict)
+        ]
+        if (error := next((b["error"] for b in bodies if b.get("error")), None)) is not None:
+            response["error"] = error
+        completed = all(captured.completed for captured in assembled)
+    if feedback is not None:
+        response.setdefault("promptFeedback", feedback)
+        candidates = response.get("candidates")
+        if isinstance(candidates, list) and all(
+            isinstance(candidate, dict)
+            and not candidate.get("finishReason")
+            and not (candidate.get("content") or {}).get("parts")
+            for candidate in candidates
+        ):
+            # The assembler's placeholder for a candidate-less stream is not model output.
+            response.pop("candidates")
+    return json.dumps(response, ensure_ascii=False), completed, True
+
+
+def _candidates(frame: JsonObject) -> list[tuple[int, JsonObject]]:
+    """Return a frame's candidates with their index, defaulting to list position."""
+    candidates = frame.get("candidates")
+    if not isinstance(candidates, list):
+        return []
+    return [
+        (index if isinstance(index := candidate.get("index"), int) else position, candidate)
+        for position, candidate in enumerate(candidates)
+        if isinstance(candidate, dict)
+    ]
+
+
+def _frames_for(frames: list[JsonValue | _RawPayload], index: int) -> list[JsonValue | _RawPayload]:
+    """Select one candidate index's stream, keeping candidate-less frames such as usage."""
+    selected: list[JsonValue | _RawPayload] = []
+    for frame in frames:
+        if not isinstance(frame, dict) or "candidates" not in frame:
+            selected.append(frame)
+            continue
+        own: list[JsonValue] = [
+            candidate for position, candidate in _candidates(frame) if position == index
+        ]
+        rest: JsonObject = {key: value for key, value in frame.items() if key != "candidates"}
+        selected.append(rest | {"candidates": own} if own else rest)
+    return selected
+
+
+def _sse_stream(frames: list[JsonValue | _RawPayload]) -> bytes:
+    """Encode presented frames as SSE; unparsed payloads are kept as their raw text."""
+    return b"".join(
+        _sse_event(frame.payload if isinstance(frame, _RawPayload) else json.dumps(frame).encode())
+        for frame in frames
+    )
+
+
+@final
+@dataclass(frozen=True)
+class _RawPayload:
+    """An SSE payload that is not JSON, passed to the collector unchanged."""
+
+    payload: bytes
 
 
 def _present_frames(
     frames: list[JsonValue | bytes], *, wrapped: bool
-) -> tuple[bytes, JsonObject | None]:
-    """Encode stream frames as SSE, unwrapped and with empty candidate lists removed.
+) -> tuple[list[JsonValue | _RawPayload], JsonObject | None]:
+    """Parse, unwrap and clean stream frames for the native assembler.
 
     An empty `candidates` list carries no output and is not a shape the native assembler
     accepts, so the key is dropped. Payloads that are not JSON pass through unchanged.
+
+    Returns:
+        The presented frames and the first `promptFeedback` that names a block reason.
     """
-    events: list[bytes] = []
+    presented: list[JsonValue | _RawPayload] = []
     feedback: JsonObject | None = None
     for frame in frames:
         value: JsonValue
@@ -543,7 +644,7 @@ def _present_frames(
             try:
                 value = json.loads(frame)
             except (ValueError, RecursionError):
-                events.append(_sse_event(frame))
+                presented.append(_RawPayload(frame))
                 continue
         else:
             value = frame
@@ -555,8 +656,8 @@ def _present_frames(
             reported = value.get("promptFeedback")
             if feedback is None and isinstance(reported, dict) and reported.get("blockReason"):
                 feedback = reported
-        events.append(_sse_event(json.dumps(value, ensure_ascii=False).encode()))
-    return b"".join(events), feedback
+        presented.append(value)
+    return presented, feedback
 
 
 def _json_array_prefix(body: bytes) -> list[JsonValue | bytes] | None:
@@ -674,7 +775,9 @@ def _gemini_messages(content: JsonObject, *, assistant: bool) -> list[JsonValue]
                     "tool_call_id": result["id"] if isinstance(result.get("id"), str) else name,
                     "name": name,
                     # Serialized after redaction: string content gets text redaction only.
-                    "content": json.dumps(_sanitize(result.get("response")), ensure_ascii=False),
+                    "content": json.dumps(
+                        _sanitize(result.get("response"), plain=True), ensure_ascii=False
+                    ),
                 }
             )
         elif isinstance(text := part.get("text"), str):
@@ -697,6 +800,8 @@ def _gemini_messages(content: JsonObject, *, assistant: bool) -> list[JsonValue]
         else blocks
     )
     if assistant:
+        if not (blocks or reasoning or tool_calls):
+            return []
         message: JsonObject = {"role": "assistant", "content": body if blocks else None}
         if reasoning:
             message["reasoning_content"] = "".join(reasoning)

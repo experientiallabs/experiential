@@ -1334,3 +1334,133 @@ def test_interrupted_array_stream_inside_a_multibyte_character_keeps_complete_fr
     assert attributes["exp.capture.interrupted"] is True
     output = _span_json(attributes, "gen_ai.output.messages")
     assert output == [{"role": "assistant", "content": "Bonjour "}]
+
+
+def _flash_stream(
+    frames: list[JsonObject], **changes: str | bytes | int | bool
+) -> CapturedExchange:
+    """Return a public-API Gemini stream exchange."""
+    defaults: dict[str, str | bytes | int | bool] = {
+        "protocol": "generate_content",
+        "host": "generativelanguage.googleapis.com",
+        "path": "/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+        "request": b'{"contents":[{"role":"user","parts":[{"text":"Name a color"}]}],'
+        b'"generationConfig":{"candidateCount":2}}',
+        "response": _sse(frames),
+        "response_content_type": "text/event-stream",
+    }
+    return _exchange(**(defaults | changes))
+
+
+def _part(text: str, index: int, finish: str | None = None) -> JsonObject:
+    """Return one streamed candidate chunk."""
+    candidate: JsonObject = {
+        "content": {"role": "model", "parts": [{"text": text}]},
+        "index": index,
+    }
+    if finish is not None:
+        candidate["finishReason"] = finish
+    return candidate
+
+
+def test_multi_candidate_streams_assemble_each_candidate_by_index() -> None:
+    """`candidateCount > 1` keeps every alternative, whether chunks share frames or not."""
+    usage: JsonObject = {"promptTokenCount": 4, "candidatesTokenCount": 6, "totalTokenCount": 10}
+    shared: list[JsonObject] = [
+        {"candidates": [_part("Bl", 0), _part("Re", 1)], "modelVersion": "gemini-2.5-flash"},
+        {
+            "candidates": [_part("ue", 0, "STOP"), _part("d", 1, "STOP")],
+            "usageMetadata": usage,
+            "modelVersion": "gemini-2.5-flash",
+        },
+    ]
+    separate: list[JsonObject] = [
+        {"candidates": [_part("Bl", 0)], "modelVersion": "gemini-2.5-flash"},
+        {"candidates": [_part("Re", 1)], "modelVersion": "gemini-2.5-flash"},
+        {"candidates": [_part("ue", 0, "STOP")], "modelVersion": "gemini-2.5-flash"},
+        {"candidates": [_part("d", 1, "STOP")], "usageMetadata": usage},
+    ]
+    for frames in (shared, separate):
+        attributes = _attributes_with_limit(_flash_stream(frames), 8192)
+        assert attributes["exp.capture.completed"] is True
+        assert _span_json(attributes, "gen_ai.output.messages") == [
+            {"role": "assistant", "content": "Blue"},
+            {"role": "assistant", "content": "Red"},
+        ]
+        assert attributes["gen_ai.usage.output_tokens"] == 6
+    unfinished: list[JsonObject] = [*separate[:3], {"candidates": [_part("d", 1)]}]
+    attributes = _attributes_with_limit(_flash_stream(unfinished), 8192)
+    assert attributes["exp.capture.completed"] is False
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "br"])
+def test_interrupted_compressed_array_stream_keeps_complete_elements(encoding: str) -> None:
+    """A compressed JSON-array stream cut before its footer keeps the flushed elements."""
+    first = {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "Partial"}]}}],
+        "modelVersion": "gemini-2.5-flash",
+    }
+    plain = ("[" + json.dumps(first) + ",\r\n").encode()
+    if encoding == "gzip":
+        compressor = zlib.compressobj(wbits=31)
+        body = compressor.compress(plain) + compressor.flush(zlib.Z_SYNC_FLUSH)
+    else:
+        brotli_compressor = brotli.Compressor()
+        body = brotli_compressor.process(plain) + brotli_compressor.flush()
+    exchange = _flash_stream(
+        [],
+        response=body,
+        response_encoding=encoding,
+        response_content_type="application/json",
+        failed=True,
+    )
+    attributes = _attributes_with_limit(exchange, 8192)
+    assert _span_json(attributes, "gen_ai.output.messages") == [
+        {"role": "assistant", "content": "Partial"}
+    ]
+
+
+def test_gemini_tool_results_keep_ordinary_arguments_fields() -> None:
+    """Tool output named `arguments` is data, not tool-call arguments, and stays intact."""
+    request = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "functionResponse": {
+                            "name": "parse",
+                            "response": {"arguments": "not json, --verbose", "token": "t0p"},
+                        }
+                    }
+                ],
+            }
+        ]
+    }
+    exchange = _flash_stream(
+        [{"candidates": [_part("ok", 0, "STOP")]}], request=json.dumps(request).encode()
+    )
+    messages = _span_json(_attributes_with_limit(exchange, 8192), "gen_ai.input.messages")
+    assert messages == [
+        {
+            "role": "tool",
+            "tool_call_id": "parse",
+            "name": "parse",
+            "content": '{"arguments": "not json, --verbose", "token": "[REDACTED]"}',
+        }
+    ]
+
+
+def test_blocked_stream_records_no_assistant_output() -> None:
+    """A prompt block leaves output empty instead of a placeholder assistant message."""
+    block: JsonObject = {
+        "candidates": [],
+        "promptFeedback": {"blockReason": "SAFETY"},
+        "usageMetadata": {"promptTokenCount": 5, "totalTokenCount": 5},
+        "modelVersion": "gemini-2.5-flash",
+    }
+    attributes = _attributes_with_limit(_flash_stream([block]), 8192)
+    assert attributes["exp.capture.refused"] is True
+    assert _span_json(attributes, "gen_ai.output.messages") == []
+    response = _span_json(attributes, "exp.capture.response")
+    assert isinstance(response, dict) and "candidates" not in response
