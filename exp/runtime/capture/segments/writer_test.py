@@ -738,7 +738,7 @@ def test_an_expiry_rewrite_that_fails_counts_nothing_and_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No room for the rewritten copy: the original waits, its expired record counted once."""
-    from exp.runtime.capture.segments import writer as writer_module
+    from exp.runtime.capture.segments import writer_recovery as writer_module
 
     clock, uploader = Clock(), MemoryUploader()
     losses: list[tuple[str, bool]] = []
@@ -965,8 +965,10 @@ def test_close_waits_for_an_append_in_flight_and_seals_its_segment(tmp_path: Pat
     assert peer.counts().lost == 0
 
 
-def test_close_counts_a_lane_still_busy_at_its_bound(tmp_path: Path) -> None:
-    """A lane that outlasts the drain bound has its framed records counted as shutdown losses."""
+def test_close_counts_a_lane_still_busy_at_its_bound_once_when_it_comes_back(
+    tmp_path: Path,
+) -> None:
+    """A lane that outlasts the drain bound is counted when it is handed back."""
     clock, uploader = Clock(), MemoryUploader()
     losses: list[tuple[str, bool]] = []
     w = writer(tmp_path, clock, uploader, losses=losses)
@@ -974,7 +976,32 @@ def test_close_counts_a_lane_still_busy_at_its_bound(tmp_path: Path) -> None:
     [lane] = [lane for lane in w._lanes if lane.segment is not None]  # noqa: SLF001
     lane.busy = True  # another thread is stuck mid-append
     w.close(drain_seconds=0.05)
+    assert losses == []
+    w._return_lane(lane, lane.segment)  # noqa: SLF001 - the stuck append finishes
     assert losses == [("segment_shutdown:lost", True)]
+    assert w.append(ORG, b"late", kind="span_batch", consent=consent(clock)) is AppendResult.REFUSED
+    assert losses == [("segment_shutdown:lost", True)]
+
+
+def test_a_lane_freed_between_the_drain_bound_and_the_flush_is_counted_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stuck append finishes just after the bound: its records are lost once, not twice."""
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(tmp_path, clock, uploader, losses=losses)
+    w.append(ORG, b"framed", kind="span_batch", consent=consent(clock))
+    [lane] = [lane for lane in w._lanes if lane.segment is not None]  # noqa: SLF001
+    lane.busy = True
+    real_flush = w.flush
+
+    def finish_then_flush() -> None:
+        w._return_lane(lane, lane.segment)  # noqa: SLF001 - the append finishes in the gap
+        real_flush()
+
+    monkeypatch.setattr(w, "flush", finish_then_flush)
+    w.close(drain_seconds=0.05)
+    assert losses == [("segment_shutdown:lost", False)]
 
 
 def test_close_releases_ownership_even_when_a_client_fails_to_close(tmp_path: Path) -> None:
@@ -1058,3 +1085,208 @@ def test_an_uploaded_segment_that_cannot_be_removed_stays_charged(
     assert w.tick() == 1
     [left] = list((tmp_path / "segments").glob("*.xseg"))
     assert w.health().pending_bytes == left.stat().st_size
+
+
+def test_shutdown_waits_for_a_segment_the_sealer_is_still_sealing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A segment detached for sealing when close starts is uploaded before the uploaders stop."""
+    from exp.runtime.capture.segments import framing
+
+    uploader = MemoryUploader()
+    sealing, release = threading.Event(), threading.Event()
+    real_seal = framing.SegmentFile.seal
+
+    def slow_seal(segment: framing.SegmentFile[SegmentRecordHeader]) -> object:
+        sealing.set()
+        release.wait(5)
+        return real_seal(segment)
+
+    monkeypatch.setattr(framing.SegmentFile, "seal", slow_seal)
+    w = SegmentWriter(
+        SegmentWriterSettings(
+            directory=tmp_path / "segments", source="gateway", flush_seconds=0.05
+        ),
+        uploader,
+        codec=DEFAULT_HEADER_CODEC,
+    )
+    w.append(
+        ORG,
+        b"x",
+        kind="span_batch",
+        consent=SegmentConsent(
+            generation=1,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            captured_at=datetime.now(UTC),
+        ),
+    )
+    assert sealing.wait(5)  # the background sealer holds the detached segment
+    threading.Timer(0.3, release.set).start()
+    w.close(drain_seconds=5)
+    assert len(uploader.objects) == 1
+    assert w.counts().lost == 0
+
+
+def test_the_copy_that_drops_expired_records_is_budgeted(tmp_path: Path) -> None:
+    """No room for the copy beside the original: the rewrite waits, uncounted, inside the budget."""
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(
+        tmp_path, clock, uploader, losses=losses, max_bytes=METADATA_RESERVE_BYTES + 4 * 1024 * 1024
+    )
+    w.append(ORG, b"short", kind="span_batch", consent=consent(clock, minutes=1, retained=True))
+    live = os.urandom(3 * 1024 * 1024)
+    stored = w.append(ORG, live, kind="span_batch", consent=consent(clock, retained=True))
+    assert stored is AppendResult.STORED
+    w.flush()
+    clock.advance(120)
+    assert w.tick() == 0
+    assert uploader.attempts == 0
+    assert losses == []
+    assert len(list((tmp_path / "segments").glob("*.xseg"))) == 1
+    w._settings = w._settings.model_copy(  # noqa: SLF001 - room appears (other uploads finish)
+        update={"max_bytes": METADATA_RESERVE_BYTES + 16 * 1024 * 1024}
+    )
+    clock.advance(5)
+    assert w.tick() == 1
+    assert losses == [("segment_expired:lost", True)]
+    assert w.health().pending_bytes == 0
+
+
+def _slow_write(
+    w: SegmentWriter, clock: Clock, started: threading.Event, release: threading.Event
+) -> tuple[threading.Thread, list[AppendResult]]:
+    """Frame one record whose payload waits for ``release``, on another thread."""
+    results: list[AppendResult] = []
+
+    def payload(write: Callable[[bytes], object]) -> None:
+        started.set()
+        release.wait(5)
+        write(b"slow")
+
+    def header(size: int, digest: str) -> SegmentRecordHeader:
+        return SegmentRecordHeader(
+            kind=RecordKind.SPAN_BATCH,
+            org_id=ORG,
+            consent=consent(clock),
+            payload_bytes=size,
+            payload_sha256=digest,
+        )
+
+    loss = LossFacts(
+        reason="segment_budget", original_kind="span_batch", record_bytes=4, record_sha256="a" * 64
+    )
+    thread = threading.Thread(
+        target=lambda: results.append(
+            w.write_record(
+                org_id=ORG,
+                request_id=None,
+                complete=None,
+                consent=consent(clock),
+                estimate=1024,
+                header_for=header,
+                write_payload=payload,
+                loss=loss,
+            )
+        ),
+        daemon=True,
+    )
+    thread.start()
+    assert started.wait(5)
+    return thread, results
+
+
+@pytest.mark.parametrize(
+    "state", ["idle", "busy_within_bound", "busy_past_bound", "waiting_for_lane", "sealing"]
+)
+def test_close_counts_every_record_left_on_disk_exactly_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """Whatever a lane is doing when close() runs, each record left behind is counted once."""
+    from exp.runtime.capture.segments import framing
+
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = SegmentWriter(
+        SegmentWriterSettings(
+            directory=tmp_path / "segments",
+            source="gateway",
+            lanes=1 if state == "waiting_for_lane" else 2,
+            seal_bytes=64 * 1024,
+        ),
+        uploader,
+        codec=DEFAULT_HEADER_CODEC,
+        on_loss=lambda cause, retained: losses.append((cause, retained)),
+        wall=lambda: clock.wall,
+        monotonic=lambda: clock.mono,
+        start=False,
+    )
+    started, release = threading.Event(), threading.Event()
+    threads: list[threading.Thread] = []
+    results: list[AppendResult] = []
+    expected, drain = 2, 0.05
+    if state != "sealing":
+        w.append(ORG, b"framed", kind="span_batch", consent=consent(clock))
+    match state:
+        case "idle":
+            w.append(ORG, b"second", kind="span_batch", consent=consent(clock))
+        case "busy_within_bound":
+            thread, results = _slow_write(w, clock, started, release)
+            threads.append(thread)
+            threading.Timer(0.1, release.set).start()
+            drain = 5
+        case "busy_past_bound":
+            thread, results = _slow_write(w, clock, started, release)
+            threads.append(thread)
+        case "waiting_for_lane":
+            thread, results = _slow_write(w, clock, started, release)
+            waiter: list[AppendResult] = []
+            waiting = threading.Thread(
+                target=lambda: waiter.append(
+                    w.append(ORG, b"waits", kind="span_batch", consent=consent(clock))
+                ),
+                daemon=True,
+            )
+            waiting.start()
+            threading.Event().wait(0.05)  # let it park inside _take_lane
+            threads += [thread, waiting]
+        case "sealing":
+            real_seal = framing.SegmentFile.seal
+
+            def slow_seal(segment: framing.SegmentFile[SegmentRecordHeader]) -> object:
+                started.set()
+                release.wait(5)
+                return real_seal(segment)
+
+            monkeypatch.setattr(framing.SegmentFile, "seal", slow_seal)
+            noise = os.urandom(70_000)  # fills its segment: the append seals it
+            sealing = threading.Thread(
+                target=lambda: results.append(
+                    w.append(ORG, noise, kind="span_batch", consent=consent(clock))
+                ),
+                daemon=True,
+            )
+            sealing.start()
+            assert started.wait(5)
+            threads.append(sealing)
+            expected = 1
+    w.close(drain_seconds=drain)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+    assert losses == [("segment_shutdown:lost", False)] * expected
+    assert w.counts().lost == expected
+    if state == "waiting_for_lane":
+        assert waiter == [AppendResult.REFUSED]
+    if state != "idle":
+        assert results == [AppendResult.STORED]
+    after = w.append(ORG, b"after", kind="span_batch", consent=consent(clock))
+    assert after is AppendResult.REFUSED
+    late = LossFacts(
+        reason="storage_plan", original_kind="capture", record_bytes=1, record_sha256="a" * 64
+    )
+    refused = w.write_metadata_only(ORG, "request-9", True, consent(clock), late)
+    assert refused is AppendResult.REFUSED  # a closed writer is never a disk loss
+    w.discard(ORG, "request-9", consent(clock))
+    w.close(drain_seconds=0)
+    assert len(losses) == expected
