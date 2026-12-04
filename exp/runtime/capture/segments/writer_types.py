@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -27,6 +28,8 @@ from exp.runtime.capture.segments.framing import (
     index_entry_bytes,
     segment_fixed_bytes,
 )
+
+logger = logging.getLogger("exp.runtime.capture.segments.writer")
 
 # Flush every 2 s or at 16 MiB, whichever comes first.
 DEFAULT_FLUSH_SECONDS: Final = 2.0
@@ -196,6 +199,38 @@ class DropTiers:
     def scopes(self) -> dict[str, int]:
         """The counts by scope name."""
         return {"contract": self.contract, "content": self.content, "metadata": self.metadata}
+
+
+@dataclass
+class DropSignals:
+    """Per-tier drop deltas, reported to ``on_drops`` about once a minute.
+
+    Attributes:
+        on_drops: Receives ``(scope, count)`` for each non-zero delta.
+        signaled: The cumulative tiers last reported.
+        signaled_at: When they were last reported (the writer's monotonic clock).
+    """
+
+    on_drops: DropCallback | None
+    signaled: DropTiers = field(default_factory=DropTiers)
+    signaled_at: float = 0.0
+
+    def take(self, counts: SegmentCounts, now: float) -> dict[str, int]:
+        """The non-zero deltas since the last report; the caller holds the writer's lock."""
+        current = DropTiers.of(counts)
+        delta = current.minus(self.signaled)
+        self.signaled, self.signaled_at = current, now
+        return {scope: value for scope, value in delta.scopes().items() if value > 0}
+
+    def report(self, emitted: dict[str, int]) -> None:
+        """Hand each delta to ``on_drops``; a failing callback never stops the sealer."""
+        if self.on_drops is None:
+            return
+        for scope, value in emitted.items():
+            try:
+                self.on_drops(scope, value)
+            except Exception:  # noqa: BLE001 - a report must never stop the sealer
+                logger.warning("capture drop report could not be emitted", exc_info=True)
 
 
 @dataclass
@@ -402,6 +437,19 @@ def retained_backlog_overdue[H: SegmentHeader](item: Sealed[H], now: datetime) -
         return False
     created = item.index.created_at
     return now - created >= (min(deadlines) - created) / 2
+
+
+def split_expired[H: SegmentHeader](
+    item: Sealed[H], now: datetime
+) -> tuple[list[H], list[tuple[H, SegmentIndexEntry]]]:
+    """A segment's records past their deadline, and the others with their index entries."""
+    expired = [header for header in item.headers if header.consent.expires_at <= now]
+    keep = [
+        (header, entry)
+        for header, entry in zip(item.headers, item.index.records, strict=True)
+        if header.consent.expires_at > now
+    ]
+    return expired, keep
 
 
 def wall_deadline(monotonic_deadline: float, *, monotonic: float, wall: datetime) -> datetime:
