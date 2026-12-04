@@ -791,3 +791,454 @@ def test_responses_and_messages_refusals_preserve_provider_evidence(
     assert attributes["exp.capture.refused"] is True
     payload = json.loads(normalize_exchange(exchange, max_body_bytes=4096)[0])
     assert payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["status"]["code"] == 2
+
+
+# Gemini CLI 0.x with a Google sign-in: a Cloud Code Assist envelope around a Gemini request
+# carrying history with a prior tool round trip, and an SSE reply whose frames nest each
+# `GenerateContentResponse` under `response`.
+_CODE_ASSIST_REQUEST: JsonObject = {
+    "model": "gemini-2.5-pro",
+    "project": "able-sphere-4k2lq",
+    "user_prompt_id": "5d1f2c9a7e0b4.1",
+    "request": {
+        "contents": [
+            {"role": "user", "parts": [{"text": "List the files in src and read main.py"}]},
+            {
+                "role": "model",
+                "parts": [
+                    {"text": "Listing the directory.", "thoughtSignature": "CiQB0e2Kb..."},
+                    {"functionCall": {"name": "list_directory", "args": {"path": "src"}}},
+                ],
+            },
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "functionResponse": {
+                            "name": "list_directory",
+                            "response": {"output": "main.py\nutil.py"},
+                        }
+                    }
+                ],
+            },
+        ],
+        "systemInstruction": {
+            "role": "user",
+            "parts": [{"text": "You are an interactive CLI agent."}],
+        },
+        "tools": [
+            {
+                "functionDeclarations": [
+                    {
+                        "name": "read_file",
+                        "description": "Reads a file.",
+                        "parametersJsonSchema": {
+                            "type": "object",
+                            "properties": {"absolute_path": {"type": "string"}},
+                        },
+                    }
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0,
+            "thinkingConfig": {"includeThoughts": True, "thinkingBudget": -1},
+        },
+        "session_id": "0b7c3f60-3d52-4a35-9a8d-6f7d1c2e9b11",
+    },
+}
+_CODE_ASSIST_FRAMES: list[JsonObject] = [
+    {
+        "response": {
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [{"text": "**Reading main.py**\n", "thought": True}],
+                    }
+                }
+            ],
+            "usageMetadata": {"promptTokenCount": 8123, "totalTokenCount": 8123},
+            "modelVersion": "gemini-2.5-pro",
+            "createTime": "2026-12-03T14:02:11.402918Z",
+            "responseId": "Q0EwafbXGbOV2PgP0p-YsAU",
+        },
+        "traceId": "a3b6e1d2c4f50718",
+    },
+    {
+        "response": {
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [
+                            {"text": "I'll read it now."},
+                            {
+                                "functionCall": {
+                                    "name": "read_file",
+                                    "args": {"absolute_path": "/work/src/main.py"},
+                                },
+                                "thoughtSignature": "CiQB0e2Kb2...",
+                            },
+                        ],
+                    },
+                    "finishReason": "STOP",
+                }
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 8123,
+                "candidatesTokenCount": 31,
+                "thoughtsTokenCount": 112,
+                "cachedContentTokenCount": 6044,
+                "totalTokenCount": 8266,
+            },
+            "modelVersion": "gemini-2.5-pro",
+            "responseId": "Q0EwafbXGbOV2PgP0p-YsAU",
+        },
+        "traceId": "a3b6e1d2c4f50718",
+    },
+]
+
+
+def _sse(frames: list[JsonObject], *, newline: bytes = b"\r\n") -> bytes:
+    """Encode frames as Google's `alt=sse` stream does."""
+    return b"".join(b"data: " + json.dumps(frame).encode() + newline * 2 for frame in frames)
+
+
+def _gemini_exchange(**changes: str | bytes | int | bool) -> CapturedExchange:
+    """Return a Gemini CLI Code Assist stream exchange."""
+    defaults: dict[str, str | bytes | int | bool] = {
+        "protocol": "generate_content",
+        "host": "cloudcode-pa.googleapis.com",
+        "path": "/v1internal:streamGenerateContent",
+        "request": json.dumps(_CODE_ASSIST_REQUEST).encode(),
+        "response": _sse(_CODE_ASSIST_FRAMES),
+        "response_content_type": "text/event-stream",
+    }
+    return _exchange(**(defaults | changes))
+
+
+def _span_json(attributes: JsonObject, key: str) -> JsonValue:
+    """Decode one structured attribute the OTLP contract carries as JSON text."""
+    value = attributes[key]
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def test_gemini_paths_select_generate_content_and_exclude_other_google_traffic() -> None:
+    """Select every Gemini inference spelling and nothing else on the same hosts."""
+    for path in (
+        "/v1internal:streamGenerateContent?alt=sse",
+        "/v1internal:generateContent",
+        "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=secret",
+        "/v1beta/models/gemini-2.5-flash:generateContent",
+        "/v1/models/gemini-2.5-pro:generateContent",
+        "/v1beta/tunedModels/my-tuned-1:generateContent",
+        "/v1/projects/p/locations/us-central1/publishers/google/models/gemini-2.5-pro:"
+        "streamGenerateContent",
+    ):
+        assert capture_protocol("POST", path) == "generate_content", path
+    for method, path in (
+        ("GET", "/v1internal:streamGenerateContent"),
+        ("POST", "/v1internal:loadCodeAssist"),
+        ("POST", "/v1internal:onboardUser"),
+        ("POST", "/v1internal:countTokens"),
+        ("POST", "/v1internal:fetchAvailableModels"),
+        ("POST", "/v1beta/models/gemini-2.5-flash:countTokens"),
+        ("POST", "/v1beta/models/text-embedding-004:embedContent"),
+        ("POST", "/v1beta/cachedContents"),
+        ("POST", "/upload/v1beta/files"),
+        ("POST", "/v1beta/models/a/b:generateContent"),
+    ):
+        assert capture_protocol(method, path) is None, path
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_code_assist_stream_maps_to_the_shared_capture_record(newline: bytes) -> None:
+    """Unwrap Gemini CLI's envelope and record messages, tools, thoughts and usage."""
+    exchange = _gemini_exchange(response=_sse(_CODE_ASSIST_FRAMES, newline=newline))
+    _, counts, receipt = normalize_exchange(exchange, max_body_bytes=65536)
+    assert counts == (8123, 143)
+    assert "completed=True" in receipt
+    attributes = _attributes_with_limit(exchange, 65536)
+    assert attributes["gen_ai.provider.name"] == "gcp.gen_ai"
+    assert attributes["gen_ai.request.model"] == "gemini-2.5-pro"
+    assert attributes["exp.capture.protocol"] == "generate_content"
+    assert attributes["exp.capture.completed"] is True
+    assert attributes["gen_ai.usage.input_tokens"] == 8123
+    assert attributes["gen_ai.usage.output_tokens"] == 143
+    assert attributes["gen_ai.prompt"] == "List the files in src and read main.py"
+    assert _span_json(attributes, "gen_ai.input.messages") == [
+        {"role": "system", "content": "You are an interactive CLI agent."},
+        {"role": "user", "content": "List the files in src and read main.py"},
+        {
+            "role": "assistant",
+            "content": "Listing the directory.",
+            "tool_calls": [
+                {
+                    "id": "list_directory",
+                    "type": "function",
+                    "function": {"name": "list_directory", "arguments": '{"path": "src"}'},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "list_directory",
+            "name": "list_directory",
+            "content": '{"output": "main.py\\nutil.py"}',
+        },
+    ]
+    assert _span_json(attributes, "gen_ai.output.messages") == [
+        {
+            "role": "assistant",
+            "content": "I'll read it now.",
+            "reasoning_content": "**Reading main.py**\n",
+            "tool_calls": [
+                {
+                    "id": "read_file",
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "arguments": '{"absolute_path": "/work/src/main.py"}',
+                    },
+                }
+            ],
+        }
+    ]
+    response = _span_json(attributes, "exp.capture.response")
+    assert isinstance(response, dict)
+    assert response["usageMetadata"] == {
+        "promptTokenCount": 8123,
+        "candidatesTokenCount": 31,
+        "thoughtsTokenCount": 112,
+        "cachedContentTokenCount": 6044,
+        "totalTokenCount": 8266,
+    }
+    assert "traceId" not in response
+    request = _span_json(attributes, "exp.capture.request")
+    assert isinstance(request, dict) and request["project"] == "able-sphere-4k2lq"
+
+
+def _attributes_with_limit(exchange: CapturedExchange, limit: int) -> JsonObject:
+    """Normalize through the canonical OTLP contract with a larger body bound."""
+    payload = json.loads(normalize_exchange(exchange, max_body_bytes=limit)[0])
+    result = normalize_otlp_payload(
+        payload, source=SourceIdentity(kind="otlp", source_id="synthetic-capture")
+    )
+    assert result.issues == ()
+    return result.traces[0].spans[0].attributes
+
+
+def test_code_assist_non_streaming_reply_is_unwrapped() -> None:
+    """Read model, output and usage from a `v1internal:generateContent` envelope."""
+    reply = _CODE_ASSIST_FRAMES[1] | {}
+    exchange = _gemini_exchange(
+        path="/v1internal:generateContent",
+        response=json.dumps(reply).encode(),
+        response_content_type="application/json; charset=UTF-8",
+    )
+    attributes = _attributes_with_limit(exchange, 65536)
+    assert attributes["gen_ai.usage.output_tokens"] == 143
+    assert attributes["exp.capture.completed"] is True
+    output = _span_json(attributes, "gen_ai.output.messages")
+    assert isinstance(output, list) and output[0]["content"] == "I'll read it now."
+
+
+def test_public_api_stream_names_model_from_path_and_redacts_credentials() -> None:
+    """An AI Studio stream records the path model and never the query's API key."""
+    request = {
+        "contents": [{"role": "user", "parts": [{"text": "Say hi. key sk-proj-abcdefghijklmnop"}]}],
+        "systemInstruction": {"parts": [{"text": "Be brief."}, {"text": "Use English."}]},
+        "generationConfig": {"maxOutputTokens": 64},
+    }
+    frames: list[JsonObject] = [
+        {
+            "candidates": [{"content": {"role": "model", "parts": [{"text": "Hi"}]}, "index": 0}],
+            "usageMetadata": {"promptTokenCount": 9, "totalTokenCount": 9},
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "abc",
+        },
+        {
+            "candidates": [
+                {
+                    "content": {"role": "model", "parts": [{"text": " there!"}]},
+                    "finishReason": "STOP",
+                    "index": 0,
+                }
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 9,
+                "candidatesTokenCount": 3,
+                "totalTokenCount": 12,
+                "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 9}],
+            },
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "abc",
+        },
+    ]
+    exchange = _exchange(
+        protocol="generate_content",
+        host="generativelanguage.googleapis.com",
+        path="/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+        request=json.dumps(request).encode(),
+        response=_sse(frames),
+        response_content_type="text/event-stream",
+    )
+    payload = normalize_exchange(exchange, max_body_bytes=8192)[0]
+    assert b"sk-proj-" not in payload
+    attributes = _attributes_with_limit(exchange, 8192)
+    assert attributes["gen_ai.provider.name"] == "gcp.gemini"
+    assert attributes["gen_ai.request.model"] == "gemini-2.5-flash"
+    assert attributes["exp.capture.path"] == exchange.path
+    assert (attributes["gen_ai.usage.input_tokens"], attributes["gen_ai.usage.output_tokens"]) == (
+        9,
+        3,
+    )
+    messages = _span_json(attributes, "gen_ai.input.messages")
+    assert isinstance(messages, list)
+    assert messages[0] == {"role": "system", "content": "Be brief.\nUse English."}
+    output = _span_json(attributes, "gen_ai.output.messages")
+    assert output == [{"role": "assistant", "content": "Hi there!"}]
+    assert "exp.capture.response_id_hash" in attributes
+
+    without_version = [
+        {key: value for key, value in frame.items() if key != "modelVersion"} for frame in frames
+    ]
+    attributes = _attributes_with_limit(replace(exchange, response=_sse(without_version)), 8192)
+    assert attributes["gen_ai.request.model"] == "gemini-2.5-flash"
+
+
+def test_json_array_stream_without_sse_keeps_complete_elements() -> None:
+    """A stream without `alt=sse` is one JSON array; an interrupted one keeps whole elements."""
+    first, last = (frame["response"] for frame in _CODE_ASSIST_FRAMES)
+    assert isinstance(first, dict) and isinstance(last, dict)
+    body = ("[" + json.dumps(first) + ",\r\n" + json.dumps(last) + "]").encode()
+    exchange = _exchange(
+        protocol="generate_content",
+        host="generativelanguage.googleapis.com",
+        path="/v1beta/models/gemini-2.5-pro:streamGenerateContent",
+        request=json.dumps(_CODE_ASSIST_REQUEST["request"]).encode(),
+        response=body,
+        response_content_type="application/json; charset=UTF-8",
+    )
+    attributes = _attributes_with_limit(exchange, 65536)
+    assert attributes["exp.capture.completed"] is True
+    assert attributes["gen_ai.usage.output_tokens"] == 143
+
+    interrupted = replace(exchange, response=body[: body.index(b",\r\n") + 5], failed=True)
+    attributes = _attributes_with_limit(interrupted, 65536)
+    assert attributes["exp.capture.completed"] is False
+    assert attributes["exp.capture.interrupted"] is True
+    assert "gen_ai.usage.input_tokens" not in attributes
+    output = _span_json(attributes, "gen_ai.output.messages")
+    assert isinstance(output, list) and output[0]["reasoning_content"] == "**Reading main.py**\n"
+
+
+def test_interrupted_code_assist_stream_is_incomplete_without_inventing_usage() -> None:
+    """A cut stream keeps complete frames and reports no output totals it never saw."""
+    stream = _sse(_CODE_ASSIST_FRAMES)
+    exchange = _gemini_exchange(response=stream[: len(stream) - 40], failed=True)
+    payload, counts, _ = normalize_exchange(exchange, max_body_bytes=65536)
+    assert counts is None
+    attributes = _attributes_with_limit(exchange, 65536)
+    assert attributes["exp.capture.completed"] is False
+    assert attributes["exp.capture.interrupted"] is True
+    assert json.loads(payload)["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["status"] == {
+        "code": 2
+    }
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {
+            "candidates": [{"finishReason": "SAFETY", "index": 0}],
+            "usageMetadata": {"promptTokenCount": 12, "totalTokenCount": 12},
+            "modelVersion": "gemini-2.5-flash",
+        },
+        {
+            "promptFeedback": {"blockReason": "PROHIBITED_CONTENT"},
+            "usageMetadata": {"promptTokenCount": 12, "totalTokenCount": 12},
+            "modelVersion": "gemini-2.5-flash",
+        },
+    ],
+)
+def test_gemini_safety_blocks_are_refusals(reply: JsonObject) -> None:
+    """Record finish and prompt blocks as refused failed spans with known input usage."""
+    exchange = _exchange(
+        protocol="generate_content",
+        host="generativelanguage.googleapis.com",
+        path="/v1beta/models/gemini-2.5-flash:generateContent",
+        request=b'{"contents":[{"role":"user","parts":[{"text":"x"}]}]}',
+        response=json.dumps(reply).encode(),
+    )
+    attributes = _attributes_with_limit(exchange, 8192)
+    assert attributes["exp.capture.refused"] is True
+    assert attributes["gen_ai.usage.input_tokens"] == 12
+    assert attributes["gen_ai.usage.output_tokens"] == 0
+    ordinary = {
+        "candidates": [
+            {"content": {"role": "model", "parts": [{"text": "ok"}]}, "finishReason": "MAX_TOKENS"}
+        ],
+        "modelVersion": "gemini-2.5-flash",
+    }
+    attributes = _attributes_with_limit(
+        replace(exchange, response=json.dumps(ordinary).encode()), 8192
+    )
+    assert attributes["exp.capture.refused"] is False
+
+
+def test_code_assist_errors_are_failed_spans() -> None:
+    """An HTTP error body and an envelope error inside a 200 stream both fail the span."""
+    error: JsonObject = {
+        "error": {"code": 429, "message": "Quota exceeded", "status": "RESOURCE_EXHAUSTED"}
+    }
+    exchange = _gemini_exchange(
+        path="/v1internal:generateContent",
+        status=429,
+        response=json.dumps(error).encode(),
+        response_content_type="application/json",
+    )
+    _, counts, receipt = normalize_exchange(exchange, max_body_bytes=65536)
+    assert counts is None and "error" in receipt
+    attributes = _attributes_with_limit(exchange, 65536)
+    assert attributes["gen_ai.request.model"] == "gemini-2.5-pro"
+    in_stream = _gemini_exchange(response=_sse([_CODE_ASSIST_FRAMES[0], error]))
+    assert "error" in normalize_exchange(in_stream, max_body_bytes=65536)[2].split(" · ")[-2]
+
+
+def test_gemini_media_parts_keep_type_and_reference() -> None:
+    """Inline media and file references map to typed blocks without their bytes."""
+    request = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": "What is in this image?"},
+                    {"inlineData": {"mimeType": "image/png", "data": "iVBORw0KGgo="}},
+                    {"fileData": {"mimeType": "application/pdf", "fileUri": "files/abc"}},
+                ],
+            }
+        ]
+    }
+    exchange = _exchange(
+        protocol="generate_content",
+        host="generativelanguage.googleapis.com",
+        path="/v1beta/models/gemini-2.5-flash:generateContent",
+        request=json.dumps(request).encode(),
+        response=b'{"candidates":[{"content":{"role":"model","parts":[{"text":"A cat."}]},'
+        b'"finishReason":"STOP"}],"modelVersion":"gemini-2.5-flash"}',
+    )
+    attributes = _attributes_with_limit(exchange, 8192)
+    assert _span_json(attributes, "gen_ai.input.messages") == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is in this image?"},
+                {"type": "inline_data", "mime_type": "image/png"},
+                {"type": "file", "mime_type": "application/pdf", "file_uri": "files/abc"},
+            ],
+        }
+    ]
+    assert attributes["gen_ai.prompt"] == "What is in this image?"
+    assert "gen_ai.usage.input_tokens" not in attributes
