@@ -44,11 +44,14 @@ soon as a record is framed on disk, never after the upload.
   its lane and budget are released (a file that cannot be removed stays charged and is
   recovered by the next start). A record whose own append triggered that seal is reported
   `METADATA_ONLY`, never `STORED`.
-- `close()` waits, within its drain bound, for records still being framed, so their
-  segments are sealed with the rest; records in a lane still busy at the bound are counted
-  as shutdown losses.
+- `close()` waits, within its drain bound, for records still being framed and segments
+  still being sealed, so they are sealed and uploaded with the rest. Each record left on
+  disk is counted once as a shutdown loss (a lane still busy at the bound is counted when
+  it is handed back), and appends after `close()` are refused.
 - Sealed segments upload from a bounded retry loop. A record is never uploaded after its
-  consent deadline; the segment is rewritten without it.
+  consent deadline; the segment is rewritten without it. The rewritten copy is reserved in
+  the disk budget while it exists beside the original; without room the rewrite waits for
+  a later attempt.
 - The budget charges every record its frame and its footer index entry, and the record that
   opens a segment the segment's fixed bytes, so sealed footers never exceed it.
 - After a restart the writer uploads what an earlier process left and reseals torn files.

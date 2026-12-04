@@ -6,40 +6,30 @@ A process appends every record to an open segment file on its local disk
 :class:`~exp.runtime.capture.segments.writer_types.SegmentUploader` and,
 optionally, announced on a consumer's queue.
 
-Why the buffer is a disk file, not memory: caller bodies can be very large.
-Every byte goes from the collector's record (or its spilled parts on disk) to
-the segment file through one bounded copy buffer, and the upload streams the
-file, so the writer's memory does not grow with body size or with how far
-object storage falls behind. Only the byte budget on disk (``max_bytes``) can
-fill.
+The buffer is a disk file, not memory: bodies stream through one bounded copy
+buffer and uploads stream the file, so only the disk budget (``max_bytes``)
+fills. A full budget keeps a counted metadata-only record from a small reserve;
+retention-required records draw on their own slice first, and admission can
+refuse them when it is full (:meth:`SegmentWriter.accepting_retained`).
 
-When the budget is full the request is still served: the record becomes a
-metadata-only record (sizes, hashes, protocol, model, reason) written from a
-small reserve and counted per tier. A record whose consent requires retention
-draws on a reserved slice of the budget first; admission can refuse such
-requests when even that slice is full (:meth:`SegmentWriter.accepting_retained`),
-so retention-required traffic is never stored metadata-only without being counted.
-
-Every record carries its own consent, including a wall-clock deadline: an
-upload is never retried past the authority that admitted its records. A retry
-first drops (and counts) every record whose deadline has passed; a segment with
-none left is deleted. Because consent travels inside the segment, a restarted
-process uploads the sealed and open segments its predecessor left on the same
-disk, recovering every whole record of a torn segment.
+Every record carries its own consent and wall-clock deadline: an upload is
+never retried past it (expired records are dropped and counted first), and a
+restarted process uploads what its predecessor left on the same disk.
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import heapq
 import itertools
 import logging
 import secrets
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import BinaryIO, Literal
+from typing import Literal
 from uuid import UUID
 
 from exp.runtime.capture.segments.framing import (
@@ -56,11 +46,14 @@ from exp.runtime.capture.segments.framing import (
     SegmentFormatError,
     SegmentHeader,
     SegmentHeaderCodec,
+    framed_bytes,
     segment_key,
-    write_sealed_segment,
 )
 from exp.runtime.capture.segments.ownership import SegmentOwner
-from exp.runtime.capture.segments.writer_recovery import recover_directory
+from exp.runtime.capture.segments.writer_recovery import (
+    recover_directory,
+    rewrite_without_expired,
+)
 from exp.runtime.capture.segments.writer_types import (
     APPEND_MAX_BYTES,
     CLEAN_SHUTDOWN_MARKER,
@@ -70,7 +63,7 @@ from exp.runtime.capture.segments.writer_types import (
     RETAINED_RESERVE_FRACTION,
     RETRY_MAX_SECONDS,
     DropCallback,
-    DropTiers,
+    DropSignals,
     Lane,
     LossCallback,
     Sealed,
@@ -87,6 +80,7 @@ from exp.runtime.capture.segments.writer_types import (
     pool_bytes,
     record_charge,
     retained_backlog_overdue,
+    split_expired,
     with_overhead,
 )
 
@@ -94,6 +88,10 @@ logger = logging.getLogger(__name__)
 
 # Drop reports are one delta per process per minute.
 _SIGNAL_INTERVAL_SECONDS = 60.0
+
+
+class _WriterClosed(Exception):  # noqa: N818 - a signal, not an error
+    """The writer is closed: the record is refused, never a disk failure or a loss."""
 
 
 class SegmentWriter[H: SegmentHeader]:
@@ -142,7 +140,6 @@ class SegmentWriter[H: SegmentHeader]:
         self._format = segment_format
         self._announcer = announcer
         self._on_loss = on_loss
-        self._on_drops = on_drops
         self._wall = wall
         self._monotonic = monotonic
         self._directory = settings.directory
@@ -157,12 +154,15 @@ class SegmentWriter[H: SegmentHeader]:
         self._lanes: list[Lane[H]] = [Lane() for _ in range(settings.lanes)]
         self._queue: list[Sealed[H]] = []
         self._inflight = 0
+        self._sealing = 0  # segments detached from their lane, not yet queued or lost
+        self._drained = False  # close() is done: nothing more is framed or queued
+        # Segment ids whose records were counted as shutdown losses (once each).
+        self._shutdown_counted: set[str] = set()
         self._stopping = False
         self._closed = False
         self._retry_log = ThrottledCount(10.0)
         self._failing_since: float | None = None
-        self._signaled = DropTiers()
-        self._signaled_at = monotonic()
+        self._drops = DropSignals(on_drops, signaled_at=monotonic())
         # Segments this writer creates carry its owner tag; another live
         # writer sharing the directory never takes them (ownership module).
         self._owner = SegmentOwner(self._directory)
@@ -171,19 +171,15 @@ class SegmentWriter[H: SegmentHeader]:
         except BaseException:
             self._owner.release()  # a writer that never started owns nothing
             raise
-        self._threads: list[threading.Thread] = []
-        if start:
-            self._threads.append(
-                threading.Thread(target=self._seal_loop, name="capture-segment-sealer", daemon=True)
-            )
-            self._threads.extend(
-                threading.Thread(
-                    target=self._upload_loop, name=f"capture-segment-upload-{n}", daemon=True
-                )
-                for n in range(settings.upload_workers)
-            )
-            for thread in self._threads:
-                thread.start()
+        loops = [("sealer", self._seal_loop)] + [
+            (f"upload-{n}", self._upload_loop) for n in range(settings.upload_workers)
+        ]
+        self._threads = [
+            threading.Thread(target=loop, name=f"capture-segment-{name}", daemon=True)
+            for name, loop in (loops if start else [])
+        ]
+        for thread in self._threads:
+            thread.start()
 
     # ------------------------------------------------------------ public API
 
@@ -289,6 +285,9 @@ class SegmentWriter[H: SegmentHeader]:
         if fits:
             try:
                 kept = self._append(header_for, write_payload, reserve, retained=retained)
+            except _WriterClosed:
+                self._bump(refused=1)
+                return AppendResult.REFUSED
             except (OSError, SegmentFormatError) as error:
                 logger.warning(
                     "capture segment write failed; keeping metadata only",
@@ -340,6 +339,8 @@ class SegmentWriter[H: SegmentHeader]:
             self._append(
                 lambda _size, _digest: marker, no_payload, 0, retained=False, metadata=reserve
             )
+        except _WriterClosed:
+            return
         except (OSError, SegmentFormatError):
             logger.warning("capture discard marker could not be written", exc_info=True)
 
@@ -374,7 +375,9 @@ class SegmentWriter[H: SegmentHeader]:
         uploaded = 0
         while True:
             with self._lock:
-                if not self._queue or self._queue[0].not_before > self._monotonic():
+                if self._drained or not self._queue:
+                    return uploaded
+                if self._queue[0].not_before > self._monotonic():
                     return uploaded
                 item = self._pop_locked()
             uploaded += int(self._send(item))
@@ -384,11 +387,9 @@ class SegmentWriter[H: SegmentHeader]:
     def close(self, drain_seconds: float = 30.0) -> None:
         """Seal, drain uploads within ``drain_seconds``, then count what is left as lost.
 
-        Sealed segments still on disk after the bound stay there: a restart on
-        the same disk uploads them (their consent travels with them). Only when
-        the disk goes with the process are they lost, and the replacement cannot
-        count them; this process counts them as ``segment_shutdown`` now so the
-        loss is always counted and reported. Idempotent.
+        Segments left on disk stay there for a restart on the same disk to upload,
+        but are counted ``segment_shutdown`` now, in case the disk goes with the
+        process. Appends after close are refused. Idempotent.
         """
         if self._closed:
             return
@@ -409,25 +410,20 @@ class SegmentWriter[H: SegmentHeader]:
     def _drain(self, drain_seconds: float) -> None:
         """Seal, upload within ``drain_seconds``, stop the threads, count what is left.
 
-        Lanes still framing a record are waited for (bounded by ``drain_seconds``)
-        so their segments are sealed with the rest. A lane still busy then keeps
-        its segment open and locked; its records are counted ``segment_shutdown``
-        like any left on disk, and a successor recovers them once this process exits.
+        Lanes still framing a record, and segments being sealed, are waited for
+        (bounded by ``drain_seconds``) so they are sealed and uploaded with the
+        rest. Each record left on disk is counted ``segment_shutdown`` exactly
+        once: here, or, for a lane still busy or a seal still running when the
+        drain ends, when that lane or segment is handed back.
         """
         with self._ready:
             self._ready.wait_for(
                 lambda: not any(lane.busy for lane in self._lanes), timeout=drain_seconds
             )
-            stuck = [
-                list(lane.segment.headers) for lane in self._lanes if lane.busy and lane.segment
-            ]
-        for headers in stuck:
-            for header in headers:
-                self._loss(header, "segment_shutdown", LossTier.LOST)
         self.flush()
         deadline = self._monotonic() + drain_seconds
         with self._ready:
-            while (self._queue or self._inflight) and self._threads:
+            while (self._queue or self._inflight or self._sealing) and self._threads:
                 remaining = deadline - self._monotonic()
                 if remaining <= 0:
                     break
@@ -437,10 +433,16 @@ class SegmentWriter[H: SegmentHeader]:
         for thread in self._threads:
             thread.join(timeout=max(drain_seconds, 1.0))
         with self._lock:
-            left = list(self._queue)
-        for item in left:
-            for header in item.headers:
-                self._loss(header, "segment_shutdown", LossTier.LOST)
+            self._drained = True
+            self._ready.notify_all()  # appends waiting for a lane are refused now
+            left = [(item.index.segment_id, item.headers) for item in self._queue]
+            left.extend(
+                (lane.segment.segment_id, lane.segment.headers)
+                for lane in self._lanes
+                if not lane.busy and lane.segment is not None
+            )
+        for segment_id, headers in left:
+            self._count_shutdown(segment_id, headers)
         # Segments left behind stay on the volume: a restarted process
         # uploads them. The marker tells it this exit was orderly.
         try:
@@ -448,10 +450,18 @@ class SegmentWriter[H: SegmentHeader]:
         except OSError:
             logger.warning("capture clean-shutdown marker could not be written", exc_info=True)
         if left:
-            logger.warning(
-                "Capture segments left on disk at shutdown",
-                extra={"operation": "capture_segment_close", "left": len(left)},
-            )
+            logger.warning("Capture segments left on disk at shutdown: %d", len(left))
+
+    def _count_shutdown(self, segment_id: str, headers: list[H]) -> None:
+        """The one place shutdown losses are counted: once per segment, by whichever
+        path (drain, lane handed back, late seal, late retry) reaches it first."""
+        with self._lock:
+            if segment_id in self._shutdown_counted:
+                return
+            self._shutdown_counted.add(segment_id)
+            left = tuple(headers)
+        for header in left:
+            self._loss(header, "segment_shutdown", LossTier.LOST)
 
     # ------------------------------------------------------------ budget
 
@@ -485,9 +495,19 @@ class SegmentWriter[H: SegmentHeader]:
 
         A segment that cannot be opened (a full or failing disk) gives the lane
         back before the error propagates, so a failure never strands a lane.
+
+        Raises:
+            _WriterClosed: The writer has closed.
         """
         with self._ready:
-            while (lane := next((lane for lane in self._lanes if not lane.busy), None)) is None:
+            # Checked under the lock on every wake: a closed writer lends no lane,
+            # so no record joins a segment whose shutdown losses were counted.
+            while True:
+                if self._drained:
+                    raise _WriterClosed
+                lane = next((lane for lane in self._lanes if not lane.busy), None)
+                if lane is not None:
+                    break
                 self._ready.wait()
             lane.busy = True
             segment = lane.segment
@@ -512,6 +532,9 @@ class SegmentWriter[H: SegmentHeader]:
             lane.segment = segment
             lane.busy = False
             self._ready.notify_all()
+            late = self._drained and segment is not None
+        if late and segment is not None:
+            self._count_shutdown(segment.segment_id, segment.headers)  # left to its framer
 
     def _append(
         self,
@@ -565,11 +588,13 @@ class SegmentWriter[H: SegmentHeader]:
         try:
             if full:
                 kept = None
+                with self._lock:
+                    self._sealing += 1  # counted before the lane goes back: the drain sees it
                 sealed = self._seal_or_lose(segment)
         finally:
             self._return_lane(lane, kept)
-        if sealed is not None:
-            self._enqueue(sealed)
+        if full:
+            self._hand_off(sealed)
         return not full or sealed is not None
 
     def _metadata_only(
@@ -597,6 +622,9 @@ class SegmentWriter[H: SegmentHeader]:
                 kept = self._append(
                     lambda _size, _digest: header, no_payload, 0, retained=False, metadata=size
                 )
+            except _WriterClosed:
+                self._bump(refused=1)
+                return AppendResult.REFUSED
             except (OSError, SegmentFormatError):
                 tier = LossTier.LOST
             else:
@@ -637,6 +665,8 @@ class SegmentWriter[H: SegmentHeader]:
         now = self._monotonic()
         due: list[SegmentFile[H]] = []
         with self._ready:
+            if self._drained:
+                return  # what is left was counted at shutdown and stays for a successor
             for lane in self._lanes:
                 segment = lane.segment
                 if lane.busy or segment is None or not segment.entries:
@@ -644,9 +674,9 @@ class SegmentWriter[H: SegmentHeader]:
                 if force or now - segment.opened >= self._settings.flush_seconds:
                     lane.segment = None
                     due.append(segment)
+            self._sealing += len(due)
         for segment in due:
-            if (sealed := self._seal_or_lose(segment)) is not None:
-                self._enqueue(sealed)
+            self._hand_off(self._seal_or_lose(segment))
 
     def _seal_or_lose(self, segment: SegmentFile[H]) -> Sealed[H] | None:
         """Seal a segment, or count its records lost, delete it and release its budget.
@@ -682,11 +712,16 @@ class SegmentWriter[H: SegmentHeader]:
                 self._release(pools.content, retained=pools.retained, metadata=pools.metadata)
         return None
 
-    def _enqueue(self, item: Sealed[H]) -> None:
-        """Queue a sealed segment for upload."""
+    def _hand_off(self, item: Sealed[H] | None) -> None:
+        """Queue a segment the sealer finished (None: it was lost) and end its sealing."""
         with self._ready:
-            heapq.heappush(self._queue, item)
+            self._sealing -= 1
+            late = self._drained
+            if item is not None and not late:
+                heapq.heappush(self._queue, item)
             self._ready.notify_all()
+        if item is not None and late:
+            self._count_shutdown(item.index.segment_id, item.headers)  # sealed after the drain
 
     def _pop_locked(self) -> Sealed[H]:
         """Caller holds the lock: take the next segment to upload."""
@@ -707,7 +742,7 @@ class SegmentWriter[H: SegmentHeader]:
                 self.emit_drop_signals()
                 return
             self._seal_due(force=False)
-            if self._monotonic() - self._signaled_at >= _SIGNAL_INTERVAL_SECONDS:
+            if self._monotonic() - self._drops.signaled_at >= _SIGNAL_INTERVAL_SECONDS:
                 self.emit_drop_signals()
             time.sleep(interval)
 
@@ -723,14 +758,9 @@ class SegmentWriter[H: SegmentHeader]:
             The deltas reported, by scope.
         """
         with self._lock:
-            counts = self._counts
-            current = DropTiers.of(counts)
-            delta = current.minus(self._signaled)
-            self._signaled = current
-            self._signaled_at = self._monotonic()
-        emitted = {scope: value for scope, value in delta.scopes().items() if value > 0}
-        if self._on_drops is None:
-            return emitted
+            emitted = self._drops.take(self._counts, self._monotonic())
+        self._drops.report(emitted)
+        return emitted
         for scope, value in emitted.items():
             try:
                 self._on_drops(scope, value)
@@ -780,10 +810,8 @@ class SegmentWriter[H: SegmentHeader]:
             self._uploader.put_segment(segment_key(item.index), item.path, item.size)
         except Exception as error:  # noqa: BLE001 - every failure is retried until the deadlines pass
             self._log_retry(error)
+            self._bump(upload_failures=1)
             with self._lock:
-                self._counts = self._counts.model_copy(
-                    update={"upload_failures": self._counts.upload_failures + 1}
-                )
                 if self._failing_since is None:
                     self._failing_since = self._monotonic()
             self._retry(item)
@@ -795,9 +823,7 @@ class SegmentWriter[H: SegmentHeader]:
         self._finish(item)
         with self._lock:
             self._failing_since = None
-            self._counts = self._counts.model_copy(
-                update={"segments_uploaded": self._counts.segments_uploaded + 1}
-            )
+        self._bump(segments_uploaded=1)
         return True
 
     def _announce(self, item: Sealed[H]) -> None:
@@ -842,15 +868,9 @@ class SegmentWriter[H: SegmentHeader]:
             OSError: The rewritten copy could not be written.
             SegmentFormatError: A payload no longer matches its header.
         """
-        now = self._wall()
-        expired = [header for header in item.headers if header.consent.expires_at <= now]
+        expired, keep = split_expired(item, self._wall())
         if not expired:
             return item
-        keep = [
-            (header, entry)
-            for header, entry in zip(item.headers, item.index.records, strict=True)
-            if header.consent.expires_at > now
-        ]
         old = pool_bytes(item.index, item.headers)
         if not keep:
             item.path.unlink(missing_ok=True)
@@ -858,31 +878,22 @@ class SegmentWriter[H: SegmentHeader]:
             for header in expired:
                 self._loss(header, "segment_expired", LossTier.LOST)
             return None
-        target = self._owner.segment_path(secrets.token_hex(16))
-        with item.path.open("rb") as source:
-
-            def payloads() -> Iterator[tuple[H, BinaryIO | None]]:
-                """Each kept record's header and its positioned payload."""
-                for header, entry in keep:
-                    source.seek(entry.offset + 1 + U64.size)
-                    yield header, source
-
-            # write_sealed_segment removes its partial target on failure.
-            index = write_sealed_segment(
-                target,
-                item.index.source,
-                item.index.created_at,
-                payloads(),
-                codec=self._codec,
-                segment_format=self._format,
-            )
+        # The copy exists beside the original until the original is removed:
+        # reserve it, so the disk never holds more than the budget.
+        copy = sum(with_overhead(framed_bytes(entry)) for _, entry in keep)
+        with self._lock:
+            room = self._content_room(copy, retained=True)
+            if room:
+                self._reserve(copy, retained=False)
+        if not room:
+            raise OSError(errno.ENOSPC, "no budget for the copy without expired records")
         try:
-            item.path.unlink(missing_ok=True)
-        except OSError:
-            # The original stays the one copy: drop the rewrite so a retry starts clean.
-            with contextlib.suppress(OSError):
-                target.unlink(missing_ok=True)
-            raise
+            target = self._owner.segment_path(secrets.token_hex(16))
+            index = rewrite_without_expired(
+                item.path, target, item.index, keep, codec=self._codec, segment_format=self._format
+            )
+        finally:
+            self._release(copy)
         for header in expired:
             self._loss(header, "segment_expired", LossTier.LOST)
         headers = [header for header, _ in keep]
@@ -905,12 +916,16 @@ class SegmentWriter[H: SegmentHeader]:
         )
 
     def _retry(self, item: Sealed[H]) -> None:
-        """Queue a failed upload again after its backoff."""
+        """Queue a failed upload again after its backoff (counted instead once closed)."""
         with self._ready:
-            item.not_before = self._monotonic() + item.backoff
-            item.backoff = min(item.backoff * 2, RETRY_MAX_SECONDS)
-            heapq.heappush(self._queue, item)
+            late = self._drained
+            if not late:
+                item.not_before = self._monotonic() + item.backoff
+                item.backoff = min(item.backoff * 2, RETRY_MAX_SECONDS)
+                heapq.heappush(self._queue, item)
             self._ready.notify_all()
+        if late:
+            self._count_shutdown(item.index.segment_id, item.headers)  # in flight at the drain
 
     # ------------------------------------------------------------ recovery and counting
 
