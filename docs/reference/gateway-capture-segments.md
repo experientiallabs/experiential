@@ -42,14 +42,20 @@ soon as a record is framed on disk, never after the upload.
   metadata-only without being counted, and `accepting_retained()` lets admission refuse it instead.
 - Sealed segments upload from a bounded retry loop. A record is never uploaded after its
   consent deadline; the segment is rewritten without it.
+- The budget charges every record its frame and its footer index entry, and the record that
+  opens a segment the segment's fixed bytes, so sealed footers never exceed it.
 - After a restart the writer uploads what an earlier process left and reseals torn files.
+  Several live writers may share one directory: each holds a lock on its own owner file and
+  names its segments `<segment id>.<owner id>.xseg`, and a start claims (by an atomic
+  rename) only the files of a writer whose owner lock is free.
 - An optional announcer sends an object-created notification for each uploaded segment.
 - Loss counters and per-tier drop reports are callbacks (`on_loss`, `on_drops`).
 
 ## S3-compatible upload
 
 `S3SegmentUploader` puts each segment create-only (`If-None-Match: *`): a retry that finds
-the key already written is success. Up to 64 MiB is one `PutObject`; larger segments use
+the key already written (`412 PreconditionFailed`) is success, while a `409
+ConditionalRequestConflict` is a failure the writer retries. Up to 64 MiB is one `PutObject`; larger segments use
 a multipart upload of 8 MiB parts. Credentials come from settings or boto3's default
 chain. Settings are read from `EXP_CAPTURE_S3_*`:
 

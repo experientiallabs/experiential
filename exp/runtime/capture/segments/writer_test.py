@@ -114,6 +114,16 @@ def writer(
     )
 
 
+def crash(w: SegmentWriter) -> None:
+    """The process dies: the OS closes its files, releasing its segment and owner locks."""
+    for lane in w._lanes:  # noqa: SLF001 - simulate the crash
+        if lane.segment is not None:
+            lane.segment.file.close()
+    held = w._owner._file  # noqa: SLF001 - the owner lock goes with the process
+    assert held is not None
+    held.close()
+
+
 def read_back(data: bytes) -> list[SegmentRecordHeader]:
     """Read back."""
     return [
@@ -139,7 +149,7 @@ def test_append_seals_on_interval_and_uploads_under_the_hour_key(tmp_path: Path)
     assert header.kind is RecordKind.SPAN_BATCH
     assert header.consent.generation == 7
     assert header.org_id == ORG
-    assert not list((tmp_path / "segments").iterdir())
+    assert not list((tmp_path / "segments").glob("*.xseg"))
     assert w.counts().stored == 1
     assert w.counts().segments_uploaded == 1
 
@@ -265,7 +275,7 @@ def test_upload_never_retried_once_every_deadline_passed(tmp_path: Path) -> None
     uploader.fail = False
     assert w.tick() == 0
     assert uploader.attempts == attempts  # no upload after the authority deadline
-    assert not list((tmp_path / "segments").iterdir())
+    assert not list((tmp_path / "segments").glob("*.xseg"))
     assert w.health().pending_bytes == 0
 
 
@@ -278,15 +288,13 @@ def test_restart_uploads_sealed_and_torn_segments(tmp_path: Path) -> None:
     first.append(ORG, b"torn-1", kind="span_batch", consent=consent(clock))
     first.append(ORG, b"torn-2", kind="span_batch", consent=consent(clock))
     # Simulate a crash mid-append: a partial record at the end of the open segment.
-    open_files = list((tmp_path / "segments").iterdir())
+    open_files = list((tmp_path / "segments").glob("*.xseg"))
     torn = max(open_files, key=lambda p: p.stat().st_mtime_ns)
     with torn.open("ab") as handle:
         handle.write(b"R\x00\x00\x00\x00\x00\x00\x10\x00partial")
     # The process dies: the OS closes its files, which releases each open
     # segment's lock (a live writer's segment is never recovered).
-    for lane in first._lanes:  # noqa: SLF001 - simulate the crash
-        if lane.segment is not None:
-            lane.segment.file.close()
+    crash(first)
     second = writer(tmp_path, clock, uploader)
     assert second.counts().recovered == 3
     second.tick()
@@ -471,14 +479,12 @@ def test_an_unclean_exit_is_recovered_and_a_torn_record_is_counted_lost(
     losses: list[tuple[str, bool]] = []
     first = writer(tmp_path, clock, uploader)
     first.append(ORG, b"whole", kind="span_batch", consent=consent(clock))
-    [open_segment] = list((tmp_path / "segments").iterdir())
+    [open_segment] = list((tmp_path / "segments").glob("*.xseg"))
     with open_segment.open("ab") as handle:  # the process dies inside the next append
         handle.write(b"R\x00\x00\x00\x00\x00\x00\x00\x40partial")
     # The process dies: the OS closes its files, which releases the open
     # segment's lock (a live writer's segment is never recovered).
-    for lane in first._lanes:  # noqa: SLF001 - simulate the crash
-        if lane.segment is not None:
-            lane.segment.file.close()
+    crash(first)
     with caplog.at_level(logging.WARNING):
         second = writer(tmp_path, clock, uploader, losses=losses)
     assert second.counts().recovered == 1
@@ -504,14 +510,12 @@ def test_an_orderly_close_leaves_the_clean_marker(tmp_path: Path) -> None:
 def test_two_live_writers_sharing_a_directory_never_take_each_others_segments(
     tmp_path: Path,
 ) -> None:
-    """Regression (observability e2e, 2026-11-17): a second writer resealed and deleted live files.
+    """A second writer must not reseal and delete a live writer's open files.
 
-    The control plane and the gateway worker on one host used one segment
-    directory. Each start treated the other's OPEN segments as a predecessor's
-    torn leftovers, resealed and deleted them; the owner's sealer then failed
-    on the missing file and its thread died, ending all capture for that
-    process. Open segments are locked and recovery skips them, and a segment
-    that cannot be sealed is counted lost without stopping the sealer.
+    Two processes on one host may share one segment directory. A start must
+    never treat the other's open segments as a predecessor's torn leftovers;
+    and a segment that cannot be sealed (deleted under its writer) is counted
+    lost without stopping the sealer, which would end all capture for that process.
     """
     clock, uploader = Clock(), MemoryUploader()
     losses: list[tuple[str, bool]] = []
@@ -540,8 +544,7 @@ def test_close_with_running_threads_releases_the_lock(tmp_path: Path) -> None:
 
     The sealer used to call emit_drop_signals (which takes the writer's plain
     Lock) while holding the same lock through its Condition. It deadlocked on
-    its own stop, and the next counts() blocked forever: pr-902980's fixture
-    Job hung there for its whole deadline on every deploy (2026-11-21).
+    its own stop, and the next counts() blocked forever.
     """
     settings = SegmentWriterSettings(
         directory=tmp_path / "segments", source="gateway", max_bytes=256 * 1024 * 1024
@@ -649,6 +652,7 @@ def test_a_crash_between_upload_and_announcement_announces_on_restart(tmp_path: 
     first.flush()
     with pytest.raises(Crash):
         first.tick()
+    crash(first)
     assert len(uploader.objects) == 1
     announcer = MemoryAnnouncer(tmp_path / "segments")
     second = _announcing_writer(tmp_path, clock, uploader, announcer)
@@ -656,3 +660,143 @@ def test_a_crash_between_upload_and_announcement_announces_on_restart(tmp_path: 
     [key] = uploader.objects
     assert [announced[0] for announced in announcer.announced] == [key]
     assert uploader.attempts == 2
+
+
+def test_a_segment_that_cannot_be_opened_never_strands_a_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk at segment creation returns the lane and its reservation.
+
+    Both the content write and its metadata-only fallback fail to open a
+    segment; with two lanes, stranding each would leave every later write
+    waiting forever.
+    """
+    from exp.runtime.capture.segments import writer as writer_module
+
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(tmp_path, clock, uploader, losses=losses)
+    real = writer_module.SegmentFile
+
+    def full_disk(*_args: object, **_kwargs: object) -> object:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(writer_module, "SegmentFile", full_disk)
+    result = w.append(ORG, b"x", kind="span_batch", consent=consent(clock))
+    assert result is AppendResult.METADATA_ONLY
+    assert losses == [("segment_disk:lost", False)]
+    assert w.health().pending_bytes == 0
+    monkeypatch.setattr(writer_module, "SegmentFile", real)
+    outcome: list[AppendResult] = []
+    thread = threading.Thread(
+        target=lambda: outcome.append(
+            w.append(ORG, b"after", kind="span_batch", consent=consent(clock))
+        ),
+        daemon=True,
+    )
+    thread.start()
+    thread.join(timeout=5)
+    assert outcome == [AppendResult.STORED], "a lane stayed busy after the failed open"
+
+
+def test_retention_required_metadata_never_releases_the_retained_reserve(tmp_path: Path) -> None:
+    """Only retention-required content is charged to the retained reserve, so only it is released.
+
+    A retention-required capture kept metadata-only (or a discard marker under
+    such consent) uploading must leave other pending retained content charged.
+    """
+    from exp.runtime.capture.segments.writer_types import pool_bytes
+
+    class FailFirst(MemoryUploader):
+        def put_segment(self, key: str, file: Path, size: int) -> None:
+            self.fail = self.attempts == 0
+            super().put_segment(key, file, size)
+
+    clock, uploader = Clock(), FailFirst()
+    w = writer(tmp_path, clock, uploader)
+    retained = consent(clock, retained=True)
+    w.append(ORG, b"contract" * 1000, kind="span_batch", consent=retained)
+    w.flush()
+    [pending] = w._queue  # noqa: SLF001 - the segment whose upload fails
+    loss = LossFacts(
+        reason="storage_plan", original_kind="capture", record_bytes=1, record_sha256="a" * 64
+    )
+    w.write_metadata_only(ORG, "request-1", True, retained, loss)
+    w.discard(ORG, "request-1", retained)
+    w.flush()
+    assert w.tick() == 1  # the content segment failed, the metadata segment uploaded
+    assert w._retained_held == pool_bytes(pending.index, pending.headers).retained  # noqa: SLF001
+    assert w._retained_held > 0  # noqa: SLF001
+    clock.advance(5)
+    assert w.tick() == 1
+    assert w.health().pending_bytes == 0
+    assert w._retained_held == 0  # noqa: SLF001
+
+
+def test_an_expiry_rewrite_that_fails_counts_nothing_and_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No room for the rewritten copy: the original waits, its expired record counted once."""
+    from exp.runtime.capture.segments import writer as writer_module
+
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(tmp_path, clock, uploader, losses=losses)
+    w.append(ORG, b"short", kind="span_batch", consent=consent(clock, minutes=1))
+    w.append(ORG, b"long", kind="span_batch", consent=consent(clock, minutes=30))
+    w.flush()
+    clock.advance(120)
+    real = writer_module.write_sealed_segment
+
+    def full_disk(*_args: object, **_kwargs: object) -> object:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(writer_module, "write_sealed_segment", full_disk)
+    assert w.tick() == 0
+    assert w.tick() == 0  # still in backoff
+    assert losses == []
+    assert len(list((tmp_path / "segments").glob("*.xseg"))) == 1
+    monkeypatch.setattr(writer_module, "write_sealed_segment", real)
+    clock.advance(5)
+    assert w.tick() == 1
+    assert losses == [("segment_expired:lost", False)]
+    [data] = uploader.objects.values()
+    assert [h.consent.expires_at > clock.wall for h in read_back(data)] == [True]
+    assert w.health().pending_bytes == 0
+
+
+def test_a_second_live_writer_never_queues_a_sealed_segment_the_first_still_uploads(
+    tmp_path: Path,
+) -> None:
+    """A sealed segment stays its writer's until uploaded; a successor takes it only after close."""
+    clock, uploader = Clock(), MemoryUploader()
+    uploader.fail = True
+    first = writer(tmp_path, clock, uploader)
+    first.append(ORG, b"pending", kind="span_batch", consent=consent(clock))
+    first.flush()
+    first.tick()  # the upload fails: the sealed file stays queued in the first writer
+    second = writer(tmp_path, clock, uploader)
+    assert second.counts().recovered == 0
+    assert not second._queue  # noqa: SLF001
+    first.close(drain_seconds=0)
+    third = writer(tmp_path, clock, uploader)
+    assert third.counts().recovered == 1
+    uploader.fail = False
+    assert third.tick() == 1
+    assert second.tick() == 0
+    assert len(uploader.objects) == 1
+
+
+def test_a_sealed_segment_is_charged_exactly_its_size(tmp_path: Path) -> None:
+    """Records, index entries and fixed bytes add up to the file: nothing is left unbudgeted."""
+    from exp.runtime.capture.segments.writer_types import pool_bytes
+
+    clock, uploader = Clock(), MemoryUploader()
+    w = writer(tmp_path, clock, uploader)
+    for index in range(5):
+        w.append(ORG, b"x" * (index * 100 + 1), kind="span_batch", consent=consent(clock))
+    w.discard(ORG, "request-1", consent(clock))
+    w.flush()
+    [item] = w._queue  # noqa: SLF001
+    assert pool_bytes(item.index, item.headers).total == item.size
+    assert w.health().pending_bytes == item.size

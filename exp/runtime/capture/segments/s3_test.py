@@ -36,9 +36,8 @@ class _Client:
         body = cast(BinaryIO, arguments["Body"])
         self.calls.append(("put_object", {**arguments, "Body": body.read()}))
         if self.put_error is not None:
-            raise self._error(
-                self.put_error, 412 if self.put_error == "PreconditionFailed" else 500, "PutObject"
-            )
+            status = {"PreconditionFailed": 412, "ConditionalRequestConflict": 409}
+            raise self._error(self.put_error, status.get(self.put_error, 500), "PutObject")
         return {}
 
     def create_multipart_upload(self, **arguments: object) -> dict[str, object]:
@@ -101,6 +100,16 @@ def test_an_existing_key_is_success_and_other_errors_raise(tmp_path: Path) -> No
     _uploader(_Client(put_error="PreconditionFailed")).put_segment("k", file, 1)
     with pytest.raises(ClientError):
         _uploader(_Client(put_error="InternalError")).put_segment("k", file, 1)
+
+
+def test_a_conditional_conflict_is_retried_not_taken_for_an_existing_object(
+    tmp_path: Path,
+) -> None:
+    """A 409 is a conflicting concurrent write that may have left no object: retry it."""
+    file = tmp_path / "a.xseg"
+    file.write_bytes(b"x")
+    with pytest.raises(ClientError):
+        _uploader(_Client(put_error="ConditionalRequestConflict")).put_segment("k", file, 1)
 
 
 def test_a_large_segment_uploads_in_parts_and_aborts_on_failure(

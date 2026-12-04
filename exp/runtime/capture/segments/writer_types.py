@@ -11,11 +11,15 @@ from typing import Final, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from exp.runtime.capture.segments.framing import (
+    LossFacts,
     RecordKind,
     SegmentFile,
     SegmentHeader,
     SegmentIndex,
+    SegmentIndexEntry,
     framed_bytes,
+    index_entry_bytes,
+    segment_fixed_bytes,
 )
 
 # Flush every 2 s or at 16 MiB, whichever comes first.
@@ -36,6 +40,12 @@ RETAINED_RESERVE_FRACTION: Final = 0.25
 METADATA_RESERVE_BYTES: Final = 64 * 1024 * 1024
 # A span batch or other appended record (the collector bounds a capture record at 16 MiB).
 APPEND_MAX_BYTES: Final = 8 * 1024 * 1024
+# Reserved with every record for its footer index entry (offsets, sizes, organization).
+INDEX_ENTRY_BOUND: Final = 192
+# Reserved with every record in case it opens a segment: magic, footer frame, index skeleton.
+SEGMENT_OVERHEAD_BOUND: Final = 512
+# A discard marker's frame and header.
+DISCARD_RECORD_BOUND: Final = 1024
 RETRY_INITIAL_SECONDS: Final = 1.0
 RETRY_MAX_SECONDS: Final = 60.0
 
@@ -220,26 +230,67 @@ class Sealed[H: SegmentHeader]:
     backoff: float = field(default=RETRY_INITIAL_SECONDS, compare=False)
 
 
+def with_overhead(size: int) -> int:
+    """A record's reservation: its bytes plus its index entry and a segment it may open."""
+    return size + INDEX_ENTRY_BOUND + SEGMENT_OVERHEAD_BOUND
+
+
+def loss_facts(loss: LossFacts | Callable[[], LossFacts]) -> LossFacts:
+    """The loss facts, built now when the caller passed a factory."""
+    return loss if isinstance(loss, LossFacts) else loss()
+
+
 def no_payload(_write: Callable[[bytes], object]) -> None:
     """A record without payload bytes (metadata-only, discard)."""
 
 
-def metadata_bytes[H: SegmentHeader](index: SegmentIndex, headers: list[H]) -> int:
-    """On-disk bytes of a segment's metadata-only and discard records (the metadata reserve)."""
-    return sum(
-        framed_bytes(entry)
-        for entry, header in zip(index.records, headers, strict=True)
-        if header.kind in (RecordKind.METADATA_ONLY, RecordKind.DISCARD)
-    )
+def record_charge(entry: SegmentIndexEntry, *, fixed: int = 0) -> int:
+    """Disk bytes of one record: frame, index entry, and ``fixed`` if it opened the file."""
+    return framed_bytes(entry) + index_entry_bytes(entry) + fixed
 
 
-def retained_bytes[H: SegmentHeader](index: SegmentIndex, headers: list[H]) -> int:
-    """On-disk bytes of a segment's retention-required records, framing included."""
-    return sum(
-        framed_bytes(entry)
-        for entry, header in zip(index.records, headers, strict=True)
-        if header.consent.retention_required
-    )
+def is_metadata_kind(kind: RecordKind) -> bool:
+    """Whether a record is charged to the metadata reserve (metadata-only, discard)."""
+    return kind in (RecordKind.METADATA_ONLY, RecordKind.DISCARD)
+
+
+@dataclass(frozen=True, slots=True)
+class PoolBytes:
+    """How a sealed segment's bytes split across the budget's pools.
+
+    Every record is charged its frame and its index entry; the segment's fixed
+    bytes go to the pool of its first record, the record that opened it. The
+    writer charges the same amounts while appending, so releasing a segment
+    returns exactly what was charged for it.
+
+    Attributes:
+        total: All of the segment's bytes (its file size).
+        metadata: The metadata reserve's share (metadata-only and discard records).
+        retained: The retained reserve's share (retention-required content records).
+    """
+
+    total: int
+    metadata: int
+    retained: int
+
+    @property
+    def content(self) -> int:
+        """Everything outside the metadata reserve."""
+        return self.total - self.metadata
+
+
+def pool_bytes[H: SegmentHeader](index: SegmentIndex, headers: list[H]) -> PoolBytes:
+    """Split a sealed segment's bytes across the budget's pools."""
+    total = metadata = retained = 0
+    fixed = segment_fixed_bytes(index) if index.records else 0
+    for position, (entry, header) in enumerate(zip(index.records, headers, strict=True)):
+        charge = record_charge(entry, fixed=fixed if position == 0 else 0)
+        total += charge
+        if is_metadata_kind(header.kind):
+            metadata += charge
+        elif header.consent.retention_required:
+            retained += charge
+    return PoolBytes(total=total, metadata=metadata, retained=retained)
 
 
 def wall_deadline(monotonic_deadline: float, *, monotonic: float, wall: datetime) -> datetime:

@@ -43,7 +43,7 @@ def _segment(path: Path) -> bytes:
 def _reseal(path: Path, directory: Path) -> tuple[Path | None, bool]:
     return reseal_torn_segment(
         path,
-        directory=directory,
+        target=directory / f"{'9' * 32}.xseg",
         source="gateway",
         wall=lambda: NOW,
         codec=DEFAULT_HEADER_CODEC,

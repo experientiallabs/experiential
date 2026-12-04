@@ -195,6 +195,47 @@ def test_no_response_plan_drops_the_response_and_a_full_plan_changes_nothing() -
     assert capture.record["response"] is not None
 
 
+def test_no_response_plan_clears_every_response_derived_field() -> None:
+    """Reasoning, tool calls, metrics, Gemini parts, logprobs and the transport go too.
+
+    The same fields the native collector's span-based plan clears; a field the
+    record does not carry is not added.
+    """
+    value = record()
+    value.update(
+        provider_reasoning="secret reasoning",
+        provider_reasoning_source_json='{"r":1}',
+        provider_tool_calls_json='[{"name":"search"}]',
+        metrics={"ttft_ms": 12},
+        gemini_thought_parts=[{"text": "pondered"}],
+        gemini_thought_parts_source_json="[]",
+        provider_logprobs={"logprobs_injected": True, "content": []},
+        transport={"kind": "http", "wire_request": {"body": "task"}},
+    )
+    kept = apply_storage_plan(parse_capture_record(raw(value)), True, False).record
+    assert kept["response"] is None
+    for field in (
+        "provider_reasoning",
+        "provider_reasoning_source_json",
+        "provider_tool_calls_json",
+        "metrics",
+        "gemini_thought_parts_source_json",
+    ):
+        assert kept[field] is None
+    assert kept["gemini_thought_parts"] == []
+    assert "provider_logprobs" not in kept
+    assert "transport" not in kept
+    for leaked in ("secret reasoning", "search", "pondered", "ttft_ms", "wire_request"):
+        assert leaked not in json.dumps(kept["response"])
+        assert leaked not in json.dumps({k: v for k, v in kept.items() if k != "request"})
+    bare = apply_storage_plan(parse_capture_record(raw(record())), True, False).record
+    assert "metrics" not in bare
+    assert "gemini_thought_parts" not in bare
+    both = apply_storage_plan(parse_capture_record(raw(value)), False, False).record
+    assert node(both, "request", "context", "request")["messages"] == []
+    assert "transport" not in both
+
+
 def test_a_split_record_whose_plan_drops_a_part_is_refused(tmp_path: Path) -> None:
     """A spilled record cannot be rewritten cheaply, so it is refused whole."""
     capture = parse_capture_record(split_record(tmp_path))

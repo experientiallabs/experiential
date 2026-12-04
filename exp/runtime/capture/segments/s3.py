@@ -164,10 +164,17 @@ def s3_client(settings: S3SegmentStorageSettings, *, max_pool_connections: int) 
 
 
 def _precondition_failed(error: ClientError) -> bool:
-    """The store's answer to a create-only write whose key already exists."""
+    """The store's answer to a create-only write whose key already exists.
+
+    Only 412 ``PreconditionFailed`` says the object exists. A 409
+    ``ConditionalRequestConflict`` is a conflicting concurrent operation that
+    may have left no object, so it is a failure the writer retries.
+    """
     code = error.response.get("Error", {}).get("Code")
     status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-    return code in {"PreconditionFailed", "ConditionalRequestConflict"} or status == 412
+    if code == "ConditionalRequestConflict" or status == 409:
+        return False
+    return code == "PreconditionFailed" or status == 412
 
 
 class S3SegmentUploader:

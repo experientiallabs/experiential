@@ -464,7 +464,7 @@ class SegmentFile[H: SegmentHeader]:
             OSError: The file exists or cannot be created or locked.
         """
         self.path = path
-        self.segment_id = path.stem
+        self.segment_id = segment_id_of(path)
         self.source = source
         self.created_at = created_at
         self.opened = opened
@@ -526,15 +526,22 @@ class SegmentFile[H: SegmentHeader]:
         self.headers.append(header)
         return header
 
-    def seal(self) -> SegmentIndex:
-        """Write the footer, fsync and close; the file is then immutable."""
-        index = SegmentIndex(
+    def fixed_bytes(self) -> int:
+        """This segment's bytes that belong to no record (:func:`segment_fixed_bytes`)."""
+        return segment_fixed_bytes(self._index())
+
+    def _index(self) -> SegmentIndex:
+        return SegmentIndex(
             format=self._format.index_format,
             segment_id=self.segment_id,
             source=self.source,
             created_at=self.created_at,
             records=tuple(self.entries),
         )
+
+    def seal(self) -> SegmentIndex:
+        """Write the footer, fsync and close; the file is then immutable."""
+        index = self._index()
         body = index.model_dump_json().encode()
         self.file.write(b"F" + U32.pack(len(body)) + body + U32.pack(len(body)) + SEGMENT_END)
         self.file.flush()
@@ -549,23 +556,30 @@ class SegmentFile[H: SegmentHeader]:
         self.path.unlink(missing_ok=True)
 
 
-def held_by_another_writer(path: Path) -> bool:
-    """Whether a live writer (this process or another) still holds ``path`` open for appending.
+def segment_id_of(path: Path) -> str:
+    """The segment id a segment file's name carries (the part before its first dot).
 
-    Every open segment holds an exclusive ``flock`` until it is sealed, so two
-    writers sharing one directory never take each other's open files for a
-    predecessor's leftovers.
+    A writer may add its own tag between the id and the suffix
+    (``<id>.<tag>.xseg``); the id alone names the segment.
     """
-    try:
-        with path.open("rb") as file:
-            try:
-                fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return True
-            fcntl.flock(file.fileno(), fcntl.LOCK_UN)
-    except FileNotFoundError:
-        return True
-    return False
+    return path.name.split(".", 1)[0]
+
+
+def index_entry_bytes(entry: SegmentIndexEntry) -> int:
+    """Footer bytes one record's index entry adds, its separating comma included."""
+    return len(entry.model_dump_json()) + 1
+
+
+def segment_fixed_bytes(index: SegmentIndex) -> int:
+    """A sealed segment's bytes that belong to no record: magic, footer frame, index skeleton.
+
+    A sealed segment of at least one record is exactly this plus, per record,
+    :func:`framed_bytes` and :func:`index_entry_bytes`.
+    """
+    skeleton = len(index.model_copy(update={"records": ()}).model_dump_json())
+    # The skeleton's "[]" holds the entries; n entries add n - 1 commas, one
+    # fewer than index_entry_bytes counts.
+    return len(SEGMENT_MAGIC) + 1 + 2 * U32.size + len(SEGMENT_END) + skeleton - 1
 
 
 def write_sealed_segment[H: SegmentHeader](

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from exp.runtime.capture.segments import writer as writer_module
-from exp.runtime.capture.segments.framing import AppendResult
+from exp.runtime.capture.segments.framing import AppendResult, LossFacts
 from exp.runtime.capture.segments.writer_test import ORG, Clock, MemoryUploader, consent, writer
 from exp.runtime.capture.segments.writer_types import (
     METADATA_RESERVE_BYTES,
@@ -92,3 +92,36 @@ def test_contract_traffic_is_refused_before_s3_outage_loses_its_copies(tmp_path:
     clock.advance(3)
     w.tick()
     assert w.accepting_retained(1024)
+
+
+def test_segment_footers_and_index_entries_stay_inside_the_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each record's index entry and each segment's magic and footer are budgeted.
+
+    Storage is down, retention-required content fills the content budget, and
+    every metadata-only record then seals into its own segment. The footers and
+    index entries those segments add must come out of the reserve that admitted
+    their records, never on top of the whole budget.
+    """
+    clock, uploader = Clock(), MemoryUploader()
+    uploader.fail = True
+    reserve = 64 * 1024
+    w = writer(tmp_path, clock, uploader, max_bytes=METADATA_RESERVE_BYTES + 4 * 1024 * 1024)
+    monkeypatch.setattr(writer_module, "METADATA_RESERVE_BYTES", reserve)
+    max_bytes = reserve + 4 * 1024 * 1024
+    w._settings = w._settings.model_copy(update={"max_bytes": max_bytes})  # noqa: SLF001
+    full = os.urandom(4 * 1024 * 1024 - 8 * 1024)
+    stored = w.append(ORG, full, kind="span_batch", consent=consent(clock, retained=True))
+    assert stored is AppendResult.STORED
+    w.flush()
+    loss = LossFacts(
+        reason="storage_plan", original_kind="capture", record_bytes=1, record_sha256="a" * 64
+    )
+    for index in range(400):
+        w.write_metadata_only(ORG, f"request-{index}", True, consent(clock), loss)
+        w.flush()
+    assert w.counts().lost > 0, "the metadata reserve must run out"
+    on_disk = _disk_bytes(tmp_path / "segments")
+    assert on_disk <= max_bytes, f"{on_disk} bytes on disk exceed the {max_bytes} byte budget"
+    assert w.health().pending_bytes == on_disk

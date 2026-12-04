@@ -43,6 +43,15 @@ CAPTURE_PROTOCOLS: Final = frozenset(
 # Organization identifiers that are not UUIDs map into this namespace.
 ORGANIZATION_NAMESPACE: Final = UUID("6f0c3a52-4f1e-5c38-9a52-1d4be0f7c2a1")
 
+# Record fields derived from the response; a plan that keeps the response out nulls them.
+RESPONSE_DERIVED_FIELDS: Final = (
+    "provider_reasoning",
+    "provider_reasoning_source_json",
+    "provider_tool_calls_json",
+    "metrics",
+    "gemini_thought_parts_source_json",
+)
+
 # One prepared collector record: whole JSON, or a split record's tuple.
 type RawCaptureRecord = str | bytes | tuple[object, ...]
 # Maps a record's authenticated organization identifier to its UUID, or None to refuse it.
@@ -208,7 +217,11 @@ def apply_storage_plan(
     the two context members that repeat the prompt (``source_json``, the exact
     escaped copy of the document the collector keeps for text with a NUL or
     lone surrogate, and ``provider_context``, replayed reasoning);
-    ``store_response=False`` drops the response.
+    ``store_response=False`` drops the response with every field derived from
+    it (:data:`RESPONSE_DERIVED_FIELDS` become null, Gemini thought parts an
+    empty list) and removes the provider logprobs and the relay transport, the
+    same result as the native collector's span-based plan
+    (``exp.runtime.gateway.native_capture_facts``).
 
     Whole records only: a split record that may not keep one of its parts is
     refused whole, which is stricter, never looser.
@@ -222,14 +235,23 @@ def apply_storage_plan(
         msg = "storage plan drops a part of a spilled record; the record is not stored"
         raise CaptureRecordError(msg)
     record = copy.deepcopy(capture.record)
-    transport = record.get("transport")
     if not store_response:
         record["response"] = None
+        for field in RESPONSE_DERIVED_FIELDS:
+            if record.get(field) is not None:
+                record[field] = None
+        if record.get("gemini_thought_parts"):
+            record["gemini_thought_parts"] = []
+        # The relay transport (headers, timing, the wire request) is evidence of
+        # the response: a record whose response may not be kept carries none.
+        for member in ("provider_logprobs", "transport"):
+            record.pop(member, None)
     if not store_request:
         context = json_object(json_object(record["request"], "request")["context"], "context")
         json_object(context["request"], "context request")["messages"] = []
         for repeated in ("source_json", "provider_context"):
             context.pop(repeated, None)
+        transport = record.get("transport")
         if isinstance(transport, dict):
             transport.pop("wire_request", None)
     return replace(capture, record=record)

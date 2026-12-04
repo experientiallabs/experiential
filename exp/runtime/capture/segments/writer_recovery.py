@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import secrets
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -14,13 +15,19 @@ from exp.runtime.capture.segments.framing import (
     SEGMENT_SUFFIX,
     U32,
     U64,
+    FileRange,
     SegmentFormat,
+    SegmentFormatError,
     SegmentHeader,
     SegmentHeaderCodec,
+    SegmentIndex,
     encode_header,
+    read_record_header,
+    read_segment_index,
     recover_torn_segment,
     write_sealed_segment,
 )
+from exp.runtime.capture.segments.ownership import SegmentOwner
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +35,21 @@ logger = logging.getLogger(__name__)
 def reseal_torn_segment[H: SegmentHeader](
     path: Path,
     *,
-    directory: Path,
+    target: Path,
     source: str,
     wall: Callable[[], datetime],
     codec: SegmentHeaderCodec[H],
     segment_format: SegmentFormat,
 ) -> tuple[Path | None, bool]:
     """Write a sealed copy of a torn segment's whole records and delete the torn file.
+
+    Args:
+        path: The torn segment.
+        target: Where the sealed copy goes.
+        source: The writer's source name.
+        wall: Wall clock (the copy's creation time).
+        codec: The record header schema's codec.
+        segment_format: The names segments carry.
 
     Returns:
         The sealed copy's path (None when nothing whole survived or the file
@@ -55,7 +70,6 @@ def reseal_torn_segment[H: SegmentHeader](
     if not whole:
         path.unlink(missing_ok=True)
         return None, cut
-    target = directory / f"{secrets.token_hex(16)}{SEGMENT_SUFFIX}"
     with path.open("rb") as handle:
 
         def payloads() -> Iterator[tuple[H, BinaryIO | None]]:
@@ -69,3 +83,91 @@ def reseal_torn_segment[H: SegmentHeader](
         )
     path.unlink(missing_ok=True)
     return target, cut
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveredSegment[H: SegmentHeader]:
+    """A sealed segment a start found and now owns.
+
+    Attributes:
+        path: The sealed file, named for the new owner.
+        index: Its footer.
+        headers: Its record headers, in order.
+        size: Its size.
+    """
+
+    path: Path
+    index: SegmentIndex
+    headers: list[H]
+    size: int
+
+
+@dataclass(slots=True)
+class Recovery[H: SegmentHeader]:
+    """What a start recovered from its segment directory.
+
+    Attributes:
+        segments: Sealed segments to upload, in file-name order.
+        cut_records: Torn segments whose last record was cut mid-write.
+    """
+
+    segments: list[RecoveredSegment[H]] = field(default_factory=list)
+    cut_records: int = 0
+
+
+def read_sealed[H: SegmentHeader](
+    file: BinaryIO, *, codec: SegmentHeaderCodec[H], segment_format: SegmentFormat
+) -> tuple[SegmentIndex, list[H]]:
+    """A sealed segment's index and headers.
+
+    Raises:
+        SegmentFormatError: The file is not a whole sealed segment.
+    """
+    index = read_segment_index(FileRange(file), segment_format=segment_format)
+    headers = [
+        read_record_header(FileRange(file), entry, codec=codec).header for entry in index.records
+    ]
+    return index, headers
+
+
+def recover_directory[H: SegmentHeader](
+    owner: SegmentOwner,
+    *,
+    source: str,
+    wall: Callable[[], datetime],
+    codec: SegmentHeaderCodec[H],
+    segment_format: SegmentFormat,
+) -> Recovery[H]:
+    """Claim every segment a dead writer left in ``owner``'s directory; reseal torn ones.
+
+    A file another live writer owns is never touched (:class:`SegmentOwner`).
+    """
+    recovery: Recovery[H] = Recovery()
+    for path in sorted(owner.directory.glob(f"*{SEGMENT_SUFFIX}")):
+        claimed = owner.claim(path)
+        if claimed is None:
+            continue
+        try:
+            with claimed.open("rb") as file:
+                index, headers = read_sealed(file, codec=codec, segment_format=segment_format)
+        except (OSError, SegmentFormatError):
+            resealed, cut = reseal_torn_segment(
+                claimed,
+                target=owner.segment_path(secrets.token_hex(16)),
+                source=source,
+                wall=wall,
+                codec=codec,
+                segment_format=segment_format,
+            )
+            recovery.cut_records += int(cut)
+            if resealed is None:
+                continue
+            claimed = resealed
+            with claimed.open("rb") as file:
+                index, headers = read_sealed(file, codec=codec, segment_format=segment_format)
+        if not index.records:
+            claimed.unlink(missing_ok=True)
+            continue
+        recovery.segments.append(RecoveredSegment(claimed, index, headers, claimed.stat().st_size))
+    owner.remove_dead_owner_files()
+    return recovery
