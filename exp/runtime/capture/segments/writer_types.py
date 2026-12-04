@@ -318,6 +318,30 @@ class ThrottledCount:
         return reported
 
 
+def payloadless_header[H: SegmentHeader](
+    codec: SegmentHeaderCodec[H],
+    kind: RecordKind,
+    org_id: UUID,
+    request_id: str | None,
+    complete: bool | None,
+    consent: SegmentConsent,
+    loss: LossFacts | None = None,
+) -> H:
+    """The header of a record without payload bytes (metadata-only, discard)."""
+    return codec.build(
+        HeaderFields(
+            kind=kind,
+            org_id=org_id,
+            request_id=request_id,
+            complete=complete,
+            consent=consent,
+            payload_bytes=0,
+            payload_sha256=hashlib.sha256(b"").hexdigest(),
+            loss=loss,
+        )
+    )
+
+
 def no_payload(_write: Callable[[bytes], object]) -> None:
     """A record without payload bytes (metadata-only, discard)."""
 
@@ -369,6 +393,15 @@ def pool_bytes[H: SegmentHeader](index: SegmentIndex, headers: list[H]) -> PoolB
         elif header.consent.retention_required:
             retained += charge
     return PoolBytes(total=total, metadata=metadata, retained=retained)
+
+
+def retained_backlog_overdue[H: SegmentHeader](item: Sealed[H], now: datetime) -> bool:
+    """Whether a pending segment has used half the time its earliest retained deadline allows."""
+    deadlines = [h.consent.expires_at for h in item.headers if h.consent.retention_required]
+    if not deadlines:
+        return False
+    created = item.index.created_at
+    return now - created >= (min(deadlines) - created) / 2
 
 
 def wall_deadline(monotonic_deadline: float, *, monotonic: float, wall: datetime) -> datetime:

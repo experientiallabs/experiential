@@ -91,7 +91,12 @@ class RecordKind(StrEnum):
 
 
 class AppendResult(StrEnum):
-    """What happened to one record handed to the writer."""
+    """What happened to one record handed to the writer.
+
+    ``METADATA_ONLY`` means the content was not kept: a metadata-only stand-in
+    was written, or the record was lost entirely. The writer's loss counters
+    and ``on_loss`` callback say which, once per record.
+    """
 
     STORED = "stored"
     METADATA_ONLY = "metadata_only"

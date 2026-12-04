@@ -41,7 +41,12 @@ soon as a record is framed on disk, never after the upload.
   the request; a budget reserve keeps retention-required traffic from being stored
   metadata-only without being counted, and `accepting_retained()` lets admission refuse it instead.
 - A segment whose seal fails is lost: its records are counted lost, its file is removed and
-  its lane and budget are released.
+  its lane and budget are released (a file that cannot be removed stays charged and is
+  recovered by the next start). A record whose own append triggered that seal is reported
+  `METADATA_ONLY`, never `STORED`.
+- `close()` waits, within its drain bound, for records still being framed, so their
+  segments are sealed with the rest; records in a lane still busy at the bound are counted
+  as shutdown losses.
 - Sealed segments upload from a bounded retry loop. A record is never uploaded after its
   consent deadline; the segment is rewritten without it.
 - The budget charges every record its frame and its footer index entry, and the record that

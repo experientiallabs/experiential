@@ -31,7 +31,6 @@ disk, recovering every whole record of a torn segment.
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import heapq
 import itertools
 import logging
@@ -48,7 +47,6 @@ from exp.runtime.capture.segments.framing import (
     U32,
     U64,
     AppendResult,
-    HeaderFields,
     LossFacts,
     LossTier,
     RecordKind,
@@ -85,8 +83,10 @@ from exp.runtime.capture.segments.writer_types import (
     ThrottledCount,
     loss_facts,
     no_payload,
+    payloadless_header,
     pool_bytes,
     record_charge,
+    retained_backlog_overdue,
     with_overhead,
 )
 
@@ -214,14 +214,7 @@ class SegmentWriter[H: SegmentHeader]:
             ):
                 return False
             pending = list(self._queue)
-        for item in pending:
-            deadlines = [h.consent.expires_at for h in item.headers if h.consent.retention_required]
-            if not deadlines:
-                continue
-            created = item.index.created_at
-            if now - created >= (min(deadlines) - created) / 2:
-                return False
-        return True
+        return not any(retained_backlog_overdue(item, now) for item in pending)
 
     def append(
         self,
@@ -295,7 +288,7 @@ class SegmentWriter[H: SegmentHeader]:
                 self._reserve(reserve, retained=retained)
         if fits:
             try:
-                self._append(header_for, write_payload, reserve, retained=retained)
+                kept = self._append(header_for, write_payload, reserve, retained=retained)
             except (OSError, SegmentFormatError) as error:
                 logger.warning(
                     "capture segment write failed; keeping metadata only",
@@ -308,6 +301,9 @@ class SegmentWriter[H: SegmentHeader]:
                     consent,
                     loss_facts(loss).model_copy(update={"reason": "segment_disk"}),
                 )
+            if not kept:
+                # Its segment failed to seal and was dropped; that loss is counted.
+                return AppendResult.METADATA_ONLY
             self._bump(stored=1, stored_retained=int(retained))
             return AppendResult.STORED
         return self._metadata_only(org_id, request_id, complete, consent, loss_facts(loss))
@@ -325,21 +321,9 @@ class SegmentWriter[H: SegmentHeader]:
 
     def discard(self, org_id: UUID, request_id: str, consent: SegmentConsent) -> None:
         """Record that a request settled away after its prompt was framed (best effort)."""
-
-        def header(size: int, digest: str) -> H:
-            """The discard marker's header."""
-            return self._codec.build(
-                HeaderFields(
-                    kind=RecordKind.DISCARD,
-                    org_id=org_id,
-                    request_id=request_id,
-                    complete=None,
-                    consent=consent,
-                    payload_bytes=size,
-                    payload_sha256=digest,
-                )
-            )
-
+        marker = payloadless_header(
+            self._codec, RecordKind.DISCARD, org_id, request_id, None, consent
+        )
         reserve = with_overhead(DISCARD_RECORD_BOUND)
         with self._lock:
             room = self._metadata_held + reserve <= METADATA_RESERVE_BYTES
@@ -353,7 +337,9 @@ class SegmentWriter[H: SegmentHeader]:
             )
             return
         try:
-            self._append(header, no_payload, 0, retained=False, metadata=reserve)
+            self._append(
+                lambda _size, _digest: marker, no_payload, 0, retained=False, metadata=reserve
+            )
         except (OSError, SegmentFormatError):
             logger.warning("capture discard marker could not be written", exc_info=True)
 
@@ -421,7 +407,23 @@ class SegmentWriter[H: SegmentHeader]:
             self._owner.release()
 
     def _drain(self, drain_seconds: float) -> None:
-        """Seal, upload within ``drain_seconds``, stop the threads, count what is left."""
+        """Seal, upload within ``drain_seconds``, stop the threads, count what is left.
+
+        Lanes still framing a record are waited for (bounded by ``drain_seconds``)
+        so their segments are sealed with the rest. A lane still busy then keeps
+        its segment open and locked; its records are counted ``segment_shutdown``
+        like any left on disk, and a successor recovers them once this process exits.
+        """
+        with self._ready:
+            self._ready.wait_for(
+                lambda: not any(lane.busy for lane in self._lanes), timeout=drain_seconds
+            )
+            stuck = [
+                list(lane.segment.headers) for lane in self._lanes if lane.busy and lane.segment
+            ]
+        for headers in stuck:
+            for header in headers:
+                self._loss(header, "segment_shutdown", LossTier.LOST)
         self.flush()
         deadline = self._monotonic() + drain_seconds
         with self._ready:
@@ -519,8 +521,11 @@ class SegmentWriter[H: SegmentHeader]:
         *,
         retained: bool,
         metadata: int = 0,
-    ) -> H:
+    ) -> bool:
         """Append into a lane, then true the reservation up to the record's charge.
+
+        Returns False when the record is framed but its segment then fails to
+        seal: the record is gone with the segment, and counted lost there.
 
         The charge is the record's frame, its footer index entry and, for the
         record that opened the segment, the segment's fixed bytes
@@ -533,7 +538,7 @@ class SegmentWriter[H: SegmentHeader]:
             self._release(reserved, retained=reserved if retained else 0, metadata=metadata)
             raise
         try:
-            header = segment.append(header_for, write_payload)
+            segment.append(header_for, write_payload)
         except BaseException:
             keep = segment if segment.entries else None
             try:
@@ -565,7 +570,7 @@ class SegmentWriter[H: SegmentHeader]:
             self._return_lane(lane, kept)
         if sealed is not None:
             self._enqueue(sealed)
-        return header
+        return not full or sealed is not None
 
     def _metadata_only(
         self,
@@ -578,18 +583,8 @@ class SegmentWriter[H: SegmentHeader]:
         counted: bool = True,
     ) -> AppendResult:
         """Keep sizes, hashes and the reason from the metadata reserve, then count the loss."""
-        empty = hashlib.sha256(b"").hexdigest()
-        header = self._codec.build(
-            HeaderFields(
-                kind=RecordKind.METADATA_ONLY,
-                org_id=org_id,
-                request_id=request_id,
-                complete=complete,
-                consent=consent,
-                payload_bytes=0,
-                payload_sha256=empty,
-                loss=loss,
-            )
+        header = payloadless_header(
+            self._codec, RecordKind.METADATA_ONLY, org_id, request_id, complete, consent, loss
         )
         size = with_overhead(1 + U64.size + U32.size + len(self._codec.encode(header)))
         with self._lock:
@@ -599,11 +594,14 @@ class SegmentWriter[H: SegmentHeader]:
         tier = LossTier.METADATA_ONLY
         if room:
             try:
-                self._append(
+                kept = self._append(
                     lambda _size, _digest: header, no_payload, 0, retained=False, metadata=size
                 )
             except (OSError, SegmentFormatError):
                 tier = LossTier.LOST
+            else:
+                if not kept:
+                    return AppendResult.METADATA_ONLY  # its failed seal counted the loss
         else:
             tier = LossTier.LOST
         if counted or tier is LossTier.LOST:
@@ -655,8 +653,9 @@ class SegmentWriter[H: SegmentHeader]:
 
         Never raises an ``Exception``: a seal failure must neither stop the
         sealer (which would end all capture for the process) nor strand the
-        lane that sealed it. Every cleanup step is best effort, and the budget
-        is released whichever of them fails.
+        lane that sealed it. The budget is released once the file is gone; a
+        file that cannot be removed stays charged, so the disk never holds
+        more than the budget.
         """
         try:
             return self._seal(segment)
@@ -666,16 +665,21 @@ class SegmentWriter[H: SegmentHeader]:
                 exc_info=True,
                 extra={"operation": "capture_segment_seal", "row_count": len(segment.headers)},
             )
+        removed = False
         try:
             for header in segment.headers:
                 self._loss(header, "seal_failed", LossTier.LOST)
             with contextlib.suppress(OSError):
                 segment.file.close()
-            with contextlib.suppress(OSError):
-                segment.path.unlink(missing_ok=True)
+            segment.path.unlink(missing_ok=True)
+            removed = True
+        except OSError:
+            # Still on disk, so still charged; the next start recovers its whole records.
+            logger.warning("unsealable capture segment left on disk", exc_info=True)
         finally:
-            pools = pool_bytes(segment.index_so_far(), segment.headers)
-            self._release(pools.content, retained=pools.retained, metadata=pools.metadata)
+            if removed:
+                pools = pool_bytes(segment.index_so_far(), segment.headers)
+                self._release(pools.content, retained=pools.retained, metadata=pools.metadata)
         return None
 
     def _enqueue(self, item: Sealed[H]) -> None:
@@ -817,12 +821,11 @@ class SegmentWriter[H: SegmentHeader]:
         try:
             item.path.unlink(missing_ok=True)
         except OSError:
+            # Still on disk, so still charged; the next start re-puts it (create-only).
             logger.warning("uploaded capture segment could not be removed", exc_info=True)
-        finally:
-            pools = pool_bytes(item.index, item.headers)
-            self._release(
-                item.size - pools.metadata, retained=pools.retained, metadata=pools.metadata
-            )
+            return
+        pools = pool_bytes(item.index, item.headers)
+        self._release(item.size - pools.metadata, retained=pools.retained, metadata=pools.metadata)
 
     def _drop_expired(self, item: Sealed[H]) -> Sealed[H] | None:
         """Rewrite the segment without records whose authority deadline has passed.

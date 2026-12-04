@@ -844,22 +844,25 @@ def _append_from_thread(w: SegmentWriter, clock: Clock) -> list[AppendResult]:
 def test_a_size_triggered_seal_that_fails_returns_the_lane_and_releases_the_segment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed seal loses its segment, counted: the lane, file and budget are all given back."""
+    """The record's own segment failed to seal: never reported stored, its loss counted once."""
     clock, uploader = Clock(), MemoryUploader()
     losses: list[tuple[str, bool]] = []
     w = writer(tmp_path, clock, uploader, losses=losses, seal_bytes=64 * 1024)
     failing = _FailingSeal(monkeypatch, failures=2)
     for _ in range(2):
         noise = os.urandom(70_000)  # incompressible: each record alone crosses seal_bytes
-        stored = w.append(ORG, noise, kind="span_batch", consent=consent(clock))
-        assert stored is AppendResult.STORED
+        lost = w.append(ORG, noise, kind="span_batch", consent=consent(clock))
+        assert lost is AppendResult.METADATA_ONLY
     assert failing.failures == 0
     assert losses == [("seal_failed:lost", False)] * 2
+    counts = w.counts()
+    assert (counts.stored, counts.lost, counts.metadata_only) == (0, 2, 0)
     assert not list((tmp_path / "segments").glob("*.xseg"))
     assert w.health().pending_bytes == 0
     assert _append_from_thread(w, clock) == [AppendResult.STORED], "a lane stayed busy"
     w.flush()
     assert w.tick() == 1
+    assert w.counts().stored == 1
 
 
 def test_a_seal_that_fails_after_its_footer_is_durable_leaves_nothing_unbudgeted(
@@ -878,10 +881,14 @@ def test_a_seal_that_fails_after_its_footer_is_durable_leaves_nothing_unbudgeted
     assert w.health().pending_bytes == 0
 
 
-def test_a_failing_cleanup_after_a_failed_seal_still_frees_the_lane_and_budget(
+def test_a_failed_seal_whose_file_cannot_be_removed_stays_charged_and_is_recovered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Removing the unsealable file fails too: nothing raises, the lane and budget come back."""
+    """Removal fails too: nothing raises, the lane comes back, the bytes stay in the budget.
+
+    The file keeps its owner-tagged name, so the next start recovers its whole
+    records and uploads them.
+    """
     clock, uploader = Clock(), MemoryUploader()
     losses: list[tuple[str, bool]] = []
     w = writer(tmp_path, clock, uploader, losses=losses, seal_bytes=64 * 1024)
@@ -895,11 +902,79 @@ def test_a_failing_cleanup_after_a_failed_seal_still_frees_the_lane_and_budget(
 
     monkeypatch.setattr(Path, "unlink", refuse)
     noise = os.urandom(70_000)
-    assert w.append(ORG, noise, kind="span_batch", consent=consent(clock)) is AppendResult.STORED
+    result = w.append(ORG, noise, kind="span_batch", consent=consent(clock))
+    assert result is AppendResult.METADATA_ONLY
     assert losses == [("seal_failed:lost", False)]
-    assert w.health().pending_bytes == 0
+    [left] = list((tmp_path / "segments").glob("*.xseg"))
+    # Charged as if sealed (its record, index entry and footer): never less than the file.
+    assert w.health().pending_bytes >= left.stat().st_size > 70_000
     monkeypatch.setattr(Path, "unlink", real_unlink)
     assert _append_from_thread(w, clock) == [AppendResult.STORED], "a lane stayed busy"
+    crash(w)
+    successor = writer(tmp_path, clock, uploader)
+    assert successor.counts().recovered == 2
+    successor.flush()
+    assert successor.tick() == 2
+    headers = [h for data in uploader.objects.values() for h in read_back(data)]
+    assert sorted(h.payload_bytes > 60_000 for h in headers) == [False, True]
+
+
+def test_close_waits_for_an_append_in_flight_and_seals_its_segment(tmp_path: Path) -> None:
+    """A record framing while close starts is sealed with the rest, not left open and locked."""
+    clock, uploader = Clock(), MemoryUploader()
+    w = writer(tmp_path, clock, uploader)
+    started, release = threading.Event(), threading.Event()
+
+    def slow_payload(write: Callable[[bytes], object]) -> None:
+        started.set()
+        release.wait(5)
+        write(b"late")
+
+    def header(size: int, digest: str) -> SegmentRecordHeader:
+        return SegmentRecordHeader(
+            kind=RecordKind.SPAN_BATCH,
+            org_id=ORG,
+            consent=consent(clock),
+            payload_bytes=size,
+            payload_sha256=digest,
+        )
+
+    loss = LossFacts(
+        reason="segment_budget", original_kind="span_batch", record_bytes=4, record_sha256="a" * 64
+    )
+    appending = threading.Thread(
+        target=lambda: w.write_record(
+            org_id=ORG,
+            request_id=None,
+            complete=None,
+            consent=consent(clock),
+            estimate=1024,
+            header_for=header,
+            write_payload=slow_payload,
+            loss=loss,
+        ),
+        daemon=True,
+    )
+    appending.start()
+    assert started.wait(5)
+    threading.Timer(0.2, release.set).start()
+    w.close(drain_seconds=5)
+    appending.join(5)
+    peer = writer(tmp_path, clock, uploader)
+    assert peer.counts().recovered == 1  # sealed at close, then handed over
+    assert peer.counts().lost == 0
+
+
+def test_close_counts_a_lane_still_busy_at_its_bound(tmp_path: Path) -> None:
+    """A lane that outlasts the drain bound has its framed records counted as shutdown losses."""
+    clock, uploader = Clock(), MemoryUploader()
+    losses: list[tuple[str, bool]] = []
+    w = writer(tmp_path, clock, uploader, losses=losses)
+    w.append(ORG, b"framed", kind="span_batch", consent=consent(clock, retained=True))
+    [lane] = [lane for lane in w._lanes if lane.segment is not None]  # noqa: SLF001
+    lane.busy = True  # another thread is stuck mid-append
+    w.close(drain_seconds=0.05)
+    assert losses == [("segment_shutdown:lost", True)]
 
 
 def test_close_releases_ownership_even_when_a_client_fails_to_close(tmp_path: Path) -> None:
@@ -962,3 +1037,24 @@ def test_a_seal_puts_the_footer_right_after_the_last_whole_record(tmp_path: Path
     assert pool_bytes(item.index, item.headers).total == item.size == item.path.stat().st_size
     assert w.tick() == 1
     assert len(read_back(next(iter(uploader.objects.values())))) == 1
+
+
+def test_an_uploaded_segment_that_cannot_be_removed_stays_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bytes still on disk stay in the budget; the next start re-puts the file (create-only)."""
+    clock, uploader = Clock(), MemoryUploader()
+    w = writer(tmp_path, clock, uploader)
+    w.append(ORG, b"x", kind="span_batch", consent=consent(clock))
+    w.flush()
+    real_unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path.suffix == ".xseg":
+            raise PermissionError(13, "Permission denied")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert w.tick() == 1
+    [left] = list((tmp_path / "segments").glob("*.xseg"))
+    assert w.health().pending_bytes == left.stat().st_size
