@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import secrets
 from collections.abc import Callable, Iterator
@@ -21,6 +22,7 @@ from exp.runtime.capture.segments.framing import (
     SegmentHeader,
     SegmentHeaderCodec,
     SegmentIndex,
+    SegmentIndexEntry,
     encode_header,
     read_record_header,
     read_segment_index,
@@ -96,6 +98,48 @@ def _cut_record_follows(path: Path, whole_bytes: int) -> bool:
         handle.seek(whole_bytes)
         trailing = handle.read(1)
     return trailing not in (b"", b"F")
+
+
+def rewrite_without_expired[H: SegmentHeader](
+    path: Path,
+    target: Path,
+    index: SegmentIndex,
+    keep: list[tuple[H, SegmentIndexEntry]],
+    *,
+    codec: SegmentHeaderCodec[H],
+    segment_format: SegmentFormat,
+) -> SegmentIndex:
+    """Write a sealed copy of ``path`` holding only ``keep`` at ``target``, then remove ``path``.
+
+    Raises:
+        OSError: The copy could not be written or the original removed (the
+            original then stays the one copy and the copy is removed).
+        SegmentFormatError: A payload no longer matches its header.
+    """
+    with path.open("rb") as source:
+
+        def payloads() -> Iterator[tuple[H, BinaryIO | None]]:
+            """Each kept record's header and its positioned payload."""
+            for header, entry in keep:
+                source.seek(entry.offset + 1 + U64.size)
+                yield header, source
+
+        # write_sealed_segment removes its partial target on failure.
+        rewritten = write_sealed_segment(
+            target,
+            index.source,
+            index.created_at,
+            payloads(),
+            codec=codec,
+            segment_format=segment_format,
+        )
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        with contextlib.suppress(OSError):
+            target.unlink(missing_ok=True)
+        raise
+    return rewritten
 
 
 @dataclass(frozen=True, slots=True)
