@@ -1,5 +1,11 @@
 """Which live writer owns a segment file in a shared segment directory.
 
+The segment directory must be on a disk local to the host (a pod-local or
+instance volume). Every decision here rests on kernel ``flock`` locks, which
+only exclude processes of one machine; a directory on a known network
+filesystem is refused at startup (:class:`SpoolFilesystemError`), and a
+directory several machines reach some other way is not supported.
+
 Several writers (one per process) may share one segment directory, and each
 start recovers what a dead predecessor left there. A writer must never take a
 file another live writer still appends to, uploads or retries.
@@ -24,10 +30,33 @@ import uuid
 from pathlib import Path
 from typing import BinaryIO, Final
 
+from exp.common.core.host_scope import NETWORK_FILESYSTEMS, filesystem_type
 from exp.runtime.capture.segments.framing import SEGMENT_SUFFIX, segment_id_of
 
 OWNER_PREFIX: Final = ".owner-"
 OWNER_SUFFIX: Final = ".lock"
+
+
+class SpoolFilesystemError(ValueError):
+    """The segment directory is on a network filesystem, where its locks do not hold."""
+
+
+def require_local_spool(directory: Path) -> None:
+    """Refuse a segment directory on a known network filesystem.
+
+    Detection reads the Linux mount table; elsewhere it finds nothing and the
+    host-local requirement is the operator's.
+
+    Raises:
+        SpoolFilesystemError: ``directory`` is on a network filesystem.
+    """
+    kind = filesystem_type(directory)
+    if kind in NETWORK_FILESYSTEMS:
+        msg = (
+            f"capture segment directory {directory} is on a {kind} network filesystem; "
+            "segment ownership relies on host-local file locks, so put it on a local disk"
+        )
+        raise SpoolFilesystemError(msg)
 
 
 def segment_owner_of(path: Path) -> str | None:
@@ -96,8 +125,10 @@ class SegmentOwner:
         """Create and lock this writer's owner file.
 
         Raises:
+            SpoolFilesystemError: ``directory`` is on a network filesystem.
             OSError: The owner file cannot be created or locked.
         """
+        require_local_spool(directory)
         self.directory = directory
         while True:
             owner_id = uuid.uuid4().hex
@@ -159,14 +190,18 @@ class SegmentOwner:
             file = lock_existing(path)
             if file is None:
                 continue
-            with file:
+            # Tidying only: a file that cannot be removed is retried at the next start.
+            with file, contextlib.suppress(OSError):
                 path.unlink(missing_ok=True)
 
     def release(self) -> None:
         """Give up ownership; the files this writer leaves become claimable. Idempotent."""
-        if self._file is None:
+        file, self._file = self._file, None
+        if file is None:
             return
-        self._path.unlink(missing_ok=True)
-        with contextlib.suppress(OSError):
-            self._file.close()
-        self._file = None
+        try:
+            with contextlib.suppress(OSError):
+                self._path.unlink(missing_ok=True)
+        finally:
+            with contextlib.suppress(OSError):
+                file.close()

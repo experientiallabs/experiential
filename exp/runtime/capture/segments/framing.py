@@ -19,6 +19,7 @@ sealed segment is self-describing after a restart.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import io
@@ -549,21 +550,18 @@ class SegmentFile[H: SegmentHeader]:
         )
 
     def on_disk(self) -> bool:
-        """Whether the file is still open and its path still names it."""
-        if self.file.closed:
-            return False
+        """Whether the file is still open and its path still names it. Never raises."""
         try:
+            if self.file.closed:
+                return False
             named = os.stat(self.path)
-        except FileNotFoundError:
+            opened = os.fstat(self.file.fileno())
+        except (OSError, ValueError):
             return False
-        opened = os.fstat(self.file.fileno())
         return (named.st_dev, named.st_ino) == (opened.st_dev, opened.st_ino)
 
     def seal(self) -> SegmentIndex:
         """Write the footer, fsync and close; the file is then immutable.
-
-        A seal that failed part way may be tried again: each attempt first
-        cuts the file back to its last whole record.
 
         Raises:
             OSError: The footer could not be written, or the file is no longer at its path.
@@ -573,6 +571,8 @@ class SegmentFile[H: SegmentHeader]:
             raise FileNotFoundError(msg)
         index = self.index_so_far()
         body = index.model_dump_json().encode()
+        # The footer follows the last whole record, even if a failed append
+        # could not cut its partial bytes back.
         self.file.seek(self.size)
         self.file.truncate(self.size)
         self.file.write(b"F" + U32.pack(len(body)) + body + U32.pack(len(body)) + SEGMENT_END)
@@ -584,9 +584,11 @@ class SegmentFile[H: SegmentHeader]:
         return index
 
     def discard(self) -> None:
-        """Close and delete an empty segment."""
-        self.file.close()
-        self.path.unlink(missing_ok=True)
+        """Close and delete an empty segment (best effort; never raises ``OSError``)."""
+        with contextlib.suppress(OSError):
+            self.file.close()
+        with contextlib.suppress(OSError):
+            self.path.unlink(missing_ok=True)
 
 
 def segment_id_of(path: Path) -> str:
@@ -639,8 +641,7 @@ def write_sealed_segment[H: SegmentHeader](
             target.append(_SameHeader(header), _PayloadCopy(header.payload_bytes, payload))
         return target.seal()
     except BaseException:
-        target.file.close()
-        path.unlink(missing_ok=True)
+        target.discard()
         raise
 
 

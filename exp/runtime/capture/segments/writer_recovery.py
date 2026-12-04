@@ -28,6 +28,7 @@ from exp.runtime.capture.segments.framing import (
     write_sealed_segment,
 )
 from exp.runtime.capture.segments.ownership import SegmentOwner
+from exp.runtime.capture.segments.writer_types import CLEAN_SHUTDOWN_MARKER
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def reseal_torn_segment[H: SegmentHeader](
         1 + U64.size + header.payload_bytes + U32.size + len(encode_header(codec, header))
         for header, _ in whole
     )
-    cut = path.stat().st_size > whole_bytes
+    cut = _cut_record_follows(path, whole_bytes)
     if not whole:
         path.unlink(missing_ok=True)
         return None, cut
@@ -83,6 +84,18 @@ def reseal_torn_segment[H: SegmentHeader](
         )
     path.unlink(missing_ok=True)
     return target, cut
+
+
+def _cut_record_follows(path: Path, whole_bytes: int) -> bool:
+    """Whether bytes after the whole records are a record cut mid-write.
+
+    A process that died while writing the footer leaves a partial ``F``
+    frame after records that are all whole: nothing was lost.
+    """
+    with path.open("rb") as handle:
+        handle.seek(whole_bytes)
+        trailing = handle.read(1)
+    return trailing not in (b"", b"F")
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,10 +122,12 @@ class Recovery[H: SegmentHeader]:
     Attributes:
         segments: Sealed segments to upload, in file-name order.
         cut_records: Torn segments whose last record was cut mid-write.
+        clean: Whether the last exit left the clean-shutdown marker.
     """
 
     segments: list[RecoveredSegment[H]] = field(default_factory=list)
     cut_records: int = 0
+    clean: bool = True
 
 
 def read_sealed[H: SegmentHeader](
@@ -141,8 +156,15 @@ def recover_directory[H: SegmentHeader](
     """Claim every segment a dead writer left in ``owner``'s directory; reseal torn ones.
 
     A file another live writer owns is never touched (:class:`SegmentOwner`).
+    The directory should survive a process restart (a kill, an out-of-memory
+    exit, a liveness restart). An orderly close leaves
+    :data:`~exp.runtime.capture.segments.writer_types.CLEAN_SHUTDOWN_MARKER`;
+    its absence with segments present means the last exit was unclean, which
+    is logged with what was recovered and what was torn.
     """
-    recovery: Recovery[H] = Recovery()
+    marker = owner.directory / CLEAN_SHUTDOWN_MARKER
+    recovery: Recovery[H] = Recovery(clean=marker.exists())
+    marker.unlink(missing_ok=True)
     for path in sorted(owner.directory.glob(f"*{SEGMENT_SUFFIX}")):
         claimed = owner.claim(path)
         if claimed is None:
@@ -170,4 +192,17 @@ def recover_directory[H: SegmentHeader](
             continue
         recovery.segments.append(RecoveredSegment(claimed, index, headers, claimed.stat().st_size))
     owner.remove_dead_owner_files()
+    recovered = sum(len(segment.headers) for segment in recovery.segments)
+    if recovered or recovery.cut_records:
+        logger.warning(
+            "Capture segments from a previous process will be uploaded"
+            if recovery.clean
+            else "Capture segments recovered after an unclean exit",
+            extra={
+                "operation": "capture_segment_recover",
+                "row_count": recovered,
+                "torn_records_lost": recovery.cut_records,
+                "unclean_exit": not recovery.clean,
+            },
+        )
     return recovery

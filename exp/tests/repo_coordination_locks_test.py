@@ -14,9 +14,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _OWNER = REPO_ROOT / "exp" / "common" / "core" / "locks.py"
 # The capture segment spool: each open segment file, and each live writer's owner file, holds an
 # exclusive non-blocking `flock`, so a second writer on the same local spool directory can tell a
-# live writer's segments from a dead predecessor's. These are liveness probes on a host-local
-# directory, never mutual exclusion over shared state, so the directory-level host binding of
-# `CoordinationLock` does not apply.
+# live writer's segments from a dead predecessor's. The directory must be host-local: ownership
+# refuses a known network filesystem at startup (`require_local_spool`). It does not bind the
+# directory to a machine id as `CoordinationLock` does, because the spool must be recoverable by a
+# replacement container on the same local volume, whose machine id may differ.
 _SEGMENTS = REPO_ROOT / "exp" / "runtime" / "capture" / "segments"
 _SEGMENT_SPOOL = frozenset({_SEGMENTS / "framing.py", _SEGMENTS / "ownership.py"})
 _RAW_LOCKS = frozenset({"FileLock", "SoftFileLock", "UnixFileLock", "WindowsFileLock"})

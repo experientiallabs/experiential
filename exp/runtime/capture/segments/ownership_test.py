@@ -5,6 +5,8 @@ from __future__ import annotations
 import fcntl
 from pathlib import Path
 
+import pytest
+
 from exp.runtime.capture.segments.ownership import (
     SegmentOwner,
     lock_existing,
@@ -90,3 +92,17 @@ def test_an_empty_file_of_a_released_owner_is_left_alone(tmp_path: Path) -> None
     released.release()
     assert SegmentOwner(tmp_path).claim(opening) is None
     assert opening.exists()
+
+
+def test_a_spool_on_a_network_filesystem_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Locks on a network filesystem do not exclude other machines: refuse before any file."""
+    from exp.runtime.capture.segments import ownership
+
+    monkeypatch.setattr(ownership, "filesystem_type", lambda _directory: "nfs4")
+    with pytest.raises(ownership.SpoolFilesystemError, match="nfs4"):
+        SegmentOwner(tmp_path)
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setattr(ownership, "filesystem_type", lambda _directory: "ext4")
+    SegmentOwner(tmp_path).release()

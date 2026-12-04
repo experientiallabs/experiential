@@ -40,8 +40,8 @@ soon as a record is framed on disk, never after the upload.
 - A full budget keeps a metadata-only record instead of the content and never refuses
   the request; a budget reserve keeps retention-required traffic from being stored
   metadata-only without being counted, and `accepting_retained()` lets admission refuse it instead.
-- A segment whose seal fails stays on disk and is sealed again on the next pass; its
-  records are counted lost only when its file is gone or every deadline has passed.
+- A segment whose seal fails is lost: its records are counted lost, its file is removed and
+  its lane and budget are released.
 - Sealed segments upload from a bounded retry loop. A record is never uploaded after its
   consent deadline; the segment is rewritten without it.
 - The budget charges every record its frame and its footer index entry, and the record that
@@ -53,6 +53,11 @@ soon as a record is framed on disk, never after the upload.
   holds open.
 - An optional announcer sends an object-created notification for each uploaded segment.
 - Loss counters and per-tier drop reports are callbacks (`on_loss`, `on_drops`).
+
+The segment directory must be on a disk local to its host (for example a pod-local or
+instance volume): ownership and recovery rely on kernel file locks, which only exclude
+processes of one machine. A directory on a known network filesystem (NFS, SMB, CephFS and
+similar, read from the Linux mount table) is refused at startup.
 
 ## S3-compatible upload
 

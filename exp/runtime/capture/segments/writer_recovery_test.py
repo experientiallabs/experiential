@@ -81,3 +81,20 @@ def test_a_record_cut_mid_write_is_reported_and_an_empty_result_removes_the_file
     assert target is None
     assert cut
     assert not torn.exists()
+
+
+def test_a_footer_cut_mid_write_is_not_a_lost_record(tmp_path: Path) -> None:
+    """A process that died while writing the footer lost nothing: every record is whole."""
+    whole = tmp_path / f"{'3' * 32}.xseg"
+    data = _segment(whole)
+    torn = tmp_path / f"{'4' * 32}.xseg"
+    entry = read_segment_index(FileRange(io.BytesIO(data))).records[0]
+    end = entry.offset + framed_bytes(entry)
+    torn.write_bytes(data[: end + 7])  # the record, then part of the footer frame
+    target, cut = _reseal(torn, tmp_path)
+    assert target is not None
+    assert not cut
+    records = list(
+        iter_segment_records(FileRange(io.BytesIO(target.read_bytes())), codec=DEFAULT_HEADER_CODEC)
+    )
+    assert len(records) == 1
