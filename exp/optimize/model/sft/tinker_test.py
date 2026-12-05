@@ -290,10 +290,10 @@ class _Service:
 
     def create_lora_training_client(
         self, base_model: str, rank: int, seed: int | None = None
-    ) -> _ResumeClient:
-        """Return the injected local client without constructing a Tinker service."""
+    ) -> _Future[_ResumeClient]:
+        """Return a future of the injected local client without constructing a Tinker service."""
         self.calls.append(f"create:{base_model}:{rank}:{seed}")
-        return self.client
+        return _Future(self.client)
 
 
 def test_backend_restores_before_renderer_setup_with_an_injected_local_service(

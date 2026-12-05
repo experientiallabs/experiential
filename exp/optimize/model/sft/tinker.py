@@ -132,11 +132,12 @@ class TinkerTrainerBackend:
         from tinker_cookbook.model_info import get_recommended_renderer_name
         from tinker_cookbook.renderers import get_renderer
 
+        # Tinker returns a future of the client; using the future as the client is deprecated.
         client = self._service.create_lora_training_client(
             spec.base_model,
             rank=spec.lora_rank,
             seed=spec.seed,
-        )
+        ).result()
         if resume_state_path is not None:
             # Tinker requires restore before a weight-affecting call.  In particular, renderer
             # creation waits until this returns, so a resumed optimizer state is never replaced.
