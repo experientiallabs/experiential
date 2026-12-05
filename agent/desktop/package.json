@@ -1,0 +1,46 @@
+{
+  "name": "@experiential-labs/exp-code-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local desktop interface for EXP Code.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=22.19.0",
+    "npm": ">=11"
+  },
+  "scripts": {
+    "build": "npm --prefix .. run build && node scripts/build.mjs",
+    "start": "electron .",
+    "dev": "npm run build && npm start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "clsx": "2.1.1",
+    "lucide-react": "1.85.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@playwright/test": "1.65.1",
+    "@resvg/resvg-js": "2.6.2",
+    "@tailwindcss/cli": "4.3.5",
+    "@types/node": "22.19.19",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.5.0",
+    "esbuild": "0.28.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}
