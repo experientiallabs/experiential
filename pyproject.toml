@@ -50,7 +50,13 @@ dependencies = [
 
 [project.optional-dependencies]
 # Persisted supervised fine-tuning uses the native Tinker SDK and cookbook renderer surface.
-sft = ["tinker==0.23.4", "tinker-cookbook==0.4.3"]
+# Every cookbook that admits a Transformers release fixing CVE-2026-9856 (>=5.10) requires
+# tml-renderers, which publishes no Windows wheel and no sdist, so the extra is skipped on
+# Windows (the SFT adapter then reports its missing-dependency error) instead of failing install.
+sft = [
+    "tinker==0.40.1; sys_platform != 'win32'",
+    "tinker-cookbook==0.7.1; sys_platform != 'win32'",
+]
 # Native artifact materialization: typed workbook edits on immutable input bytes.
 artifact-edits = ["openpyxl==3.1.5", "et-xmlfile==2.0.0"]
 dev = [

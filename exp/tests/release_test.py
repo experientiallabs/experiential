@@ -156,6 +156,12 @@ FORBIDDEN_FLAT_ROUTER_MODULES = frozenset(
         "exp/optimize/router/workflow.py",
     }
 )
+# A requirement gated by one named extra, optionally also skipped on Windows (the sft extra:
+# tml-renderers ships no Windows wheel). Either form is inert without its extra.
+EXTRA_ONLY_MARKER = re.compile(
+    r"(?:\(?sys_platform\s*!=\s*(['\"])win32\1\)?\s+and\s+)?"
+    r"extra\s*==\s*(['\"])[A-Za-z0-9][A-Za-z0-9._-]*\2"
+)
 _TEST_RELEASE_REVISION = "1" * 40
 
 
@@ -263,7 +269,7 @@ def _core_requirement_names(metadata: str) -> frozenset[str]:
     return frozenset(
         name
         for name, marker in _metadata_requirements(metadata)
-        if not re.fullmatch(r"extra\s*==\s*(['\"])[A-Za-z0-9][A-Za-z0-9._-]*\1", marker)
+        if not EXTRA_ONLY_MARKER.fullmatch(marker)
     )
 
 
@@ -272,7 +278,7 @@ def _assert_core_requirements(metadata: str) -> None:
     _assert_allowed_requirements(metadata)
     requirements: dict[str, str] = {}
     for name, marker in _metadata_requirements(metadata):
-        if re.fullmatch(r"extra\s*==\s*(['\"])[A-Za-z0-9][A-Za-z0-9._-]*\1", marker):
+        if EXTRA_ONLY_MARKER.fullmatch(marker):
             continue
         assert name not in requirements, f"duplicate core dependency: {name}"
         requirements[name] = re.sub(r"\s+", "", marker).replace("'", '"')

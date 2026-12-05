@@ -176,10 +176,15 @@ class TinkerSdkSampler:
             if self._base_url is None
             else tinker.ServiceClient(api_key=self._api_key, base_url=self._base_url)
         )
+        # Tinker returns a future of the client; using the future as the client is deprecated.
         if self._model.model_id.startswith("tinker://"):
-            self._sdk_sampler = service.create_sampling_client(model_path=self._model.model_id)
+            self._sdk_sampler = service.create_sampling_client(
+                model_path=self._model.model_id
+            ).result()
         else:
-            self._sdk_sampler = service.create_sampling_client(base_model=self._model.model_id)
+            self._sdk_sampler = service.create_sampling_client(
+                base_model=self._model.model_id
+            ).result()
         return self._sdk_sampler
 
     def _get_renderer(self, sampler: tinker.SamplingClient) -> CookbookRenderer:
