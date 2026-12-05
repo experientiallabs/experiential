@@ -3,8 +3,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use crate::encode::compact_json;
 use crate::events::{Event, Usage};
 use crate::relay::track_event;
 
@@ -273,6 +274,17 @@ impl Observation {
     }
 }
 
+/// Add the attempt's first visible-content time, absent when it streamed no
+/// answer content, so a settlement without one keeps its bytes.
+pub(super) fn first_content_provenance(argument: String, at: Option<SystemTime>) -> String {
+    let Some(at) = at else {
+        return argument;
+    };
+    let mut payload: Value = serde_json::from_str(&argument).expect("locally encoded settlement");
+    payload["first_content_at"] = json!(super::system_time_to_rfc3339(at));
+    compact_json(&payload)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,12 +308,9 @@ mod tests {
     fn first_content_rides_the_settlement_only_when_observed() {
         let base = serde_json::json!({"attempt_id": "att"}).to_string();
         // No visible content: the payload keeps exactly its bytes.
-        assert_eq!(
-            super::super::first_content_provenance(base.clone(), None),
-            base
-        );
+        assert_eq!(super::first_content_provenance(base.clone(), None), base);
         let at = std::time::UNIX_EPOCH + Duration::from_millis(1_700_000_000_750);
-        let stamped = super::super::first_content_provenance(base, Some(at));
+        let stamped = super::first_content_provenance(base, Some(at));
         let parsed: Value = serde_json::from_str(&stamped).expect("valid json");
         assert_eq!(parsed["first_content_at"], "2023-11-14T22:13:20.750+00:00");
         let observation = Observation::default();

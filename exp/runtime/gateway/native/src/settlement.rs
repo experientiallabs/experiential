@@ -24,7 +24,7 @@ use crate::web_search::WebSearchMeter;
 
 #[path = "settlement_observation.rs"]
 mod observation;
-use observation::StreamedOutput;
+use observation::{first_content_provenance, StreamedOutput};
 pub(crate) use observation::{is_visible_content, Observation};
 
 /// Settle one guarded attempt as failed and release its owner lease.
@@ -823,17 +823,6 @@ impl AttemptGuard {
 /// instead of settling a caller's disconnect as unknown. Its absence means
 /// the data plane predates the field, and the control plane keeps the
 /// unknown policy.
-/// Add the attempt's first visible-content time, absent when it streamed no
-/// answer content, so a settlement without one keeps its bytes.
-fn first_content_provenance(argument: String, at: Option<SystemTime>) -> String {
-    let Some(at) = at else {
-        return argument;
-    };
-    let mut payload: Value = serde_json::from_str(&argument).expect("locally encoded settlement");
-    payload["first_content_at"] = json!(system_time_to_rfc3339(at));
-    compact_json(&payload)
-}
-
 fn tier_provenance(argument: String, tier: &crate::service_tier::ServiceTierObservation) -> String {
     let mut payload: Value = serde_json::from_str(&argument).expect("locally encoded settlement");
     payload["service_tier"] = json!(tier);
