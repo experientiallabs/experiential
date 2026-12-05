@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -919,10 +920,12 @@ def test_connection_conflicts_count_only_still_active_definers() -> None:
     loaded = _load_all(blobs)
 
     def on(model_id: str, connections: dict[str, str]) -> dict[str, Any]:
-        """A serving artifact defining ``connections`` (name to provider)."""
+        """A serving artifact defining ``connections`` (name to provider), each used."""
         body = _serving_artifact(model_id)
         body["connections"] = {name: {"provider": p} for name, p in connections.items()}
-        body["models"][f"{model_id}-1"]["connection"] = sorted(connections)[0]
+        record = body["models"][f"{model_id}-1"]
+        for index, name in enumerate(sorted(connections), start=1):
+            body["models"][f"{model_id}-{index}"] = {**record, "connection": name}
         return body
 
     first_sha, first = _artifact_entry(on("first", {"a-conn": "openai"}))
@@ -1328,3 +1331,61 @@ def test_a_micro_usd_price_refusal_does_not_name_the_deployment() -> None:
     assert alias
     assert _FAKE_SECRET not in str(raised.value)
     assert raised.value.__cause__ is None
+
+
+@pytest.mark.parametrize("rate", [True, 1.0, "1"])
+@pytest.mark.parametrize(
+    "prices",
+    [
+        lambda rate: {"input_nano_usd_per_million_tokens": rate},
+        lambda rate: {
+            "input_nano_usd_per_million_tokens": 1,
+            "long_context": {
+                "input_threshold_tokens": 10,
+                "output_nano_usd_per_million_tokens": rate,
+            },
+        },
+        lambda rate: {"units": {"kind": "image", "rates": {"": rate}}},
+    ],
+    ids=["base", "long_context", "unit_rates"],
+)
+def test_a_non_integer_nano_usd_rate_is_refused_not_coerced(
+    rate: object, prices: Callable[[object], dict[str, Any]]
+) -> None:
+    """The tolerant parse is lax, so ``true``, ``1.0`` or ``"1"`` would otherwise be
+    served and billed as a rate the persisted JSON never stated."""
+    _, blobs = _split(_catalog())
+    body = json.loads(next(iter(blobs.values())))
+    record = next(iter(body["models"].values()))
+    record.setdefault("gateway", {})["prices"] = prices(rate)
+    data = canonical_json_bytes(body)
+    with pytest.raises(ModelArtifactError, match="not nano-USD") as raised:
+        read_model_artifact(data, artifact_sha256=model_artifact_sha256(data))
+    assert raised.value.reason == "unreadable"
+    assert raised.value.__cause__ is None
+
+
+def test_an_unused_connection_cannot_refuse_the_artifact_that_uses_it() -> None:
+    """Artifact "extra" serves on its own connection but also carries an unused
+    "a-conn" defined differently from "keeper"'s live one: it is refused as
+    invalid alone, so it never claims the name and keeper keeps serving."""
+    manifest, blobs = _split(_catalog())
+    loaded = _load_all(blobs)
+    keeper_body = _serving_artifact("keeper")
+    keeper_body["connections"] = {"a-conn": {"provider": "openai"}}
+    keeper_body["models"]["keeper-1"]["connection"] = "a-conn"
+    keeper_sha, keeper = _artifact_entry(keeper_body)
+    extra_body = _serving_artifact("extra")
+    extra_body["connections"]["a-conn"] = {"provider": "anthropic"}
+    extra_data = canonical_json_bytes(extra_body)
+    with pytest.raises(ModelArtifactError) as raised:
+        read_model_artifact(extra_data, artifact_sha256=model_artifact_sha256(extra_data))
+    assert raised.value.reason == "unreadable"
+    loaded[keeper_sha] = keeper
+    cut = _with_entries(manifest, loaded, keeper=keeper_sha)
+    # The host never loads the unreadable bytes, so its entry has no artifact.
+    extra_entry = ManifestEntry(model_id="extra", artifact_sha256=model_artifact_sha256(extra_data))
+    cut = cut.model_copy(update={"entries": (*cut.entries, extra_entry)})
+    result = assemble_manifest_catalog(cut, loaded)
+    assert [r.model_id for r in result.refusals] == ["extra"]
+    assert "keeper" in result.served_model_ids

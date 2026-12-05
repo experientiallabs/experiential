@@ -56,6 +56,7 @@ from exp.common.models.gateway_pools import GatewayPoolRecord
 from exp.common.models.nano_usd_upgrade import (
     LAST_MICRO_USD_MODEL_CATALOG_SCHEMA_VERSION,
     CatalogSnapshotUnitError,
+    refuse_non_integer_nano_prices,
     upgrade_model_catalog_document,
 )
 
@@ -123,7 +124,7 @@ class ModelArtifact(ContractModel):
         model_id: The model this artifact serves (its manifest key).
         required_to_serve: Features this reader must understand to serve it.
         dependencies: Everything the artifact was compiled from, by hash.
-        connections: Secret-free connections its deployments use.
+        connections: Secret-free connections its deployments use, and no others.
         models: Its deployment records, keyed by deployment alias.
         gateway_pools: Its certified pools.
         gateway_model_chains: Its authored chains, keyed by canonical model id.
@@ -150,6 +151,13 @@ class ModelArtifact(ContractModel):
                     f"artifact deployment {alias!r} names connection {record.connection!r} "
                     "that the artifact does not carry"
                 )
+        # A carried connection no deployment uses would still claim its name in
+        # the conflict rounds and could refuse an artifact that really uses it.
+        unused = set(self.connections) - {record.connection for record in self.models.values()}
+        if unused:
+            raise ValueError(
+                f"artifact carries connection(s) {sorted(unused)!r} that no deployment uses"
+            )
         for pool_id, pool in self.gateway_pools.items():
             for alias in pool.deployment_aliases:
                 if alias not in self.models:
@@ -329,6 +337,8 @@ def read_model_artifact(data: bytes, *, artifact_sha256: str) -> LoadedModelArti
         upgrade_model_catalog_document(
             {"schema_version": MODEL_CATALOG_SCHEMA_VERSION, "models": raw.get("models", {})}
         )
+        # The tolerant parse is lax, so a rate's JSON type is checked here.
+        refuse_non_integer_nano_prices(raw.get("models", {}), where="models")
     except CatalogSnapshotUnitError:
         # The unit error's text names the deployment alias, an artifact-authored
         # value, so only the fixed fact is reported (and nothing is chained).
