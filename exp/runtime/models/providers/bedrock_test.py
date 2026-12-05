@@ -14,6 +14,7 @@ import pytest
 import exp.runtime.models.providers.bedrock_endpoints as bedrock_endpoints
 from exp.common.models import (
     BillingSource,
+    CachePointPosition,
     ConnectionConfig,
     EmbeddingClient,
     ModelCapabilities,
@@ -1423,3 +1424,36 @@ def test_only_a_stability_model_carries_the_images_wire(model_id: str, wire: str
         assert profile.images_wire == wire
     assert profile.url == client.converse_stream_url()
     assert profile.signs_request_body
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [(("system", "user_text"), frozenset({"system", "user_text"})), (None, None)],
+)
+def test_catalog_threads_cache_point_positions_onto_the_bedrock_wire_profile(
+    declared: tuple[CachePointPosition, ...] | None,
+    expected: frozenset[str] | None,
+) -> None:
+    """The catalog declaration reaches the ConverseStream profile; unset keeps every checkpoint."""
+    catalog = RuntimeModelCatalog(
+        ModelCatalog(
+            connections={"bedrock": ConnectionConfig(provider="bedrock", region="us-east-1")},
+            models={
+                "model": ModelRecord(
+                    billing_source=BillingSource.CUSTOMER_MANAGED,
+                    connection="bedrock",
+                    model="us.vendor.model-1",
+                    capabilities=ModelCapabilities(
+                        supports_completions=True, cache_point_positions=declared
+                    ),
+                ),
+            },
+            roles=ModelRoles(world_model="model", judge="model"),
+        ),
+        environment={},
+        transport_factory=ScriptedJsonTransport,
+        bedrock_runtime_factory=lambda *, region_name: _FakeBedrockRuntime(),
+    )
+    client = catalog.resolve("model").client
+    assert isinstance(client, BoundedBedrockClient)
+    assert client.gateway_wire_profile().cache_point_positions == expected

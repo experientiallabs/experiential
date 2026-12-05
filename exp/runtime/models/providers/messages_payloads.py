@@ -8,6 +8,7 @@ Gemini, and Bedrock builders live here; ``dialect_stream_payload`` in
 from __future__ import annotations
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.models import CachePointPosition
 from exp.runtime.gateway.contracts import (
     GatewayApiSurface,
     GatewayNamedToolChoice,
@@ -599,6 +600,7 @@ def bedrock_converse_stream_payload(
     supports_logprobs: bool = False,
     supports_reasoning: bool = False,
     reasoning_effort: str | None = None,
+    cache_point_positions: frozenset[CachePointPosition] | None = None,
 ) -> JsonObject:
     """Translate one canonical request to the native ConverseStream REST body.
 
@@ -614,6 +616,8 @@ def bedrock_converse_stream_payload(
         supports_reasoning: Whether this rung declares a reasoning control.
         reasoning_effort: The rung's required default effort, used only when
             the caller sent none.
+        cache_point_positions: Positions where this rung accepts a
+            ``cachePoint`` block; ``None`` keeps every checkpoint.
 
     Returns:
         Native Converse request body for the streaming REST route.
@@ -654,6 +658,7 @@ def bedrock_converse_stream_payload(
             json_object_instruction=(
                 JSON_OBJECT_SYSTEM_INSTRUCTION if request.json_object_output else None
             ),
+            cache_point_positions=cache_point_positions,
         )
     except (ProviderParameterError, ProviderCapabilityError):
         raise
