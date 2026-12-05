@@ -283,6 +283,42 @@ def test_populated_chains_require_a_feature_floor_not_only_schema5() -> None:
     assert "model_chains" not in type(lost_policy).model_fields
 
 
+def test_reasoning_mandatory_needs_a_fleet_floor_not_a_schema_bump() -> None:
+    """``reasoning_mandatory`` follows the model-chain precedent above: false
+    (the default) leaves every existing digest unchanged, so no schema bump is
+    needed. Once authored true, a schema-5 reader that predates the field
+    refuses the snapshot rather than serving it without the declaration, so the
+    host authors it only after every gateway worker runs a reader that knows it.
+    """
+    plain = _minimal_normalized()
+    capabilities = ModelCapabilities(supports_reasoning=True)
+
+    def with_capabilities(gateway: GatewayDeploymentCapabilities) -> NormalizedGatewayCatalog:
+        deployment = plain.deployments[0].model_copy(
+            update={
+                "capabilities": capabilities,
+                "gateway": GatewayDeploymentMetadata(capabilities=gateway),
+            }
+        )
+        return plain.model_copy(update={"deployments": (deployment,)})
+
+    ladder = GatewayDeploymentCapabilities(supported_reasoning_efforts=("low", "high"))
+    unset = with_capabilities(ladder)
+    explicit_false = with_capabilities(ladder.model_copy(update={"reasoning_mandatory": False}))
+    assert explicit_false.identity_sha256() == unset.identity_sha256()
+    mandatory = with_capabilities(
+        GatewayDeploymentCapabilities(
+            supported_reasoning_efforts=("low", "high"), reasoning_mandatory=True
+        )
+    )
+    assert mandatory.identity_sha256() != unset.identity_sha256()
+    document = json.loads(mandatory.model_dump_json())
+    document["deployments"][0]["gateway"]["capabilities"].pop("reasoning_mandatory")
+    older, _dropped = load_forward_compatible(NormalizedGatewayCatalog, json.dumps(document))
+    assert older.schema_version == SNAPSHOT_SCHEMA_VERSION
+    assert older.identity_sha256() != mandatory.identity_sha256()
+
+
 def test_load_forward_compatible_drops_unknown_fields_and_reports_them() -> None:
     """A snapshot authored by a newer build (unknown top-level and nested pool
     fields) parses with those fields dropped and reported, so an old pod reading

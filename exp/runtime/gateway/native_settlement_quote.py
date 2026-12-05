@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, cast
 
-from exp.runtime.gateway.class_throttles import tier_settlement
+from exp.runtime.gateway.class_throttles import attempt_settlement
 from exp.runtime.gateway.disconnect_estimate import settled_terminal
 from exp.runtime.gateway.native_accounting_errors import (
     NativeBridgeError,
@@ -106,14 +107,14 @@ def quote_settlement(accounting: NativeAttemptAccounting, argument: str) -> str:
             stream_opened=data["opened"] is True,
             paid_prework=not entry.no_paid_prework,
         )
-    price = ledger.price_attempt
+    price = cast("Callable[..., None]", ledger.price_attempt)  # Keywords are probed.
     try:
         price(
             attempt_id=attempt_id,
             terminal_event=terminal,
             failure=failure,
             finalize_request=bool(data.get("finalize", True)),
-            **settlement_metadata(data, price, **tier_settlement(entry, attempt_id)),
+            **settlement_metadata(data, price, **attempt_settlement(entry, attempt_id)),
             **web_search_requests_kwarg(price, web_search_requests_from_terminal(terminal)),
             **tool_search_requests_kwarg(price, tool_search_requests_from_terminal(terminal)),
         )

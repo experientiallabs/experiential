@@ -299,6 +299,11 @@ class GatewayWireProfile:
     reasoning_effort_required: bool = False
     """Whether dispatch must put an explicit reasoning effort on this wire."""
 
+    reasoning_mandatory: bool = False
+    """Whether the catalog declares this model always reasons (no off switch).
+
+    Only a mandatory rung may serve a caller's ``none`` at a thinking tier."""
+
     sampling_requires_reasoning_none: bool = False
     """Whether sampling controls require an exact ``none`` reasoning effort."""
 
@@ -516,6 +521,10 @@ class GatewayWireProfile:
             raise ValueError("a required reasoning effort needs a configured provider default")
         if self.reasoning_effort_required and not self.supports_reasoning:
             raise ValueError("a required reasoning effort needs reasoning support")
+        if self.reasoning_mandatory and not self.supports_reasoning:
+            raise ValueError("mandatory reasoning needs reasoning support")
+        if self.reasoning_mandatory and "none" in self.supported_reasoning_efforts:
+            raise ValueError("mandatory reasoning cannot offer a 'none' effort")
         if self.sampling_requires_reasoning_none and not self.supports_reasoning:
             raise ValueError("conditional sampling requires reasoning support")
         if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:

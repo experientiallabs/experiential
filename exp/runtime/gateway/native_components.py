@@ -91,6 +91,16 @@ class SyncWriteLedger(Protocol):
         ``tool_search_requests`` counts the gateway-executed tool-search rounds
         billed to the attempt under the same rules: never a provider meter,
         priced by the hosted ledger, omitted entirely at zero.
+        ``first_content_at`` is when the attempt streamed its first visible
+        answer content (text, refusal, image or tool call; reasoning never
+        counts), so a host can measure time to first answer beside
+        ``first_token_at``. ``reasoning`` is the attempt's requested and served
+        reasoning effort and whether admission substituted it
+        (``exp.runtime.gateway.reasoning_settlement.GatewayReasoningSettlement``).
+        Neither is part of this protocol: the engine sends each only to a
+        ledger whose ``finish_attempt`` / ``price_attempt`` signature declares it
+        by name (``**kwargs`` does not count), so a host adds the keywords when
+        it starts storing them.
         """
         ...
 

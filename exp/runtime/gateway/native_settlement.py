@@ -37,6 +37,10 @@ from exp.runtime.gateway.rate_limit_headers import (
     RateLimitObservation,
     rate_limit_observation_from_payload,
 )
+from exp.runtime.gateway.reasoning_settlement import (
+    GatewayReasoningSettlement,
+    first_content_at_from_settlement,
+)
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.stream_contracts import BilledUnits
 from exp.runtime.openai_protocol.errors import (
@@ -510,6 +514,24 @@ def accepts_keyword(callable_object: Callable[..., object], name: str) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=128)
+def names_keyword(callable_object: Callable[..., object], name: str) -> bool:
+    """Whether ``callable_object`` declares keyword ``name`` by name, ``**kwargs`` excluded.
+
+    The strict form of :func:`accepts_keyword` for settle facts a host opts
+    into by naming them: a ledger wrapper that forwards ``**kwargs`` to an
+    older signature must never receive a keyword its inner call rejects.
+    """
+    try:
+        parameter = inspect.signature(callable_object).parameters.get(name)
+    except (TypeError, ValueError):
+        return False
+    return parameter is not None and parameter.kind in (
+        inspect.Parameter.KEYWORD_ONLY,
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    )
+
+
 def upstream_provider_kwarg(
     settle: Callable[..., object], upstream_provider: str | None
 ) -> dict[str, str | None]:
@@ -522,6 +544,21 @@ def upstream_provider_kwarg(
     if not accepts_keyword(settle, "upstream_provider"):
         return {}
     return {"upstream_provider": upstream_provider}
+
+
+def optional_settle_kwargs(
+    settle: Callable[..., object],
+    *,
+    first_content_at: datetime | None,
+    reasoning: GatewayReasoningSettlement | None,
+) -> dict[str, object]:
+    """The ``first_content_at`` and ``reasoning`` keywords ``settle`` declares by name.
+
+    A host hook that predates a keyword, or only forwards ``**kwargs``, never
+    receives it.
+    """
+    offered: dict[str, object] = {"first_content_at": first_content_at, "reasoning": reasoning}
+    return {name: value for name, value in offered.items() if names_keyword(settle, name)}
 
 
 def web_search_requests_kwarg(
@@ -643,6 +680,8 @@ class SettlementMetadata(TypedDict):
     ratelimit_remaining_tokens: int | None
     upstream_provider: NotRequired[str | None]
     service_tier: NotRequired[GatewayServiceTierSettlement]
+    first_content_at: NotRequired[datetime | None]
+    reasoning: NotRequired[GatewayReasoningSettlement | None]
 
 
 def settlement_metadata(
@@ -651,8 +690,14 @@ def settlement_metadata(
     *,
     service_tier: GatewayServiceTierAdmission | None = None,
     self_served: bool = False,
+    reasoning: GatewayReasoningSettlement | None = None,
 ) -> SettlementMetadata:
-    """Project original observations while withholding unsupported host keywords."""
+    """Project original observations while withholding unsupported host keywords.
+
+    ``first_content_at`` (the first visible answer content, reasoning excluded)
+    and ``reasoning`` (the attempt's requested and served effort) reach only a
+    host whose settle callable declares them by name (:func:`names_keyword`).
+    """
     observed = settlement_rate_limit(data)
     fields: SettlementMetadata = {
         "first_token_at": None if data is None else first_token_at_from_settlement(data),
@@ -664,6 +709,10 @@ def settlement_metadata(
     }
     if accepts_keyword(settle, "upstream_provider"):
         fields["upstream_provider"] = upstream_provider_from_settlement(data)
+    if names_keyword(settle, "first_content_at"):
+        fields["first_content_at"] = first_content_at_from_settlement(data)
+    if names_keyword(settle, "reasoning"):
+        fields["reasoning"] = reasoning
     fields.update(
         settlement_kwarg(service_tier, {} if data is None else data, self_served=self_served)
     )

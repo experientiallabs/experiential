@@ -665,3 +665,38 @@ def test_novita_claude_sampling_anthropic_forbids_beside_thinking_keeps_thinking
         _novita_profile(), _chat("high", temperature=1.0, top_p=0.95)
     )
     assert compatible["thinking"] == {"type": "adaptive", "display": "summarized"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+        "https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions",
+        "https://maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+        "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+        "https://ws-1a2b3c.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+    ],
+)
+def test_dashscope_turns_thinking_off_with_enable_thinking_false(url: str) -> None:
+    """DashScope's off switch is ``enable_thinking: false``; it refuses effort ``none``.
+
+    Alibaba Cloud Model Studio's deep-thinking guide (OpenAI-compatible API)
+    documents the top-level ``enable_thinking`` parameter; every other effort
+    stays a ``reasoning_effort``.
+    """
+    profile = _maas_profile(url, "deepseek-v4-pro")
+    off = dialect_stream_payload(profile, _effort_request("none"))
+    assert off["enable_thinking"] is False
+    assert "reasoning_effort" not in off
+    on = dialect_stream_payload(profile, _effort_request("high"))
+    assert on["reasoning_effort"] == "high"
+    assert "enable_thinking" not in on
+
+
+def test_enable_thinking_off_switch_is_scoped_to_dashscope_hosts() -> None:
+    """No other OpenAI-compatible origin receives DashScope's switch."""
+    profile = _maas_profile("https://dashscope.example.org/v1/chat/completions", "deepseek-v4-pro")
+    off = dialect_stream_payload(profile, _effort_request("none"))
+    assert off["reasoning_effort"] == "none"
+    assert "enable_thinking" not in off

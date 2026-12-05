@@ -273,6 +273,31 @@ def test_settlement_metadata_is_exact_content_free_and_host_capability_bound() -
     assert settlement_metadata({}, current)["first_token_at"] is None
 
 
+def test_settlement_metadata_hands_first_content_and_reasoning_only_to_hosts_naming_them() -> None:
+    """The two settlement facts reach a ledger only through its own signature."""
+    from exp.runtime.gateway.reasoning_settlement import GatewayReasoningSettlement
+
+    def current(
+        *,
+        first_content_at: datetime | None = None,
+        reasoning: GatewayReasoningSettlement | None = None,
+    ) -> None:
+        """A host storing both facts."""
+        del first_content_at, reasoning
+
+    def legacy() -> None:
+        """A host whose signature predates both facts."""
+
+    fact = GatewayReasoningSettlement(requested="none", effective="low", substituted=True)
+    data: JsonObject = {"first_content_at": "2026-09-18T01:02:04+00:00"}
+    fields = settlement_metadata(data, current, reasoning=fact)
+    assert fields.get("first_content_at") == datetime(2026, 9, 18, 1, 2, 4, tzinfo=UTC)
+    assert fields.get("reasoning") == fact
+    old = settlement_metadata(data, legacy, reasoning=fact)
+    assert "first_content_at" not in old
+    assert "reasoning" not in old
+
+
 def test_first_token_at_parses_the_native_plane_rfc3339_wire_format() -> None:
     # The exact string the Rust data plane emits (settlement.rs
     # `system_time_to_rfc3339`): explicit +00:00 offset, millisecond fraction.

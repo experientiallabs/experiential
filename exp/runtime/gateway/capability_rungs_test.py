@@ -365,6 +365,7 @@ def test_thinking_off_on_an_always_reasoning_route_serves_at_the_lowest_tier() -
         "https://glm.test",
         supported_reasoning_efforts=("low", "high", "max"),
         reasoning_effort="max",
+        reasoning_mandatory=True,
     )
     route = _route(
         (_deployment("a", structured=True), _deployment("b", structured=True)),
@@ -394,12 +395,12 @@ def test_explicit_thinking_routes_past_a_lead_that_cannot_reason() -> None:
     assert public.ignored_parameters[0] == "thinking->routed(reasoning_rung)"
 
 
-def test_level_less_enable_skips_a_rung_with_no_declared_ladder() -> None:
+def test_level_less_enable_keeps_a_rung_whose_ladder_is_unknown() -> None:
     """deepseek-v4-flash: Azure and OpenRouter declare effort ladders, Huawei
-    reasons but declares none, so the three shared no tier and every
-    ``enable_thinking`` request was refused as "no rung on its route offers a
-    reasoning mode" (59 requests, 2026-10-18). The enable now pins its tier on the
-    rungs that declare one."""
+    reasons but declares none, and every ``enable_thinking`` request was once
+    refused as "no rung on its route offers a reasoning mode" (59 requests,
+    2026-10-18). An undeclared ladder is unknown, not empty: the pinned tier
+    passes through to Huawei as requested, so the rung stays on the route."""
     route = _route(
         tuple(_deployment(name, structured=True) for name in ("azure", "huawei", "openrouter"))
     )
@@ -428,7 +429,7 @@ def test_level_less_enable_skips_a_rung_with_no_declared_ladder() -> None:
         }
     ).request
     narrowed, _public, provider, _recorded = _admit(route, wires, request)
-    assert _ids(narrowed) == ("azure", "openrouter")
+    assert _ids(narrowed) == ("azure", "huawei", "openrouter")
     assert provider.reasoning_effort == "high"
 
 
@@ -1187,3 +1188,179 @@ def test_the_first_dial_is_the_best_ranked_unrestricted_rung() -> None:
         tuple(wires[index][0] for index in indexes), request
     )
     assert provider.temperature == 0.2
+
+
+def _effort_chat(effort: str) -> GatewayRequest:
+    """Decode one Chat request carrying an explicit ``reasoning_effort``."""
+    return decode_chat(
+        {
+            "model": "public-model",
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": effort,
+        }
+    ).request
+
+
+def test_effort_none_serves_a_non_reasoning_lead_without_a_fallback() -> None:
+    """gemma-4-26b-a4b-it: the Vertex and Gemini rungs never reason and lead the
+    pool, OpenRouter reasons with an optional ladder. ``none`` is served verbatim
+    by the lead (no reasoning field is sent there), never narrowed off it and
+    never raised (2026-12-01: 619 of 619 ``none`` calls went to OpenRouter)."""
+    route = _route((_deployment("vertex", structured=True), _deployment("or", structured=True)))
+    wires = (
+        _wire("https://vertex.test"),
+        _wire("https://or.test", supported_reasoning_efforts=("none", "low", "medium", "high")),
+    )
+    narrowed, public, provider, recorded = _admit(route, wires, _effort_chat("none"))
+    assert _ids(narrowed) == ("vertex", "or")
+    assert provider.reasoning_effort == "none"
+    assert public.ignored_parameters == ()
+    assert recorded == 0
+    payload = dialect_stream_payload(wires[0][0], provider)
+    assert "reasoning_effort" not in payload
+
+
+def test_effort_none_routes_past_a_rung_that_cannot_stop_reasoning() -> None:
+    """A lead whose ladder lacks ``none`` yields to a rung that never reasons."""
+    route = _route((_deployment("glm", structured=True), _deployment("plain", structured=True)))
+    wires = (
+        _wire("https://glm.test", supported_reasoning_efforts=("low", "high")),
+        _wire("https://plain.test"),
+    )
+    narrowed, public, provider, _recorded = _admit(route, wires, _effort_chat("none"))
+    assert _ids(narrowed) == ("plain",)
+    assert provider.reasoning_effort == "none"
+    assert public.ignored_parameters == ("reasoning_effort->routed(reasoning_off_rung)",)
+
+
+def test_effort_none_is_refused_on_a_high_only_ladder_that_is_not_mandatory() -> None:
+    """A ``["high"]`` ladder with no mandatory declaration is an unknown off
+    switch: ``none`` is refused by name, never served at high."""
+    route = _route((_deployment("or", structured=True),))
+    wires = (_wire("https://or.test", supported_reasoning_efforts=("high",)),)
+    with pytest.raises(ProviderParameterError) as refused:
+        _admit(route, wires, _effort_chat("none"))
+    message = str(refused.value)
+    assert refused.value.param == "reasoning_effort"
+    assert "'public-model'" in message
+    assert "'high'" in message
+    assert "effort parameter" in message and "not supported" in message
+
+
+def test_effort_none_rises_on_a_mandatory_rung_and_settles_the_substitution() -> None:
+    """A rung declared to always reason serves ``none`` at its lowest tier,
+    disclosed, and the settlement fact records requested ``none``, served
+    ``low`` and the substitution."""
+    from exp.runtime.gateway.reasoning_settlement import reasoning_settlements
+
+    route = _route((_deployment("glm", structured=True),))
+    wires = (
+        _wire(
+            "https://glm.test",
+            supported_reasoning_efforts=("low", "high", "max"),
+            reasoning_mandatory=True,
+        ),
+    )
+    request = _effort_chat("none")
+    _narrowed, public, provider, _recorded = _admit(route, wires, request)
+    assert provider.reasoning_effort == "low"
+    assert public.ignored_parameters == ("reasoning_effort->low(lowest_supported)",)
+    (settled,) = reasoning_settlements(request, provider, (wires[0][0],))
+    assert (settled.requested, settled.effective, settled.substituted) == ("none", "low", True)
+
+
+def test_effort_none_narrows_to_the_mandatory_rung_beside_an_unknown_off_switch() -> None:
+    """A mixed waterfall: the lead's ladder lacks ``none`` and says nothing about
+    an off switch, the fallback always reasons. ``none`` is served at the
+    mandatory rung's lowest tier on that rung alone, never refused because the
+    lead shares the route and never raised on the lead (PR #1421 review)."""
+    route = _route((_deployment("or", structured=True), _deployment("glm", structured=True)))
+    wires = (
+        _wire("https://or.test", supported_reasoning_efforts=("low", "high")),
+        _wire(
+            "https://glm.test",
+            supported_reasoning_efforts=("low", "high"),
+            reasoning_mandatory=True,
+        ),
+    )
+    narrowed, public, provider, _recorded = _admit(route, wires, _effort_chat("none"))
+    assert _ids(narrowed) == ("glm",)
+    assert provider.reasoning_effort == "low"
+    assert public.ignored_parameters == (
+        "reasoning_effort->routed(reasoning_off_rung)",
+        "reasoning_effort->low(lowest_supported)",
+    )
+
+
+def test_thinking_off_narrows_to_the_mandatory_rung_beside_an_unknown_off_switch() -> None:
+    """The same mixed waterfall on the Messages off switch: the disabled config is
+    served at the mandatory rung's lowest tier on that rung alone."""
+    route = _route(
+        (_deployment("or", structured=True), _deployment("glm", structured=True)),
+        GatewayApiSurface.MESSAGES,
+    )
+    wires = (
+        _wire("https://or.test", supported_reasoning_efforts=("low", "high")),
+        _wire(
+            "https://glm.test",
+            supported_reasoning_efforts=("low", "high"),
+            reasoning_mandatory=True,
+        ),
+    )
+    narrowed, public, provider, _recorded = _admit(route, wires, _messages({"type": "disabled"}))
+    assert _ids(narrowed) == ("glm",)
+    assert provider.reasoning_effort == "low"
+    assert public.ignored_parameters == (
+        "thinking->routed(reasoning_off_rung)",
+        "thinking->reasoning_effort:low(no_off_tier)",
+    )
+
+
+def test_effort_none_without_a_mandatory_rung_keeps_the_refusal() -> None:
+    """No rung stops reasoning and none always reasons: the route is left whole
+    and ``none`` is refused by name, never raised."""
+    route = _route((_deployment("a", structured=True), _deployment("b", structured=True)))
+    wires = (
+        _wire("https://a.test", supported_reasoning_efforts=("low", "high")),
+        _wire("https://b.test", supported_reasoning_efforts=("medium", "high")),
+    )
+    with pytest.raises(ProviderParameterError):
+        _admit(route, wires, _effort_chat("none"))
+
+
+def _anthropic_wire(model_id: str) -> tuple[GatewayWireProfile, NativeWireClient]:
+    """Build one adaptive-thinking Anthropic Messages rung."""
+    profile = GatewayWireProfile(
+        dialect="anthropic_messages",
+        url=f"https://{model_id}.test",
+        model_id=model_id,
+        supports_reasoning=True,
+        reasoning_wire_format="anthropic_adaptive",
+        supported_reasoning_efforts=("low", "medium", "high"),
+    )
+    return profile, _CLIENT
+
+
+def test_thinking_off_routes_past_an_always_thinking_anthropic_lead() -> None:
+    """Fable always thinks and Opus 4.8 can stop: ``thinking: disabled`` narrows to
+    Opus and stays off there, instead of keeping both Anthropic rungs and refusing
+    the mixed set (PR #1421 review)."""
+    route = _route(
+        (_deployment("fable", structured=True), _deployment("opus", structured=True)),
+        GatewayApiSurface.MESSAGES,
+    )
+    wires = (_anthropic_wire("claude-fable-5-1"), _anthropic_wire("claude-opus-4-8"))
+    narrowed, public, provider, _recorded = _admit(route, wires, _messages({"type": "disabled"}))
+    assert _ids(narrowed) == ("opus",)
+    assert provider.provider_thinking_config == {"type": "disabled"}
+    assert public.ignored_parameters == ("thinking->routed(reasoning_off_rung)",)
+
+
+def test_thinking_off_on_an_always_thinking_anthropic_route_keeps_the_substitute() -> None:
+    """Every rung always thinks: the route stays whole and the provider's own
+    substitute for off (low adaptive thinking) dispatches, disclosed."""
+    route = _route((_deployment("fable", structured=True),), GatewayApiSurface.MESSAGES)
+    wires = (_anthropic_wire("claude-fable-5-1"),)
+    _narrowed, public, provider, _recorded = _admit(route, wires, _messages({"type": "disabled"}))
+    assert provider.provider_thinking_config == {"type": "adaptive", "display": "omitted"}
+    assert "thinking.type->adaptive" in public.ignored_parameters

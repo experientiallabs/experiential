@@ -153,46 +153,110 @@ def supported_reasoning_efforts(
     configured_effort: str | None = None,
     explicit_efforts: Collection[str] | None = None,
 ) -> tuple[str, ...]:
-    """Return efforts a route can send without provider-side normalization.
+    """Return the known efforts a route can send, empty when the ladder is unknown.
 
-    Unknown OpenAI-compatible and OpenRouter model families expose only their
-    operator-pinned effort. That keeps manually declared models callable while
-    preventing a caller value from reaching an upstream compatibility shim
-    that may silently clamp it.
+    A thin view over :func:`reasoning_effort_ladder` for callers that need a
+    plain tuple. An unknown ladder reads as empty here; callers that must tell
+    "no levels" from "unknown" call :func:`reasoning_effort_ladder` directly.
 
     Args:
         model_id: Exact provider model identifier.
         wire_format: Provider field used to carry reasoning effort.
-        configured_effort: Optional operator-pinned effort proven by the catalog.
+        configured_effort: The catalog default effort. Accepted for hosts that
+            still pass it; it is a default only and never forms a ladder.
         explicit_efforts: Exact provider-published values for this deployment.
 
     Returns:
-        Canonically ordered efforts that preserve the caller's exact value.
+        Canonically ordered efforts, or an empty tuple when none are known.
+    """
+    del configured_effort
+    return reasoning_effort_ladder(model_id, wire_format, explicit_efforts=explicit_efforts) or ()
+
+
+def reasoning_effort_ladder(
+    model_id: str,
+    wire_format: str,
+    *,
+    explicit_efforts: Collection[str] | None = None,
+) -> tuple[str, ...] | None:
+    """Return the exact efforts a route can send, or ``None`` when they are unknown.
+
+    An explicit declaration wins. Otherwise the maintained provider-family
+    tables answer for the families they document. A family no table documents
+    has an UNKNOWN ladder: no single effort is invented from a configured
+    default, so a caller effort passes through as requested and the provider,
+    not a guessed ladder, decides it.
+
+    Args:
+        model_id: Exact provider model identifier.
+        wire_format: Provider field used to carry reasoning effort.
+        explicit_efforts: Exact provider-published values for this deployment.
+
+    Returns:
+        Canonically ordered efforts; an empty tuple on a wire with no effort
+        control; ``None`` when the family's ladder is unknown.
     """
     if explicit_efforts is not None:
         return tuple(effort for effort in _EFFORT_ORDER if effort in explicit_efforts)
-    supported: Collection[str] | None
-    if wire_format in {"openai_responses", "reasoning_effort"}:
-        supported = _openai_supported_efforts(model_id)
-    elif wire_format == "anthropic_adaptive":
-        supported = _anthropic_supported_efforts(model_id)
-    elif wire_format == "gemini_thinking":
-        supported = _gemini_supported_efforts(model_id)
-    elif wire_format == "reasoning":
-        normalized = model_id.lower()
-        if normalized.startswith("openai/"):
-            supported = _openai_supported_efforts(model_id)
-        elif normalized.startswith("anthropic/"):
-            supported = _anthropic_supported_efforts(model_id.split("/", 1)[-1])
-        elif normalized.startswith("google/"):
-            supported = _gemini_supported_efforts(model_id.split("/", 1)[-1])
-        else:
-            supported = None
-    else:
-        return ()
+    supported = _maintained_reasoning_efforts(model_id, wire_format)
     if supported is None:
-        supported = (configured_effort,) if configured_effort in _EFFORT_ORDER else ()
+        return None
     return tuple(effort for effort in _EFFORT_ORDER if effort in supported)
+
+
+def _maintained_reasoning_efforts(model_id: str, wire_format: str) -> Collection[str] | None:
+    """Return a documented family ladder, empty for an effortless wire, else ``None``."""
+    if wire_format in {"openai_responses", "reasoning_effort"}:
+        return _openai_supported_efforts(model_id)
+    if wire_format == "anthropic_adaptive":
+        return _anthropic_supported_efforts(model_id)
+    if wire_format == "gemini_thinking":
+        return _gemini_supported_efforts(model_id)
+    if wire_format != "reasoning":
+        return ()
+    normalized = model_id.lower()
+    if normalized.startswith("openai/"):
+        return _openai_supported_efforts(model_id)
+    if normalized.startswith("anthropic/"):
+        return _anthropic_supported_efforts(model_id.split("/", 1)[-1])
+    if normalized.startswith("google/"):
+        return _gemini_supported_efforts(model_id.split("/", 1)[-1])
+    return None
+
+
+def maintained_reasoning_mandatory(model_id: str, wire_format: str) -> bool:
+    """Whether a maintained provider table documents that this model cannot stop reasoning.
+
+    True for an Anthropic always-thinking release, and for an OpenAI or Gemini
+    family whose documented ladder has no ``none`` level (those providers
+    document no off switch for such families: OpenAI's o-series and GPT-5
+    reasoning tiers, Gemini 2.5 Pro and Gemini 3 and later). Anthropic's
+    effort tables never list ``none`` (the off switch is omitting
+    ``thinking``), so only the always-thinking releases count there. A family
+    no table documents is never mandatory: unknown is not "cannot stop".
+
+    Args:
+        model_id: Exact provider model identifier.
+        wire_format: Provider field used to carry reasoning effort.
+
+    Returns:
+        ``True`` only when a maintained table positively documents it.
+    """
+    bare = model_id.split("/", 1)[-1] if wire_format == "reasoning" else model_id
+    if wire_format == "anthropic_adaptive" or model_id.lower().startswith("anthropic/"):
+        return anthropic_always_thinks(bare)
+    if wire_format not in {"openai_responses", "reasoning_effort", "gemini_thinking", "reasoning"}:
+        return False
+    ladder = _maintained_reasoning_efforts(model_id, wire_format)
+    return bool(ladder) and "none" not in (ladder or ())
+
+
+def anthropic_always_thinks(model_id: str) -> bool:
+    """Return whether an Anthropic model reasons on every request (no off switch)."""
+    normalized = _normalized_model(model_id)
+    return any(
+        family in normalized for family in _ANTHROPIC_ALWAYS_THINKING_FAMILIES
+    ) or matches_anthropic_release(model_id, _ANTHROPIC_ALWAYS_THINKING_RELEASES)
 
 
 # Family entries are GENERATION PREFIXES matched as substrings of the
@@ -346,7 +410,11 @@ def anthropic_reasoning_effort(model_id: str, effort: str) -> str:
 
 def gemini_thinking_level(model_id: str, effort: str) -> str:
     """Return one exact Gemini thinking level or reject it before dispatch."""
-    return _require_exact_effort(model_id, effort, _gemini_supported_efforts(model_id))
+    supported = _gemini_supported_efforts(model_id)
+    if supported is None:
+        # An undocumented family: the effort passes through as requested.
+        return effort
+    return _require_exact_effort(model_id, effort, supported)
 
 
 _GEMINI_2_5_THINKING_BUDGETS = {"none": 0, "low": 1_024, "medium": 8_192, "high": 24_576}
@@ -424,7 +492,7 @@ def gemini_none_rides_minimal(model_id: str) -> bool:
     family = _gemini_family(bare)
     if not family.startswith("gemini-3") or "flash" not in family:
         return False
-    supported = _gemini_supported_efforts(bare)
+    supported = _gemini_supported_efforts(bare) or ()
     return GEMINI_NONE_SUBSTITUTE_EFFORT in supported and "none" not in supported
 
 
@@ -437,8 +505,8 @@ def _gemini_family(model_id: str) -> str:
     )
 
 
-def _gemini_supported_efforts(model_id: str) -> Collection[str]:
-    """Return documented native thinking levels for one Gemini family."""
+def _gemini_supported_efforts(model_id: str) -> Collection[str] | None:
+    """Return documented native thinking levels for one Gemini family, ``None`` if unknown."""
     normalized = _gemini_family(model_id)
     if "gemini-4-neon" in normalized or "gemini-4-hydrogen" in normalized:
         # Google's thinking docs (AI Studio and Vertex, 2026-11-20): LOW,
@@ -488,9 +556,10 @@ def _gemini_supported_efforts(model_id: str) -> Collection[str]:
     elif normalized.startswith("gemini-2-5-"):
         supported = ("none", "low", "medium", "high")
     else:
-        # New Gemini 3 variants remain callable while discovery catches up.
-        # HIGH is the only level documented across every current family.
-        supported = ("high",)
+        # No documented ladder for this id (a new variant, or a Gemma model
+        # served under google/): unknown, so a caller effort passes through
+        # and the provider decides, instead of an invented HIGH-only ladder.
+        return None
     return supported
 
 
@@ -790,10 +859,7 @@ def shape_anthropic_thinking_config(
                     code="unsupported_parameter",
                 )
             normalized = _normalized_model(profile.model_id)
-            always_thinks = any(
-                family in normalized for family in _ANTHROPIC_ALWAYS_THINKING_FAMILIES
-            ) or matches_anthropic_release(profile.model_id, _ANTHROPIC_ALWAYS_THINKING_RELEASES)
-            if always_thinks:
+            if anthropic_always_thinks(profile.model_id):
                 always_thinking.append(profile.model_id)
                 continue
             effort = request.reasoning_effort

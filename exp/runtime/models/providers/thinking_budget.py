@@ -10,7 +10,7 @@ from exp.runtime.gateway.contracts import GatewayRequest
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderParameterError
 
-_QWEN_BUDGET_HOSTS = frozenset(
+_MODEL_STUDIO_HOSTS = frozenset(
     {
         "dashscope.aliyuncs.com",
         "dashscope-intl.aliyuncs.com",
@@ -19,6 +19,21 @@ _QWEN_BUDGET_HOSTS = frozenset(
         "token-plan.ap-southeast-1.maas.aliyuncs.com",
     }
 )
+_MODEL_STUDIO_WORKSPACE_HOST = re.compile(r"[a-zA-Z0-9-]+\.ap-southeast-1\.maas\.aliyuncs\.com")
+
+
+def model_studio_host(hostname: str | None) -> bool:
+    """Return whether ``hostname`` is a vetted Alibaba Cloud Model Studio (DashScope) origin.
+
+    The regional DashScope hosts, Qwen Cloud MaaS, and the workspace-scoped
+    ``{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com`` endpoints Alibaba's
+    guide documents. Every Model Studio wire rule (numeric thinking budgets,
+    the ``enable_thinking`` off switch) reads this one predicate.
+    """
+    host = (hostname or "").lower()
+    return host in _MODEL_STUDIO_HOSTS or _MODEL_STUDIO_WORKSPACE_HOST.fullmatch(host) is not None
+
+
 # Deliberate model contracts, not arbitrary future generations or instruct-only variants.
 _QWEN_BUDGET_MODELS = frozenset(
     {
@@ -247,13 +262,7 @@ def require_thinking_budget_support(profile: GatewayWireProfile, request: Gatewa
             )
         return
     origin = urlsplit(profile.url)
-    qwen_host = (
-        origin.hostname in _QWEN_BUDGET_HOSTS
-        or re.fullmatch(
-            r"[a-zA-Z0-9-]+\.ap-southeast-1\.maas\.aliyuncs\.com", origin.hostname or ""
-        )
-        is not None
-    )
+    qwen_host = model_studio_host(origin.hostname)
     if (
         profile.dialect != "openai_compatible"
         or origin.scheme != "https"

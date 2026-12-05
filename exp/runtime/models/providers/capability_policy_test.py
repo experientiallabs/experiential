@@ -189,8 +189,37 @@ def test_an_effort_below_the_whole_ladder_takes_the_lowest_tier(effort: Reasonin
         supported_reasoning_efforts=("low", "high", "max"),
     )
     coercion = coerce_generation_parameters((ladder,), _request(reasoning_effort=effort))
+    if effort == "none":
+        # An off switch that is merely unknown is never raised to a thinking tier.
+        assert coercion is None
+        ladder = replace(ladder, reasoning_mandatory=True)
+        coercion = coerce_generation_parameters((ladder,), _request(reasoning_effort=effort))
     assert coercion is not None
     assert coercion.request.reasoning_effort == "low"
+
+
+def test_none_rises_only_onto_rungs_that_always_reason() -> None:
+    """A raised ``none`` never lands on a rung whose off switch is unknown.
+
+    A ``["high"]`` ladder with no mandatory declaration (the gemma incident,
+    2026-12-01) refuses ``none``; beside a mandatory rung serving the same tier
+    it still refuses, because the snapped request would also reach that rung.
+    """
+    unknown = GatewayWireProfile(
+        dialect="openai_compatible",
+        url="https://or.test",
+        model_id="google/gemma-4-26b-a4b-it",
+        supports_reasoning=True,
+        reasoning_wire_format="reasoning",
+        supported_reasoning_efforts=("high",),
+    )
+    assert coerce_generation_parameters((unknown,), _request(reasoning_effort="none")) is None
+    mandatory = replace(unknown, url="https://m.test", reasoning_mandatory=True)
+    raised = coerce_generation_parameters((mandatory,), _request(reasoning_effort="none"))
+    assert raised is not None
+    assert raised.disclosures == ("reasoning_effort->high(lowest_supported)",)
+    mixed = coerce_generation_parameters((mandatory, unknown), _request(reasoning_effort="none"))
+    assert mixed is None
 
 
 def test_effort_snap_updates_the_native_output_config() -> None:
@@ -1309,8 +1338,15 @@ def test_a_disabled_thinking_config_takes_the_off_tier_else_the_lowest() -> None
     reasoning off serves it at its lowest tier, exactly like an explicit
     ``none`` effort, and says so (glm-5.3-flash-uncensored refused Claude Code's
     off switch on every side call, 2026-10-18)."""
+    unknown_off = _openai_reasoning_profile(efforts=("low", "medium", "high"))
+    assert (
+        coerce_generation_parameters(
+            (unknown_off,), _messages_request(provider_thinking_config={"type": "disabled"})
+        )
+        is None
+    )
     coercion = coerce_generation_parameters(
-        (_openai_reasoning_profile(efforts=("low", "medium", "high")),),
+        (replace(unknown_off, reasoning_mandatory=True),),
         _messages_request(provider_thinking_config={"type": "disabled"}),
     )
     assert coercion is not None
@@ -1332,13 +1368,18 @@ def test_disabled_config_cannot_be_erased_by_another_effort_channel(
     effort: ReasoningEffort | None,
 ) -> None:
     """An effort beside the off switch never turns it on: on an off tier the
-    off switch wins and the effort yields with disclosure, and an empty ladder
-    (an always-reasoning rung of unknown depth) keeps the refusal."""
+    off switch wins and the effort yields with disclosure. A rung that always
+    reasons and offers no off tier keeps the refusal."""
     request = _messages_request(
         provider_thinking_config={"type": "disabled"}, reasoning_effort=effort
     )
-    unknown = replace(_openai_reasoning_profile(efforts=()), model_id="custom-reasoner")
-    assert coerce_generation_parameters((unknown,), request) is None
+    always = replace(
+        _openai_reasoning_profile(efforts=("low", "high")),
+        model_id="custom-reasoner",
+        reasoning_mandatory=True,
+    )
+    no_off = coerce_generation_parameters((always,), request)
+    assert no_off is None or no_off.request.reasoning_effort != "none"
     off_tier = replace(_openai_reasoning_profile(), model_id="custom-reasoner")
     coercion = coerce_generation_parameters((off_tier,), request)
     assert coercion is not None
