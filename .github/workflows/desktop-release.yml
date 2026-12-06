@@ -65,7 +65,7 @@ jobs:
           cache-dependency-path: |
             agent/package-lock.json
             agent/desktop/package-lock.json
-      - name: Install, typecheck, test, and build
+      - name: Install dependencies, build, and test
         env:
           PI_TELEMETRY: "0"
           DO_NOT_TRACK: "1"
@@ -75,9 +75,9 @@ jobs:
           node node_modules/electron/install.js
           npm --prefix .. run typecheck
           npm --prefix .. test
+          npm run build
           npm run typecheck
           npm test
-          npm run build
       - name: Sign and notarize the macOS app and build installers
         if: matrix.platform == 'darwin'
         env:
