@@ -320,7 +320,7 @@ jobs:
       - name: Verify portable Tinker rendering without native TML
         run: >-
           uv run pytest --noconftest -q
-          exp/optimize/model/sft/tinker_test.py::test_hugging_face_renderer_retains_target_weights_without_native_tml
+          exp/tests/sft_dependencies_test.py
       - name: Verify real Windows snapshot authority
         # These tests use built-in fixtures only. The suite conftest owns Unix PTY fixtures;
         # its provider-auth isolation is replaced by the empty step-local XDG_DATA_HOME.
