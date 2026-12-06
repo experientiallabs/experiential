@@ -21,6 +21,7 @@ from exp.runtime.models.providers.allowed_tools import (
     restrict_to_allowed_tools,
 )
 from exp.runtime.models.providers.anthropic_annotations import anthropic_annotation_disclosures
+from exp.runtime.models.providers.bedrock_requests import disclose_cache_point_drops
 from exp.runtime.models.providers.codex_tools import (
     convert_native_history,
     translate_native_tools,
@@ -623,6 +624,7 @@ def route_generation_parameter_requests(
         if content_marker not in ignored:
             ignored.append(content_marker)
     ignored.extend(d for d in prompt_cache_disclosures(profiles, request) if d not in ignored)
+    disclose_cache_point_drops(profiles, request, ignored)
 
     # LiteLLM's echoed provider_specific_fields: no wire takes it; dropped with disclosure.
     if any(message.provider_specific_fields for message in request.messages):

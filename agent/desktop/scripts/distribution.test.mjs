@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { assetNames, buildConfiguration, verifiedReleaseAssets, writeChecksums } from "./distribution.mjs";
@@ -76,6 +76,9 @@ test("release preparation checks main ancestry and version, then creates only a 
   assert.deepEqual(args.slice(0, 3), ["release", "create", "exp-code-desktop-v0.1.0"]);
   assert.ok(args.includes("--draft") && args.includes("--verify-tag") && args.includes("--latest=false"));
   assert.deepEqual(args.slice(-8), await verifiedReleaseAssets(assets, "0.1.0"));
+  const notes = await readFile(join(assets, "RELEASE_NOTES.md"), "utf8");
+  const downloads = [...notes.matchAll(/https:\/\/github\.com\/example\/fixture\/releases\/download\/exp-code-desktop-v0\.1\.0\/([^\s)]+)/g)].map((match) => match[1]);
+  assert.deepEqual(downloads.sort(), args.slice(-8).map((file) => basename(file)).sort());
   await rm(recorded);
   assert.throws(() => draft("0".repeat(40)));
   assert.throws(() => draft(sha, { ...env, GITHUB_REF: "refs/heads/topic" }));

@@ -7,6 +7,7 @@ results, and plans do not live here.
 
 | File | Purpose |
 |---|---|
+| [EXP Code desktop](reference/exp-code-desktop.md) | macOS and Linux downloads, installation, sign-in, local execution, updates, and release preparation. |
 | `usage.md` | CLI map for build, bounded optimize model, optimize router, run, config, login, code, and foreground macOS capture. |
 | `reference/prompt-hill-climbing.md` | Manual one-edit-per-round system-prompt hill climbing: lineage split, A/A floor, keep rule, train-only analyst proposals and the final fresh test line. |
 | `reference/learning-retirement.md` | Retiring a learning trace whose identical request is refused deterministically, or by operator: bound, evidence, reports and limits. |
@@ -16,6 +17,7 @@ results, and plans do not live here.
 | `reference/admission-policy.md` | Per-dimension trajectory admission policies: applicability, predeclared margins, family-clustered calibration and the export consumers. |
 | `reference/trajectory-derived-equivalence.md` | Judge rubrics derived from admitted development trajectories: derive, review and freeze, family exclusion, behavior-assessable pairs and per-criterion reporting. |
 | `reference/evidence-reading.md` | Bounded objective-driven evidence reading during learning investigations: budgets, pinned policy, replay and limits. |
+| `reference/gateway-capture-segments.md` | Gateway capture written to S3-compatible object storage: the segment format, the writer's budget and retry rules, and the upload settings. |
 | `reference/providers.md` | Catalog providers, first-build `--provider` flags, environment variables, Azure endpoint and deployment rules, the Bedrock credential chain, OpenAI-compatible listing metadata plus identity-only operator declaration, and host-wide provider admission, backoff and idempotency keys. |
 | `reference/gateway-architecture.md` | Operational local gateway contracts, certified exact-model routing, ownership boundaries, and compatibility locks. |
 | `reference/gateway-responses-input-items.md` | Responses input items without a canonical message (agent messages, compaction, configuration updates, item references): validation and per-wire treatment. |

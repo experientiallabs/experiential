@@ -80,6 +80,14 @@ _CONTROL_PLANE_COUNTERS: tuple[tuple[str, str], ...] = (
         "Requests refused with every rung at its bound.",
     ),
     (
+        "rung_share_refusals",
+        "Dispatches refused by strict lane share.",
+    ),
+    (
+        "rung_share_borrows",
+        "Dispatches admitted past a full bound by borrow-back.",
+    ),
+    (
         "rung_rate_limit_sheds",
         "Dispatches shed by a rung's rate window.",
     ),

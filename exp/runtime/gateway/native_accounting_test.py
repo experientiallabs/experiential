@@ -63,6 +63,7 @@ from exp.runtime.gateway.native_settlement import (
     ledger_failure,
     terminal_from_settlement,
 )
+from exp.runtime.gateway.native_settlement_quote import settlement_reply
 from exp.runtime.gateway.recovery import (
     FrozenRecoveryBinding,
     RecoveryHost,
@@ -75,6 +76,7 @@ from exp.runtime.gateway.recovery import (
 from exp.runtime.gateway.recovery_test import Clock, eligible
 from exp.runtime.gateway.request_policy import GatewayRequestPolicy, GatewayRoutingPolicy
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
+from exp.runtime.gateway.response_extensions import GatewayResponseExtensions
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.rung_admission import RungLoadKey, RungLoadRegistry, RungShed, _RungLoad
 from exp.runtime.openai_protocol.errors import (
@@ -5601,6 +5603,124 @@ def test_the_provider_reported_cost_reaches_the_price_and_settle_callbacks() -> 
     assert ledger.upstream_providers[-1] == "Fireworks"
 
 
+class _ExtendingLedger(_RecordingLedger):
+    """Recording ledger that also hands the data plane response extensions."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        """Start with no extensions taken; ``fail`` makes every take raise."""
+        super().__init__()
+        self.fail = fail
+        self.taken: list[str] = []
+
+    def take_response_extensions(self, request_id: str) -> GatewayResponseExtensions | None:
+        """Return one fixed extension per request, once."""
+        if self.fail:
+            raise RuntimeError("scripted extension failure")
+        if request_id in self.taken:
+            return None
+        self.taken.append(request_id)
+        return GatewayResponseExtensions(
+            usage={"cost": 0.0016, "is_byok": False},
+            body={"provider": "example"},
+            headers=(("x-example-notice", "settled"),),
+        )
+
+
+def _extending_registry(
+    ledger: _ExtendingLedger,
+) -> tuple[NativeAttemptAccounting, InflightRequest]:
+    """Compose a registry over ``ledger`` with the shared two-deployment route."""
+    _, _, entry = _registry(register=False)
+    registry = NativeAttemptAccounting(ledger)  # type: ignore[arg-type]
+    registry.register(entry)
+    return registry, entry
+
+
+def _completed(entry: InflightRequest, attempt_id: object, *, finalize: bool) -> str:
+    """Encode one completed settlement for ``entry``'s active attempt."""
+    return json.dumps(
+        {
+            "request_id": entry.authorization.request_id,
+            "attempt_id": attempt_id,
+            "outcome": "completed",
+            "usage": {"input_tokens": 5, "output_tokens": 2},
+            "tool_names": [],
+            "failure": None,
+            "finalize": finalize,
+            "opened": True,
+        }
+    )
+
+
+def test_a_quote_reply_carries_the_hosts_response_extensions_once() -> None:
+    """The priced reply hands the extension over; the later settle reply is plain."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    encoded = _completed(entry, started["attempt_id"], finalize=True)
+    reply = json.loads(registry.price(encoded))
+    assert reply == {
+        "response_extensions": {
+            "usage": {"cost": 0.0016, "is_byok": False},
+            "body": {"provider": "example"},
+            "headers": [["x-example-notice", "settled"]],
+        }
+    }
+    assert registry.settle(encoded) == "{}"
+    assert ledger.taken == [entry.authorization.request_id]
+
+
+def test_a_finalizing_settle_reply_carries_extensions_and_a_continuing_one_does_not() -> None:
+    """Only the write that finalizes the request answers with the host's members."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    first = _start(registry, ordinal=0)
+    assert registry.settle(_completed(entry, first["attempt_id"], finalize=False)) == "{}"
+    second = _start(registry, ordinal=1, current_depth=0)
+    reply = json.loads(registry.settle(_completed(entry, second["attempt_id"], finalize=True)))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+    assert len(ledger.finished) == 2
+
+
+def test_the_recovery_sweep_leaves_a_quoted_settlements_extensions_for_the_quote_reply() -> None:
+    """A sweep that commits a just-quoted settlement does not consume the quote's extensions."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    data = json.loads(_completed(entry, started["attempt_id"], finalize=True))
+    request_id = entry.authorization.request_id
+    entry.pending_settlement = data
+    assert settle_swept(registry, request_id, entry, data)
+    assert ledger.taken == []
+    assert len(ledger.finished) == 1
+    reply = json.loads(settlement_reply(ledger, data))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+
+
+def test_a_settle_the_recovery_sweep_already_committed_still_replies_with_extensions() -> None:
+    """When the sweep wins the gate first, the data plane's settle reply keeps the members."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    encoded = _completed(entry, started["attempt_id"], finalize=True)
+    data = json.loads(encoded)
+    entry.pending_settlement = data
+    assert settle_swept(registry, entry.authorization.request_id, entry, data)
+    reply = json.loads(registry.settle(encoded))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+    assert len(ledger.finished) == 1
+
+
+def test_a_failing_extension_source_never_changes_the_settlement() -> None:
+    """An extension failure answers the plain reply; the write already landed."""
+    ledger = _ExtendingLedger(fail=True)
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    assert registry.settle(_completed(entry, started["attempt_id"], finalize=True)) == "{}"
+    assert len(ledger.finished) == 1
+    assert registry.entry(entry.authorization.request_id) is None
+
+
 def test_a_failed_quote_retains_nothing_and_the_settlement_still_lands() -> None:
     """A quote failure is the data plane's cue to settle first; it leaves no recovery state."""
     registry, ledger, entry = _registry()
@@ -5651,3 +5771,84 @@ def test_an_expired_priced_settlement_is_replayed_not_abandoned() -> None:
     # The data plane's own delivery afterwards is a no-op, not a second write.
     assert registry.settle(json.dumps(payload)) == "{}"
     assert len(ledger.finished) == 1
+
+
+class TestStrictLaneShare:
+    """Strict per-organization lane share end to end through ``overflow_target`` (lane_share)."""
+
+    @staticmethod
+    def _flood_then_neighbor(
+        strict: bool, *, priority_admission: int, dispatch: GatewayRungDispatchPolicy | None
+    ) -> tuple[NativeAttemptAccounting, _RecordingLedger, JsonObject, JsonObject]:
+        """Org A fills a bound of four alone, free org B arrives, then A sends one more.
+
+        Returns:
+            The accounting, its ledger, B's start answer, and A's fifth start answer.
+        """
+        ledger = _RecordingLedger()
+        registry = NativeAttemptAccounting(
+            ledger, default_lane_bound=4 if dispatch is None else None, strict_lane_share=strict
+        )
+        only = (_deployment("deployment-a", connection_sha256="b" * 64, dispatch=dispatch),)
+        for index in range(5):
+            _admit(
+                registry,
+                only,
+                request_id=f"flood-{index}",
+                organization_id="organization-flood",
+                priority_admission=priority_admission,
+            )
+        _admit(registry, only, request_id="neighbor", organization_id="organization-neighbor")
+        for index in range(4):
+            assert _start(registry, ordinal=0, request_id=f"flood-{index}")["route_depth"] == 0
+        neighbor = _start(registry, ordinal=0, request_id="neighbor")
+        flood = _start(registry, ordinal=0, request_id="flood-4")
+        return registry, ledger, neighbor, flood
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_priority_over_share_flood_is_refused_and_the_neighbor_served(
+        self, strict: bool
+    ) -> None:
+        """Default bound: off refuses the free neighbor and overflows the Pro flooder."""
+        registry, ledger, neighbor, flood = self._flood_then_neighbor(
+            strict, priority_admission=2, dispatch=None
+        )
+        if not strict:
+            assert neighbor["exhausted"] is True
+            assert cast("JsonObject", neighbor["failure"])["failure_class"] == "throttled"
+            assert flood["route_depth"] == 0
+            assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+            assert registry.loads.share_counters() == []
+            return
+        # Borrow-back serves the neighbor past the full bound, and the over-share
+        # Pro flooder gets the retryable lane_saturated 429, not an overflow.
+        assert neighbor["route_depth"] == 0
+        assert ledger.started[-1]["dispatch_reason"] != "saturated_overflow"
+        assert flood["exhausted"] is True
+        failure = cast("JsonObject", flood["failure"])
+        assert failure["failure_class"] == "throttled"
+        assert failure["retry_after_seconds"] == 5
+        assert len(ledger.started) == 5
+        assert registry.rung_admission_counters()[1:] == (0, 1)
+        counts = {c.organization_id: c for c in registry.loads.share_counters()}
+        assert counts["organization-flood"].share_refusals == 1
+        assert counts["organization-neighbor"].share_borrows == 1
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_free_over_share_flood_on_an_overflow_bound_is_refused(self, strict: bool) -> None:
+        """An authored overflow bound: off force-admits the free flooder, on refuses it."""
+        _registry, ledger, neighbor, flood = self._flood_then_neighbor(
+            strict,
+            priority_admission=0,
+            dispatch=GatewayRungDispatchPolicy(concurrency_bound=4),
+        )
+        assert neighbor["route_depth"] == 0
+        if not strict:
+            assert ledger.started[4]["dispatch_reason"] == "saturated_overflow"
+            assert flood["route_depth"] == 0
+            assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+            return
+        assert ledger.started[4]["dispatch_reason"] != "saturated_overflow"
+        assert flood["exhausted"] is True
+        assert cast("JsonObject", flood["failure"])["failure_class"] == "throttled"
+        assert len(ledger.started) == 5

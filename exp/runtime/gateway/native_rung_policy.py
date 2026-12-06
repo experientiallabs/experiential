@@ -199,6 +199,17 @@ def reserve_rung_slot(
         # regular traffic past its share overflows as today (fast first claim).
         fast_reserve_hard=refusing,
         failover_cap=failover_overflow_cap(bound) if failover_pass else None,
+        # Strict lane share (``lane_share``) judges a request's FIRST dispatch:
+        # a failover, a throttle redial, a tool-search or repair round, and a
+        # reasoning-pinned or refusing cache-placed rung keep continuity (they
+        # still count toward the organization's holding).
+        share_exempt=loads.strict_share
+        and (
+            entry.total_attempts > 0
+            or shed_keeps_pin(
+                entry.route, entry.route.snapshot.deployment_ids.index(deployment.deployment_id)
+            )
+        ),
     )
     if isinstance(result, str) and policy is not None and policy.fleet is not None:
         # The fleet-wide limits (fleet_lanes), asked only once this worker's

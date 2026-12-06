@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validateVersion, verifiedReleaseAssets } from "./distribution.mjs";
+import { assetNames, validateVersion, verifiedReleaseAssets } from "./distribution.mjs";
 
 export function resolveReleaseTag(tag, cwd = process.cwd()) {
   if (typeof tag !== "string" || !tag.startsWith("exp-code-desktop-v")) throw new Error("Use an exp-code-desktop-v<version> tag.");
@@ -30,13 +30,27 @@ async function main() {
   }
   const assets = await verifiedReleaseAssets(resolve(directory), version);
   const notes = join(resolve(directory), "RELEASE_NOTES.md");
+  const repository = `https://github.com/${process.env.GITHUB_REPOSITORY}`;
+  const download = (label, name) => `[${label}](${repository}/releases/download/${tag}/${name}) ([SHA-256](${repository}/releases/download/${tag}/${name}.sha256))`;
+  const [dmg, zip] = assetNames(version, "darwin");
+  const [appImage, deb] = assetNames(version, "linux");
   await writeFile(notes, [
     `EXP Code desktop ${version}`,
     "",
-    "- Apple Silicon macOS: DMG and ZIP containing the signed and notarized app. Drag EXP Code to Applications.",
-    "- Linux x64: AppImage and Debian package. A desktop session, Bash, and an unlocked system secret store are required.",
-    "- Sign in with Experiential to use the remote gateway; files and commands run locally.",
+    "Choose an installer for your computer. The app includes the EXP Code agent and its runtime.",
+    "",
+    "| Platform | Download |",
+    "| --- | --- |",
+    `| macOS, Apple Silicon | ${download("DMG", dmg)} or ${download("ZIP", zip)} |`,
+    `| Linux, Debian/Ubuntu x64 | ${download("Debian package", deb)} |`,
+    `| Linux, x64 | ${download("AppImage", appImage)} |`,
+    "",
+    "- On macOS, open the DMG and drag the signed and notarized EXP Code app to Applications.",
+    "- On Linux, install the Debian package or make the AppImage executable and open it. A desktop session, Bash, and an unlocked system secret store are required.",
+    "- Open EXP Code, sign in with Experiential, choose a folder, and select a model. Files and commands run locally; model requests use the remote gateway.",
     "- Updates are manual. Download and install a newer release to update.",
+    "",
+    `[Installation guide](${repository}/blob/${tag}/docs/reference/exp-code-desktop.md#download-and-install)`,
     "",
     `Source commit: ${sha}`,
     "Each installer has a SHA-256 checksum. Verify the download before installation.",

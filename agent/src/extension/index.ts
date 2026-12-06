@@ -9,6 +9,7 @@
 import { type BashOperations, createLocalBashOperations, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { GatewayConfig } from "../gateway/config.js";
 import { type GatewayProviderOptions, registerGatewayProvider } from "../gateway/provider.js";
+import { createMediaTools, type MediaFileOperations } from "../media/index.js";
 import { createPlatformTools, tracesSkillDir } from "../platform/index.js";
 import { createAskUserTool } from "./ask-user.js";
 import { addCoworkSection, addDocsSection, withExpCodePreamble } from "./prompt.js";
@@ -38,6 +39,13 @@ export interface ExpCodeExtensionOptions {
    * them on, the runner only when asked; see platform/index.ts).
    */
   platformTools?: boolean;
+  /**
+   * File operations the media tools (generate_image, speak, ...) read inputs and save outputs
+   * with; the runner's act as the sandbox account. Defaults to the current user's.
+   */
+  mediaFiles?: MediaFileOperations;
+  /** The working directory the media tools save under; defaults to the session's. */
+  mediaCwd?: string;
 }
 
 /** Tool names this extension registers. */
@@ -51,6 +59,10 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
     if (options.gateway !== null) {
       pi.registerTool(createWebSearchTool({ gateway: options.gateway, model: options.searchModel, fetch: options.provider?.fetch }));
       await registerGatewayProvider(pi, options.gateway, options.provider);
+    }
+    // The platform's image, speech, transcription and video models, on a hosted gateway.
+    if (options.gateway !== null) {
+      for (const tool of createMediaTools(options.gateway, { fetch: options.provider?.fetch, files: options.mediaFiles, cwd: options.mediaCwd })) pi.registerTool(tool);
     }
     const platformTools = options.platformTools === true && options.gateway !== null ? createPlatformTools(options.gateway, { fetch: options.provider?.fetch }) : [];
     for (const tool of platformTools) pi.registerTool(tool);

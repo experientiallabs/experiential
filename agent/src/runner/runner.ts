@@ -44,10 +44,10 @@ import { INTERRUPTED_LIMIT_MESSAGE, modelErrorEvent, RESTART_LIMIT_MESSAGE, RUN_
 import { currentRun, EventLog, readEventLog } from "./event-log.js";
 import { listWorkFiles } from "./files.js";
 import { readInbox } from "./inbox.js";
-import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE } from "./protocol.js";
+import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE, type ToolMedia, type ToolProgress } from "./protocol.js";
 import { EventPusher } from "./push.js";
 import { repairDanglingToolCalls, RESUME_NOTE } from "./recovery.js";
-import { type SandboxAccount, sandboxBashOperations, sandboxEditOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
+import { type SandboxAccount, sandboxBashOperations, sandboxEditOperations, sandboxMediaFileOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
 import { freshState, loadState, saveState } from "./state.js";
 import { expCodeUserAgent } from "../user-agent.js";
 
@@ -118,6 +118,34 @@ function tail(text: string, limit: number): string {
 function toolOutputText(result: unknown): string {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? [];
   return content.map((part) => (part.type === "text" ? (part.text ?? "") : `[${part.type}]`)).join("\n");
+}
+
+/** A media job's progress from a tool's partial result (`details.progress`), when it reports one. */
+export function toolProgress(result: unknown): ToolProgress | undefined {
+  const progress = (result as { details?: { progress?: Partial<ToolProgress> } } | undefined)?.details?.progress;
+  if (progress === undefined || (progress.status !== "queued" && progress.status !== "in_progress")) return undefined;
+  const percent = typeof progress.percent === "number" && Number.isFinite(progress.percent) ? Math.min(100, Math.max(0, Math.round(progress.percent))) : 0;
+  return { status: progress.status, percent };
+}
+
+const MEDIA_KINDS = new Set(["image", "audio", "video", "transcript"]);
+
+/** The `media` field of a media tool's `tool_end`: the files it produced (never on a failure). */
+export function mediaOf(result: unknown, isError: boolean): { media?: ToolMedia[] } {
+  if (isError) return {};
+  const media = (result as { details?: { media?: unknown } } | undefined)?.details?.media;
+  if (!Array.isArray(media)) return {};
+  const valid = media.filter(
+    (item): item is ToolMedia =>
+      typeof item === "object" &&
+      item !== null &&
+      MEDIA_KINDS.has((item as ToolMedia).kind) &&
+      typeof (item as ToolMedia).path === "string" &&
+      typeof (item as ToolMedia).mimeType === "string" &&
+      typeof (item as ToolMedia).bytes === "number" &&
+      typeof (item as ToolMedia).model === "string"
+  );
+  return valid.length === 0 ? {} : { media: valid };
 }
 
 function writeAtomic(path: string, value: unknown): void {
@@ -279,6 +307,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           searchModel: spec.model,
           skillsRoot: options.skillsRoot ?? agentDir,
           platformTools: options.platformTools === true,
+          mediaFiles: options.account ? sandboxMediaFileOperations(options.account) : undefined,
+          mediaCwd: options.workDir,
           provider: {
             fetch: options.fetch,
             wire: "openai-completions",
@@ -361,7 +391,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         const at = now();
         if (at - (lastToolUpdate.get(event.toolCallId) ?? 0) < TOOL_UPDATE_MIN_MS) break;
         lastToolUpdate.set(event.toolCallId, at);
-        emit({ type: "tool_update", id: event.toolCallId, output: tail(toolOutputText(event.partialResult), TOOL_OUTPUT_EVENT_CHARS) });
+        const progress = toolProgress(event.partialResult);
+        emit({ type: "tool_update", id: event.toolCallId, output: tail(toolOutputText(event.partialResult), TOOL_OUTPUT_EVENT_CHARS), ...(progress ? { progress } : {}) });
         break;
       }
       case "tool_execution_end": {
@@ -373,7 +404,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           name: event.toolName,
           isError: event.isError,
           output: tail(toolOutputText(event.result), TOOL_OUTPUT_EVENT_CHARS),
-          durationMs: event.durationMs ?? 0
+          durationMs: event.durationMs ?? 0,
+          ...mediaOf(event.result, event.isError)
         });
         const details = (event.result as { details?: AskUserDetails } | undefined)?.details;
         if (event.toolName === "ask_user" && !event.isError && details !== undefined && details.answer === undefined) {

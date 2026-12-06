@@ -167,3 +167,31 @@ export const AGENT_SESSION_UX_EDITS: Edit[] = [
     replace: ""
   }
 ];
+
+/**
+ * A gateway model the organization calls for free (`<slug>:free`, listed only to an organization a
+ * free promotion covers) says so in /model: the plain slug beside it may be charged.
+ */
+export const FREE_MODEL_BADGE_EDIT: Edit = {
+  find: 'const providerBadge = theme.fg("muted", `[${item.provider}]`);',
+  replace:
+    'const providerBadge = item.provider === "experiential" ? (item.id.endsWith(":free") ? theme.fg("success", " · free") : "") : theme.fg("muted", ` [${item.provider}]`);'
+};
+
+/**
+ * The footer's session cost counts what was charged; a call a free promotion or the plan paid for
+ * charges nothing, so the footer adds the list value given away ("$0.000 (+$0.042 free)"), from the
+ * billing the gateway reported for each response (gatewayBilling, provider.ts).
+ */
+export const FOOTER_FREE_VALUE_EDITS: Edit[] = [
+  {
+    find: '            else if (entry.type === "message" && entry.message.role === "assistant") {\n                addUsageToTotals(usageTotals, entry.message.usage);',
+    replace:
+      '            else if (entry.type === "message" && entry.message.role === "assistant") {\n                addUsageToTotals(usageTotals, entry.message.usage);\n                const expBilling = entry.message.gatewayBilling;\n                if (expBilling && typeof expBilling.listUsd === "number" && expBilling.listUsd > expBilling.cost)\n                    usageTotals.expFree = (usageTotals.expFree ?? 0) + expBilling.listUsd - expBilling.cost;'
+  },
+  {
+    find: '        if (usageTotals.cost || usingSubscription) {\n            const costStr = `$${usageTotals.cost.toFixed(3)}${usingSubscription ? " (sub)" : ""}`;',
+    replace:
+      '        if (usageTotals.cost || usingSubscription || usageTotals.expFree) {\n            const costStr = `$${usageTotals.cost.toFixed(3)}${usingSubscription ? " (sub)" : ""}${usageTotals.expFree ? ` (+$${usageTotals.expFree.toFixed(3)} free)` : ""}`;'
+  }
+];
