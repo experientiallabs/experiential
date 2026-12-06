@@ -80,12 +80,6 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
   handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(service.store.get(id).workspace, path)));
-  handle("desktop:open-link", async (value: string) => {
-    if (typeof value !== "string" || value.length > 8192) throw new Error("Invalid web link.");
-    const url = new URL(value);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Only web links can open in your browser.");
-    await shell.openExternal(url.toString());
-  });
   handle("desktop:copy-text", (value: string) => {
     if (typeof value !== "string" || value.length > 1_000_000) throw new Error("This text is too large to copy.");
     clipboard.writeText(value);

@@ -96,7 +96,8 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
 - The renderer has no Node integration or general-purpose filesystem, network, or shell API.
   A small preload bridge exposes conversation actions and bounded previews. Preview paths
   must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
-  remote images or execute scripts. Clicked HTTP(S) links open in the user's browser.
+  remote images or execute scripts. Clicked HTTP(S) links copy their URL for the user to
+  open in a browser; model output cannot ask the app to launch an external URL.
 
 ## Run from a checkout
 

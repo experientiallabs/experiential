@@ -11,7 +11,6 @@ const api: DesktopApi = {
   stop: () => ipcRenderer.invoke("desktop:stop"),
   preview: (id, path) => ipcRenderer.invoke("desktop:preview", id, path),
   reveal: (id, path) => ipcRenderer.invoke("desktop:reveal", id, path),
-  openLink: (url) => ipcRenderer.invoke("desktop:open-link", url),
   copyText: (text) => ipcRenderer.invoke("desktop:copy-text", text),
   onEvent: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: DesktopEvent) => callback(value);

@@ -32,7 +32,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("empty-workspace.png") });
     expect(await page.evaluate(() => ({ require: typeof (globalThis as unknown as { require?: unknown }).require, process: typeof (globalThis as unknown as { process?: unknown }).process }))).toEqual({ require: "undefined", process: "undefined" });
-    gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] }, { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)" }]);
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] }, { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)\n\n[Example](https://example.invalid/guide)" }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Create a notes file in this folder");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
@@ -40,7 +40,9 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     expect(await readFile(join(workspace, "notes.md"), "utf8")).toContain("desktop agent");
     expect(await page.evaluate(() => (window as unknown as { compromised?: boolean }).compromised)).toBeUndefined();
     await expect(page.locator('img[src^="http"]')).toHaveCount(0);
-    expect(await page.evaluate(() => window.desktop.openLink("file:///etc/passwd").then(() => false, () => true))).toBe(true);
+    expect(await page.evaluate(() => "openLink" in window.desktop)).toBe(false);
+    await page.getByRole("button", { name: "Example", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Link copied. Paste it into your browser." })).toBeVisible();
     expect(await page.evaluate(async () => {
       const state = await window.desktop.state();
       return window.desktop.preview(state.conversations[0]!.id, "../config/credentials.json").then(() => false, () => true);

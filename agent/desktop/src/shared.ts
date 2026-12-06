@@ -42,7 +42,6 @@ export interface DesktopApi {
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;
-  openLink(url: string): Promise<void>;
   copyText(text: string): Promise<void>;
   onEvent(callback: (event: DesktopEvent) => void): () => void;
 }
