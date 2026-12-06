@@ -8,20 +8,20 @@ from typing import cast
 from unittest.mock import Mock
 
 import pytest
+from tinker_cookbook.renderers import TrainOnWhat, get_renderer
+from tinker_cookbook.supervised.data import conversation_to_datum
+from tinker_cookbook.tokenizer_utils import Tokenizer as CookbookTokenizer
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import WhitespaceSplit
+from transformers import PreTrainedTokenizerFast
+from transformers.generation import utils
 
 
 def test_hugging_face_renderer_retains_target_weights_without_native_tml(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Render a local HF tokenizer without importing Unix-only optimization packages."""
-    from tinker_cookbook.renderers import TrainOnWhat, get_renderer
-    from tinker_cookbook.supervised.data import conversation_to_datum
-    from tinker_cookbook.tokenizer_utils import Tokenizer as CookbookTokenizer
-    from tokenizers import Tokenizer
-    from tokenizers.models import WordLevel
-    from tokenizers.pre_tokenizers import WhitespaceSplit
-    from transformers import PreTrainedTokenizerFast
-
     monkeypatch.setitem(sys.modules, "tml_renderers", None)
     vocabulary = {
         "[UNK]": 0,
@@ -59,8 +59,6 @@ def test_custom_generation_refusal_precedes_remote_code_download(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Declining remote code must prevent the module download as well as execution."""
-    from transformers.generation import utils
-
     presence_check = Mock(return_value=True)
     download = Mock(side_effect=AssertionError("downloaded code before consent"))
     execute = Mock(side_effect=AssertionError("executed code without consent"))
@@ -80,10 +78,6 @@ def test_custom_generation_refusal_precedes_remote_code_download(
 
 def test_chat_template_names_cannot_escape_the_save_directory(tmp_path: Path) -> None:
     """An untrusted template name cannot write a file outside the tokenizer directory."""
-    from tokenizers import Tokenizer
-    from tokenizers.models import WordLevel
-    from transformers import PreTrainedTokenizerFast
-
     tokenizer = PreTrainedTokenizerFast(
         tokenizer_object=Tokenizer(WordLevel({"[UNK]": 0}, unk_token="[UNK]")),
         unk_token="[UNK]",
