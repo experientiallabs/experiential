@@ -53,9 +53,8 @@ dependencies = [
 sft = [
     "tinker==0.35.0",
     "tinker-cookbook==0.5.9",
-    # The tokenizer path traversal is fixed in 5.10.0; this also excludes the
-    # custom-generation code download advisory affecting releases through 5.8.1.
-    "transformers==5.10.1",
+    # Includes template path validation and consent before custom-code downloads.
+    "transformers==5.17.0",
 ]
 # Native artifact materialization: typed workbook edits on immutable input bytes.
 artifact-edits = ["openpyxl==3.1.5", "et-xmlfile==2.0.0"]

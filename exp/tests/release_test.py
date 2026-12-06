@@ -323,11 +323,11 @@ def test_core_dependency_markers_preserve_sdk_python_312() -> None:
     for marker in ("", '; python_version >= "3.13"'):
         with pytest.raises(AssertionError, match="forbidden release requirement"):
             _assert_core_requirements(metadata + f"\nRequires-Dist: anthropic>=1.2{marker}")
-    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.10.1; extra == "sft"')
-    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.10.1; extra == "dev"')
+    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "sft"')
+    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "dev"')
     for marker in ("", '; extra == "other"', '; extra == "sft" or python_version >= "3.12"'):
         with pytest.raises(AssertionError, match="forbidden release requirement"):
-            _assert_core_requirements(metadata + f"\nRequires-Dist: transformers==5.10.1{marker}")
+            _assert_core_requirements(metadata + f"\nRequires-Dist: transformers==5.17.0{marker}")
 
 
 def _published_requires_dist() -> list[str]:
