@@ -2,12 +2,15 @@ version = 1
 revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform != 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32'",
+    "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+]
+required-markers = [
+    "sys_platform == 'win32'",
 ]
 
 [options]
@@ -19,7 +22,6 @@ exp-gateway-native = false
 exp-mitmproxy = false
 certifi = "2026-10-21T00:00:00Z"
 experiential = false
-filelock = "2026-10-18T00:00:00Z"
 exp-mitmproxy-rs = false
 pyasn1 = "2026-10-28T00:00:00Z"
 
@@ -1029,12 +1031,14 @@ dev = [
     { name = "ruff" },
     { name = "tinker" },
     { name = "tinker-cookbook" },
+    { name = "transformers" },
     { name = "ty" },
     { name = "websockets" },
 ]
 sft = [
     { name = "tinker" },
     { name = "tinker-cookbook" },
+    { name = "transformers" },
 ]
 
 [package.metadata]
@@ -1052,7 +1056,7 @@ requires-dist = [
     { name = "exp-mitmproxy-rs", marker = "python_full_version >= '3.13'", git = "https://github.com/experientiallabs/mitmproxy_rs.git?subdirectory=mitmproxy-rs&rev=866da0a0aff1a8e57def4da6a941fca0c44dd98d" },
     { name = "experiential", extras = ["artifact-edits"], marker = "extra == 'dev'" },
     { name = "experiential", extras = ["sft"], marker = "extra == 'dev'" },
-    { name = "filelock", specifier = "==4.2.1" },
+    { name = "filelock", specifier = "==4.3.0" },
     { name = "google-auth", specifier = "==2.57.0" },
     { name = "google-genai", marker = "extra == 'dev'", specifier = "==3.0.0" },
     { name = "google-re2", specifier = "==1.1.20251105" },
@@ -1072,9 +1076,10 @@ requires-dist = [
     { name = "rich", specifier = "==15.0.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.15.20" },
     { name = "tiktoken", specifier = "==0.14.0" },
-    { name = "tinker", marker = "extra == 'sft'", specifier = "==0.23.4" },
-    { name = "tinker-cookbook", marker = "extra == 'sft'", specifier = "==0.4.3" },
+    { name = "tinker", marker = "extra == 'sft'", specifier = "==0.35.0" },
+    { name = "tinker-cookbook", marker = "extra == 'sft'", specifier = "==0.5.9" },
     { name = "tomli-w", specifier = "==1.2.0" },
+    { name = "transformers", marker = "extra == 'sft'", specifier = "==5.10.1" },
     { name = "truststore", specifier = "==0.10.4" },
     { name = "ty", marker = "extra == 'dev'", specifier = "==0.0.56" },
     { name = "typer", specifier = "==0.26.8" },
@@ -1085,11 +1090,11 @@ provides-extras = ["sft", "artifact-edits", "dev"]
 
 [[package]]
 name = "filelock"
-version = "4.2.1"
+version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d5/98/771d8ca889f220d7d7e352addf500666368f0fd081c6080a83767580c6e4/filelock-4.2.1.tar.gz", hash = "sha256:c4c937ccac2a813cee448e662a56366cfb374c0f8702e75f295c412cc1c5d5a3", size = 650997, upload-time = "2026-10-17T16:48:14.435Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/bf/a895b0b8e83d0a64d134f658e393e83998abfc22bbb8b58181ce55268706/filelock-4.3.0.tar.gz", hash = "sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1", size = 742199, upload-time = "2026-11-22T02:15:03.187Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/28/00/db89d339bc4ecdc8087fa7b8607ba22ffc27bf96286f340c9620bea428b3/filelock-4.2.1-py3-none-any.whl", hash = "sha256:7be2662e9e826b9bba28afc0f843a123280d799a2ea44bb5d35ccec67905ae44", size = 162455, upload-time = "2026-10-17T16:48:12.937Z" },
+    { url = "https://files.pythonhosted.org/packages/68/66/870b527908a06c7ec0e91239bd2c4d0bb22921efd4f915428b4e47d461a6/filelock-4.3.0-py3-none-any.whl", hash = "sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979", size = 244553, upload-time = "2026-11-22T02:15:01.667Z" },
 ]
 
 [[package]]
@@ -3015,6 +3020,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pyrage"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/a4/612910dbedf7d9fb24ec58474849438b6f88e078e1a100f73a54a605d228/pyrage-1.4.0.tar.gz", hash = "sha256:545bf188e8d217ec88c32bc8e8bf56026c8c0b1b1f96d2688cedf1427ab0e827", size = 32198, upload-time = "2026-08-23T22:48:59.906Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/13/bb/6b167a449e95ecf0eaf4277c949a89a29dfc08cc533f710a9e6f12bef513/pyrage-1.4.0-cp310-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2.whl", hash = "sha256:bcf4177aea91a9f48951db8001c1385baafbae62cc15d691ef43efebaab6b8db", size = 1701313, upload-time = "2026-08-23T22:48:53.835Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/cb/d88aaab0b89141802473f6139fe8e05519d1b6ac06bff8231a1378a5674f/pyrage-1.4.0-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:f868b360ccd3f836326d42b532fae3e8eb8340a88cca0a39c0ae10fce68f6cc5", size = 882978, upload-time = "2026-08-23T22:48:55.525Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/f0/41da7d88cfdad2eba492f3275ec50a65916ccd3a78140fb15875569ad1ff/pyrage-1.4.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:7f4eb0cbc2b4aee5deac9862c47b3895866df5554153951af822e9c581e68558", size = 924673, upload-time = "2026-08-23T22:48:57.1Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/8c/354fdb9ee7b45a2060272c623536b2cf9f0996de2242eaac177cff3f8003/pyrage-1.4.0-cp310-abi3-win_amd64.whl", hash = "sha256:c4a5dcd24a14b5e0d4cccff13649a2b8f1609ad45d6438bb85f35d84b0c8155e", size = 848219, upload-time = "2026-08-23T22:48:58.702Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -3553,7 +3570,7 @@ wheels = [
 
 [[package]]
 name = "tinker"
-version = "0.23.4"
+version = "0.35.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -3571,14 +3588,14 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3b/31/73f5231dc8956919533ea9ce0a7a0c2b6b858e61186e133ec78ecc159e0e/tinker-0.23.4.tar.gz", hash = "sha256:1829f5efb8d663d384c7f5bf53de9345850a80b2c9258d7c4ac7203bf4e93495", size = 255873, upload-time = "2026-07-25T01:39:52.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/3c/ed025be8b087ac443e539129e06310e04178bdc99dbc6fd263a116facbc2/tinker-0.35.0.tar.gz", hash = "sha256:fa3abaa014afc7f2cfa9bd8161c39096d0416a6c1c1ef3d6fe0ea52a0627fae3", size = 309245, upload-time = "2026-10-21T22:45:12.644Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/65/4edc24cdec88c7c50d5daa7a87ed4558cffe2f6a1780a89773385b2c55aa/tinker-0.23.4-py3-none-any.whl", hash = "sha256:35ce7221f8cc827eef1b6083d880b3ed2babc2e2c865abb11247046e4bfa6837", size = 245304, upload-time = "2026-07-25T01:39:50.661Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/7a/85b8a5601307e97714c3b1e4176dd5672ab2a4c87b81bd5a80f90177c1e0/tinker-0.35.0-py3-none-any.whl", hash = "sha256:9f6844aa4be5ab60ae071ee8363f059934a780dbd238f7367487e488c2fb64ec", size = 295930, upload-time = "2026-10-21T22:45:10.5Z" },
 ]
 
 [[package]]
 name = "tinker-cookbook"
-version = "0.4.3"
+version = "0.5.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -3591,18 +3608,49 @@ dependencies = [
     { name = "numpy" },
     { name = "pillow" },
     { name = "pydantic" },
+    { name = "pyrage" },
     { name = "rich" },
     { name = "safetensors" },
     { name = "termcolor" },
     { name = "tiktoken" },
     { name = "tinker" },
+    { name = "tml-renderers", version = "0.0.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
+    { name = "tml-renderers", version = "0.5.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
     { name = "torch" },
     { name = "tqdm" },
     { name = "transformers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6f/66/e29025eb28c968b7d72624fa2766470a0b6d81617ef336796b5ead3979af/tinker_cookbook-0.4.3.tar.gz", hash = "sha256:15927af65c0e85f42161c4b4a03038ab5307981be16839b19003e075cb1826f5", size = 4595925, upload-time = "2026-06-24T16:35:47.605Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/1e/2deec57210b01703c47dfeb55b8d3d21d292bda72e1ba6d876c7de606d03/tinker_cookbook-0.5.9.tar.gz", hash = "sha256:b25856888e9b56f5f8aa51bccf603e6e29c7b43ab18caccb5541eef0d42f1342", size = 5040577, upload-time = "2026-10-27T23:03:13.335Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e5/b7/2c1bfee684aa66c1c486a23ffae782432c9ee472f6e5cdf0f83c0984f81a/tinker_cookbook-0.4.3-py3-none-any.whl", hash = "sha256:4a794a015a41462ff18a8085ea5a282139cca54325cbd38b4736b6916b5a40ce", size = 934603, upload-time = "2026-06-24T16:35:45.485Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/f8/5da5d1604194a86e9d4fe4e5c3b6b62887093f1f806696e75227debd76c3/tinker_cookbook-0.5.9-py3-none-any.whl", hash = "sha256:dc50fb82b606bd59e6ce7d89bf88c17c5ddf7705e9aa9405691f69e238255a5d", size = 1281984, upload-time = "2026-10-27T23:03:10.894Z" },
+]
+
+[[package]]
+name = "tml-renderers"
+version = "0.0.1"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.14' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ba/80/4f42217fa93707ebe397bc72e83c76e9824d50b9430d5ca3ab62a37dc845/tml_renderers-0.0.1-py3-none-any.whl", hash = "sha256:206813258603c99552d4423c98cbc0cd59b388884993f68e35c5e686dfed8e81", size = 983, upload-time = "2026-07-10T23:40:54.408Z" },
+]
+
+[[package]]
+name = "tml-renderers"
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.14' and sys_platform != 'win32'",
+    "python_full_version == '3.13.*' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform != 'win32'",
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4d/d0/00e2de3d26716d15c3c4fd2c8f62c522487ab9a0e71bf723d40212e4e430/tml_renderers-0.5.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:04413ef191fe52a12d0a23a5eb0338c2daaf58935b5457f625f97799a405f9be", size = 17322848, upload-time = "2026-11-25T18:54:30.265Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/ce/3d67d88a2906993df5373a7216b4170c48a0e45387bfbfc059ea7aaf4b7a/tml_renderers-0.5.0-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:e1c3cc69ade3409e7d5c7c0152dd9e0d6b5faf548a20a99da2614f9297ba99f8", size = 17552520, upload-time = "2026-11-25T18:56:02.98Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/67/6730625c8e153fa22eaabdf1c69a12012d0f2d345454b6a534207e1b89b4/tml_renderers-0.5.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:465f2c7e33ab3f098610aa5086b06ce68e7d964053700e7fd261f873e054db14", size = 17803249, upload-time = "2026-11-25T18:57:24.741Z" },
 ]
 
 [[package]]
@@ -3743,7 +3791,7 @@ wheels = [
 
 [[package]]
 name = "transformers"
-version = "5.5.4"
+version = "5.10.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
@@ -3756,9 +3804,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a5/1e/1e244ab2ab50a863e6b52cc55761910567fa532b69a6740f6e99c5fdbd98/transformers-5.5.4.tar.gz", hash = "sha256:2e67cadba81fc7608cc07c4dd54f524820bc3d95b1cabd0ef3db7733c4f8b82e", size = 8227649, upload-time = "2026-04-13T16:55:55.181Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/d3/5b7c2f1a52ff0e57355efdc21554aab7e4602f6592ab4582a34c988ab956/transformers-5.10.1.tar.gz", hash = "sha256:31112d1dcdfcf9934242acbba891f44e2279ff74b9b8ba4595640e0e04195a3a", size = 8798372, upload-time = "2026-06-03T15:37:03.289Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/29/fb/162a66789c65e5afa3b051309240c26bf37fbc8fea285b4546ae747995a2/transformers-5.5.4-py3-none-any.whl", hash = "sha256:0bd6281b82966fe5a7a16f553ea517a9db1dee6284d7cb224dfd88fc0dd1c167", size = 10236696, upload-time = "2026-04-13T16:55:51.497Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/8c/3119596c7fcd9b8b8d924d5b5ba1bfdfafd6d8738bdd81ca09c60b4a38b3/transformers-5.10.1-py3-none-any.whl", hash = "sha256:ccb919ea1b77338b44d0d45d23f7472081906b1bb6ed8e5f5cf4d692d1da03d4", size = 11003770, upload-time = "2026-06-03T15:37:00.433Z" },
 ]
 
 [[package]]

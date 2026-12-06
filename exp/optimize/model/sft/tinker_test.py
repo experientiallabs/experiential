@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
     import tinker
     import torch
     from tinker_cookbook.renderers import Renderer, TrainOnWhat
+    from tinker_cookbook.tokenizer_utils import Tokenizer as CookbookTokenizer
 
 _DIGEST = "a" * 64
 
@@ -458,3 +460,49 @@ def test_continuation_rendering_never_discards_checkpoint_context(maximum_tokens
         assert datum.datum.model_input.to_ints() == [10, 11, 12]
         assert datum.datum.loss_fn_inputs["weights"].data == [0.0, 1.0, 1.0]
     assert not client.forward_backward_calls and not client.optim_steps
+
+
+def test_hugging_face_renderer_retains_target_weights_without_native_tml(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Render a real local HF tokenizer through the SDK without optional native TML."""
+    from tinker_cookbook.renderers import get_renderer
+    from tokenizers import Tokenizer
+    from tokenizers.models import WordLevel
+    from tokenizers.pre_tokenizers import WhitespaceSplit
+    from transformers import PreTrainedTokenizerFast
+
+    monkeypatch.setitem(sys.modules, "tml_renderers", None)
+    vocabulary = {
+        "[UNK]": 0,
+        "System:": 1,
+        "User:": 2,
+        "Assistant:": 3,
+        "Task:": 4,
+        "question": 5,
+        "answer": 6,
+    }
+    backend = Tokenizer(WordLevel(vocabulary, unk_token="[UNK]"))
+    backend.pre_tokenizer = WhitespaceSplit()
+    tokenizer = PreTrainedTokenizerFast(tokenizer_object=backend, unk_token="[UNK]")
+    session = TinkerTrainerSession(
+        client=cast("tinker.TrainingClient", _TrainingClient()),
+        renderer=get_renderer("role_colon", cast("CookbookTokenizer", tokenizer)),
+        spec=_spec().model_copy(update={"maximum_datum_tokens": None}),
+    )
+    example = _example().model_copy(
+        update={
+            "task": "question",
+            "history": (SFTMessage(role="user", content="question"),),
+            "target": AssistantAction(content="answer"),
+        }
+    )
+
+    (datum,) = session.render_examples((example,))
+
+    # The final User: overlap completes the renderer's stop sequence and is supervised.
+    assert isinstance(datum, TinkerSFTDatum)
+    assert datum.datum.model_input.to_ints() == [1, 4, 5, 2, 5, 3, 6]
+    assert datum.datum.loss_fn_inputs["target_tokens"].data == [4, 5, 2, 5, 3, 6, 2]
+    assert datum.datum.loss_fn_inputs["weights"].data == [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+    assert datum.supervised_token_count == 2

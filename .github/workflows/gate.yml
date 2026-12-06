@@ -317,6 +317,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - name: Install the project and its dev extras
         run: uv sync --locked --extra dev
+      - name: Verify portable Tinker rendering without native TML
+        run: >-
+          uv run pytest --noconftest -q
+          exp/optimize/model/sft/tinker_test.py::test_hugging_face_renderer_retains_target_weights_without_native_tml
       - name: Verify real Windows snapshot authority
         # These tests use built-in fixtures only. The suite conftest owns Unix PTY fixtures;
         # its provider-auth isolation is replaced by the empty step-local XDG_DATA_HOME.
