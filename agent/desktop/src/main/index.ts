@@ -54,6 +54,7 @@ async function openWindow(): Promise<void> {
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 if (ownsLock) void app.whenReady().then(async () => {
+  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("EXP Code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
   if (!["darwin", "linux"].includes(process.platform)) throw new Error("EXP Code desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);

@@ -8,15 +8,16 @@ Experiential is an open source gateway and router for agent workflows:
 2. Control which users and agents can use which models, for which use cases, and how much they can spend.
 3. Turn production traffic into a custom router or model optimized for quality, speed, and cost.
 
-![Experiential workspace usage dashboard showing model traffic, identities, and spend](https://raw.githubusercontent.com/experientiallabs/experiential/main/assets/experiential-workflow.png)
-
 <p align="center">
+  <a href="#exp-code-desktop">Desktop app</a> |
   🌐 <a href="https://platform.experientiallabs.ai">Platform</a> |
   📚 <a href="https://platform.experientiallabs.ai/docs">Docs</a> |
   <a href="https://discord.gg/B6sM8xTVwU"><img src="https://cdn.simpleicons.org/discord/5865F2" alt="" width="16" height="16"> Discord</a>
 </p>
 
 ## Getting Started
+
+![Experiential workspace usage dashboard showing model traffic, identities, and spend](https://raw.githubusercontent.com/experientiallabs/experiential/main/assets/experiential-workflow.png)
 
 Start a local OpenAI-compatible gateway. On first run, the setup wizard uses the shared provider,
 model, and reasoning-effort selectors, persists every selected provider connection, then shows
@@ -36,6 +37,29 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"opus-5","messages":[{"role":"user","content":"Help me"}]}'
 ```
+
+## EXP Code desktop
+
+Work with the open-source EXP Code agent in a desktop app. Choose a folder, ask it to read
+files, write code, or create documents, and follow its work in chat.
+
+**[Desktop downloads](https://github.com/experientiallabs/experiential/releases?q=exp-code-desktop-v&expanded=true)** · **[Installation guide](./docs/reference/exp-code-desktop.md#download-and-install)**
+
+> The first desktop release is being prepared. Installers will appear on the desktop
+> releases page after publication.
+
+| Platform | Installer |
+| --- | --- |
+| macOS, Apple Silicon | `.dmg` (recommended) or `.zip` |
+| Linux, x64 | `.deb` for Debian/Ubuntu or `.AppImage` |
+
+Install the app, open **EXP Code**, and choose **Sign in with Experiential**. Then choose a
+folder, select a model, and start a conversation. The app includes its runtime; no source
+checkout or separate Node.js or Python installation is needed to launch it. Tools your project
+uses may need their own installation. Files and commands run on your computer; model requests use the remote
+Experiential gateway.
+
+Prefer a terminal? See [the EXP Code CLI](#coding-agent).
 
 ## Setup / get started with the hosted gateway
 

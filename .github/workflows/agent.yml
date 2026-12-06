@@ -8,10 +8,12 @@ on:
     paths:
       - "agent/**"
       - ".github/workflows/agent.yml"
+      - ".github/workflows/desktop-release.yml"
   pull_request:
     paths:
       - "agent/**"
       - ".github/workflows/agent.yml"
+      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -65,6 +67,7 @@ jobs:
         run: npm pack --dry-run
 
   desktop:
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -98,15 +101,23 @@ jobs:
       - name: Exercise the desktop app on Linux
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum npm run test:e2e
-      - name: Package the application without publishing
-        run: node scripts/package.mjs
-      - name: Smoke the packaged application on macOS
+      - name: Build unsigned installers without publishing
+        run: node scripts/package.mjs --installers
+      - name: Exercise installed DMG and ZIP contents on Apple Silicon
         if: runner.os == 'macOS'
-        run: |
-          app_executable="$PWD/out/EXP Code-darwin-$(node -p process.arch)/EXP Code.app/Contents/MacOS/exp-code-desktop"
-          EXP_DESKTOP_EXECUTABLE="$app_executable" npm run test:e2e
-      - name: Smoke the packaged application on Linux
+        run: npm run test:installers
+      - name: Exercise extracted AppImage and Debian contents on Linux x64
         if: runner.os == 'Linux'
-        run: |
-          app_executable="$PWD/out/EXP Code-linux-$(node -p process.arch)/exp-code-desktop"
-          EXP_DESKTOP_EXECUTABLE="$app_executable" xvfb-run --auto-servernum npm run test:e2e
+        run: xvfb-run --auto-servernum npm run test:installers
+      - name: Upload unsigned preview installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-preview-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            agent/desktop/out/EXP-Code-*.dmg
+            agent/desktop/out/EXP-Code-*.zip
+            agent/desktop/out/EXP-Code-*.AppImage
+            agent/desktop/out/EXP-Code-*.deb
+            agent/desktop/out/EXP-Code-*.sha256

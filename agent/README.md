@@ -21,6 +21,8 @@ Experiential platform.
 - **A headless runner.** A file-protocol runner that executes one agent run inside a sandbox,
   for products that host agent sessions.
 
+Prefer a desktop app? See [EXP Code desktop for macOS and Linux](../docs/reference/exp-code-desktop.md#download-and-install).
+
 ## Log in
 
 ```bash

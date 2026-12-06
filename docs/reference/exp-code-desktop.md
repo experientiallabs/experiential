@@ -1,23 +1,54 @@
-# EXP Code desktop preview
+# EXP Code desktop
 
 EXP Code desktop is a local Electron interface for the open-source EXP Code agent. Choose a
 folder, select a model, and ask the agent to read files, edit code, run commands, or create
 documents. The app streams responses and tool activity, previews workspace files, and saves
 conversations for continuation after restarting.
 
-This MVP supports macOS and Linux. It runs one conversation at a time and deliberately keeps
-its own copy of the chat presentation components. There is no shared web UI package yet.
+The initial desktop release targets Apple Silicon macOS and Linux x64. The app runs one
+conversation at a time and includes the agent and its Node runtime.
 
-## Run from a checkout
+## Download and install
 
-Install Node.js 22.19 or newer and npm 11 or newer. From the repository root:
+**[Browse desktop releases](https://github.com/experientiallabs/experiential/releases?q=exp-code-desktop-v&expanded=true)**
 
-```sh
-npm --prefix agent ci
-npm --prefix agent/desktop ci
-node agent/desktop/node_modules/electron/install.js
-npm --prefix agent/desktop run dev
-```
+The first desktop release is being prepared. Published installers will appear on that page.
+Choose a desktop release and use its platform download table:
+
+| Platform | Recommended download | Alternative |
+| --- | --- | --- |
+| macOS, Apple Silicon | `EXP-Code-<version>-macos-arm64.dmg` | `.zip` |
+| Linux, Debian/Ubuntu x64 | `EXP-Code-<version>-linux-x64.deb` | `.AppImage` |
+| Other Linux x64 desktops | `EXP-Code-<version>-linux-x64.AppImage` | See the requirements below. |
+
+You do not need to clone the repository or install Node.js or Python to launch the app.
+Download the installer and its matching `.sha256` file. Desktop releases are tagged
+`exp-code-desktop-v<version>`; the repository also publishes separate CLI and Python releases.
+From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on macOS or
+`sha256sum -c <file>.sha256` on Linux.
+
+- On Apple Silicon macOS, open the DMG and drag **EXP Code** into Applications. The ZIP
+  contains the same app for users who prefer an archive.
+- On Debian or Ubuntu x64, install the `.deb` with `sudo apt install ./<file>.deb`.
+  This installs the desktop launcher and resolves declared system dependencies. CI tests
+  the extracted package on Ubuntu 22.04; it does not exercise an elevated system install.
+- On Linux x64, make the AppImage executable with `chmod +x <file>.AppImage`, then open it.
+  It requires a graphical desktop and FUSE 2 support. Where FUSE is unavailable, extract
+  with `./<file>.AppImage --appimage-extract` and run `./squashfs-root/AppRun`.
+  The desktop must allow Chromium's sandbox. The app refuses launchers that disable it;
+  disabling the sandbox is not an installation step.
+- Linux sign-in requires an unlocked GNOME Secret Service or KWallet backend. Bash must be
+  installed for local commands. Project-specific tools such as Git, Python, or compilers
+  remain the user's responsibility on either OS.
+
+Updates are manual: quit the app and install the newer release. The application data and
+encrypted login are stored outside the app bundle. There is no automatic updater yet.
+
+## Sign in and start working
+
+1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
+2. Choose **Sign in with Experiential** and approve access in your browser.
+3. Choose a project folder, select a model, and send your first message.
 
 Use **Sign in with Experiential** to approve access in your browser at
 `https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
@@ -67,19 +98,95 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
   must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
   remote images or execute scripts. Clicked HTTP(S) links open in the user's browser.
 
+## Run from a checkout
+
+Install Node.js 22.19 or newer and npm 11 or newer. From the repository root:
+
+```sh
+npm --prefix agent ci
+npm --prefix agent/desktop ci
+node agent/desktop/node_modules/electron/install.js
+npm --prefix agent/desktop run dev
+```
+
 ## Build an application
 
 ```sh
 npm --prefix agent/desktop run package
 ```
 
-The application is written to `agent/desktop/out/` for the current OS and CPU architecture.
+Build natively on Apple Silicon macOS or Linux x64. The unpacked application is written to
+`agent/desktop/out/mac-arm64/EXP Code.app` or `agent/desktop/out/linux-unpacked/`.
 Only the built app, runner, and license notices are staged. No source checkout, environment
-files, credentials, or development dependencies are packaged. Builds are unsigned previews;
-there is no notarization, installer, automatic updater, or release publishing workflow.
-Windows support is deferred until process cleanup and packaging are verified there.
-Unsigned macOS builds may prompt again for Keychain access after an update. Consistent code
-signing is required before distribution beyond this preview.
+files, credentials, or development dependencies are packaged. This command makes an unsigned
+preview without consulting signing identities in the developer's Keychain.
+
+To make installers and SHA-256 checksums:
+
+```sh
+npm --prefix agent/desktop run make
+npm --prefix agent/desktop run test:installers
+```
+
+The output directory is replaced on each package build. macOS produces
+`EXP-Code-<version>-macos-arm64.dmg` and `.zip`; Linux produces
+`EXP-Code-<version>-linux-x64.AppImage` and `.deb`. Each has an adjacent `.sha256` file.
+Linux installer tests need a display: use `xvfb-run --auto-servernum npm --prefix
+agent/desktop run test:installers`. They extract both formats into temporary directories and
+run the complete desktop tests from each copy, including the bundled local runner. Tests
+also check the packaged version, architecture, original logo, and absence of dependency or
+checkout directories. On macOS the DMG is mounted read-only, copied, and unmounted first.
+
+PR CI produces unsigned previews as short-lived Actions artifacts. These are for testing.
+Unsigned macOS builds may prompt again for Keychain access after an update; public macOS
+releases require a consistent Developer ID signature and notarization. The supported installer targets are Apple Silicon macOS
+and Linux x64.
+
+## Prepare a GitHub release
+
+`.github/workflows/desktop-release.yml` runs only by manual dispatch from `main`. A merge or
+tag push cannot publish a desktop release. The workflow resolves an existing desktop tag,
+requires its commit to be reachable from `main`, and checks that the tag's version matches
+`agent/desktop/package.json` at that commit. Both platforms build the resolved commit.
+
+Before the first signed build, configure a GitHub environment named `desktop-release` with
+required human reviewers and deployment branches restricted to `main`. Store these secrets
+there, never in the repository or release assets:
+
+| Secret | Value |
+| --- | --- |
+| `MAC_CSC_LINK` | Base64-encoded Developer ID Application certificate and private key exported as a password-protected `.p12`. |
+| `MAC_CSC_KEY_PASSWORD` | Password for that `.p12`. |
+| `APPLE_API_KEY` | Contents of the App Store Connect `.p8` API key used for notarization. |
+| `APPLE_API_KEY_ID` | That key's identifier. |
+| `APPLE_API_ISSUER` | Its App Store Connect issuer identifier. |
+
+The certificate is imported into an ephemeral CI Keychain by the build tool. The notarization
+key is written only to the runner's temporary directory with mode `0600` and removed on exit.
+PR builds receive none of these credentials. Protect the `exp-code-desktop-v*` tag namespace
+against unauthorized creation, updates, and deletion through a repository ruleset.
+
+1. Merge the reviewed release changes, including the intended version in both desktop
+   `package.json` and `package-lock.json`, and confirm main's CI passes.
+2. Create the matching `exp-code-desktop-v<version>` tag on that reviewed main commit.
+3. Dispatch **desktop-release** on `main` with that tag and approve the protected environment.
+4. Review the resulting **draft** GitHub release. It contains four installers, four checksums,
+   and installation notes identifying the source commit. Download and check the intended
+   installation flow before approving publication.
+5. Publish the draft only after explicit human approval for that version. Its platform table
+   links directly to the versioned installers and checksums. The README and this guide link
+   to the desktop-only release list, so subsequent desktop releases need no URL changes.
+   Keep the release out of the repository's overall **Latest** designation, which is shared
+   with the other distributions. After the first publication, remove the pre-release notices
+   from the README and this guide in the launch documentation update.
+
+The macOS job requires signing credentials, signs with hardened runtime, notarizes and staples
+the app, then checks the signature, Gatekeeper assessment, and stapled ticket in both installer
+copies. The Linux job builds and exercises both installer formats. Only the final draft job
+has repository write permission; it verifies all checksums and refuses a changed tag. The
+workflow always creates a draft and never publishes it, changes an existing release, or
+creates a tag. A rerun cannot overwrite an existing draft or published release. If draft
+creation was interrupted, inspect the existing draft before explicitly removing it and retrying.
 
 The UI uses green accents, neutral surfaces, and bundled Geist fonts. The original
 Experiential vector logo in `agent/desktop/assets/experiential.svg` supplies every in-app
