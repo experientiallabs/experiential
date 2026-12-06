@@ -294,6 +294,8 @@ uv run pytest -q
      (`exp-code`) built on an exact-pinned Pi coding agent. It is the only non-Python code outside
      `exp/`; its tests, lockfile (`package-lock.json`), and bundle script live inside it, and
      `exp code` launches its pinned release.
+     `agent/desktop/` is its private Electron application package, with a separate lockfile;
+     it bundles this same runner and does not publish an additional npm distribution.
    - `.github/`: the gate, gateway-latency, python-package, and agent workflows.
    - `.gitlab/`: GitLab CI. `.gitlab/ci/` holds one file per pipeline area, included by the
      root `.gitlab-ci.yml`; its `osv-scanner.toml` is the shared advisory policy for both CI
@@ -426,6 +428,7 @@ uv run pytest -q
     | Local identifiers in paths | `exp/common/project/paths.py` | `validate_local_id` |
     | Atomic file writes | `exp/common/core/files.py` | `write_text_atomic` |
     | Launching exp-code | `exp/cli/code/launcher.py` | `launch`; the agent itself lives in `agent/` |
+    | Local EXP Code desktop | `agent/desktop/src/main/service.ts`, `agent/desktop/src/main/storage.ts` | `DesktopService` owns runner lifecycle; `ConversationStore` owns local history and bounded file previews. The sandboxed renderer uses the narrow preload API. |
     | Reusable SQLite connections and lock contention | `exp/common/sqlite/connection.py`, `exp/common/project/database.py` | `persistent_connection` keeps one connection per thread, path and configuration, forgets inherited handles after fork and reopens a replaced file; project state goes through `project_connection`, which validates once per connection and schema change and retries only uncommitted lock refusals with bounded jittered backoff before `ProjectDatabaseBusyError` |
     | Cross-process locks, leases and the single-host assumption | `exp/common/core/locks.py`, `exp/common/core/host_scope.py` | `CoordinationLock` or `file_write_lock`, never a bare filelock lock; each checks `require_host_scope` (the directory's owning machine, network filesystems refused unless `EXP_SINGLE_WRITER=1`; the machine is `EXP_MACHINE_ID=<id>` when set, else the platform machine-id, else an EXP-generated id created once at the account home's `.local/state/exp/machine-id`, so a container whose project outlives it pins `EXP_MACHINE_ID=<id>`); a lease records `current_host` and is judged stale only on that machine (`require_same_host`) |
 | Local process containment | `exp/runtime/environments/containment/host.py` | `host_containment` selects the host backend; its `ContainmentReport` (`exp/common/rollouts/containment.py`) is enforced per session or refused, and sandbox bindings record its `ContainmentLevel` |
@@ -514,6 +517,9 @@ Rules of the road:
   npm lockfile. `exp/cli/code/launcher.py` pins the release `exp code` runs, and
   `launcher_test.py` keeps that pin equal to `agent/package.json`, so a release bumps both in one
   change. `.github/workflows/agent.yml` installs, typechecks, tests, and bundles it.
+  Its private `agent/desktop/` application has exact pins and its own npm lockfile. Desktop
+  builds include the public runner and copied presentation components; no hosted application
+  package is required. CI tests and packages it without signing or publishing a release.
 
 ## Docs
 

@@ -10,7 +10,7 @@ import { hostname as osHostname } from "node:os";
 import { GATEWAY_ENV, HOSTED_GATEWAY_BASE_URL, trimBaseUrl } from "../gateway/config.js";
 import { expCodeUserAgent } from "../user-agent.js";
 import { openBrowser } from "./browser.js";
-import { credentialsPath, deleteCredentials, inspectCredentials, maskKey, saveCredentials } from "./credentials.js";
+import { credentialsPath, deleteCredentials, inspectCredentials, maskKey, saveCredentials, type SavedCredentials } from "./credentials.js";
 import { authorizeUrl, defaultKeyName, LOGIN_TIMEOUT_MS, LoopbackLogin, newState, platformUrl } from "./loopback.js";
 import { LoginCancelled, type MaskedInput, readMaskedLine } from "./masked-input.js";
 
@@ -26,6 +26,8 @@ export interface AuthIo {
   timeoutMs?: number;
   /** Aborts the login (Ctrl+C outside the paste prompt). */
   signal?: AbortSignal;
+  /** An embedding app can persist the verified key in its operating system's protected store. */
+  saveCredentials?: (credentials: SavedCredentials, signal?: AbortSignal) => Promise<string>;
 }
 
 const VERIFY_TIMEOUT_MS = 15_000;
@@ -36,12 +38,12 @@ export function isHostedKey(value: string): boolean {
 }
 
 /** Check a key against the gateway; resolves the number of models it can call. */
-export async function verifyKey(baseUrl: string, key: string, fetchImpl: typeof fetch = fetch): Promise<number> {
+export async function verifyKey(baseUrl: string, key: string, fetchImpl: typeof fetch = fetch, signal?: AbortSignal): Promise<number> {
   let response: Response;
   try {
     response = await fetchImpl(`${trimBaseUrl(baseUrl)}/models`, {
       headers: { authorization: `Bearer ${key}`, accept: "application/json", "user-agent": expCodeUserAgent() },
-      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS)
+      signal: AbortSignal.any([AbortSignal.timeout(VERIFY_TIMEOUT_MS), ...(signal ? [signal] : [])])
     });
   } catch (error) {
     throw new Error(`Could not reach the gateway at ${baseUrl} to check the key: ${(error as Error).message}`);
@@ -130,22 +132,35 @@ export async function login(io: AuthIo, options: { noBrowser: boolean }): Promis
   }
   let models: number;
   try {
-    models = await verifyKey(baseUrl, key, io.fetch);
+    models = await verifyKey(baseUrl, key, io.fetch, io.signal);
   } catch (error) {
+    if (io.signal?.aborted) {
+      io.err("Login cancelled.\n");
+      return 130;
+    }
     io.err(`${(error as Error).message}\nNothing was saved.\n`);
     return 1;
+  }
+  if (io.signal?.aborted) {
+    io.err("Login cancelled.\n");
+    return 130;
   }
   const savedName = pasted && !options.noBrowser ? "pasted key" : keyName;
   let path: string;
   try {
-    path = await saveCredentials(io.env, {
+    const persist = io.saveCredentials ?? ((credentials: SavedCredentials) => saveCredentials(io.env, credentials));
+    path = await persist({
       hostedKey: key,
       ...(override !== "" ? { baseUrl } : {}),
       savedAt: new Date().toISOString(),
       keyName: savedName
-    });
+    }, io.signal);
   } catch (error) {
-    io.err(`Could not save the key to ${credentialsPath(io.env)}: ${describeFsError(error)}. Nothing was saved.\n`);
+    if (io.signal?.aborted) {
+      io.err("Login cancelled.\n");
+      return 130;
+    }
+    io.err(`Could not save the key to ${io.saveCredentials ? "secure credential storage" : credentialsPath(io.env)}: ${describeFsError(error)}. Nothing was saved.\n`);
     return 1;
   }
   io.out(`Logged in. Saved key "${savedName}" (${maskKey(key)}) to ${path}; ${models} model${models === 1 ? "" : "s"} available.\n`);

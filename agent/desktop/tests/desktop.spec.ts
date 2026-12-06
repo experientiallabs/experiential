@@ -1,0 +1,91 @@
+import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { startFakeGateway } from "../../src/testing/fake-gateway.js";
+import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+
+test("local file work, isolated rendering, cancellation, errors, and restart", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-e2e-"));
+  const workspace = join(root, "workspace"); await mkdir(workspace);
+  const gateway = await startFakeGateway();
+  let application: ElectronApplication | undefined;
+  const launch = async () => {
+    const saved = await holdTestCredentials(root);
+    application = await electron.launch({
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
+    });
+    await installTestEncryption(application, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+    const page = await application.firstWindow();
+    await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    return page;
+  };
+  try {
+    let page = await launch();
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, workspace);
+    await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("empty-workspace.png") });
+    expect(await page.evaluate(() => ({ require: typeof (globalThis as unknown as { require?: unknown }).require, process: typeof (globalThis as unknown as { process?: unknown }).process }))).toEqual({ require: "undefined", process: "undefined" });
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] }, { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)" }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Create a notes file in this folder");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    expect(await readFile(join(workspace, "notes.md"), "utf8")).toContain("desktop agent");
+    expect(await page.evaluate(() => (window as unknown as { compromised?: boolean }).compromised)).toBeUndefined();
+    await expect(page.locator('img[src^="http"]')).toHaveCount(0);
+    expect(await page.evaluate(() => window.desktop.openLink("file:///etc/passwd").then(() => false, () => true))).toBe(true);
+    expect(await page.evaluate(async () => {
+      const state = await window.desktop.state();
+      return window.desktop.preview(state.conversations[0]!.id, "../config/credentials.json").then(() => false, () => true);
+    })).toBe(true);
+    await page.getByRole("button", { name: "notes.md", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("The desktop agent wrote this file.");
+    await page.getByRole("button", { name: "Close preview" }).click();
+    await page.getByRole("button", { name: "notes.md", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("local-conversation.png") });
+    expect(errors).toEqual([]);
+    await application!.close(); application = undefined;
+    page = await launch();
+    await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible();
+    gateway.script([{ text: "The notes file is still here." }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("What did you create?");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("The notes file is still here.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(JSON.stringify(gateway.completions().at(-1))).toContain("Create a notes file");
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Wait for a while");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    gateway.script([{ status: 400, error: "The test gateway refused this request." }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Show a failure");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("The run ended with an error.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Wait while the app is interrupted");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByTestId("turn").last().getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    const appProcess = application!.process();
+    const exited = new Promise<void>((resolve) => appProcess.once("exit", () => resolve()));
+    appProcess.kill("SIGKILL"); await exited; application = undefined;
+    page = await launch();
+    await expect(page.getByText("This run was interrupted. Review its work before continuing.")).toBeVisible();
+    gateway.script([{ text: "Recovered after the app interruption." }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Continue safely");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Recovered after the app interruption.")).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
