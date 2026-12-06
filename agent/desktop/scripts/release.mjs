@@ -50,7 +50,7 @@ async function main() {
     "- Open EXP Code, sign in with Experiential, choose a folder, and select a model. Files and commands run locally; model requests use the remote gateway.",
     "- Updates are manual. Download and install a newer release to update.",
     "",
-    `[Installation guide](${repository}/blob/${tag}/docs/reference/exp-code-desktop.md#download-and-install)`,
+    `[Installation guide](${repository}/blob/main/docs/reference/exp-code-desktop.md#download-and-install)`,
     "",
     `Source commit: ${sha}`,
     "Each installer has a SHA-256 checksum. Verify the download before installation.",

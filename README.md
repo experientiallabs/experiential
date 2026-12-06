@@ -31,9 +31,9 @@ files, write code, or create documents, and follow its work in chat.
 | Linux, x64 | `.deb` for Debian/Ubuntu or `.AppImage` |
 
 Install the app, open **EXP Code**, and choose **Sign in with Experiential**. Then choose a
-folder, select a model, and start a conversation. The app includes its runtime; no Node.js,
-Python, or terminal setup is needed to launch it. Tools your project uses may need their own
-installation. Files and commands run on your computer; model requests use the remote
+folder, select a model, and start a conversation. The app includes its runtime; no source
+checkout or separate Node.js or Python installation is needed to launch it. Tools your project
+uses may need their own installation. Files and commands run on your computer; model requests use the remote
 Experiential gateway.
 
 Prefer a terminal? See [the EXP Code CLI](#coding-agent).
