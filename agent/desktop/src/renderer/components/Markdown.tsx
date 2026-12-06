@@ -39,20 +39,19 @@ const COMPONENTS: Components = {
     );
   },
   a: function WebLink({ children, href }) {
-    const [failed, setFailed] = useState(false);
+    const [message, setMessage] = useState<string | null>(null);
     if (!href || !/^https?:\/\//i.test(href)) return <span>{children}</span>;
     return (
       <>
-      <a
+      <button
+        type="button"
         className="text-accent underline underline-offset-2 hover:no-underline"
-        href={href}
-        onClick={(event) => { event.preventDefault(); void window.desktop.openLink(href).then(() => setFailed(false), () => setFailed(true)); }}
-        rel="noopener noreferrer"
-        target="_blank"
+        title={`Copy link: ${href}`}
+        onClick={() => { void window.desktop.copyText(href).then(() => setMessage("Link copied. Paste it into your browser."), () => setMessage("Could not copy this link.")); }}
       >
         {children}
-      </a>
-      {failed && <span role="alert" className="text-sm text-muted"> (Could not open this link.)</span>}
+      </button>
+      {message && <span role="status" className="text-sm text-muted"> ({message})</span>}
       </>
     );
   },
