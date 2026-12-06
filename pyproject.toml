@@ -12,7 +12,7 @@ dependencies = [
     "exp-gateway-native==0.3.215",  # compiled gateway data plane; checkouts build it via [tool.uv.sources]
     # Cross-platform advisory locking for durable registries edited in place. Declared directly
     # because `exp.common.core.locks` imports it and Unix-only `fcntl` is not a portable boundary.
-    "filelock==4.2.1",
+    "filelock==4.3.0",
     "jsonschema==4.26.0",  # Validate induced local-only tool and state contracts.
     "ijson==3.5.1",  # incremental parsing of local trace archives
     "typer==0.26.8",
@@ -50,7 +50,12 @@ dependencies = [
 
 [project.optional-dependencies]
 # Persisted supervised fine-tuning uses the native Tinker SDK and cookbook renderer surface.
-sft = ["tinker==0.23.4", "tinker-cookbook==0.4.3"]
+sft = [
+    "tinker==0.35.0",
+    "tinker-cookbook==0.5.9",
+    # Includes template path validation and consent before custom-code downloads.
+    "transformers==5.17.0",
+]
 # Native artifact materialization: typed workbook edits on immutable input bytes.
 artifact-edits = ["openpyxl==3.1.5", "et-xmlfile==2.0.0"]
 dev = [
@@ -138,12 +143,13 @@ python-version = "3.12"
 # CA keys were compromised (GHSA-6q48-6c7w-9gw2). Remove this entry after
 # 2026-10-27, when the 7-day window covers that release; until then no later
 # certifi release is eligible.
-# filelock: 4.2.1 (uploaded 2026-10-17) fixes ReadWriteLock reopening its database
-# by name (GHSA-v4x8-3wr5-3wq8, high). Remove this entry after 2026-10-24.
 # pyasn1: 0.6.5 fixes the ASN.1 decoder denial-of-service advisories.
 # Remove the cutoff after 2026-11-04, once the seven-day window admits it.
+# Keep the SFT/dev lock installable on the Windows CI runner. Cookbook's native
+# TML renderer is unavailable there; its Hugging Face renderer paths remain portable.
+required-environments = ["sys_platform == 'win32'"]
 exclude-newer = "7 days"
-exclude-newer-package = { experiential = false, exp-gateway-native = false, exp-mitmproxy = false, exp-mitmproxy-rs = false, certifi = "2026-10-21T00:00:00Z", filelock = "2026-10-18T00:00:00Z", pyasn1 = "2026-10-28T00:00:00Z" }
+exclude-newer-package = { experiential = false, exp-gateway-native = false, exp-mitmproxy = false, exp-mitmproxy-rs = false, certifi = "2026-10-21T00:00:00Z", pyasn1 = "2026-10-28T00:00:00Z" }
 
 [tool.uv.sources]
 # The one permitted path source (AGENTS.md "One package"): repo checkouts rebuild the

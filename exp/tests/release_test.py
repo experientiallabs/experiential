@@ -236,17 +236,22 @@ def _metadata_requirements(metadata: str) -> tuple[tuple[str, str], ...]:
 
 
 def _assert_allowed_requirements(metadata: str) -> None:
-    """Reject forbidden dependencies, permitting Anthropic solely in the dev extra.
+    """Keep SDK and tokenizer dependencies inside their explicitly permitted extras.
 
     Args:
         metadata: Complete wheel METADATA or sdist PKG-INFO text.
 
     Raises:
-        AssertionError: A forbidden dependency appears outside the sole dev SDK exception.
+        AssertionError: A forbidden dependency appears outside its permitted extras.
     """
     for name, marker in _metadata_requirements(metadata):
         allowed_dev_sdk = name == "anthropic" and re.fullmatch(r"extra\s*==\s*(['\"])dev\1", marker)
-        assert name not in FORBIDDEN_REQUIREMENTS or allowed_dev_sdk, (
+        # SFT pins the cookbook's tokenizer dependency to a security-patched release.
+        # Hatch also flattens dev's experiential[sft] self-reference into dev metadata.
+        allowed_sft_tokenizer = name == "transformers" and re.fullmatch(
+            r"extra\s*==\s*(['\"])(?:sft|dev)\1", marker
+        )
+        assert name not in FORBIDDEN_REQUIREMENTS or allowed_dev_sdk or allowed_sft_tokenizer, (
             f"forbidden release requirement: {name}; {marker}"
         )
 
@@ -318,6 +323,11 @@ def test_core_dependency_markers_preserve_sdk_python_312() -> None:
     for marker in ("", '; python_version >= "3.13"'):
         with pytest.raises(AssertionError, match="forbidden release requirement"):
             _assert_core_requirements(metadata + f"\nRequires-Dist: anthropic>=1.2{marker}")
+    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "sft"')
+    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "dev"')
+    for marker in ("", '; extra == "other"', '; extra == "sft" or python_version >= "3.12"'):
+        with pytest.raises(AssertionError, match="forbidden release requirement"):
+            _assert_core_requirements(metadata + f"\nRequires-Dist: transformers==5.17.0{marker}")
 
 
 def _published_requires_dist() -> list[str]:
@@ -3550,8 +3560,8 @@ def test_release_requirements_allow_anthropic_only_in_the_dev_extra() -> None:
 
 
 def test_release_requirements_keep_other_forbidden_dependencies_out_of_extras() -> None:
-    """The dev SDK exception never admits other removed dependencies or spelling aliases."""
-    for name in FORBIDDEN_REQUIREMENTS - {"anthropic"}:
+    """Scoped SDK and tokenizer pins never admit other removed dependencies or aliases."""
+    for name in FORBIDDEN_REQUIREMENTS - {"anthropic", "transformers"}:
         for spelling in (name, name.replace("-", "_").upper()):
             for marker in ("", '; extra == "dev"', '; extra == "sft"'):
                 metadata = f"Requires-Dist: {spelling}>=1{marker}\n\n"

@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from filelock import _unix as filelock_unix
+from filelock._native import _unix as filelock_unix
 
 from exp.common.core.artifacts import canonical_json_bytes
 from exp.common.core.host_scope import HostScopeError, current_host
@@ -178,17 +178,16 @@ def test_unsupported_flock_rejects_soft_ownership_without_changing_claim(
     before = store._records.read("lease-a")
 
     def unsupported_flock(_descriptor: int, _operation: int) -> None:
-        """Exercise filelock's real native-to-soft fallback on an unsupported mount."""
+        """Exercise the native acquisition failure on an unsupported mount."""
         raise OSError(errno.ENOSYS, "flock not implemented")
 
     with monkeypatch.context() as patch:
         patch.setattr(filelock_unix.fcntl, "flock", unsupported_flock)
-        with pytest.warns(UserWarning, match="falling back"):
-            with pytest.raises(TextCellLeaseError, match="requires kernel file locking"):
-                if operation == "claim":
-                    store._hold_ownership(claim.lease)
-                else:
-                    store.stale_recovery_pending("lease-a")
+        with pytest.raises(TextCellLeaseError, match="requires kernel file locking"):
+            if operation == "claim":
+                store._hold_ownership(claim.lease)
+            else:
+                store.stale_recovery_pending("lease-a")
     assert store._records.read("lease-a") == before
     assert not store._ownership_locks
 

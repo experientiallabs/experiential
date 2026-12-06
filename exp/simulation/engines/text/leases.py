@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import math
 import os
@@ -45,6 +46,10 @@ _DEFAULT_STALE_AFTER_SECONDS = 15 * 60
 _DEFAULT_POLL_INTERVAL_SECONDS = 0.02
 _DEFAULT_WAIT_TIMEOUT_SECONDS = 10.0
 _OWNER_PROTOCOL = "kernel-lock-v1:"
+_KERNEL_LOCK_REQUIRED = (
+    "text-cell ownership requires kernel file locking; use a filesystem with "
+    "native lock support. The existing claim was not changed."
+)
 
 
 class TextCellLeaseError(RuntimeError):
@@ -670,7 +675,9 @@ class TextCellLeaseStore:
         path = self._directory / f"{lock_id}.lock"
         if path.is_symlink():
             raise TextCellLeaseError("text-cell owner lock must not be a symlink")
-        return CoordinationLock(path, timeout=0, mode=0o600, thread_local=False)
+        return CoordinationLock(
+            path, timeout=0, mode=0o600, thread_local=False, fallback_to_soft=False
+        )
 
     def _hold_ownership(self, lease: TextCellLease) -> None:
         """Acquire ownership before publishing a claim and retain it throughout execution."""
@@ -687,8 +694,10 @@ class TextCellLeaseStore:
         """Acquire only a native lock, rejecting library fallback even on contention."""
         try:
             lock.acquire(timeout=0)
-        except BaseException:
+        except BaseException as exc:
             self._require_kernel_lock(lock)
+            if isinstance(exc, OSError) and exc.errno == errno.ENOSYS:
+                raise TextCellLeaseError(_KERNEL_LOCK_REQUIRED) from exc
             raise
         self._require_kernel_lock(lock)
 
@@ -697,10 +706,7 @@ class TextCellLeaseStore:
         """Reject soft existence/PID locks because they cannot prove owner termination."""
         if isinstance(lock, SoftFileLock):
             lock.release()
-            raise TextCellLeaseError(
-                "text-cell ownership requires kernel file locking; use a filesystem with "
-                "native lock support. The existing claim was not changed."
-            )
+            raise TextCellLeaseError(_KERNEL_LOCK_REQUIRED)
 
     def _tombstone(self, path: Path, lease: TextCellLease) -> TextCellLease:
         """Atomically retain non-replay evidence without retaining its budget reservation."""
