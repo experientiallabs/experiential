@@ -20,7 +20,7 @@ import { registerHooks } from "node:module";
 import { EMPTY_PROMPT_GUARD, PROMPT_SIZE_GUARD } from "./pi-input-patches.js";
 import { EXP_RETRY_POLICY, RETRY_PROVIDER_PATCHES } from "./pi-retry-patches.js";
 import { USER_AGENT_EXPRESSION } from "../user-agent.js";
-import { AGENT_SESSION_UX_EDITS, EDITOR_PATCH, INTERACTIVE_UX_EDITS, TERMINAL_PATCH } from "./pi-ux-patches.js";
+import { AGENT_SESSION_UX_EDITS, EDITOR_PATCH, FOOTER_FREE_VALUE_EDITS, FREE_MODEL_BADGE_EDIT, INTERACTIVE_UX_EDITS, TERMINAL_PATCH } from "./pi-ux-patches.js";
 
 /** One exact replacement: `find` must occur exactly `count` times (default 1). */
 export interface ExactEdit {
@@ -467,10 +467,7 @@ export const PI_PATCHES: FilePatch[] = [
         find: '"Only showing models from configured providers. Use /login to add providers."',
         replace: '"Every model runs through the Experiential gateway."'
       },
-      {
-        find: 'const providerBadge = theme.fg("muted", `[${item.provider}]`);',
-        replace: 'const providerBadge = item.provider === "experiential" ? "" : theme.fg("muted", ` [${item.provider}]`);'
-      },
+      FREE_MODEL_BADGE_EDIT,
       { find: "${modelText}${nameText} ${providerBadge}${defaultBadge}", replace: "${modelText}${nameText}${providerBadge}${defaultBadge}" },
       // Enter remembers the model too (interactive-mode.js below), so the separate key is not offered.
       {
@@ -756,6 +753,7 @@ export const PI_PATCHES: FilePatch[] = [
     file: "modes/interactive/components/footer.js",
     edits: [
       { find: "return `${(count / 1000000).toFixed(1)}M`;", replace: "return `${Number((count / 1000000).toFixed(2))}M`;" },
+      ...FOOTER_FREE_VALUE_EDITS,
       // When the stats and the model do not fit on one line (a narrow terminal), Pi cut the model
       // name ("experiential-small-mo"). The model moves to a line of its own instead.
       {

@@ -117,7 +117,7 @@ export class DesktopService {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
         child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
-          cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: process.platform !== "win32", stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+          cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
         conversation.runs = conversation.runs.filter((entry) => entry !== runId);
@@ -150,8 +150,7 @@ export class DesktopService {
   private kill(run: ActiveRun, signal: NodeJS.Signals): void {
     if (!run.child.pid) return;
     try {
-      if (process.platform === "win32") run.child.kill(signal);
-      else process.kill(-run.child.pid, signal);
+      process.kill(-run.child.pid, signal);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") this.emit({ type: "error", message: "Could not stop the agent process. Check the running command before retrying." });
     }

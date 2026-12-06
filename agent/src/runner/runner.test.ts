@@ -7,7 +7,7 @@ import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fa
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
-import { runOnce, STOPPED_NOTE } from "./runner.js";
+import { mediaOf, runOnce, STOPPED_NOTE, toolProgress } from "./runner.js";
 import { freshState, saveState } from "./state.js";
 
 let root: string;
@@ -427,5 +427,21 @@ describe("runner", () => {
     expect(await run([{ text: "never" }])).toBe("error");
     expect(events().find((event) => event.type === "error")).toMatchObject({ code: "restart_limit" });
     expect(events().at(-1)).toMatchObject({ type: "run_end", status: "error" });
+  });
+});
+
+describe("media tool events", () => {
+  const image = { kind: "image", path: "generated/a.png", mimeType: "image/png", bytes: 10, model: "m" };
+  it("carries a media tool's files on tool_end, never on a failure or a malformed entry", () => {
+    expect(mediaOf({ details: { media: [image, { kind: "svg", path: "x" }] } }, false)).toEqual({ media: [image] });
+    expect(mediaOf({ details: { media: [image] } }, true)).toEqual({});
+    expect(mediaOf({ details: { query: "q" } }, false)).toEqual({});
+    expect(mediaOf(undefined, false)).toEqual({});
+  });
+
+  it("carries a media job's progress on tool_update", () => {
+    expect(toolProgress({ details: { progress: { status: "in_progress", percent: 41.6 } } })).toEqual({ status: "in_progress", percent: 42 });
+    expect(toolProgress({ details: { progress: { status: "done", percent: 1 } } })).toBeUndefined();
+    expect(toolProgress({ content: [] })).toBeUndefined();
   });
 });

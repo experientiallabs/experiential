@@ -54,7 +54,7 @@ async function openWindow(): Promise<void> {
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 if (ownsLock) void app.whenReady().then(async () => {
-  if (process.platform === "win32") throw new Error("This desktop preview currently supports macOS and Linux.");
+  if (!["darwin", "linux"].includes(process.platform)) throw new Error("EXP Code desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: "EXP Code", iconPath: icon });

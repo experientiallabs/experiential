@@ -216,7 +216,7 @@ pub(crate) async fn serve_images(
 
     match run_ladder(state, &admission, raw_key, &mut guard, deadline, edit_parts).await {
         Err(error) => error_response(&error),
-        Ok(served) => {
+        Ok(mut served) => {
             if !guard
                 .settle("completed", Some(&served.usage), &[], None, true)
                 .await
@@ -224,7 +224,11 @@ pub(crate) async fn serve_images(
                 // Never hand out images the ledger did not record.
                 return error_response(&guard.settlement_error());
             }
-            let response_headers = served_headers(&admission, served.depth, client_request_id);
+            let mut response_headers = served_headers(&admission, served.depth, client_request_id);
+            if let Some(extensions) = guard.response_extensions() {
+                extensions.extend_media_body(&mut served.body);
+                extensions.extend_headers(&mut response_headers);
+            }
             json_response(StatusCode::OK, &served.body, &response_headers)
         }
     }
@@ -737,8 +741,13 @@ fn served_headers(
     let (provider, deployment_id) = admission
         .route
         .get(depth)
-        .map(|wire| (wire.provider.clone(), wire.deployment_id.clone()))
-        .unwrap_or_default();
+        .map(|wire| {
+            (
+                wire.header_provider().map(str::to_owned),
+                wire.deployment_id.clone(),
+            )
+        })
+        .unwrap_or((Some(String::new()), String::new()));
     let mut headers = vec![
         ("x-request-id".to_string(), admission.request_id.clone()),
         ("x-gateway-alias".to_string(), admission.alias.clone()),
@@ -750,7 +759,6 @@ fn served_headers(
             "x-gateway-canonical-model".to_string(),
             admission.exact_model_id.clone(),
         ),
-        ("x-gateway-provider".to_string(), provider),
         ("x-gateway-deployment".to_string(), deployment_id),
         ("x-gateway-route-depth".to_string(), depth.to_string()),
         (
@@ -758,6 +766,11 @@ fn served_headers(
             admission.route_reason.clone(),
         ),
     ];
+    if let Some(provider) = provider {
+        // Beside the canonical model, where it has always been listed.
+        let at = headers.len() - 3;
+        headers.insert(at, ("x-gateway-provider".to_string(), provider));
+    }
     if let Some(value) = client_request_id {
         headers.push(("x-client-request-id".to_string(), value));
     }

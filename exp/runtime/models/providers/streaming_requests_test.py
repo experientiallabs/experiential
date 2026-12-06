@@ -1139,6 +1139,7 @@ def test_a_bedrock_route_folds_documents_but_keeps_tool_result_images() -> None:
             ),
             _tool_document_message(with_image=True),
         ),
+        tools=(GatewayToolDefinition(name="Read", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
@@ -1248,6 +1249,7 @@ def test_a_bedrock_route_carries_tool_result_images_inside_the_tool_result() -> 
             ),
             _tool_image_message(),
         ),
+        tools=(GatewayToolDefinition(name="shot", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
@@ -6702,3 +6704,48 @@ def test_max_tool_calls_forwards_on_native_responses_and_is_gateway_enforced_els
     # Only the hosted tool's own foreign-wire drop is disclosed, never the budget.
     assert not any("max_tool_calls" in path for path in public.ignored_parameters)
     assert provider.max_tool_calls is None
+
+
+def test_a_bedrock_rung_declaring_cache_point_positions_discloses_each_dropped_position() -> None:
+    """The route names every marker position a declared Bedrock rung drops, once.
+
+    The markers stay on the shared request, since another rung may honor them,
+    and an undeclared Bedrock rung discloses nothing.
+    """
+    from exp.runtime.anthropic_protocol.requests import decode_messages
+
+    marker = {"type": "ephemeral"}
+    request = decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 32,
+            "system": [{"type": "text", "text": "be terse", "cache_control": marker}],
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "hello", "cache_control": marker}],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "x", "cache_control": marker}],
+                },
+            ],
+        }
+    ).request
+    declared = GatewayWireProfile(
+        dialect="bedrock_converse_stream",
+        url="https://bedrock-runtime.us-east-1.amazonaws.com/model/m/converse-stream",
+        cache_point_positions=frozenset({"system", "user_text"}),
+    )
+    undeclared = GatewayWireProfile(
+        dialect="bedrock_converse_stream",
+        url="https://bedrock-runtime.us-east-1.amazonaws.com/model/m/converse-stream",
+    )
+    public, provider = route_generation_parameter_requests((declared, undeclared), request)
+    dropped = [path for path in public.ignored_parameters if "->dropped(" in path]
+    assert dropped == ["cache_control->dropped(assistant;unsupported_by_provider)"]
+    assert provider.messages[2].role == "assistant"
+    assert provider.messages[2].provider_text_blocks
+    plain_public, _ = route_generation_parameter_requests((undeclared,), request)
+    assert not any("->dropped(" in path for path in plain_public.ignored_parameters)

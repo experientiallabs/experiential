@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createExpCodeExtension } from "../extension/index.js";
 import type { GatewayConfig } from "../gateway/config.js";
+import { MEDIA_TOOL_NAMES } from "../media/index.js";
 import { createPlatformTools, PLATFORM_TOOL_NAMES, platformToolsEnabled, TRACES_SKILL_NAME, tracesSkillDir } from "./index.js";
 
 const hosted: GatewayConfig = { kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_k" };
@@ -50,7 +51,7 @@ describe("platform tool defaults", () => {
     try {
       const on = fakePi();
       await createExpCodeExtension({ gateway: hosted, provider: listing, platformTools: true, skillsRoot: root })(on.api as never);
-      expect(on.tools).toEqual(["todo_write", "ask_user", "web_fetch", "web_search", ...PLATFORM_TOOL_NAMES]);
+      expect(on.tools).toEqual(["todo_write", "ask_user", "web_fetch", "web_search", ...MEDIA_TOOL_NAMES, ...PLATFORM_TOOL_NAMES]);
       const onSkills = (await on.handlers.get("resources_discover")?.[0]?.({}, {})) as { skillPaths: string[] };
       expect(onSkills.skillPaths).toHaveLength(2);
       expect(readFileSync(join(onSkills.skillPaths[1]!, TRACES_SKILL_NAME, "SKILL.md"), "utf8")).toMatch(/^---\nname: experiential-traces\ndescription: .{40,}/);

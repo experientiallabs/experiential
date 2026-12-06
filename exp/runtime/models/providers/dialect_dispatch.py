@@ -814,6 +814,7 @@ def dialect_stream_payload(
             supports_logprobs=profile.supports_logprobs,
             supports_reasoning=profile.supports_reasoning,
             reasoning_effort=required_reasoning_effort,
+            cache_point_positions=profile.cache_point_positions,
         )
     if profile.dialect == "openai_compatible":
         if profile.fireworks_reasoning_route_sha256 is not None:

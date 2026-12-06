@@ -11,6 +11,10 @@ Experiential platform.
 - **Cowork tools.** A visible task list (`todo_write`), clarifying questions (`ask_user`), web
   search and page reading (`web_search`, `web_fetch`), and document skills for Word, Excel,
   PowerPoint, PDF, charts, and data analysis.
+- **Media tools.** On the hosted gateway the agent calls the platform's other models: it draws
+  and edits pictures (`generate_image`, `edit_image`), reads text aloud (`speak`), transcribes
+  recordings (`transcribe`) and makes short video clips (`generate_video`), saving each result
+  under `generated/`.
 - **A full terminal agent.** An interactive terminal UI, sessions you can continue, automatic
   context compaction, `/model` to switch models, `/usage` for the session's tokens and cost,
   your own extensions, skills and MCP servers, and print, JSON and RPC modes for scripts.
@@ -370,6 +374,7 @@ Without a key, `/stash` does the same:
 | `ask_user` | Asks one question. In the terminal UI, and in RPC mode through `extension_ui_request`, it shows a choice with a free-text option and returns the answer. Without a UI (print, JSON, the runner) it ends the turn and the next message is the answer. |
 | `web_search` | One Chat Completions call with `web_search_options` through the gateway, returning ranked results with source URLs. |
 | `web_fetch` | Reads a page's main text with Python `requests` and BeautifulSoup, run through the same shell as `bash`. |
+| `generate_image`, `edit_image`, `speak`, `transcribe`, `generate_video` | The media tools (hosted gateway only): one `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions` or `/v1/videos` call with the session's key, the result saved under `generated/`. The model comes from the catalog: what the key can call, classified by its listed input and output modalities (`GET /api/v1/models`), the agent's own choice when it names one. A video is polled until it renders, with its progress reported. |
 | Cowork prompt | A `<cowork>` section: produce deliverables as files, verify them, explain results plainly. |
 | Skills | `docx`, `xlsx` (with live formulas), `pptx`, `pdf`, `charts`, and `data-analysis`, in the [Agent Skills](https://agentskills.io) format under `skills/`. The model loads one when a task matches. |
 
@@ -438,7 +443,7 @@ as `@experiential-labs/exp-code/protocol`):
 | File | Direction | Contents |
 |---|---|---|
 | `runs/<runId>/run.json` | in | The `RunSpec`: model, prompt, attachments, gateway URL, turn and time limits, callback and event-push URLs. |
-| `runs/<runId>/events.jsonl` | out | One `RunEvent` per line, `seq` from 1, append-only: `run_start`, `user_message`, `text`, `thinking`, `tool_start`, `tool_update`, `tool_end`, `todo`, `question`, `turn`, `files`, `error`, `run_end`. |
+| `runs/<runId>/events.jsonl` | out | One `RunEvent` per line, `seq` from 1, append-only: `run_start`, `user_message`, `text`, `thinking`, `tool_start`, `tool_update` (with `progress` for a rendering video), `tool_end` (with `media` for a media tool's files: kind, path, type, size, model), `todo`, `question`, `turn`, `files`, `error`, `run_end`. |
 | `runs/<runId>/inbox.jsonl` | in | `{"type":"steer","text":...}` or `{"type":"stop"}`, each with an optional `requestId`; a repeated `requestId` is ignored. |
 | `runs/<runId>/status.json` | out | `RunStatus` with a heartbeat every 5 seconds. |
 | `session.jsonl` | both | The session file: the transcript, with compaction, carried across runs. |

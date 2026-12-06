@@ -10,11 +10,11 @@ builders import it without creating a cycle through the streaming stack.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
-from typing import cast
+from collections.abc import Callable, Collection, Sequence
+from typing import TYPE_CHECKING, cast
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.models import ModelMessage, ModelRequest, ToolChoice
+from exp.common.models import CachePointPosition, ModelMessage, ModelRequest, ToolChoice
 from exp.runtime.gateway.contracts import (
     TOOL_ERROR_TEXT_PREFIX,
     GatewayMessage,
@@ -28,13 +28,20 @@ from exp.runtime.gateway.tool_contracts import GatewayAllowedToolsChoice, Gatewa
 from exp.runtime.models.providers.anthropic_tool_compat import anthropic_input_schema
 from exp.runtime.models.providers.audios import reject_audio_part
 from exp.runtime.models.providers.documents import bedrock_document_block
-from exp.runtime.models.providers.errors import ProviderParameterError
+from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.images import bedrock_image_block
 from exp.runtime.models.providers.instruction_turns import (
     fold_instruction_turns_after_the_leading_run,
 )
+from exp.runtime.models.providers.prompt_cache_options import cache_marker_spelling
 from exp.runtime.models.providers.videos import bedrock_video_block
-from exp.runtime.models.providers.wire_messages import retained_cache_marked_blocks
+from exp.runtime.models.providers.wire_messages import (
+    fold_tool_result_attachments,
+    retained_cache_marked_blocks,
+)
+
+if TYPE_CHECKING:
+    from exp.runtime.models.providers.base import GatewayWireProfile
 
 BEDROCK_MAXIMUM_INLINE_MEDIA_BYTES = 25_000_000
 """Converse accepts inline media only while the whole request payload stays
@@ -57,6 +64,7 @@ def converse_request(
     structured_output_schema: JsonObject | None = None,
     strict_tool_names: Collection[str] = (),
     json_object_instruction: str | None = None,
+    cache_point_positions: Collection[CachePointPosition] | None = None,
 ) -> JsonObject:
     """Translate one EXP request into boto Converse keyword arguments.
 
@@ -75,6 +83,8 @@ def converse_request(
         strict_tool_names: Tool definitions whose schemas Bedrock must enforce.
         json_object_instruction: Optional trailing system text requesting
             schema-free JSON output (Converse has no native JSON mode).
+        cache_point_positions: Positions where this deployment accepts a
+            ``cachePoint`` block; ``None`` keeps every checkpoint.
 
     Returns:
         Keyword arguments accepted by ``bedrock-runtime`` Converse.
@@ -96,6 +106,7 @@ def converse_request(
             structured_output_schema=structured_output_schema,
             strict_tool_names=strict_tool_names,
             json_object_instruction=json_object_instruction,
+            cache_point_positions=cache_point_positions,
         ),
     }
 
@@ -113,6 +124,7 @@ def converse_body(
     structured_output_schema: JsonObject | None = None,
     strict_tool_names: Collection[str] = (),
     json_object_instruction: str | None = None,
+    cache_point_positions: Collection[CachePointPosition] | None = None,
 ) -> JsonObject:
     """Translate one EXP request into the Converse wire document.
 
@@ -132,6 +144,9 @@ def converse_body(
         strict_tool_names: Tool definitions whose schemas Bedrock must enforce.
         json_object_instruction: Optional trailing system text requesting
             schema-free JSON output (Converse has no native JSON mode).
+        cache_point_positions: Positions where this deployment accepts a
+            ``cachePoint`` block; a checkpoint anywhere else is dropped.
+            ``None`` keeps every checkpoint.
 
     Returns:
         The native Converse request document.
@@ -233,14 +248,230 @@ def converse_body(
                 _append_cache_point(marked_tools, tool.cache_control)
             tool_config["tools"] = marked_tools
         payload["toolConfig"] = tool_config
+    else:
+        _render_tool_history_as_text(messages)
     if isinstance(request, GatewayRequest) and request.provider_cache_control is not None:
         # Automatic caching's moving breakpoint follows the last message.
         if messages:
             last_content = cast(list[JsonObject], messages[-1]["content"])
             if "cachePoint" not in last_content[-1]:
                 _append_cache_point(last_content, request.provider_cache_control)
+    if cache_point_positions is not None:
+        drop_unaccepted_cache_points(payload, frozenset(cache_point_positions))
     _require_inline_media_within_payload(request, payload)
     return payload
+
+
+CACHE_POINT_DROPPED_DISCLOSURE = "{marker}->dropped({position};unsupported_by_provider)"
+"""Disclosure for cache markers a declared Bedrock rung cannot place as checkpoints.
+
+``{marker}`` is the caller's own marker name and ``{position}`` the
+``CachePointPosition`` the rung refuses. Caching changes cost, never the
+answer, so the checkpoint is dropped rather than the request refused."""
+
+_MEDIA_BLOCK_KEYS = frozenset({"image", "document", "video"})
+
+
+def _checkpoint_position(role: str, preceding: JsonObject | None) -> CachePointPosition | None:
+    """Return the position a message checkpoint occupies, or ``None`` with nothing before it.
+
+    Args:
+        role: The Converse message role.
+        preceding: The block the checkpoint follows, if any.
+
+    Returns:
+        The checkpoint's position, or ``None`` when it would cache nothing.
+    """
+    if preceding is None or "cachePoint" in preceding:
+        return None
+    if role == "assistant":
+        return "assistant"
+    if "toolResult" in preceding:
+        return "tool_result"
+    if _MEDIA_BLOCK_KEYS & preceding.keys():
+        return "user_media"
+    return "user_text"
+
+
+def _kept_checkpoints(
+    blocks: list[JsonObject],
+    accepted: frozenset[CachePointPosition],
+    position_of: Callable[[JsonObject | None], CachePointPosition | None],
+) -> list[JsonObject]:
+    """Return ``blocks`` without the checkpoints whose position is not accepted.
+
+    Args:
+        blocks: One ordered Converse block list.
+        accepted: Positions the rung accepts.
+        position_of: Maps the block a checkpoint follows to its position.
+
+    Returns:
+        The blocks in order, each refused checkpoint removed.
+    """
+    kept: list[JsonObject] = []
+    for block in blocks:
+        if "cachePoint" in block:
+            position = position_of(kept[-1] if kept else None)
+            if position is None or position not in accepted:
+                continue
+        kept.append(block)
+    return kept
+
+
+def drop_unaccepted_cache_points(
+    payload: JsonObject, accepted: frozenset[CachePointPosition]
+) -> None:
+    """Remove every ``cachePoint`` block outside the rung's accepted positions, in place.
+
+    A checkpoint with nothing to cache before it is dropped on any declared rung.
+
+    Args:
+        payload: The assembled Converse body.
+        accepted: Positions the rung accepts.
+    """
+
+    def leading(
+        position: CachePointPosition,
+    ) -> Callable[[JsonObject | None], CachePointPosition | None]:
+        """Position a checkpoint in a block list that is not a message."""
+        return lambda preceding: (
+            position if preceding is not None and "cachePoint" not in preceding else None
+        )
+
+    system = payload.get("system")
+    if isinstance(system, list):
+        payload["system"] = _kept_checkpoints(
+            cast("list[JsonObject]", system), accepted, leading("system")
+        )
+    tool_config = payload.get("toolConfig")
+    if isinstance(tool_config, dict):
+        tools = cast("list[JsonObject]", tool_config["tools"])
+        tool_config["tools"] = _kept_checkpoints(tools, accepted, leading("tools"))
+    for message in cast("list[JsonObject]", payload["messages"]):
+        role = cast(str, message["role"])
+        message["content"] = _kept_checkpoints(
+            cast("list[JsonObject]", message["content"]),
+            accepted,
+            lambda preceding, role=role: _checkpoint_position(role, preceding),
+        )
+
+
+def payload_cache_point_positions(payload: JsonObject) -> frozenset[CachePointPosition]:
+    """Return the position of every ``cachePoint`` block in one assembled Converse body.
+
+    Args:
+        payload: A Converse body.
+
+    Returns:
+        The positions its checkpoints occupy, classified exactly as the drop pass does.
+    """
+    positions: set[CachePointPosition] = set()
+
+    def record(
+        blocks: object, position_of: Callable[[JsonObject | None], CachePointPosition | None]
+    ) -> None:
+        """Classify every checkpoint in one block list."""
+        if not isinstance(blocks, list):
+            return
+        typed = cast("list[JsonObject]", blocks)
+        for index, block in enumerate(typed):
+            if "cachePoint" in block:
+                position = position_of(typed[index - 1] if index else None)
+                if position is not None:
+                    positions.add(position)
+
+    def after(
+        position: CachePointPosition,
+    ) -> Callable[[JsonObject | None], CachePointPosition | None]:
+        """Position a checkpoint in a block list that is not a message."""
+        return lambda preceding: (
+            position if preceding is not None and "cachePoint" not in preceding else None
+        )
+
+    record(payload.get("system"), after("system"))
+    tool_config = payload.get("toolConfig")
+    if isinstance(tool_config, dict):
+        record(tool_config.get("tools"), after("tools"))
+    for message in cast("list[JsonObject]", payload.get("messages") or []):
+        role = cast(str, message["role"])
+        record(
+            message["content"], lambda preceding, role=role: _checkpoint_position(role, preceding)
+        )
+    return frozenset(positions)
+
+
+def request_cache_point_positions(request: GatewayRequest) -> frozenset[CachePointPosition]:
+    """Return the checkpoint positions this request's cache markers produce on Converse.
+
+    Builds the undeclared Converse body the streaming builder would send (tool
+    documents folded into the following user turn, tool history rendered as
+    text without ``toolConfig``, the moving breakpoint appended) and reads its
+    checkpoints, so the disclosure and cache-aware ordering name exactly the
+    positions the drop pass would see. A request the builder refuses yields no
+    positions; the payload build reports that refusal itself.
+
+    Args:
+        request: The canonical gateway request.
+
+    Returns:
+        Every position at which the builder places a checkpoint.
+    """
+    folded = request.model_copy(
+        update={"messages": fold_tool_result_attachments(request.messages, kinds=("document",))}
+    )
+    try:
+        payload = converse_body(
+            folded,
+            stop_sequences=request.stop,
+            strict_tool_names=tuple(tool.name for tool in request.tools if tool.strict),
+        )
+    except (ValueError, ProviderParameterError, ProviderCapabilityError):
+        return frozenset()
+    return payload_cache_point_positions(payload)
+
+
+def _render_tool_history_as_text(messages: list[JsonObject]) -> None:
+    """Rewrite replayed tool blocks as text when the request sends no ``toolConfig``.
+
+    Converse refuses ``toolUse`` and ``toolResult`` blocks unless the request
+    declares ``toolConfig``, and it has no tool choice that forbids a call.
+    A request that sends no tools, or chose ``none``, therefore keeps its
+    earlier tool exchange as plain transcript text: the model still reads
+    every call and result, and it is never offered a tool to call. Result
+    images stay image blocks beside their text, which a user turn accepts;
+    an empty result text is dropped, since Converse refuses empty text.
+
+    Args:
+        messages: Converse messages, rewritten in place.
+    """
+    for message in messages:
+        content = cast("list[JsonObject]", message["content"])
+        if not any("toolUse" in block or "toolResult" in block for block in content):
+            continue
+        rewritten: list[JsonObject] = []
+        for block in content:
+            tool_use = block.get("toolUse")
+            tool_result = block.get("toolResult")
+            if isinstance(tool_use, dict):
+                arguments = json.dumps(
+                    tool_use.get("input"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                )
+                rewritten.append(
+                    {
+                        "text": f"[tool call {tool_use.get('name')} "
+                        f"id={tool_use.get('toolUseId')}] {arguments}"
+                    }
+                )
+            elif isinstance(tool_result, dict):
+                rewritten.append({"text": f"[tool result id={tool_result.get('toolUseId')}]"})
+                rewritten.extend(
+                    part
+                    for part in cast("list[JsonObject]", tool_result.get("content") or [])
+                    if part.get("text") != ""
+                )
+            else:
+                rewritten.append(block)
+        message["content"] = rewritten
 
 
 def _carries_inline_media(request: ModelRequest | GatewayRequest) -> bool:
@@ -482,3 +713,34 @@ def _tool_config(
     elif isinstance(request.tool_choice, (ToolChoice, GatewayNamedToolChoice)):
         config["toolChoice"] = {"tool": {"name": request.tool_choice.name}}
     return config
+
+
+def disclose_cache_point_drops(
+    profiles: Sequence[GatewayWireProfile], request: GatewayRequest, ignored: list[str]
+) -> None:
+    """Disclose, once per position, the cache markers a declared Bedrock rung drops.
+
+    The markers stay on the shared request (another rung may honor them); a
+    rung declaring ``cache_point_positions`` drops a checkpoint at any other
+    position when it builds its payload. A checkpoint changes cost, not the
+    answer, so the drop is disclosed, never rejected.
+
+    Args:
+        profiles: Ordered wire profiles of the route.
+        request: The canonical gateway request.
+        ignored: The route's disclosure list, appended in place.
+    """
+    declared = [
+        profile.cache_point_positions
+        for profile in profiles
+        if profile.dialect == "bedrock_converse_stream"
+        and profile.cache_point_positions is not None
+    ]
+    if not declared:
+        return
+    marker = cache_marker_spelling(request)
+    for position in sorted(request_cache_point_positions(request)):
+        if any(position not in accepted for accepted in declared):
+            dropped = CACHE_POINT_DROPPED_DISCLOSURE.format(marker=marker, position=position)
+            if dropped not in ignored:
+                ignored.append(dropped)
