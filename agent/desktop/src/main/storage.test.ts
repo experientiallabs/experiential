@@ -19,20 +19,48 @@ it("persists a conversation without putting credentials in its index", async () 
   expect(await readFile(join(store.root, "index.json"), "utf8")).not.toContain("apiKey");
   expect(() => checkedId("../../secret")).toThrow();
 });
-it("opens a project once, creates sibling threads, and retains project membership across restart", async () => {
+it("reuses an empty project conversation across repeated clicks and restarts", async () => {
   const root = await directory();
   const store = new ConversationStore(join(root, "state"));
   await store.load();
   await expect(store.newConversation(root)).rejects.toThrow("Open this project");
   const [first, again] = await Promise.all([store.openProject(root), store.openProject(root)]);
   expect(again.id).toBe(first.id);
+  expect((await store.newConversation(first.workspace)).id).toBe(first.id);
+  first.runs.push(randomUUID());
   const second = await store.newConversation(first.workspace);
   expect(second.id).not.toBe(first.id);
   expect((await store.openProject(root)).id).toBe(second.id);
   const reopened = new ConversationStore(store.root);
   await reopened.load();
   expect(reopened.projects).toEqual([first.workspace]);
+  expect((await reopened.newConversation(first.workspace)).id).toBe(second.id);
   expect(reopened.conversations.map((item) => item.id)).toEqual([second.id, first.id]);
+});
+it("creates just one empty conversation for concurrent project clicks", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"));
+  await store.load();
+  const used = await store.openProject(root);
+  used.runs.push(randomUUID());
+  const results = await Promise.all(Array.from({ length: 8 }, () => store.newConversation(used.workspace)));
+  expect(new Set(results.map((thread) => thread.id)).size).toBe(1);
+  expect(store.conversations).toHaveLength(2);
+});
+it("prefers the selected draft and skips other projects, archived chats, and pending sends", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"));
+  await store.load();
+  const first = await store.openProject(root);
+  const other = await store.openProject(await directory());
+  const duplicate = await store.create(first.workspace);
+  expect((await store.newConversation(first.workspace, { selectedId: first.id })).id).toBe(first.id);
+  expect((await store.newConversation(first.workspace, { selectedId: other.id })).id).toBe(duplicate.id);
+  await store.setArchived(duplicate.id, true);
+  expect((await store.newConversation(first.workspace)).id).toBe(first.id);
+  const next = await store.newConversation(first.workspace, { sendingId: first.id });
+  expect([first.id, duplicate.id, other.id]).not.toContain(next.id);
+  expect(next.workspace).toBe(first.workspace);
 });
 it("groups existing conversations by their saved folder without modifying their history", async () => {
   const root = await directory();

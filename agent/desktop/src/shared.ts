@@ -13,6 +13,10 @@ export interface Conversation {
   archived?: boolean;
   temporary?: true;
 }
+export interface ProjectChatSelection {
+  selectedId?: string | null;
+  sendingId?: string | null;
+}
 export interface Turn {
   id: string;
   index: number;
@@ -62,7 +66,7 @@ export interface DesktopApi {
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;
-  newConversation(project?: string): Promise<Conversation>;
+  newConversation(project?: string, selection?: ProjectChatSelection): Promise<Conversation>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
