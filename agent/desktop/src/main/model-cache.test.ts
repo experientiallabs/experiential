@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -137,4 +138,39 @@ it("revalidates an open app on the five-minute interval without another picker a
   expect(listingCalls).toBe(2);
   expect(changed.mock.calls.length).toBeGreaterThan(notified);
   expect((await cache.get(gateway)).map(m => m.id)).toEqual(ids);
+});
+
+it("repairs a saved empty promotion list, keeps the price bound on restart, and applies a newly reported tier", async () => {
+  const login = "existing-login";
+  const key = createHash("sha256").update(JSON.stringify([gateway.baseUrl, login])).digest("hex");
+  await writeFile(join(root, "catalog-v1-" + key + ".json"), JSON.stringify([{ id: "stable", prices: { input: 200000000 } }]));
+  let plan: { tier: string } | null = null;
+  let details = gate();
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return models(["stable"]);
+    if (path === "/api/v1/credits") return Response.json({ data: { plan } });
+    await details.pending;
+    return Response.json({ total: 1, models: [{ model: { slug: "stable" }, providers: [{ id: "primary", provider: "test",
+      input_nano_usd_per_million: 200000000, plan_discounts: { free: 25, pro: 50, max: 75, ultra: 100 } }] }] });
+  }));
+  expect((await cache.get(gateway, login))[0]?.promotion).toBeUndefined();
+  expect(cache.promotionStatus).toBe("loading");
+  details.release();
+  await vi.waitFor(async () => expect((await cache.get(gateway, login))[0]).toMatchObject({
+    promotion: "25%+ off", priceIsUpperBound: true, prices: { input: 150000000 }
+  }));
+  expect(cache.promotionStatus).toBe("partial");
+  await cache.close();
+  details = gate();
+  plan = { tier: "pro" };
+  cache = new DesktopModelCache(root, changed);
+  expect((await cache.get(gateway, login))[0]?.priceIsUpperBound).toBe(true);
+  details.release();
+  await vi.waitFor(async () => {
+    const [model] = await cache.get(gateway, login);
+    expect(model).toMatchObject({ promotion: "50% off", prices: { input: 100000000 } });
+    expect(model?.priceIsUpperBound).toBeUndefined();
+    expect(cache.promotionStatus).toBe("ready");
+  });
 });

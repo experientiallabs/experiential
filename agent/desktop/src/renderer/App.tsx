@@ -14,7 +14,7 @@ import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
-const empty: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: null };
+const empty: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 
 export function App() {
   const [{ state, selection }, setView] = useState<View>({ state: empty, selection: null });
@@ -214,7 +214,7 @@ export function App() {
               setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
             }}>A conversation is running. Open it to stop or follow its progress.</button>}
             <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
-              tools={<ModelPicker models={state.models} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
+              tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>

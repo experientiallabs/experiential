@@ -2,9 +2,10 @@ import type { GatewayConfig } from "../../../src/gateway/config.js";
 import { fetchGatewayModels, type ListedModel } from "../../../src/gateway/models.js";
 import { tokenPrices, type TokenPrices } from "../../../src/gateway/token-prices.js";
 import { PlatformClient, platformOrigin } from "../../../src/platform/client.js";
-import type { DesktopModel } from "../shared.js";
+import type { DesktopModel, PromotionStatus } from "../shared.js";
 
-type Tier = "free" | "pro" | "max" | "ultra";
+const TIERS = ["free", "pro", "max", "ultra"] as const;
+type Tier = typeof TIERS[number];
 const FEATURED_PLAN_DISCOUNT = 20;
 interface Lane {
   id: string;
@@ -95,12 +96,16 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
       lane?.cached_input_nano_usd_per_million, lane?.cache_write_input_nano_usd_per_million);
     const prices = model.prices || published ? { ...published, ...model.prices } : undefined;
     const isPublic = entry != null && !entry.model.owning_org_id;
-    const plan = isPublic && tier ? percent(lane?.plan_discounts?.[tier]) : 0;
+    const discounts = isPublic ? lane?.plan_discounts : undefined;
+    // Without a reported tier only a discount shared by every plan is guaranteed.
+    const planRates = tier ? [percent(discounts?.[tier])] : TIERS.map((t) => percent(discounts?.[t]));
+    const plan = Math.min(...planRates);
     const offers = isPublic ? campaigns.get(model.id) ?? [] : [];
     const applicable = offers.filter((offer) => lane && (!offer.providers?.length || offer.providers.includes(lane.provider)));
     const offerRate = Math.max(0, ...applicable.map((offer) => offer.free
       ? (offer.badge_style === "free" ? 100 : 0) : percent(offer.percent_off)));
     const discount = freeAlias ? 100 : Math.max(plan, offerRate);
+    const variableRate = Math.max(...planRates) > discount;
     const position = isPublic ? placement.get(model.id) : undefined;
     // Free plan models lead, followed by listed campaigns and the catalog's featured plan discounts.
     const band = !freeAlias && plan === 100 ? 0 : position !== undefined ? 1 : !freeAlias && plan >= FEATURED_PLAN_DISCOUNT ? 2 : 3;
@@ -109,7 +114,8 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
       id: model.id, contextWindow: model.contextWindow ?? entry?.model.context_window ?? undefined,
       prices: applyDiscount(prices, discount)
     };
-    if (band !== 3) result.promotion = freeAlias ? "Free alias" : discount ? `${discount}% off` :
+    if (variableRate && result.prices) result.priceIsUpperBound = true;
+    if (band !== 3) result.promotion = freeAlias ? "Free alias" : discount ? `${discount}%${variableRate ? "+" : ""} off` :
       applicable.some((offer) => offer.free) ? "Free allowance" : "Promotional";
     return { result, band, order };
   }).sort((a, b) => a.band - b.band || a.order - b.order).map(({ result }) => result);
@@ -122,15 +128,20 @@ export function retainPickerDetails(previous: DesktopModel[], available: Desktop
 }
 
 /** Load pricing and offers alongside the authoritative list of callable IDs. */
-export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchGatewayModels(gateway), previous: DesktopModel[] = []): Promise<DesktopModel[]> {
+export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchGatewayModels(gateway), previous: DesktopModel[] = []):
+    Promise<{ models: DesktopModel[]; status: Exclude<PromotionStatus, "loading"> }> {
   const origin = platformOrigin(gateway);
-  if (!origin) return pickerModels(await listing);
-  const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 6000 });
+  if (!origin) return { models: pickerModels(await listing), status: "ready" };
+  const client = new PlatformClient({ origin, apiKey: gateway.apiKey });
   const [listed, catalog, credits] = await Promise.all([
     listing,
     readCatalog(client).catch(() => undefined),
-    client.get<{ data?: { plan?: { tier?: Tier } | null } }>("/api/v1/credits").catch(() => undefined)
+    client.get<{ data?: { plan?: { tier?: unknown } | null } }>("/api/v1/credits").catch(() => undefined)
   ]);
-  const models = pickerModels(listed, catalog, credits?.data?.plan?.tier);
-  return catalog && credits ? models : retainPickerDetails(previous, models);
+  const tier = TIERS.find((candidate) => candidate === credits?.data?.plan?.tier);
+  const models = pickerModels(listed, catalog, tier);
+  return {
+    models: catalog ? models : retainPickerDetails(previous, models),
+    status: catalog && tier ? "ready" : "partial"
+  };
 }

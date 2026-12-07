@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Layers, Search, Tag } from "lucide-react";
 import { NANO_PER_USD, type TokenPrices } from "../../../../src/gateway/token-prices.js";
-import type { DesktopModel } from "../../shared.js";
+import type { DesktopModel, PromotionStatus } from "../../shared.js";
 
 const tokens = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const cents = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
@@ -27,19 +27,24 @@ function ModelDetails({ model, id }: { model: DesktopModel; id: string }) {
   const prices = model.prices;
   const context = model.contextWindow && model.contextWindow > 0 ? tokens.format(model.contextWindow) + " context" : undefined;
   const hasRates = prices && rateFields.some(([key]) => prices[key] !== undefined);
-  const detail = hasRates ? describeRates(prices) + ". USD per million tokens." : undefined;
+  const detail = hasRates ? describeRates(prices) + ". USD per million tokens." +
+    (model.priceIsUpperBound ? " Maximum rates. Your plan may cost less." : "") : undefined;
   return <span id={id} className="model-details">
     {context && <span>{context}</span>}
     {hasRates && <>
       {context && <span aria-hidden="true">·</span>}
-      <span className="model-rates" aria-hidden="true" title={detail}>{compactRates(prices)}</span>
+      <span className="model-rates" aria-hidden="true" title={detail}>{model.priceIsUpperBound && "≤"}{compactRates(prices)}</span>
       <span className="sr-only">{detail}</span>
     </>}
   </span>;
 }
 
-export function ModelPicker({ models, value, onChange, disabled }: {
-  models: DesktopModel[]; value: string; onChange: (id: string) => void; disabled: boolean;
+const emptyPromotions: Record<PromotionStatus, string> = {
+  loading: "Loading promotions…", partial: "Some promotion details are unavailable.", ready: "No matching promotional models"
+};
+
+export function ModelPicker({ models, promotionStatus, value, onChange, disabled }: {
+  models: DesktopModel[]; promotionStatus: PromotionStatus; value: string; onChange: (id: string) => void; disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -126,7 +131,7 @@ export function ModelPicker({ models, value, onChange, disabled }: {
           })}
         </div>)}
       </div>
-      {!matches.length && <p role="status" className="model-empty">{promotionalOnly ? "No matching promotional models" : "No matching models"}</p>}
+      {!matches.length && <p role="status" className="model-empty">{promotionalOnly ? emptyPromotions[promotionStatus] : "No matching models"}</p>}
     </div>}
   </div>;
 }
