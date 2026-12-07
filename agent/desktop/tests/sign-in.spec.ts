@@ -22,9 +22,12 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     });
     await installTestEncryption(application, root, saved);
     await application.evaluate(({ shell }) => {
-      const state = globalThis as unknown as { approvalUrls: string[] };
+      const state = globalThis as unknown as { approvalUrls: string[]; externalUrls: string[] };
       state.approvalUrls = [];
-      shell.openExternal = async (url) => { state.approvalUrls.push(url); };
+      state.externalUrls = [];
+      shell.openExternal = async (url) => {
+        (new URL(url).pathname === "/cli/auth" ? state.approvalUrls : state.externalUrls).push(url);
+      };
     });
     const page = await application.firstWindow();
     if (saved) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -76,6 +79,19 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(usage.getByText("1,240")).toBeVisible();
     await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used");
     await expect(usage).not.toContainText(/tokens|84K|200K/i);
+    const creditLink = usage.getByRole("link");
+    const creditsUrl = "https://platform.experientiallabs.ai/credits";
+    await expect(creditLink).toHaveCount(1);
+    await expect(creditLink).toHaveAttribute("href", creditsUrl);
+    await creditLink.getByText("Credits", { exact: true }).click();
+    await creditLink.getByRole("progressbar", { name: "Daily plan usage" }).click();
+    await creditLink.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => application!.evaluate(() => (globalThis as unknown as { externalUrls: string[] }).externalUrls))
+      .toEqual([creditsUrl, creditsUrl, creditsUrl]);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "jordan@example.test", exact: true })).toBeFocused();
+    await expect(page).toHaveURL("exp-code://app/index.html");
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     expect(await page.evaluate(async () => JSON.stringify(await window.desktop.state()))).not.toContain("xpl_");
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);

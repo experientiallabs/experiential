@@ -171,7 +171,8 @@ export function App() {
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
         onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={newConversation} onSelect={selectConversation} onAction={changeConversation} />
       {!signingIn && (state.connected || state.account) &&
-        <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns} />}
+        <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
+          onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
       <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
         conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
         onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Gauge } from "lucide-react";
-import type { AccountUsage, DailyModelAllowance } from "../../shared.js";
+import { ArrowUpRight, Gauge } from "lucide-react";
+import { PLATFORM_CREDITS_URL, type AccountUsage, type DailyModelAllowance } from "../../shared.js";
 import { CreditCoins } from "./CreditCoins.js";
 
 const refreshInterval = 60_000;
@@ -10,21 +10,20 @@ function formatCredits(value: number) {
   return value.toLocaleString("en-US", { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
 }
 
-function AllowanceMeter({ allowance, primary = false }: { allowance: DailyModelAllowance; primary?: boolean }) {
+function AllowanceMeter({ allowance }: { allowance: DailyModelAllowance }) {
   const { percent, model } = allowance;
-  const label = primary ? "Daily plan usage" : model?.name ?? "Included models";
   const figure = percent > 0 && percent < 1 ? "<1%" : `${percent >= 100 ? 100 : Math.min(99, Math.round(percent))}%`;
   return <div className="account-usage-meter">
     <div className="account-usage-row">
-      <span className="account-usage-label">{primary && <Gauge size={15} strokeWidth={1.8} aria-hidden />}{label}</span>
+      <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
       <span className="account-usage-figure">{figure}</span>
     </div>
-    {primary && model && <div className="account-usage-model" title={model.name}>{model.name}</div>}
-    <progress aria-label={model ? `${model.name} daily usage` : label} aria-valuetext={`${figure} used`} value={percent} max={100} />
+    {model && <div className="account-usage-model" title={model.name}>{model.name}</div>}
+    <progress aria-label={model ? `${model.name} daily usage` : "Daily plan usage"} aria-valuetext={`${figure} used`} value={percent} max={100} />
   </div>;
 }
 
-export function AccountUsagePanel({ completedRuns }: { completedRuns: number }) {
+export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: number; onOpen: () => void }) {
   const [usage, setUsage] = useState<AccountUsage>();
   useEffect(() => {
     let current = true;
@@ -53,24 +52,25 @@ export function AccountUsagePanel({ completedRuns }: { completedRuns: number }) 
 
   const pending = usage === undefined;
   const balance = usage?.balanceCredits;
-  const [first, ...other] = usage?.daily ?? [];
+  const daily = usage?.daily ?? [];
   const dailyStatus = pending ? "Loading" : usage?.daily ? "No daily limit reported" : "Unavailable";
   return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
-    <div className="account-usage-row" title="General-purpose credit balance">
-      <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden />Credits</span>
-      <span className="account-usage-figure">{balance != null ? formatCredits(balance) : pending ? "…" : "Unavailable"}</span>
-    </div>
-    {first ? <AllowanceMeter allowance={first} primary /> :
+    <a className="account-usage-link" href={PLATFORM_CREDITS_URL} title="Open the platform Credits page in your browser"
+      onClick={(event) => { event.preventDefault(); onOpen(); }}>
       <div className="account-usage-row">
-        <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
-        <span className="account-usage-figure" title={dailyStatus}>
-          <span aria-hidden>{pending ? "…" : "N/A"}</span>
-          <span className="sr-only">{dailyStatus}</span>
-        </span></div>}
-    {other.length > 0 && <details className="account-usage-details">
-      <summary><ChevronRight size={12} aria-hidden />{other.length} more daily {other.length === 1 ? "limit" : "limits"}</summary>
-      <div className="account-usage-list">{other.map((allowance) =>
-        <AllowanceMeter key={allowance.model?.slug ?? "shared"} allowance={allowance} />)}</div>
-    </details>}
+        <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden />Credits</span>
+        <span className="account-usage-figure" title="General-purpose credit balance">{balance != null ? formatCredits(balance) : pending ? "…" : "Unavailable"}</span>
+      </div>
+      {daily[0] ? <AllowanceMeter allowance={daily[0]} /> :
+        <div className="account-usage-row">
+          <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
+          <span className="account-usage-figure" title={dailyStatus}>
+            <span aria-hidden>{pending ? "…" : "N/A"}</span>
+            <span className="sr-only">{dailyStatus}</span>
+          </span>
+        </div>}
+      {daily.length > 1 && <span className="account-usage-more">View all {daily.length} daily limits<ArrowUpRight size={12} aria-hidden /></span>}
+      <span className="sr-only">Opens the platform Credits page in your browser</span>
+    </a>
   </section>;
 }

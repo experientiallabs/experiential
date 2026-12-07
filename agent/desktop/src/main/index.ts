@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import type { AppearancePreference, ProjectChatSelection } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ProjectChatSelection } from "../shared.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
@@ -107,6 +107,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:account-usage", () => service.accountUsage());
+  handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
   handle("desktop:model-catalog", () => service.modelCatalog());
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:send", (id: string, prompt: string, model: string) => {
