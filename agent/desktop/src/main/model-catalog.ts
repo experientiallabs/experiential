@@ -46,7 +46,7 @@ interface CatalogPage {
   viewer_plan?: unknown;
   payment_eligible_promotion_ids?: string[] | null;
 }
-interface Catalog { entries: Map<string, Entry>; offers: Offer[]; tier?: Tier }
+interface Catalog { entries: Map<string, Entry>; offers: Offer[]; tier?: Tier; paymentEligibilityUnknown?: boolean }
 
 function accountTier(value: unknown): Tier | undefined {
   return TIERS.find((tier) => tier === value);
@@ -56,17 +56,18 @@ async function readCatalog(client: PlatformClient): Promise<Catalog> {
   const entries = new Map<string, Entry>();
   let offers: Offer[] = [];
   let tier: Tier | undefined;
+  let paymentEligibilityUnknown = false;
   let offset = 0;
   while (true) {
     const page = await client.get<CatalogPage>("/api/models", { limit: 1000, offset, include_viewer_plan: offset === 0 || undefined });
     if (!Array.isArray(page?.models)) throw new Error("Missing model catalog.");
     if (offset === 0) {
       tier = accountTier(page.viewer_plan);
-      const paymentEligible = new Set(page.payment_eligible_promotion_ids ?? []);
-      offers = (page.promotions ?? [])
-        .filter((offer) => !offer.display_only && Array.isArray(offer.slugs))
-        .filter((offer) => !(offer.requires_payment || offer.requires_payment_method)
-          || (offer.id !== undefined && paymentEligible.has(offer.id)))
+      const confirmed = Array.isArray(page.payment_eligible_promotion_ids) ? new Set(page.payment_eligible_promotion_ids) : undefined;
+      const visible = (page.promotions ?? []).filter((offer) => !offer.display_only && Array.isArray(offer.slugs));
+      const gated = (offer: Offer) => offer.requires_payment || offer.requires_payment_method;
+      paymentEligibilityUnknown = !confirmed && visible.some(gated);
+      offers = visible.filter((offer) => !gated(offer) || (offer.id !== undefined && confirmed?.has(offer.id)))
         .sort((a, b) => a.display_order - b.display_order);
     }
     for (const entry of page.models) {
@@ -74,7 +75,7 @@ async function readCatalog(client: PlatformClient): Promise<Catalog> {
       if (slug && (!entries.has(slug) || entry.model.owning_org_id)) entries.set(slug, entry);
     }
     offset += page.models.length;
-    if (!page.models.length || offset >= page.total || !Number.isFinite(page.total)) return { entries, offers, tier };
+    if (!page.models.length || offset >= page.total || !Number.isFinite(page.total)) return { entries, offers, tier, paymentEligibilityUnknown };
   }
 }
 
@@ -199,6 +200,6 @@ export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchG
   const models = pickerModels(listed, catalog, tier);
   return {
     models: catalog ? models : retainPickerDetails(previous, models),
-    status: catalog && tier ? "ready" : "partial"
+    status: catalog && tier && !catalog.paymentEligibilityUnknown ? "ready" : "partial"
   };
 }

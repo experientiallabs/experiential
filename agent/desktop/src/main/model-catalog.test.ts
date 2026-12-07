@@ -141,13 +141,15 @@ it("lists a covered provider offer without discounting a different default provi
 
 it.each([
   { eligible: ["offer"], allowed: true }, { eligible: [], allowed: false }, { eligible: null, allowed: false },
+  { eligible: undefined, allowed: false },
 ])("applies a payment-gated price only with catalog confirmation (%j)", async ({ eligible, allowed }) => {
   vi.stubGlobal("fetch", vi.fn(async (url) => new URL(String(url)).pathname === "/v1/models"
     ? Response.json({ data: [{ id: "gated" }] })
     : Response.json({ models: [row("gated", 10)], total: 1, viewer_plan: "pro",
       payment_eligible_promotion_ids: eligible,
       promotions: [{ id: "offer", slugs: ["gated"], display_order: 0, requires_payment: true, free: true, badge_style: "free" }] })));
-  const { models } = await fetchPickerModels(gateway);
+  const { models, status } = await fetchPickerModels(gateway);
+  expect(status).toBe(eligible == null ? "partial" : "ready");
   expect(models[0]).toMatchObject({ promotion: allowed ? "100% off" : "10% off",
     prices: { input: allowed ? 0 : 1_800_000_000 } });
 });
