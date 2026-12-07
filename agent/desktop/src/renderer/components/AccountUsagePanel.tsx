@@ -4,6 +4,8 @@ import { PLATFORM_CREDITS_URL, type AccountUsage, type DailyModelAllowance } fro
 import { CreditCoins } from "./CreditCoins.js";
 
 const refreshInterval = 60_000;
+const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const percentages = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 function formatCredits(value: number) {
   const size = Math.abs(value);
@@ -11,15 +13,16 @@ function formatCredits(value: number) {
 }
 
 function AllowanceMeter({ allowance }: { allowance: DailyModelAllowance }) {
-  const { percent, model } = allowance;
-  const figure = percent > 0 && percent < 1 ? "<1%" : `${percent >= 100 ? 100 : Math.min(99, Math.round(percent))}%`;
-  return <div className="account-usage-meter">
+  const { percent, model, used, limit, unit } = allowance;
+  const figure = percent > 0 && percent < 1 ? "<1%" : percent > 99.9 && percent < 100 ? ">99.9%" : `${percentages.format(percent)}%`;
+  const detail = `${counts.format(used)} of ${counts.format(limit)} ${unit} used today`;
+  return <div className="account-usage-meter" title={detail}>
     <div className="account-usage-row">
       <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
       <span className="account-usage-figure">{figure}</span>
     </div>
     {model && <div className="account-usage-model" title={model.name}>{model.name}</div>}
-    <progress aria-label={model ? `${model.name} daily usage` : "Daily plan usage"} aria-valuetext={`${figure} used`} value={percent} max={100} />
+    <progress aria-label={model ? `${model.name} daily usage` : "Daily plan usage"} aria-valuetext={`${figure} used. ${detail}`} value={percent} max={100} />
   </div>;
 }
 

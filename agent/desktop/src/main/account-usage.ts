@@ -21,24 +21,24 @@ function dailyAllowances(plan?: Plan | null): DailyModelAllowance[] | null {
   if (!plan) return null;
   const daily: DailyModelAllowance[] = [];
   let invalid = false;
-  function add(used: number | undefined, limit: number | undefined, model?: DailyModelAllowance["model"]) {
+  function add(used: number | undefined, limit: number | undefined, unit: DailyModelAllowance["unit"], model?: DailyModelAllowance["model"]) {
     if (typeof used !== "number" || !Number.isFinite(used) || used < 0 ||
         typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
       invalid = true;
       return;
     }
-    daily.push({ model, percent: Math.min(used / limit, 1) * 100 });
+    daily.push({ model, used, limit, unit, percent: Math.min(used / limit, 1) * 100 });
   }
   const shared = Array.isArray(plan.org_wide) && plan.org_wide.find((window) => window?.window === "day");
-  if (shared) add(shared.used_tokens, shared.limit_tokens);
+  if (shared) add(shared.used_tokens, shared.limit_tokens, "tokens");
   if (plan.free_core) {
     const window = plan.free_core.today;
-    if (window?.window === "day") add(window.used_tokens, window.limit_tokens);
+    if (window?.window === "day") add(window.used_tokens, window.limit_tokens, "tokens");
     else invalid = true;
   }
   // A configured shared token pool is the plan meter on the Credits page.
   if (!daily.length && plan.allowance) {
-    add(plan.allowance.today?.used_credits, plan.allowance.today?.limit_credits);
+    add(plan.allowance.today?.used_credits, plan.allowance.today?.limit_credits, "credits");
   }
   for (const entry of Array.isArray(plan.included_models) ? plan.included_models : []) {
     if (!Array.isArray(entry?.windows)) { invalid = true; continue; }
@@ -46,7 +46,7 @@ function dailyAllowances(plan?: Plan | null): DailyModelAllowance[] | null {
     if (!window) continue;
     const name = entry.name || entry.slug;
     if (typeof name !== "string" || typeof entry.slug !== "string") { invalid = true; continue; }
-    add(window.used_tokens, window.limit_tokens, { name: redactKeys(name).slice(0, 160), slug: redactKeys(entry.slug).slice(0, 512) });
+    add(window.used_tokens, window.limit_tokens, "tokens", { name: redactKeys(name).slice(0, 160), slug: redactKeys(entry.slug).slice(0, 512) });
   }
   if (daily.length) return daily;
   const complete = plan.free_core !== undefined && plan.allowance !== undefined && Array.isArray(plan.included_models)

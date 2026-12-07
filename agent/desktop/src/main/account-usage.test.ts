@@ -15,7 +15,7 @@ it("reads the signed-in balance in cents and the shared daily token allowance on
   const fetch = respond({ total_credits: 25, total_usage: 12.6, plan: { ...plan, free_core: {
     today: { window: "day", used_tokens: 84_000, limit_tokens: 200_000 }
   } } });
-  expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: 1240, daily: [{ percent: 42 }] });
+  expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: 1240, daily: [{ percent: 42, used: 84_000, limit: 200_000, unit: "tokens" }] });
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe("https://desktop.example/api/v1/credits");
@@ -31,8 +31,8 @@ it("preserves a paid pool and separate daily model limits, excluding hourly and 
     ],
   } });
   expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: -50, daily: [
-    { percent: 0 },
-    { model: { name: "Model A", slug: "a" }, percent: 100 },
+    { percent: 0, used: 0, limit: 800, unit: "credits" },
+    { model: { name: "Model A", slug: "a" }, percent: 100, used: 11, limit: 10, unit: "tokens" },
   ] });
 });
 
@@ -54,16 +54,16 @@ it("uses the shared day measured across included models before the legacy credit
     included_models: [{ slug: "a", name: "A", windows: [{ window: "day", used_tokens: 1, limit_tokens: 8 }] }],
   } });
   expect((await readAccountUsage(gateway)).daily).toEqual([
-    { percent: 18.5 }, { percent: 12.5, model: { slug: "a", name: "A" } },
+    { percent: 18.5, used: 37, limit: 200, unit: "tokens" }, { percent: 12.5, used: 1, limit: 8, unit: "tokens", model: { slug: "a", name: "A" } },
   ]);
 });
 
 it("shows a valid credit day when token details are absent or a sibling window is malformed", async () => {
   const allowance = { today: { used_credits: 15, limit_credits: 60 } };
   respond({ plan: { tier: "max", allowance } });
-  expect((await readAccountUsage(gateway)).daily).toEqual([{ percent: 25 }]);
+  expect((await readAccountUsage(gateway)).daily).toEqual([{ percent: 25, used: 15, limit: 60, unit: "credits" }]);
   respond({ plan: { allowance, included_models: [{ windows: null }], org_wide: [] } });
-  expect((await readAccountUsage(gateway)).daily).toEqual([{ percent: 25 }]);
+  expect((await readAccountUsage(gateway)).daily).toEqual([{ percent: 25, used: 15, limit: 60, unit: "credits" }]);
   respond({ plan: { tier: "max" } });
   expect((await readAccountUsage(gateway)).daily).toBeNull();
 });

@@ -79,7 +79,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     const usage = page.getByRole("region", { name: "Account usage" });
     await expect(usage.getByText("1,240")).toBeVisible();
-    await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used");
+    await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used. 84,000 of 200,000 tokens used today");
     await expect(usage).not.toContainText(/tokens|84K|200K/i);
     const creditLink = usage.getByRole("link");
     const creditsUrl = "https://platform.experientiallabs.ai/credits";
