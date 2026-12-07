@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, SquarePen, Trash2, X } from "lucide-react";
 import type { Conversation } from "../../shared.js";
 
 export function folderName(path: string): string {
@@ -12,7 +12,7 @@ interface Props {
   selectedId: string | null;
   runningId?: string;
   onOpen: () => Promise<string | null>;
-  onCreate: (project: string) => void;
+  onCreate: (project?: string) => void;
   onSelect: (conversation: Conversation) => void;
   onAction: (thread: Conversation, action: "archive" | "restore" | "delete") => Promise<void>;
 }
@@ -78,13 +78,19 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
       return next;
     });
   }
+  const chats = conversations.filter((thread) => thread.temporary && !thread.archived);
   const threads = new Map(projects.map((project) => [project, [] as Conversation[]]));
-  for (const thread of conversations) if (!thread.archived) threads.get(thread.workspace)?.push(thread);
+  for (const thread of conversations) if (!thread.temporary && !thread.archived) threads.get(thread.workspace)?.push(thread);
   const names = projects.map(folderName);
   return <>
-    <button className="button mt-5 w-full justify-start" onClick={() => void openFolder()}><FolderPlus size={15} />Open project</button>
-    <p className="mono-label mb-2 mt-7 px-2">Projects</p>
-    <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto">
+    <button className="button mt-5 w-full justify-start" onClick={() => onCreate()}><SquarePen size={15} />New chat</button>
+    <button className="button mt-1.5 w-full justify-start" onClick={() => void openFolder()}><FolderPlus size={15} />Open project</button>
+    <nav aria-label="Conversations" className="mt-5 min-h-0 flex-1 overflow-y-auto">
+      {chats.length > 0 && <section aria-label="Chats without a project">
+        <p className="mono-label mb-2 px-2">Chats</p>
+        <ul aria-label="Chats without a project">{chats.map(threadRow)}</ul>
+      </section>}
+      {projects.length > 0 && <p className={`mono-label mb-2 px-2 ${chats.length ? "mt-5" : ""}`}>Projects</p>}
       {projects.map((project, index) => {
         const name = names[index]!;
         const label = names.indexOf(name) === names.lastIndexOf(name) ? name : project;

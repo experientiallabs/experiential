@@ -1,7 +1,7 @@
 # EXP Code desktop
 
-EXP Code desktop is a local Electron interface for the open-source EXP Code agent. Choose a
-folder, select a model, and ask the agent to read files, edit code, run commands, or create
+EXP Code desktop is a local Electron interface for the open-source EXP Code agent. Start a chat in a
+temporary folder or open a project, select a model, and ask the agent to read files, edit code, run commands, or create
 documents. The app streams responses and tool activity, previews workspace files, and saves
 conversations for continuation after restarting.
 
@@ -47,12 +47,20 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
 2. Choose **Sign in with Experiential** and approve access in your browser.
-3. Choose a project folder, select a model, and send your first message.
+3. Send your first message, or choose **Open project** to work in an existing folder.
 
 Use **Open project** in the sidebar to select another folder. Opening a new folder
 starts its first conversation. Opening a known folder selects its latest conversation.
 Use the **+** beside a project to start another conversation in the same folder.
 Each thread has its own history, and the sidebar remembers projects across restarts.
+
+Choose **New chat**, or send the first message with no conversation selected, to work
+without opening a project. EXP Code creates a private working folder in the system
+temporary directory for each chat. These conversations appear under **Chats**. Their
+transcripts survive app restarts and system temp cleanup. If the system clears a
+working folder, EXP Code creates an empty one for the next turn. Copy files you
+want to keep to a permanent location. Archiving keeps this folder. Confirming
+deletion removes the chat and its temporary files.
 
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
 then choose **Settings** to restore or delete an archived conversation. Dragging to **Delete** asks for confirmation before permanently

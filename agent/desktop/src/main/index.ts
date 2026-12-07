@@ -79,7 +79,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
-  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(service.store.get(id).workspace, path)));
+  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(await service.store.workingDirectory(id), path)));
   handle("desktop:copy-text", (value: string) => {
     if (typeof value !== "string" || value.length > 1_000_000) throw new Error("This text is too large to copy.");
     clipboard.writeText(value);
@@ -89,7 +89,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });
-  handle("desktop:new-conversation", (project: string) => service.store.newConversation(project));
+  handle("desktop:new-conversation", (project?: string) => service.store.newConversation(project));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");
@@ -99,7 +99,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     const { response } = await dialog.showMessageBox(window!, {
       type: "warning", buttons: ["Cancel", "Delete conversation"], defaultId: 0, cancelId: 0,
       message: `Delete “${thread.title}”?`,
-      detail: "This permanently deletes the local conversation, its transcript, and its run history. Your project files are kept."
+      detail: thread.temporary ? "This permanently deletes the conversation, its history, and all files in its temporary folder." : "This permanently deletes the local conversation, its transcript, and its run history. Your project files are kept."
     });
     if (response !== 1) return false;
     await service.changeConversation(id, "delete");

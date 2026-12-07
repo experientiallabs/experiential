@@ -161,3 +161,51 @@ it.each([5, 100])("reads short chunks until EOF or capacity %s", async (capacity
   expect(await readBytes(file, capacity)).toEqual(source.subarray(0, capacity));
   expect(position).toBe(Math.min(capacity, source.length));
 });
+
+it("preserves project-free chat history across temp cleanup, and deletes only its working files", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const [first, second] = await Promise.all([store.newConversation(), store.newConversation()]);
+  expect(first.temporary).toBe(true);
+  expect(first.workspace).not.toBe(second.workspace);
+  expect(store.projects).toEqual([]);
+  await writeFile(join(first.workspace, "note.txt"), "first");
+  await writeFile(join(second.workspace, "note.txt"), "second");
+  await writeFile(join(store.directory(first.id), "session.jsonl"), "thread history");
+  await store.setArchived(first.id, true);
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect(reopened.projects).toEqual([]);
+  expect(reopened.get(first.id).archived).toBe(true);
+  expect(await readFile(join(await reopened.workingDirectory(first.id), "note.txt"), "utf8")).toBe("first");
+  await reopened.setArchived(first.id, false);
+  await rm(first.workspace, { recursive: true });
+  expect(await reopened.workingDirectory(first.id)).toBe(first.workspace);
+  await expect(access(join(first.workspace, "note.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(reopened.directory(first.id), "session.jsonl"), "utf8")).toBe("thread history");
+  await reopened.deleteConversation(first.id);
+  await expect(access(first.workspace)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(access(reopened.directory(first.id))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(second.workspace, "note.txt"), "utf8")).toBe("second");
+});
+
+it("rejects redirected temporary folders and finishes staged cleanup without following symlinks", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const thread = await store.newConversation();
+  const project = join(root, "project");
+  await mkdir(project);
+  await writeFile(join(project, "keep.txt"), "keep");
+  await rm(thread.workspace, { recursive: true });
+  await symlink(project, thread.workspace);
+  await expect(store.workingDirectory(thread.id)).rejects.toThrow("private directory");
+  const staged = join(store.root, `.deleting-${thread.id}`);
+  await rename(store.directory(thread.id), staged);
+  await writeFile(join(store.root, "index.json"), "[]");
+  await store.load();
+  await expect(access(staged)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(access(thread.workspace)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(project, "keep.txt"), "utf8")).toBe("keep");
+});

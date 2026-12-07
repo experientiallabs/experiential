@@ -86,7 +86,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
       <section className="settings-section"><h3>Archived conversations</h3>
         {archived.length === 0 ? <p className="settings-empty">No archived conversations.</p> :
         <ul aria-label="Archived conversations">{archived.map((thread) => <li key={thread.id}>
-          <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}><Folder size={12} />{folderName(thread.workspace)}</small></div>
+          <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}><Folder size={12} />{thread.temporary ? "Temporary folder" : folderName(thread.workspace)}</small></div>
           <button className="restore-button" aria-label={`Restore ${thread.title}`} onClick={() => void onAction(thread, "restore")}><ArchiveRestore size={13} />Restore</button>
           <button className="icon-button settings-delete" aria-label={`Delete ${thread.title}`} title="Delete conversation" onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
         </li>)}</ul>}

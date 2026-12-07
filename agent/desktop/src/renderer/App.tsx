@@ -69,8 +69,7 @@ export function App() {
     return () => { refreshRequest.current += 1; unsubscribe(); };
   }, [refresh]);
   useLayoutEffect(() => {
-    promptRevision.current += 1;
-    if (previousSelection.current !== null) setPrompt("");
+    if (previousSelection.current !== null) { promptRevision.current += 1; setPrompt(""); }
     previousSelection.current = selectedId;
   }, [selectedId]);
   useEffect(() => {
@@ -93,26 +92,32 @@ export function App() {
     setView((current) => reconcileSelection({ ...current, selectedId: conversation.id }, current.state));
     setError(null);
   }
-  async function chooseWorkspace(project?: string) {
+  function addConversation(conversation: Conversation, selectIfEmpty = false) {
+    threadRevision.current += 1;
+    setView(({ state: current, selectedId: previous }) => ({
+      selectedId: selectIfEmpty ? previous ?? conversation.id : conversation.id,
+      state: { ...current,
+        projects: conversation.temporary || current.projects.includes(conversation.workspace) ? current.projects : [...current.projects, conversation.workspace],
+        conversations: [conversation, ...current.conversations.filter((item) => item.id !== conversation.id)]
+      }
+    }));
+  }
+  async function openConversation(request: Promise<Conversation | null>) {
     setError(null);
     try {
-      const conversation = project === undefined ? await window.desktop.chooseWorkspace() : await window.desktop.newConversation(project);
-      if (conversation) {
-        threadRevision.current += 1;
-        setView(({ state: current }) => ({ selectedId: conversation.id, state: { ...current,
-          projects: current.projects.includes(conversation.workspace) ? current.projects : [...current.projects, conversation.workspace],
-          conversations: [conversation, ...current.conversations.filter((item) => item.id !== conversation.id)]
-        } }));
-      }
+      const conversation = await request;
+      if (conversation) addConversation(conversation);
       return conversation?.workspace ?? null;
     } catch (failure) { setError((failure as Error).message); return null; }
   }
   async function send() {
-    if (!selected || !prompt.trim() || !state.connected || !model || state.active || busy || signingIn) return;
+    if (!prompt.trim() || !state.connected || !model || state.active || busy || signingIn) return;
     const submittedRevision = promptRevision.current;
     setBusy(true); setError(null); follows.current = true;
     try {
-      await window.desktop.send(selected.id, prompt, model);
+      const conversation = selected ?? await window.desktop.newConversation();
+      if (!selected) addConversation(conversation, true);
+      await window.desktop.send(conversation.id, prompt, model);
       if (promptRevision.current === submittedRevision) updatePrompt("");
       await refresh();
     } catch (failure) { setError((failure as Error).message); }
@@ -153,13 +158,13 @@ export function App() {
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
-        onOpen={() => chooseWorkspace()} onCreate={(project) => void chooseWorkspace(project)} onSelect={selectConversation} onAction={changeConversation} />
+        onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={(project) => void openConversation(window.desktop.newConversation(project))} onSelect={selectConversation} onAction={changeConversation} />
       <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
         conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
         onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
     </aside>
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected ? folderName(selected.workspace) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected?.temporary ? "Temporary folder" : selected ? folderName(selected.workspace) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
       {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
@@ -168,9 +173,9 @@ export function App() {
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">
                 <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
-                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">Read files, write code, and get things done.<br />EXP Code works directly in a folder on your computer.</p>
-                {selected ? <ChatStarters starters={STARTERS} onPick={updatePrompt} /> : <button className="button primary" onClick={() => void chooseWorkspace()}><FolderOpen size={16} />Choose a folder</button>}
-                {selected && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. The selected folder is a working directory, not a sandbox. Model requests use the remote Experiential gateway.</p>}
+                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : selected ? "EXP Code works directly in this project folder on your computer." : "Send a message to start in a temporary folder, or choose a project to work with its files."}</p>
+                {selected ? <ChatStarters starters={STARTERS} onPick={updatePrompt} /> : <button className="button primary" onClick={() => void openConversation(window.desktop.chooseWorkspace())}><FolderOpen size={16} />Choose a folder</button>}
+                {selected && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. Commands can access files outside the working directory. Model requests use the remote Experiential gateway.</p>}
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} answer={updatePrompt} />)}
               <div ref={bottom} />
             </div>
@@ -178,7 +183,7 @@ export function App() {
           <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
             {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
             {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setView((current) => ({ ...current, selectedId: current.state.active?.conversationId ?? current.selectedId }))}>A conversation is running. Open it to stop or follow its progress.</button>}
-            <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!selected || !prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected ? "Ask EXP Code to work in this folder..." : "Choose a folder to get started"}
+            <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected && !selected.temporary ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
               tools={<select aria-label="Model" className="max-w-[240px] rounded-lg bg-transparent px-2 py-1.5 text-xs outline-none" value={model} onChange={(event) => setModel(event.target.value)} disabled={!!state.active || busy}>{!state.models.length && <option value="">No models available</option>}{state.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}</select>}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>

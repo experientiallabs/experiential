@@ -132,7 +132,8 @@ export class DesktopService {
       for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
-      if (!(await stat(conversation.workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
+      const workspace = await this.store.workingDirectory(id);
+      if (!(await stat(workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
       const gateway = await this.gateway();
       const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
@@ -150,8 +151,8 @@ export class DesktopService {
       try {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
-          cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
+          cwd: workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
         conversation.runs = conversation.runs.filter((entry) => entry !== runId);

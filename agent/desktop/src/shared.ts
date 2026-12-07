@@ -8,6 +8,7 @@ export interface Conversation {
   updatedAt: number;
   runs: string[];
   archived?: boolean;
+  temporary?: true;
 }
 export interface Turn {
   id: string;
@@ -40,7 +41,7 @@ export interface DesktopApi {
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;
-  newConversation(project: string): Promise<Conversation>;
+  newConversation(project?: string): Promise<Conversation>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;

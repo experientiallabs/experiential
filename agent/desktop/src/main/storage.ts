@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent } from "../../../src/runner/protocol.js";
 import type { Conversation, FilePreview, Turn } from "../shared.js";
@@ -51,7 +52,52 @@ export class ConversationStore {
   projects: string[] = [];
   private saving: Promise<void> = Promise.resolve();
   private opening: Promise<unknown> = Promise.resolve();
-  constructor(readonly root: string) {}
+  constructor(readonly root: string, private readonly tempBase = tmpdir()) {}
+
+  /** The temp namespace belongs to this desktop profile. Never take a cleanup path from the renderer or index. */
+  private async temporaryRoot(): Promise<string> {
+    const profile = createHash("sha256").update(await realpath(this.root)).digest("hex").slice(0, 24);
+    return join(await realpath(this.tempBase), `exp-code-${profile}`);
+  }
+  private async privateDirectory(path: string): Promise<void> {
+    await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    const info = await lstat(path);
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
+      throw new Error("The temporary chat directory must be a private directory owned by your account.");
+    }
+  }
+  private async temporaryWorkspace(id: string): Promise<string> {
+    const root = await this.temporaryRoot();
+    await this.privateDirectory(root);
+    const path = join(root, checkedId(id));
+    await this.privateDirectory(path);
+    return path;
+  }
+  /** Recreate a cleared temporary folder on demand. History stays in the conversation directory. */
+  async workingDirectory(id: string): Promise<string> {
+    const thread = this.get(id);
+    return thread.temporary ? this.temporaryWorkspace(id) : thread.workspace;
+  }
+  private async removeData(directory: string, id: string): Promise<void> {
+    const temporary = await lstat(join(directory, "temporary")).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (temporary?.isFile()) {
+      const root = await this.temporaryRoot();
+      // A purged temp root needs no cleanup. Reject a replacement symlink or a foreign root.
+      const info = await lstat(root).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      if (info?.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0) {
+        await rm(join(root, checkedId(id)), { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  }
   directory(id: string): string { return join(this.root, checkedId(id)); }
   runDirectory(id: string, runId: string): string { return join(this.directory(id), "runs", checkedId(runId)); }
   async load(): Promise<void> {
@@ -59,12 +105,15 @@ export class ConversationStore {
     try {
       const data: unknown = JSON.parse(await readFile(join(this.root, "index.json"), "utf8"));
       if (!Array.isArray(data)) throw new Error("Invalid conversation index.");
+      let scratchRoot: string | undefined;
       for (const item of data as Conversation[]) {
         checkedId(item.id);
         checkedText(item.workspace, 4096, "Workspace");
         checkedText(item.title, 200, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.temporary !== undefined && item.temporary !== true) throw new Error("Invalid temporary chat state.");
+        if (item.temporary) item.workspace = join(scratchRoot ??= await this.temporaryRoot(), item.id);
         if (item.archived !== undefined && typeof item.archived !== "boolean") throw new Error("Invalid archive state.");
       }
       this.conversations = data as Conversation[];
@@ -81,7 +130,7 @@ export class ConversationStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    this.projects = [...new Set([...folders, ...this.conversations.map((item) => item.workspace)])];
+    this.projects = [...new Set([...folders, ...this.conversations.filter((item) => !item.temporary).map((item) => item.workspace)])];
     if (this.projects.length !== folders.length) await writeJson(join(this.root, "projects.json"), this.projects);
     // A staged directory is restored if the app stopped before committing the index.
     for (const name of await readdir(this.root)) {
@@ -90,7 +139,7 @@ export class ConversationStore {
       if (!ID.test(id)) continue;
       const staged = join(this.root, name);
       if (this.conversations.some((item) => item.id === id)) await rename(staged, this.directory(id));
-      else await rm(staged, { recursive: true, force: true });
+      else await this.removeData(staged, id);
     }
   }
   async save(): Promise<void> {
@@ -107,6 +156,9 @@ export class ConversationStore {
     const operation = this.opening.then(async () => {
       const path = await realpath(workspace);
       if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
+      if (this.conversations.some((thread) => thread.temporary && (path === thread.workspace || path.startsWith(thread.workspace + sep)))) {
+        throw new Error("Choose a project outside the temporary chat folder.");
+      }
       if (!this.projects.includes(path)) {
         const projects = [...this.projects, path];
         await writeJson(join(this.root, "projects.json"), projects);
@@ -118,24 +170,36 @@ export class ConversationStore {
     this.opening = operation.catch(() => {});
     return operation;
   }
-  async newConversation(project: string): Promise<Conversation> {
+  async newConversation(project?: string): Promise<Conversation> {
+    if (project === undefined) return this.create();
     if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
     return this.create(project, true);
   }
-  async create(workspace: string, requireSamePath = false): Promise<Conversation> {
-    const path = await realpath(workspace);
-    if (requireSamePath && path !== workspace) throw new Error("This project folder moved. Open it again.");
-    if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
-    const conversation = { id: randomUUID(), title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [] };
-    await mkdir(join(this.directory(conversation.id), "runs"), { recursive: true, mode: 0o700 });
-    this.conversations.unshift(conversation);
-    try { await this.save(); }
-    catch (error) {
-      this.conversations = this.conversations.filter((item) => item.id !== conversation.id);
-      await rm(this.directory(conversation.id), { recursive: true, force: true });
+  async create(workspace?: string, requireSamePath = false): Promise<Conversation> {
+    const id = randomUUID();
+    const directory = this.directory(id);
+    let path: string | undefined;
+    if (workspace !== undefined) {
+      path = await realpath(workspace);
+      if (requireSamePath && path !== workspace) throw new Error("This project folder moved. Open it again.");
+      if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
+    }
+    await mkdir(join(directory, "runs"), { recursive: true, mode: 0o700 });
+    try {
+      if (path === undefined) {
+        await writeFile(join(directory, "temporary"), "", { mode: 0o600, flag: "wx" });
+        path = await this.temporaryWorkspace(id);
+      }
+      const conversation: Conversation = { id, title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [],
+        ...(workspace === undefined ? { temporary: true } : {}) };
+      this.conversations.unshift(conversation);
+      await this.save();
+      return conversation;
+    } catch (error) {
+      this.conversations = this.conversations.filter((item) => item.id !== id);
+      await this.removeData(directory, id);
       throw error;
     }
-    return conversation;
   }
   async setArchived(id: string, archived: boolean): Promise<void> {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
@@ -157,7 +221,7 @@ export class ConversationStore {
       await rename(staged, directory);
       throw error;
     }
-    try { await rm(staged, { recursive: true, force: true, maxRetries: 3 }); }
+    try { await this.removeData(staged, id); }
     catch { throw new Error("Conversation removed from the list. Reopen EXP Code to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
@@ -202,7 +266,7 @@ export class ConversationStore {
     return turns.reverse();
   }
   async preview(id: string, name: string): Promise<FilePreview> {
-    const path = await workspaceFile(this.get(id).workspace, name);
+    const path = await workspaceFile(await this.workingDirectory(id), name);
     const type = /\.(png|jpe?g|gif|webp)$/i.exec(path)?.[1]?.toLowerCase().replace("jpg", "jpeg");
     const limit = type ? 8 * 1024 * 1024 : 512 * 1024;
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
