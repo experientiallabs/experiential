@@ -1,14 +1,35 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile, type FileHandle } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { parseRunEvent } from "../../../src/runner/protocol.js";
-import type { Conversation, FilePreview, Turn } from "../shared.js";
+import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
+import { sidebarOrder } from "../conversation-order.js";
+import type { Conversation, DropEdge, FilePreview, OpenedProject, Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
 const HISTORY_EVENTS = 20_000;
 const HISTORY_LIMIT = "Older history exceeds the display limit. Its logs are saved locally.";
+const TITLE_LIMIT = 200;
+const FORK_TITLE = /^(.+) \((\d+)\)$/su;
+
+function nextForkTitle(source: Conversation, conversations: Conversation[]): string {
+  const base = FORK_TITLE.exec(source.title)?.[1] ?? source.title;
+  let highest = 0n;
+  for (const thread of conversations) {
+    if (source.temporary ? !thread.temporary : thread.temporary || thread.workspace !== source.workspace) continue;
+    const match = FORK_TITLE.exec(thread.title);
+    if (!match) continue;
+    const digits = match[2]!;
+    if (match[1] !== base.slice(0, TITLE_LIMIT - digits.length - 3).trimEnd()) continue;
+    const version = BigInt(digits);
+    if (version > highest) highest = version;
+  }
+  const suffix = ` (${highest + 1n})`;
+  return base.slice(0, TITLE_LIMIT - suffix.length).trimEnd() + suffix;
+}
+
 /** A short read is not EOF, including on network and FUSE filesystems. */
 export async function readBytes(file: { read(buffer: Buffer, offset: number, length: number, position: null): Promise<{ bytesRead: number }> }, capacity: number): Promise<Buffer> {
   const buffer = Buffer.alloc(capacity);
@@ -20,6 +41,57 @@ export async function readBytes(file: { read(buffer: Buffer, offset: number, len
   }
   return buffer.subarray(0, length);
 }
+
+/** Replace Pi's session identity while preserving the entry format and its branch graph. */
+async function writeForkHeader(source: FileHandle, size: number, output: FileHandle, path: string, fork: Conversation): Promise<number> {
+  const parts: Buffer[] = [];
+  let offset = 0;
+  while (offset < size) {
+    const buffer = Buffer.allocUnsafe(Math.min(8192, size - offset));
+    const { bytesRead } = await source.read(buffer, 0, buffer.length, offset);
+    if (!bytesRead) break;
+    const chunk = buffer.subarray(0, bytesRead);
+    const newline = chunk.indexOf(10);
+    parts.push(newline < 0 ? chunk : chunk.subarray(0, newline));
+    offset += newline < 0 ? bytesRead : newline + 1;
+    if (newline < 0 && offset < size) continue;
+    const line = Buffer.concat(parts).toString("utf8").trim();
+    parts.length = 0;
+    if (!line) continue;
+    const header: unknown = JSON.parse(line);
+    if (!header || typeof header !== "object" || !("type" in header) || header.type !== "session" || !("id" in header) || typeof header.id !== "string") break;
+    await output.writeFile(`${JSON.stringify({ ...header, id: fork.id, cwd: fork.workspace, timestamp: new Date(fork.updatedAt).toISOString(), parentSession: path })}\n`);
+    return offset;
+  }
+  throw new Error("The saved model context has an invalid session header.");
+}
+
+/** Copy a saved log without following links or buffering a whole conversation. */
+async function copyHistoryFile(sourcePath: string, destinationPath: string, fork?: Conversation): Promise<boolean> {
+  const source = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await source.stat();
+    if (!info.isFile()) throw new Error("This conversation history is not a regular file.");
+    if (fork && info.size === 0) return false;
+    const output = await open(destinationPath, "wx", 0o600);
+    try {
+      let offset = fork ? await writeForkHeader(source, info.size, output, sourcePath, fork) : 0;
+      if (offset < info.size) {
+        for await (const chunk of source.createReadStream({ start: offset, end: info.size - 1 })) {
+          await output.writeFile(chunk);
+          offset += chunk.length;
+        }
+        if (offset !== info.size) throw new Error("The conversation changed while its history was being copied. Try again.");
+      }
+    } finally { await output.close(); }
+    return true;
+  } finally { await source.close(); }
+}
+
+async function checkHistoryDirectory(path: string): Promise<void> {
+  if (!(await lstat(path)).isDirectory()) throw new Error("The conversation's saved history directory is unavailable.");
+}
+
 export function checkedId(value: unknown): string {
   if (typeof value !== "string" || !ID.test(value)) throw new Error("Unknown conversation or turn.");
   return value;
@@ -46,15 +118,68 @@ export async function workspaceFile(workspace: string, value: unknown): Promise<
   if (!(await stat(path)).isFile()) throw new Error("Choose a regular file.");
   return path;
 }
+async function projectDirectory(workspace: string): Promise<string> {
+  const path = await realpath(workspace);
+  if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
+  return path;
+}
 export class ConversationStore {
   conversations: Conversation[] = [];
   private openedProjects: string[] = [];
   get projects(): string[] {
-    return [...new Set([...this.openedProjects, ...this.conversations.map((thread) => thread.workspace)])];
+    return [...new Set([...this.openedProjects, ...this.conversations.filter((thread) => !thread.temporary).map((thread) => thread.workspace)])];
+  }
+  get savedConversations(): Conversation[] {
+    return this.conversations.filter((thread) => thread.runs.length > 0 || thread.archived || thread.forkedFrom).sort((a, b) => b.updatedAt - a.updatedAt);
   }
   private saving: Promise<void> = Promise.resolve();
   private opening: Promise<unknown> = Promise.resolve();
-  constructor(readonly root: string) {}
+  constructor(readonly root: string, private readonly tempBase = tmpdir()) {}
+
+  /** The temp namespace belongs to this desktop profile. Never take a cleanup path from the renderer or index. */
+  private async temporaryRoot(): Promise<string> {
+    const profile = createHash("sha256").update(await realpath(this.root)).digest("hex").slice(0, 24);
+    return join(await realpath(this.tempBase), `exp-code-${profile}`);
+  }
+  private async privateDirectory(path: string): Promise<void> {
+    await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    const info = await lstat(path);
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
+      throw new Error("The temporary chat directory must be a private directory owned by your account.");
+    }
+  }
+  private async temporaryWorkspace(id: string): Promise<string> {
+    const root = await this.temporaryRoot();
+    await this.privateDirectory(root);
+    const path = join(root, checkedId(id));
+    await this.privateDirectory(path);
+    return path;
+  }
+  /** Recreate a cleared temporary folder on demand. History stays in the conversation directory. */
+  async workingDirectory(id: string): Promise<string> {
+    const thread = this.get(id);
+    return thread.temporary ? this.temporaryWorkspace(id) : thread.workspace;
+  }
+  private async removeData(directory: string, id: string): Promise<void> {
+    const temporary = await lstat(join(directory, "temporary")).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (temporary?.isFile()) {
+      const root = await this.temporaryRoot();
+      // A purged temp root needs no cleanup. Reject a replacement symlink or a foreign root.
+      const info = await lstat(root).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+      if (info?.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0) {
+        await rm(join(root, checkedId(id)), { recursive: true, force: true, maxRetries: 3 });
+      }
+    }
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+  }
   directory(id: string): string { return join(this.root, checkedId(id)); }
   runDirectory(id: string, runId: string): string { return join(this.directory(id), "runs", checkedId(runId)); }
   async load(): Promise<void> {
@@ -62,12 +187,21 @@ export class ConversationStore {
     try {
       const data: unknown = JSON.parse(await readFile(join(this.root, "index.json"), "utf8"));
       if (!Array.isArray(data)) throw new Error("Invalid conversation index.");
+      let scratchRoot: string | undefined;
       for (const item of data as Conversation[]) {
         checkedId(item.id);
         checkedText(item.workspace, 4096, "Workspace");
-        checkedText(item.title, 200, "Title");
+        checkedText(item.title, TITLE_LIMIT, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
+        if (item.forkedFrom !== undefined) {
+          checkedId(item.forkedFrom?.id);
+          const count = item.forkedFrom.runCount;
+          if (!Number.isSafeInteger(count) || count < 0 || count > item.runs.length) throw new Error("Invalid fork history.");
+        }
+        if (item.temporary !== undefined && item.temporary !== true) throw new Error("Invalid temporary chat state.");
+        if (item.temporary) item.workspace = join(scratchRoot ??= await this.temporaryRoot(), item.id);
         if (item.archived !== undefined && typeof item.archived !== "boolean") throw new Error("Invalid archive state.");
       }
       this.conversations = data as Conversation[];
@@ -87,17 +221,58 @@ export class ConversationStore {
     this.openedProjects = folders;
     // A staged directory is restored if the app stopped before committing the index.
     for (const name of await readdir(this.root)) {
+      if (name.startsWith(".forking-")) {
+        const id = name.slice(".forking-".length);
+        if (ID.test(id)) {
+          if (!this.conversations.some((item) => item.id === id)) await this.removeData(this.directory(id), id);
+          await rm(join(this.root, name), { force: true });
+        }
+        continue;
+      }
       if (!name.startsWith(".deleting-")) continue;
       const id = name.slice(".deleting-".length);
       if (!ID.test(id)) continue;
       const staged = join(this.root, name);
       if (this.conversations.some((item) => item.id === id)) await rename(staged, this.directory(id));
-      else await rm(staged, { recursive: true, force: true });
+      else await this.removeData(staged, id);
     }
   }
-  async save(): Promise<void> {
-    this.saving = this.saving.catch(() => {}).then(() => writeJson(join(this.root, "index.json"), this.conversations));
-    await this.saving;
+  private commit<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.saving.then(write);
+    this.saving = result.then(() => {}, () => {});
+    return result;
+  }
+  save(added?: Conversation): Promise<void> {
+    return this.commit(async () => {
+      if (added?.forkedFrom) added.title = nextForkTitle(this.get(added.forkedFrom.id), this.conversations);
+      await writeJson(join(this.root, "index.json"), added ? [added, ...this.conversations] : this.conversations);
+      if (added) this.conversations.unshift(added);
+    });
+  }
+  moveConversation(id: string, targetId: string, edge: DropEdge): Promise<string[]> {
+    return this.commit(async () => {
+      const source = this.get(id);
+      const target = this.get(targetId);
+      if (source.temporary || target.temporary || source.workspace !== target.workspace || source.archived || target.archived) {
+        throw new Error("Choose two visible conversations in the same project.");
+      }
+      if (edge !== "before" && edge !== "after") throw new Error("Choose a position above or below the conversation.");
+      const project = this.savedConversations.filter((thread) => !thread.temporary && thread.workspace === source.workspace);
+      const all = sidebarOrder(project);
+      const visible = sidebarOrder(project.filter((thread) => !thread.archived)).map((thread) => thread.id);
+      if (!visible.includes(id) || !visible.includes(targetId)) throw new Error("Only saved conversations can be reordered.");
+      if (id === targetId) throw new Error("Choose a different conversation to move beside.");
+      visible.splice(visible.indexOf(id), 1);
+      visible.splice(visible.indexOf(targetId) + (edge === "after" ? 1 : 0), 0, id);
+      // Keep hidden conversations in their slots, including when their parent is archived.
+      let next = 0;
+      const order = all.map((thread) => thread.archived ? thread.id : visible[next++]!);
+      const positions = new Map(order.map((threadId, position) => [threadId, position]));
+      await writeJson(join(this.root, "index.json"), this.conversations.map((thread) =>
+        positions.has(thread.id) ? { ...thread, sidebarPosition: positions.get(thread.id) } : thread));
+      for (const thread of project) thread.sidebarPosition = positions.get(thread.id)!;
+      return order;
+    });
   }
   get(id: string): Conversation {
     const found = this.conversations.find((item) => item.id === checkedId(id));
@@ -105,39 +280,92 @@ export class ConversationStore {
     return found;
   }
   /** Opening a folder again selects its latest thread. Only the native picker registers folders. */
-  openProject(workspace: string): Promise<Conversation> {
-    const operation = this.opening.then(async () => {
-      const path = await realpath(workspace);
-      if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
+  openProject(workspace: string): Promise<OpenedProject> {
+    const result = this.opening.then(async () => {
+      const path = await projectDirectory(workspace);
+      if (this.conversations.some((thread) => thread.temporary && (path === thread.workspace || path.startsWith(thread.workspace + sep)))) {
+        throw new Error("Choose a project outside the temporary chat folder.");
+      }
       if (!this.openedProjects.includes(path)) {
         const projects = [...this.openedProjects, path];
         await writeJson(join(this.root, "projects.json"), projects);
         this.openedProjects = projects;
       }
-      const latest = this.conversations.filter((item) => item.workspace === path && !item.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      return latest ?? this.create(path);
+      const latest = this.savedConversations.find((thread) => thread.workspace === path && !thread.temporary && !thread.archived);
+      return { workspace: path, latest: latest ?? null };
     });
-    this.opening = operation.catch(() => {});
-    return operation;
+    this.opening = result.catch(() => {});
+    return result;
   }
-  async newConversation(project: string): Promise<Conversation> {
+  async newConversation(project?: string): Promise<Conversation> {
+    if (project === undefined) return this.create();
     if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
-    return this.create(project, true);
+    const path = await projectDirectory(project);
+    if (path !== project) throw new Error("This project folder moved. Open it again.");
+    return this.createInDirectory(path);
   }
-  async create(workspace: string, requireSamePath = false): Promise<Conversation> {
-    const path = await realpath(workspace);
-    if (requireSamePath && path !== workspace) throw new Error("This project folder moved. Open it again.");
-    if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
-    const conversation = { id: randomUUID(), title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [] };
-    await mkdir(join(this.directory(conversation.id), "runs"), { recursive: true, mode: 0o700 });
-    this.conversations.unshift(conversation);
-    try { await this.save(); }
-    catch (error) {
-      this.conversations = this.conversations.filter((item) => item.id !== conversation.id);
-      await rm(this.directory(conversation.id), { recursive: true, force: true });
+  async create(workspace?: string): Promise<Conversation> {
+    return this.createInDirectory(workspace === undefined ? undefined : await projectDirectory(workspace));
+  }
+  async forkConversation(id: string): Promise<Conversation> {
+    const source = this.get(id);
+    if (source.archived) throw new Error("Restore the conversation before forking it.");
+    return this.createInDirectory(source.temporary ? undefined : source.workspace, source);
+  }
+  private async copyForkHistory(source: Conversation, fork: Conversation): Promise<void> {
+    const from = this.directory(source.id);
+    await checkHistoryDirectory(from);
+    let hasTranscript = false;
+    try {
+      hasTranscript = await copyHistoryFile(join(from, SESSION_FILE), join(this.directory(fork.id), SESSION_FILE), fork);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (!hasTranscript && source.runs.length) {
+      // A run can stop before Pi saves its first model response.
+      const interruptedBeforeReply = (await this.history(source.id)).every(({ events }) =>
+        events.some((event) => event.type === "run_end" && event.status !== "complete" && event.turns === 0)
+        && !events.some((event) => event.type === "text" || event.type === "thinking" || event.type === "tool_start"));
+      if (!interruptedBeforeReply) throw new Error("This conversation's saved model context is missing.");
+    }
+    await checkHistoryDirectory(join(from, "runs"));
+    for (const run of fork.runs) {
+      const sourceRun = this.runDirectory(source.id, run);
+      await checkHistoryDirectory(sourceRun);
+      const destinationRun = this.runDirectory(fork.id, run);
+      await mkdir(destinationRun, { mode: 0o700 });
+      await copyHistoryFile(join(sourceRun, "events.jsonl"), join(destinationRun, "events.jsonl"));
+    }
+  }
+  private async createInDirectory(workspace?: string, source?: Conversation): Promise<Conversation> {
+    const id = randomUUID();
+    const directory = this.directory(id);
+    const pending = source ? join(this.root, `.forking-${id}`) : undefined;
+    let path = workspace;
+    let allocated = false;
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    if (pending) await writeFile(pending, "", { flag: "wx", mode: 0o600 });
+    try {
+      await mkdir(directory, { mode: 0o700 });
+      allocated = true;
+      await mkdir(join(directory, "runs"), { mode: 0o700 });
+      if (path === undefined) {
+        await writeFile(join(directory, "temporary"), "", { mode: 0o600, flag: "wx" });
+        path = await this.temporaryWorkspace(id);
+      }
+      const conversation: Conversation = { id, title: "New conversation", workspace: path, updatedAt: Date.now(), runs: source ? [...source.runs] : [],
+        ...(source ? { forkedFrom: { id: source.id, runCount: source.runs.length } } : {}),
+        ...(workspace === undefined ? { temporary: true } : {}) };
+      if (source) await this.copyForkHistory(source, conversation);
+      await this.save(conversation);
+      // The index commits the fork. Startup also clears markers left after that point.
+      if (pending) await rm(pending, { force: true }).catch(() => {});
+      return conversation;
+    } catch (error) {
+      if (allocated) await this.removeData(directory, id);
+      if (pending) await rm(pending, { force: true });
       throw error;
     }
-    return conversation;
   }
   async setArchived(id: string, archived: boolean): Promise<void> {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
@@ -159,7 +387,7 @@ export class ConversationStore {
       await rename(staged, directory);
       throw error;
     }
-    try { await rm(staged, { recursive: true, force: true, maxRetries: 3 }); }
+    try { await this.removeData(staged, id); }
     catch { throw new Error("Conversation removed from the list. Reopen EXP Code to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
@@ -204,7 +432,7 @@ export class ConversationStore {
     return turns.reverse();
   }
   async preview(id: string, name: string): Promise<FilePreview> {
-    const path = await workspaceFile(this.get(id).workspace, name);
+    const path = await workspaceFile(await this.workingDirectory(id), name);
     const type = /\.(png|jpe?g|gif|webp)$/i.exec(path)?.[1]?.toLowerCase().replace("jpg", "jpeg");
     const limit = type ? 8 * 1024 * 1024 : 512 * 1024;
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

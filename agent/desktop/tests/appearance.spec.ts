@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-test("changes appearance from the sidebar and restores it on launch", async () => {
+test("changes appearance in Settings and restores it on launch", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-appearance-e2e-"));
   let application: ElectronApplication | undefined;
   const launch = async () => {
@@ -23,13 +23,17 @@ test("changes appearance from the sidebar and restores it on launch", async () =
   };
   try {
     let page = await launch();
+    await expect(page.getByRole("group", { name: "Appearance" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("radio", { name: "System" })).toBeChecked();
     await page.getByRole("radio", { name: "Dark" }).check();
+    await page.getByRole("button", { name: "Close settings" }).click();
     await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(15, 15, 15)");
     await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(182, 247, 200)");
     await application!.close();
 
     page = await launch();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     const dark = page.getByRole("radio", { name: "Dark" });
     await expect(dark).toBeChecked();
     await expect(page.locator(".app-layout")).toHaveCSS("background-color", "rgb(26, 26, 26)");
@@ -37,7 +41,9 @@ test("changes appearance from the sidebar and restores it on launch", async () =
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
     await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(250, 250, 250)");
+    await page.getByRole("button", { name: "Close settings" }).click();
     await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(22, 138, 73)");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("radio", { name: "System" }).check();
     await expect.poll(() => application!.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("system");
     const osDark = await application!.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);

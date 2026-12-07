@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import type { AppearancePreference } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge } from "../shared.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
@@ -37,7 +37,8 @@ function handle<Args extends unknown[]>(channel: string, action: (...args: Args)
   ipcMain.handle(channel, (event, ...args: unknown[]) => { trusted(event); return action(...args as Args); });
 }
 async function openWindow(): Promise<void> {
-  const isolated = session.fromPartition("exp-code-desktop", { cache: false });
+  // The composer saves drafts in localStorage for this desktop profile.
+  const isolated = session.fromPath(join(app.getPath("userData"), "renderer"), { cache: false });
   isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   isolated.setPermissionCheckHandler(() => false);
   const assets: Record<string, [string, string]> = {
@@ -60,6 +61,7 @@ async function openWindow(): Promise<void> {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  window.on("close", () => isolated.flushStorageData());
   nativeTheme.on("updated", () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(windowBackground());
   });
@@ -106,24 +108,27 @@ if (ownsLock) void app.whenReady().then(async () => {
     return preference;
   });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
+  handle("desktop:account-usage", () => service.accountUsage());
+  handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (id: string, prompt: string, model: string) => {
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(id, prompt, model);
+    return service.send(target, prompt, model);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
-  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(service.store.get(id).workspace, path)));
+  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(await service.store.workingDirectory(id), path)));
   handle("desktop:copy-text", (value: string) => {
     if (typeof value !== "string" || value.length > 1_000_000) throw new Error("This text is too large to copy.");
     clipboard.writeText(value);
   });
   handle("desktop:choose-workspace", async () => {
-    const result = await dialog.showOpenDialog(window!, { title: "Open a project folder", buttonLabel: "Open project", properties: ["openDirectory", "createDirectory"] });
+    const result = await dialog.showOpenDialog(window!, { title: "Add a project folder", buttonLabel: "Add project", properties: ["openDirectory", "createDirectory"] });
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });
-  handle("desktop:new-conversation", (project: string) => service.store.newConversation(project));
+  handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
+  handle("desktop:move-conversation", (id: string, targetId: string, edge: DropEdge) => service.store.moveConversation(id, targetId, edge));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");
@@ -133,7 +138,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     const { response } = await dialog.showMessageBox(window!, {
       type: "warning", buttons: ["Cancel", "Delete conversation"], defaultId: 0, cancelId: 0,
       message: `Delete “${thread.title}”?`,
-      detail: "This permanently deletes the local conversation, its transcript, and its run history. Your project files are kept."
+      detail: thread.temporary ? "This permanently deletes the conversation, its history, and all files in its temporary folder." : "This permanently deletes the local conversation, its transcript, and its run history. Your project files are kept."
     });
     if (response !== 1) return false;
     await service.changeConversation(id, "delete");

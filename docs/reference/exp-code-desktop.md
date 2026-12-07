@@ -1,7 +1,7 @@
 # EXP Code desktop
 
-EXP Code desktop is a local Electron interface for the open-source EXP Code agent. Choose a
-folder, select a model, and ask the agent to read files, edit code, run commands, or create
+EXP Code desktop is a local Electron interface for the open-source EXP Code agent. Start a chat in a
+temporary folder or open a project, select a model, and ask the agent to read files, edit code, run commands, or create
 documents. The app streams responses and tool activity, previews workspace files, and saves
 conversations for continuation after restarting.
 
@@ -45,21 +45,47 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 
 ## Sign in and start working
 
-Under **Appearance** at the bottom of the sidebar, choose **System**, **Light**, or **Dark**.
-System follows your computer's appearance. You can change it before signing in, and the app
-remembers your choice on this computer after a restart.
+Open **Settings** from your account menu, or use the settings icon when signed out.
+Under **Appearance**, choose **System**, **Light**, or **Dark**. System follows your
+computer's appearance. The app remembers your choice after a restart.
 
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
 2. Choose **Sign in with Experiential** and approve access in your browser.
-3. Choose a project folder, select a model, and send your first message.
+3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
-Use **Open project** in the sidebar to select another folder. Opening a new folder
-starts its first conversation. Opening a known folder selects its latest conversation.
-Use the **+** beside a project to start another conversation in the same folder.
-Each thread has its own history, and the sidebar remembers projects across restarts.
+The **+** beside **Projects** opens the folder picker. Picking a folder opens its
+latest conversation or a draft if you haven't started one there. The **+** beside
+a folder name opens that project's draft. Switching away hides the **New conversation**
+row. Click **+** again to resume typing, even after restarting the app. Each project
+keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
+message saves the conversation in the sidebar. Open **Workspace files** in the upper
+right to see files from a run.
+
+Click the compose icon beside **Chats**, or send the first message with no conversation
+selected, to work without opening a project. Sending the first message creates a
+private working folder in the system temporary directory for that chat. These
+conversations appear under **Chats**. Their
+transcripts survive app restarts and system temp cleanup. If the system clears a
+working folder, EXP Code creates an empty one for the next turn. Copy files you
+want to keep to a permanent location. Archiving keeps this folder. Confirming
+deletion removes the chat and its temporary files.
+
+To continue a conversation in a new session, open its **…** menu and choose **Fork**.
+The app selects the copy directly below the conversation you forked. Forks take the
+next number after the highest existing version in that project or the standalone **Chats** list, such as
+`Notes (1)`, `Notes (2)`, and `Notes (3)`. Each copy inherits the saved conversation
+up to that point. Later messages and deletion affect only the session you choose.
+Project forks share the project folder. Standalone forks start in a fresh, empty
+temporary folder.
+
+Drag a saved project conversation to the top or bottom half of another row to move
+it above or below that conversation. A line marks the drop position. You can also
+focus a row and press Option+↑ or Option+↓ on macOS, or Alt+↑ or Alt+↓ on Linux.
+The project keeps your ordering when you reopen EXP Code.
 
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
-then choose **Settings** to restore or delete an archived conversation. Dragging to **Delete** asks for confirmation before permanently
+then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
+Dragging to **Delete** asks for confirmation before permanently
 removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.

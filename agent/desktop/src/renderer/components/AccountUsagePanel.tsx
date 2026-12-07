@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { ArrowUpRight, Gauge } from "lucide-react";
+import { PLATFORM_CREDITS_URL, type AccountUsage, type DailyModelAllowance } from "../../shared.js";
+import { CreditCoins } from "./CreditCoins.js";
+
+const refreshInterval = 60_000;
+
+function formatCredits(value: number) {
+  const size = Math.abs(value);
+  return value.toLocaleString("en-US", { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
+}
+
+function AllowanceMeter({ allowance }: { allowance: DailyModelAllowance }) {
+  const { percent, model } = allowance;
+  const figure = percent > 0 && percent < 1 ? "<1%" : `${percent >= 100 ? 100 : Math.min(99, Math.round(percent))}%`;
+  return <div className="account-usage-meter">
+    <div className="account-usage-row">
+      <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
+      <span className="account-usage-figure">{figure}</span>
+    </div>
+    {model && <div className="account-usage-model" title={model.name}>{model.name}</div>}
+    <progress aria-label={model ? `${model.name} daily usage` : "Daily plan usage"} aria-valuetext={`${figure} used`} value={percent} max={100} />
+  </div>;
+}
+
+export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: number; onOpen: () => void }) {
+  const [usage, setUsage] = useState<AccountUsage>();
+  useEffect(() => {
+    let current = true;
+    let lastRead = -Infinity;
+    let revision = 0;
+    function refresh() {
+      if (document.hidden || Date.now() - lastRead < refreshInterval / 2) return;
+      lastRead = Date.now();
+      const request = ++revision;
+      void window.desktop.accountUsage().then(
+        (next) => { if (current && request === revision) setUsage(next); },
+        () => { if (current && request === revision) setUsage({ balanceCredits: null, daily: null }); },
+      );
+    }
+    refresh();
+    const timer = window.setInterval(refresh, refreshInterval);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [completedRuns]);
+
+  const pending = usage === undefined;
+  const balance = usage?.balanceCredits;
+  const daily = usage?.daily ?? [];
+  const dailyStatus = pending ? "Loading" : usage?.daily ? "No daily limit reported" : "Unavailable";
+  return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
+    <a className="account-usage-link" href={PLATFORM_CREDITS_URL} title="Open the platform Credits page in your browser"
+      onClick={(event) => { event.preventDefault(); onOpen(); }}>
+      <div className="account-usage-row">
+        <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden />Credits</span>
+        <span className="account-usage-figure" title="General-purpose credit balance">{balance != null ? formatCredits(balance) : pending ? "…" : "Unavailable"}</span>
+      </div>
+      {daily[0] ? <AllowanceMeter allowance={daily[0]} /> :
+        <div className="account-usage-row">
+          <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
+          <span className="account-usage-figure" title={dailyStatus}>
+            <span aria-hidden>{pending ? "…" : "N/A"}</span>
+            <span className="sr-only">{dailyStatus}</span>
+          </span>
+        </div>}
+      {daily.length > 1 && <span className="account-usage-more">View all {daily.length} daily limits<ArrowUpRight size={12} aria-hidden /></span>}
+      <span className="sr-only">Opens the platform Credits page in your browser</span>
+    </a>
+  </section>;
+}

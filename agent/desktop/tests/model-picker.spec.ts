@@ -34,7 +34,7 @@ test("shows the account's promotions and token prices first and sends the select
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
     await expect.poll(() => gateway.requests.some((request) => request.path === "/api/models")).toBe(true);
-    await page.getByRole("button", { name: "Choose a folder" }).click();
+    await page.getByRole("button", { name: "Add project" }).click();
     const trigger = page.getByRole("button", { name: /^Choose model/ });
     const search = page.getByRole("combobox", { name: "Search models" });
     const draft = page.getByRole("textbox", { name: "Message" });

@@ -8,6 +8,9 @@ import { decryptTestCredentials, holdTestCredentials, installTestEncryption } fr
 test("remote sign-in, cancellation, account switching, branding, and saved login", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-sign-in-"));
   const gateway = await startFakeGateway();
+  gateway.setRead("/api/v1/credits", { data: { total_credits: 25, total_usage: 12.6, plan: {
+    free_core: { today: { window: "day", used_tokens: 84_000, limit_tokens: 200_000 } }, included_models: [], allowance: null,
+  } } });
   let application: ElectronApplication | undefined;
   const launch = async () => {
     const saved = await holdTestCredentials(root);
@@ -19,9 +22,12 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     });
     await installTestEncryption(application, root, saved);
     await application.evaluate(({ shell }) => {
-      const state = globalThis as unknown as { approvalUrls: string[] };
+      const state = globalThis as unknown as { approvalUrls: string[]; externalUrls: string[] };
       state.approvalUrls = [];
-      shell.openExternal = async (url) => { state.approvalUrls.push(url); };
+      state.externalUrls = [];
+      shell.openExternal = async (url) => {
+        (new URL(url).pathname === "/cli/auth" ? state.approvalUrls : state.externalUrls).push(url);
+      };
     });
     const page = await application.firstWindow();
     if (saved) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -44,6 +50,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
   try {
     let page = await launch();
     await expect(page.getByRole("heading", { name: "Sign in to EXP Code" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Account usage" })).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
     await expect(page.getByRole("img", { name: "Experiential", exact: true })).toHaveCount(2);
@@ -68,31 +75,53 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await approve(second, "xpl_desktop_signed_in", "wrong-state")).status).toBe(400);
     expect((await approve(second, "xpl_desktop_signed_in")).status).toBe(200);
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Choose a folder", exact: true })).toBeVisible();
+    const usage = page.getByRole("region", { name: "Account usage" });
+    await expect(usage.getByText("1,240")).toBeVisible();
+    await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used");
+    await expect(usage).not.toContainText(/tokens|84K|200K/i);
+    const creditLink = usage.getByRole("link");
+    const creditsUrl = "https://platform.experientiallabs.ai/credits";
+    await expect(creditLink).toHaveCount(1);
+    await expect(creditLink).toHaveAttribute("href", creditsUrl);
+    await creditLink.getByText("Credits", { exact: true }).click();
+    await creditLink.getByRole("progressbar", { name: "Daily plan usage" }).click();
+    await creditLink.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => application!.evaluate(() => (globalThis as unknown as { externalUrls: string[] }).externalUrls))
+      .toEqual([creditsUrl, creditsUrl, creditsUrl]);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "jordan@example.test", exact: true })).toBeFocused();
+    await expect(page).toHaveURL("exp-code://app/index.html");
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     expect(await page.evaluate(async () => JSON.stringify(await window.desktop.state()))).not.toContain("xpl_");
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
-    await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
+    await page.getByRole("button", { name: "Add project", exact: true }).click();
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("Wait until the account switch finishes");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
     await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();
     await approval(3);
+    await expect(usage).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await page.getByRole("textbox", { name: "Message", exact: true }).press("Enter");
     const blocked = await page.evaluate(async () => {
       const state = await window.desktop.state();
-      try { await window.desktop.send(state.conversations[0]!.id, "blocked", state.models[0]!.id); return "started"; }
+      try { await window.desktop.send({ project: state.projects[0]! }, "blocked", state.models[0]!.id); return "started"; }
       catch (error) { return (error as Error).message; }
     });
     expect(blocked).toContain("Finish or cancel sign-in");
-    expect((await page.evaluate(() => window.desktop.state())).conversations[0]!.runs).toHaveLength(0);
+    expect((await page.evaluate(() => window.desktop.state())).conversations).toHaveLength(0);
     await page.getByRole("button", { name: "Cancel sign-in", exact: true }).click();
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
     await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();
+    gateway.setRead("/api/v1/credits", { data: { total_credits: 1, total_usage: 1, plan: null } });
     expect((await approve(await approval(4), "xpl_desktop_second_account", undefined, "sam@example.test")).status).toBe(200);
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
     await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
+    await expect(usage.getByText("0", { exact: true })).toBeVisible();
+    await expect(usage.getByTitle("Unavailable")).toBeVisible();
+    await expect(usage.getByRole("progressbar")).toHaveCount(0);
     const encrypted = await readFile(join(root, "app/login.enc"));
     expect(encrypted.toString()).not.toContain("xpl_");
     const saved = decryptTestCredentials(encrypted);

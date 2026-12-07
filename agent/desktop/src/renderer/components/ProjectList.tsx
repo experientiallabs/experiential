@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
-import type { Conversation } from "../../shared.js";
+import { useState, type DragEvent } from "react";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, GitFork, MoreHorizontal, Plus, SquarePen, Trash2 } from "lucide-react";
+import type { ChatDraft, Conversation, DropEdge } from "../../shared.js";
+import { sidebarOrder } from "../../conversation-order.js";
 
 export function folderName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
@@ -10,59 +11,132 @@ interface Props {
   projects: string[];
   conversations: Conversation[];
   selectedId: string | null;
+  draft: ChatDraft | null;
   runningId?: string;
   onOpen: () => Promise<string | null>;
-  onCreate: (project: string) => void;
+  onCreate: (project?: string) => void;
+  onFocusDraft: () => void;
   onSelect: (conversation: Conversation) => void;
-  onAction: (thread: Conversation, action: "archive" | "restore" | "delete") => Promise<void>;
+  onAction: (thread: Conversation, action: "fork" | "archive" | "restore" | "delete") => Promise<void>;
+  onMove: (id: string, targetId: string, edge: DropEdge) => Promise<void>;
+}
+
+type SidebarSection = "projects" | "chats";
+
+function SectionToggle({ section, expanded, onToggle, children }: {
+  section: SidebarSection;
+  expanded: boolean;
+  onToggle: (section: SidebarSection) => void;
+  children: string;
+}) {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return <h2 id={`${section}-heading`} className="min-w-0 flex-1">
+    <button type="button" aria-expanded={expanded} aria-controls={`${section}-list`}
+      className="flex min-h-8 w-full items-center gap-1.5 rounded text-left hover:text-ink" onClick={() => onToggle(section)}>
+      <Chevron size={13} aria-hidden="true" />{children}
+    </button>
+  </h2>;
 }
 
 const DRAG_FORMAT = "application/x-exp-code-conversation";
+const dropActions = [
+  { action: "archive", label: "Archive", Icon: Archive },
+  { action: "delete", label: "Delete", Icon: Trash2 },
+] as const;
+const threadActions = [{ action: "fork", label: "Fork", Icon: GitFork }, ...dropActions] as const;
 
-export function ProjectList({ projects, conversations, selectedId, runningId, onOpen, onCreate, onSelect, onAction }: Props) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+function dismissThreadPopover(container: Element | null) {
+  container?.querySelector<HTMLElement>(".thread-action-popover:popover-open")?.hidePopover();
+}
+
+export function ProjectList({ projects, conversations, selectedId, draft, runningId, onOpen, onCreate, onFocusDraft, onSelect, onAction, onMove }: Props) {
+  const [expanded, setExpanded] = useState({ projects: true, chats: true });
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
   const [dragId, setDragId] = useState<string | null>(null);
-  const [menuId, setMenuId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
-  const firstAction = useRef<HTMLButtonElement>(null);
-  const menuTrigger = useRef<HTMLButtonElement | null>(null);
-  const target = conversations.find((thread) => thread.id === (dragId ?? menuId));
-  useEffect(() => { if (menuId) firstAction.current?.focus(); }, [menuId]);
-  function clearActions() {
-    setDragId(null); setMenuId(null); setHover(null);
-  }
-  function activate(thread: Conversation, action: "archive" | "restore" | "delete") {
-    clearActions();
-    void onAction(thread, action);
+  const draggedThread = dragId ? conversations.find((thread) => thread.id === dragId) : undefined;
+  function endDrag() {
+    setDragId(null); setHover(null);
   }
   function accepts(event: DragEvent) {
     return dragId !== null && event.dataTransfer.types.includes(DRAG_FORMAT);
   }
-  function drop(event: DragEvent, action: "archive" | "restore" | "delete") {
+  function drop(event: DragEvent, action: "archive" | "delete") {
     event.preventDefault();
-    if (target && accepts(event) && event.dataTransfer.getData(DRAG_FORMAT) === target.id) activate(target, action);
+    if (!draggedThread || !accepts(event) || event.dataTransfer.getData(DRAG_FORMAT) !== draggedThread.id) return;
+    endDrag();
+    void onAction(draggedThread, action);
   }
-  function threadRow(thread: Conversation) {
+  function dropEdge(event: DragEvent<HTMLLIElement>, target: Conversation): DropEdge | undefined {
+    if (!accepts(event) || !draggedThread || draggedThread.temporary || target.temporary ||
+      draggedThread.id === target.id || draggedThread.workspace !== target.workspace) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+  }
+  function threadRow(thread: Conversation, index: number, siblings: Conversation[]) {
     const running = thread.id === runningId;
+    const draggable = !running || !thread.temporary;
+    const actionsId = `conversation-actions-${thread.id}`;
     return <li key={thread.id} className={`thread-row ${thread.id === selectedId ? "current" : ""} ${dragId === thread.id ? "dragging" : ""}`}
-      draggable={!running} onDragStart={(event) => {
-        if (running) { event.preventDefault(); return; }
+      data-drop-edge={hover === `before-${thread.id}` ? "before" : hover === `after-${thread.id}` ? "after" : undefined}
+      draggable={draggable} onDragStart={(event) => {
+        if (!draggable) { event.preventDefault(); return; }
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(DRAG_FORMAT, thread.id);
-        setMenuId(null); setDragId(thread.id);
-      }} onDragEnd={clearActions}>
-      <button className={`conversation-item project-thread ${thread.id === selectedId ? "selected" : ""}`}
+        dismissThreadPopover(event.currentTarget.closest("nav"));
+        setDragId(thread.id);
+      }} onDragOver={(event) => {
+        const edge = dropEdge(event, thread);
+        if (!edge) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setHover(`${edge}-${thread.id}`);
+      }} onDragLeave={(event) => {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        setHover((current) => current?.endsWith(thread.id) ? null : current);
+      }} onDrop={(event) => {
+        const edge = dropEdge(event, thread);
+        if (!edge || event.dataTransfer.getData(DRAG_FORMAT) !== dragId || !dragId) return;
+        event.preventDefault();
+        endDrag();
+        void onMove(dragId, thread.id, edge);
+      }} onDragEnd={endDrag}>
+      <button className="project-thread"
+          aria-keyshortcuts={thread.temporary ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
+          onKeyDown={(event) => {
+            if (thread.temporary || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            const up = event.key === "ArrowUp";
+            const neighbor = siblings[index + (up ? -1 : 1)];
+            if (neighbor) void onMove(thread.id, neighbor.id, up ? "before" : "after");
+          }}
           aria-current={thread.id === selectedId ? "page" : undefined} title={thread.title} onClick={() => onSelect(thread)}>
           <span className="truncate">{thread.title}</span>
           {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="Running" />}
         </button>
-      <button className="thread-more icon-button" aria-label={`Actions for ${thread.title}`} disabled={running} onClick={(event) => {
-        menuTrigger.current = event.currentTarget; setMenuId(thread.id);
-      }}><MoreHorizontal size={14} /></button>
+      <button type="button" className="thread-more icon-button" aria-label={`Actions for ${thread.title}`}
+        disabled={running} popoverTarget={actionsId}><MoreHorizontal size={14} /></button>
+      {!running && <div id={actionsId} popover="auto" role="group" aria-label={`Actions for ${thread.title}`} className="thread-action-popover"
+        onPointerMove={(event) => { event.currentTarget.dataset.input = "pointer"; }}
+        onKeyDownCapture={(event) => { event.currentTarget.dataset.input = "keyboard"; }}
+        onToggle={(event) => {
+          delete event.currentTarget.dataset.input;
+          if (event.newState === "open") event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
+        }}>
+        <span className="thread-action-pointer" aria-hidden="true" />
+        {threadActions.map(({ action, label, Icon }) => <button key={action} type="button" className={`icon-button ${action}`}
+          aria-label={label} popoverTarget={actionsId} popoverTargetAction="hide"
+          onClick={() => void onAction(thread, action)}><Icon size={15} /><span role="tooltip" className="thread-action-label">{label}</span></button>)}
+      </div>}
     </li>;
   }
-  function toggle(project: string) {
-    setCollapsed((current) => {
+  function toggleSection(section: SidebarSection) {
+    dismissThreadPopover(document.getElementById(`${section}-list`));
+    if (draggedThread && section === (draggedThread.temporary ? "chats" : "projects")) endDrag();
+    setExpanded((current) => ({ ...current, [section]: !current[section] }));
+  }
+  function toggleProject(project: string) {
+    setCollapsedProjects((current) => {
       const next = new Set(current);
       if (next.has(project)) next.delete(project);
       else next.add(project);
@@ -71,59 +145,80 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
   }
   async function openFolder() {
     const project = await onOpen();
-    if (project) setCollapsed((current) => {
+    if (!project) return;
+    setExpanded((current) => ({ ...current, projects: true }));
+    setCollapsedProjects((current) => {
       if (!current.has(project)) return current;
       const next = new Set(current);
       next.delete(project);
       return next;
     });
   }
+  const chats = conversations.filter((thread) => thread.temporary && !thread.archived);
   const threads = new Map(projects.map((project) => [project, [] as Conversation[]]));
-  for (const thread of conversations) if (!thread.archived) threads.get(thread.workspace)?.push(thread);
+  for (const thread of conversations) if (!thread.temporary && !thread.archived) threads.get(thread.workspace)?.push(thread);
   const names = projects.map(folderName);
+  const draftRow = <li className="thread-row current"><button type="button" className="project-thread" aria-current="page"
+    onClick={onFocusDraft}>New conversation</button></li>;
   return <>
-    <button className="button mt-5 w-full justify-start" onClick={() => void openFolder()}><FolderPlus size={15} />Open project</button>
-    <p className="mono-label mb-2 mt-7 px-2">Projects</p>
-    <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto">
-      {projects.map((project, index) => {
-        const name = names[index]!;
-        const label = names.indexOf(name) === names.lastIndexOf(name) ? name : project;
-        const closed = collapsed.has(project);
-        return <section key={project} aria-label={label} className="project-group">
-          <div className="project-heading">
-            <button className="project-toggle" aria-expanded={!closed} title={project} onClick={() => toggle(project)}>
-              {closed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-              {closed ? <Folder size={15} /> : <FolderOpen size={15} />}
-              <span className="truncate">{label}</span>
-            </button>
-            <button className="project-add icon-button" aria-label={`New conversation in ${label}`} title="New conversation" onClick={() => {
-              if (closed) toggle(project);
-              onCreate(project);
-            }}><Plus size={15} /></button>
-          </div>
-          {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
-            {threads.get(project)?.map(threadRow)}
+    <nav aria-label="Conversations" className="sidebar-navigation">
+      <section className="sidebar-group" aria-labelledby="projects-heading">
+        <div className="sidebar-group-heading">
+          <SectionToggle section="projects" expanded={expanded.projects} onToggle={toggleSection}>Projects</SectionToggle>
+          <button type="button" className="icon-button" aria-label="Add project" title="Add project" onClick={() => void openFolder()}><Plus size={16} /></button>
+        </div>
+        <div id="projects-list" className="sidebar-group-list" hidden={!expanded.projects}>
+          {projects.map((project, index) => {
+            const name = names[index]!;
+            const label = names.indexOf(name) === names.lastIndexOf(name) ? name : project;
+            const closed = collapsedProjects.has(project);
+            return <section key={project} aria-label={label} className="project-group">
+              <div className="project-heading">
+                <button className="project-toggle" aria-expanded={!closed} title={project} onClick={() => toggleProject(project)}>
+                  {closed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                  {closed ? <Folder size={15} /> : <FolderOpen size={15} />}
+                  <span className="truncate">{label}</span>
+                </button>
+                <button className="project-add icon-button" aria-label={`New conversation in ${label}`} title="New conversation" onClick={() => {
+                  if (closed) toggleProject(project);
+                  onCreate(project);
+                }}><Plus size={15} /></button>
+              </div>
+              {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
+                {draft?.project === project && draftRow}
+                {sidebarOrder(threads.get(project) ?? []).map(threadRow)}
+              </ul>}
+            </section>;
+          })}
+        </div>
+      </section>
+      <section className="sidebar-group" aria-labelledby="chats-heading">
+        <div className="sidebar-group-heading">
+          <SectionToggle section="chats" expanded={expanded.chats} onToggle={toggleSection}>Chats</SectionToggle>
+          <button type="button" className="icon-button" aria-label="New chat in a temporary folder" title="New chat in a temporary folder" onClick={() => {
+            setExpanded((current) => ({ ...current, chats: true }));
+            onCreate();
+          }}><SquarePen size={15} /></button>
+        </div>
+        <div id="chats-list" className="sidebar-group-list" hidden={!expanded.chats}>
+          {(chats.length > 0 || draft?.project === null) && <ul aria-label="Chats without a project">
+            {draft?.project === null && draftRow}{sidebarOrder(chats).map(threadRow)}
           </ul>}
-        </section>;
-      })}
+        </div>
+      </section>
     </nav>
-    {target && <section className="thread-actions" aria-label={`Conversation actions for ${target.title}`}
-      onKeyDown={(event) => { if (event.key === "Escape") { clearActions(); menuTrigger.current?.focus(); } }}>
-      <div className="thread-action-heading"><span>{target.title}</span>
-        {!dragId && <button aria-label="Close conversation actions" onClick={() => { clearActions(); menuTrigger.current?.focus(); }}><X size={13} /></button>}
-      </div>
-      <div className="thread-action-options">{(["archive", "delete"] as const).map((action, index) => {
-        const Icon = action === "delete" ? Trash2 : Archive;
-        const label = action === "delete" ? "Delete" : "Archive";
-        return <button key={action} ref={index === 0 ? firstAction : undefined} type="button"
+    {draggedThread && draggedThread.id !== runningId && <section className="thread-actions" aria-label={`Conversation actions for ${draggedThread.title}`}>
+      <div className="thread-action-heading"><span>{draggedThread.title}</span></div>
+      <div className="thread-action-options">{dropActions.map(({ action, label, Icon }) => (
+        <button key={action} type="button"
           className={`thread-action ${action} ${hover === action ? "over" : ""}`}
-          onClick={() => activate(target, action)} onDragOver={(event) => {
+          onDrop={(event) => drop(event, action)} onDragOver={(event) => {
             if (!accepts(event)) return;
             event.preventDefault(); event.dataTransfer.dropEffect = "move"; setHover(action);
-          }} onDragLeave={() => setHover(null)} onDrop={(event) => drop(event, action)}>
+          }} onDragLeave={() => setHover(null)}>
           <Icon size={17} />{label}
-        </button>;
-      })}</div>
+        </button>
+      ))}</div>
     </section>}
   </>;
 }
