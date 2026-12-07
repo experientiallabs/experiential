@@ -44,6 +44,12 @@ it("groups existing conversations by their saved folder without modifying their 
   await reopened.load();
   expect(reopened.projects).toEqual([first.workspace]);
   expect(await readFile(join(store.root, "index.json"), "utf8")).toBe(history);
+  const registry = join(store.root, "projects.json");
+  await expect(readFile(registry)).rejects.toMatchObject({ code: "ENOENT" });
+  const another = await directory();
+  const opened = await reopened.openProject(another);
+  expect(JSON.parse(await readFile(registry, "utf8"))).toEqual([opened.workspace]);
+  expect(reopened.projects).toEqual([opened.workspace, first.workspace]);
 });
 it("archives, restores and deletes a thread while retaining the project and sibling threads", async () => {
   const root = await directory();
