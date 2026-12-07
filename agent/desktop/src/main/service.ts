@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
+import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
@@ -81,6 +82,8 @@ export class DesktopService {
       }
     } finally { this.changing.delete(id); }
   }
+  private workspaceLookup?: { key: string; origin: string; name: Promise<string | undefined> };
+
   private async gateway() {
     const gateway = desktopGateway(this.env, await this.credentials());
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
@@ -88,12 +91,25 @@ export class DesktopService {
   }
   async state(refreshConnection = false): Promise<DesktopState> {
     if (refreshConnection) clearModelCache();
-    const state: DesktopState = { projects: [], conversations: [], active: null, connected: false, models: [], problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: this.recoveryProblem };
     try {
-      const gateway = desktopGateway(this.env, await this.credentials());
-      if (gateway) {
+      const saved = await this.credentials();
+      const gateway = desktopGateway(this.env, saved);
+      if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
+      if (gateway && saved) {
+        if (saved.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
         state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
         state.connected = true;
+        const origin = platformOrigin(gateway);
+        if (!state.account && origin) {
+          if (this.workspaceLookup?.origin !== origin || this.workspaceLookup.key !== gateway.apiKey) {
+            const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 2000 });
+            const name = client.whoami().then((account) => typeof account.org_name === "string" ? redactKeys(account.org_name.trim()).slice(0, 160) : undefined).catch(() => undefined);
+            this.workspaceLookup = { key: gateway.apiKey, origin, name };
+          }
+          const label = await this.workspaceLookup.name;
+          if (label) state.account = { label, kind: "workspace" };
+        }
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {

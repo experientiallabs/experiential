@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, LogIn, PanelRightClose, PanelRightOpen, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FileText, FolderOpen, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -7,14 +7,15 @@ import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { folderName, ProjectList } from "./components/ProjectList.js";
+import { AccountMenu } from "./components/AccountMenu.js";
+import { reconcileSelection } from "./selection.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
-const empty: DesktopState = { projects: [], conversations: [], active: null, connected: false, models: [], problem: null };
+const empty: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: null };
 
 export function App() {
-  const [state, setState] = useState(empty);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [{ state, selectedId }, setView] = useState({ state: empty, selectedId: null as string | null });
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState("");
@@ -32,7 +33,8 @@ export function App() {
   const promptRevision = useRef(0);
   const previewRequest = useRef(0);
   const refreshRequest = useRef(0);
-  const currentSelection = useRef<string | null>(null);
+  const threadRevision = useRef(0);
+  const previousSelection = useRef<string | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const selected = state.conversations.find((item) => item.id === selectedId);
   const turns = selectedId ? cache[selectedId] ?? [] : [];
@@ -42,12 +44,13 @@ export function App() {
 
   const refresh = useCallback(async (refreshConnection = false) => {
     const request = ++refreshRequest.current;
+    const revision = threadRevision.current;
     try {
       const next = await window.desktop.state(refreshConnection);
       if (request !== refreshRequest.current) return;
-      setState(next);
-      setSelectedId((id) => next.conversations.some((thread) => thread.id === id && !thread.archived)
-        ? id : next.conversations.find((thread) => !thread.archived)?.id ?? null);
+      const preserveThreads = revision !== threadRevision.current;
+      setView((current) => reconcileSelection(current, preserveThreads
+        ? { ...next, projects: current.state.projects, conversations: current.state.conversations } : next));
       setModel((id) => next.models.some((entry) => entry.id === id) ? id : next.models.find((entry) => entry.id === "experiential-large-model")?.id ?? next.models[0]?.id ?? "");
     } catch (failure) {
       if (request === refreshRequest.current) throw failure;
@@ -57,7 +60,7 @@ export function App() {
     const unsubscribe = window.desktop.onEvent((event) => {
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {
-        setState((current) => ({ ...current, active: event.active }));
+        setView((current) => ({ ...current, state: { ...current.state, active: event.active } }));
         if (!event.active) void refresh().catch((failure: Error) => setError(failure.message));
       }
       if (event.type === "error") setError(event.message);
@@ -65,11 +68,19 @@ export function App() {
     void refresh().catch((failure: Error) => setError(failure.message));
     return () => { refreshRequest.current += 1; unsubscribe(); };
   }, [refresh]);
+  useLayoutEffect(() => {
+    promptRevision.current += 1;
+    if (previousSelection.current !== null) setPrompt("");
+    previousSelection.current = selectedId;
+  }, [selectedId]);
   useEffect(() => {
-    currentSelection.current = selectedId;
+    let currentThread = true;
     setPreview(null); setPreviewPath(null); previewRequest.current += 1; follows.current = true;
     if (!selectedId) return;
-    void window.desktop.history(selectedId).then((history) => setCache((current) => ({ ...current, [selectedId]: mergeTurns(current[selectedId] ?? [], history) }))).catch((failure: Error) => setError(failure.message));
+    void window.desktop.history(selectedId).then((history) => {
+      if (currentThread) setCache((current) => ({ ...current, [selectedId]: mergeTurns(current[selectedId] ?? [], history) }));
+    }).catch((failure: Error) => { if (currentThread) setError(failure.message); });
+    return () => { currentThread = false; };
   }, [selectedId]);
   useEffect(() => { if (follows.current) bottom.current?.scrollIntoView({ block: "end" }); }, [turns]);
   useEffect(() => { if (previewPath) previewDialog.current?.showModal(); }, [previewPath]);
@@ -79,8 +90,7 @@ export function App() {
     setPrompt(value);
   }
   function selectConversation(conversation: Conversation) {
-    if (conversation.id !== selectedId) updatePrompt("");
-    setSelectedId(conversation.id);
+    setView((current) => reconcileSelection({ ...current, selectedId: conversation.id }, current.state));
     setError(null);
   }
   async function chooseWorkspace(project?: string) {
@@ -88,11 +98,11 @@ export function App() {
     try {
       const conversation = project === undefined ? await window.desktop.chooseWorkspace() : await window.desktop.newConversation(project);
       if (conversation) {
-        setState((current) => ({ ...current,
+        threadRevision.current += 1;
+        setView(({ state: current }) => ({ selectedId: conversation.id, state: { ...current,
           projects: current.projects.includes(conversation.workspace) ? current.projects : [...current.projects, conversation.workspace],
           conversations: [conversation, ...current.conversations.filter((item) => item.id !== conversation.id)]
-        }));
-        selectConversation(conversation);
+        } }));
       }
       return conversation?.workspace ?? null;
     } catch (failure) { setError((failure as Error).message); return null; }
@@ -123,14 +133,10 @@ export function App() {
       } else {
         await window.desktop.setArchived(thread.id, action === "archive");
       }
-      setState((current) => ({ ...current, conversations: action === "delete"
-        ? current.conversations.filter((item) => item.id !== thread.id)
-        : current.conversations.map((item) => item.id === thread.id ? { ...item, archived: action === "archive" } : item) }));
-      if (currentSelection.current === thread.id && action !== "restore") {
-        const visible = state.conversations.filter((item) => item.id !== thread.id && !item.archived);
-        setSelectedId((visible.find((item) => item.workspace === thread.workspace) ?? visible[0])?.id ?? null);
-        updatePrompt("");
-      }
+      threadRevision.current += 1;
+      setView((current) => reconcileSelection(current, { ...current.state, conversations: action === "delete"
+        ? current.state.conversations.filter((item) => item.id !== thread.id)
+        : current.state.conversations.map((item) => item.id === thread.id ? { ...item, archived: action === "archive" } : item) }));
     } catch (failure) {
       setError((failure as Error).message);
       void refresh().catch(() => {});
@@ -148,9 +154,9 @@ export function App() {
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
         onOpen={() => chooseWorkspace()} onCreate={(project) => void chooseWorkspace(project)} onSelect={selectConversation} onAction={changeConversation} />
-      <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
-        {signingIn ? <button className="button w-full" onClick={() => void window.desktop.cancelLogin()}>Cancel sign-in</button> : <button className="button w-full" disabled={checking || !!state.active || busy} onClick={() => void signIn()}><LogIn size={14} />{state.connected ? "Switch account" : "Sign in"}</button>}
-      </div>
+      <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
+        conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
+        onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
     </aside>
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected ? folderName(selected.workspace) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
@@ -171,7 +177,7 @@ export function App() {
           </div>
           <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
             {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
-            {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setSelectedId(state.active!.conversationId)}>A conversation is running. Open it to stop or follow its progress.</button>}
+            {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setView((current) => ({ ...current, selectedId: current.state.active?.conversationId ?? current.selectedId }))}>A conversation is running. Open it to stop or follow its progress.</button>}
             <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!selected || !prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected ? "Ask EXP Code to work in this folder..." : "Choose a folder to get started"}
               tools={<select aria-label="Model" className="max-w-[240px] rounded-lg bg-transparent px-2 py-1.5 text-xs outline-none" value={model} onChange={(event) => setModel(event.target.value)} disabled={!!state.active || busy}>{!state.models.length && <option value="">No models available</option>}{state.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}</select>}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />

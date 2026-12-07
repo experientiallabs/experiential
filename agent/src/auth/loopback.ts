@@ -11,6 +11,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { displayEmail } from "./credentials.js";
 import { trimTrailingSlashes } from "../gateway/config.js";
 
 /** The platform the approval page lives on. */
@@ -42,11 +43,12 @@ export function newState(): string {
 }
 
 /** The approval URL. Without a port the page shows the key for pasting instead of handing it back. */
-export function authorizeUrl(platform: string, options: { state: string; port?: number; keyName: string }): string {
+export function authorizeUrl(platform: string, options: { state: string; port?: number; keyName: string; requestAccountLabel?: boolean }): string {
   const url = new URL(`${trimTrailingSlashes(platform)}/cli/auth`);
   url.searchParams.set("state", options.state);
   if (options.port !== undefined) url.searchParams.set("port", String(options.port));
   url.searchParams.set("name", options.keyName);
+  if (options.port !== undefined && options.requestAccountLabel) url.searchParams.set("desktop_account", "1");
   return url.toString();
 }
 
@@ -92,7 +94,10 @@ export class LoopbackLogin {
   private key: string | null = null;
   private waiters: ((key: string | null) => void)[] = [];
 
-  constructor(platform: string, state: string = newState()) {
+  private email: string | undefined;
+  get accountEmail(): string | undefined { return this.email; }
+
+  constructor(platform: string, state: string = newState(), private readonly requestAccountLabel = false) {
     this.platform = trimTrailingSlashes(platform);
     this.state = state;
   }
@@ -119,6 +124,7 @@ export class LoopbackLogin {
         return;
       }
       this.key = token;
+      if (this.requestAccountLabel) this.email = displayEmail(url.searchParams.get("account_email"));
       respond(response, 200, successPage(this.platform));
       for (const resolve of this.waiters.splice(0)) resolve(token);
     });
@@ -135,7 +141,7 @@ export class LoopbackLogin {
 
   /** The approval URL for this attempt. */
   url(keyName: string): string {
-    return authorizeUrl(this.platform, { state: this.state, port: this.port, keyName });
+    return authorizeUrl(this.platform, { state: this.state, port: this.port, keyName, requestAccountLabel: this.requestAccountLabel });
   }
 
   /** The key the callback delivered, if any yet. */

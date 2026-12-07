@@ -113,6 +113,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     let error = "Sign-in did not finish. Try again.";
     try {
       const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
+        requestAccountLabel: true,
         saveCredentials: (value, signal) => credentials.save(value, signal),
         openBrowser: async (url) => { await shell.openExternal(url); return true; },
       }, { noBrowser: false });

@@ -21,6 +21,13 @@ export interface SavedCredentials {
   savedAt: string;
   /** The key's name on the platform. */
   keyName: string;
+  /** Member email supplied by a desktop browser approval, used only for display. */
+  accountEmail?: string;
+}
+
+export function displayEmail(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 320 || /[\p{C}\s]/u.test(value) || !/^[^@]+@[^@]+$/.test(value)) return undefined;
+  return value;
 }
 
 /** Where the saved login lives. */
@@ -35,8 +42,10 @@ export function parseCredentials(value: unknown): SavedCredentials | null {
   const { hostedKey, baseUrl, savedAt, keyName } = record;
   if (typeof hostedKey !== "string" || !hostedKey.startsWith("xpl_")) return null;
   if (baseUrl !== undefined && typeof baseUrl !== "string") return null;
+  const accountEmail = displayEmail(record.accountEmail);
   return {
     hostedKey,
+    ...(accountEmail ? { accountEmail } : {}),
     ...(typeof baseUrl === "string" && baseUrl.trim() !== "" ? { baseUrl } : {}),
     savedAt: typeof savedAt === "string" ? savedAt : "",
     keyName: typeof keyName === "string" ? keyName : ""

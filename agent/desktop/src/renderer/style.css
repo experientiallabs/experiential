@@ -56,11 +56,7 @@ summary::-webkit-details-marker { display: none; }
 .thread-row[draggable="true"] .project-thread { cursor: grab; }
 .thread-more { flex: none; padding: 5px; margin-right: 2px; opacity: 0; }
 .thread-row:hover .thread-more, .thread-row:focus-within .thread-more, .thread-row.current .thread-more { opacity: 1; }
-.archived-section { border-top: 1px solid var(--color-line); margin-top: 17px; padding-top: 10px; }
-.archive-count { margin-left: auto; color: var(--color-muted); font: 10px var(--font-mono); }
-.archived-thread { display: grid; flex: 1; min-width: 0; padding: 6px 8px; font-size: 12px; }
-.archived-thread span, .thread-action-heading span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.archived-thread small { color: var(--color-muted); font-size: 10px; }
+.thread-action-heading span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-actions { margin-top: 12px; padding: 10px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 10px; }
 .thread-action-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--color-muted); font-size: 11px; margin-bottom: 8px; }
 .thread-action-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -76,3 +72,35 @@ summary::-webkit-details-marker { display: none; }
 .preview-modal::backdrop { background: rgb(0 0 0 / .22); }
 @media (max-width: 1000px) { .files-panel { width: 190px; } .sidebar { width: 200px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.account-footer { position: relative; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }
+.account-trigger { width: 100%; padding: 7px 5px; border-radius: 7px; color: var(--color-muted); text-align: left; }
+.account-trigger:hover, .account-trigger[aria-expanded=true], .account-menu button:hover, .account-menu button:focus-visible { background: var(--color-hover); }
+.account-trigger svg { flex: none; }
+.account-copy, .settings-thread { flex: 1; min-width: 0; }
+.account-copy strong, .settings-thread strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: 12px; font-weight: 550; }
+.account-copy small, .settings-thread small { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 10px; color: var(--color-muted); }
+.account-copy i { width: 5px; height: 5px; border-radius: 50%; background: var(--color-line-strong); }
+.account-copy i.connected { background: var(--color-accent); }
+.account-menu { position: absolute; z-index: 5; bottom: calc(100% + 4px); inset-inline: 0; padding: 4px; border: 1px solid var(--color-line-strong); background: var(--color-surface); border-radius: 9px; box-shadow: 0 4px 18px rgb(0 0 0 / .09); }
+.account-menu button { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 5px; font-size: 12px; text-align: left; }
+.account-menu svg { color: var(--color-muted); }
+.settings-dialog { margin: auto; width: min(466px, calc(100% - 48px)); max-height: calc(100% - 64px); overflow: auto; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 20px 72px rgb(0 0 0 / .16); }
+.settings-dialog::backdrop { background: rgb(20 22 20 / .22); }
+.settings-dialog header, .settings-dialog dl > div, .settings-dialog dd, .settings-dialog li { display: flex; align-items: center; gap: 8px; }
+.settings-dialog header { justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--color-line); }
+.settings-dialog h2 { font-size: 17px; font-weight: 600; letter-spacing: -.03em; }
+.settings-section { padding: 18px 22px; }
+.settings-section + .settings-section { border-top: 1px solid var(--color-line); }
+.settings-section h3 { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+.settings-dialog dl > div { justify-content: space-between; padding: 4px 0; font-size: 12px; }
+.settings-dialog dt, .settings-empty { color: var(--color-muted); font-size: 12px; }
+.settings-dialog dd { min-width: 0; overflow-wrap: anywhere; }
+.settings-connection, .restore-button { display: inline-flex; align-items: center; gap: 5px; }
+.settings-connection svg { color: var(--color-accent); }
+.settings-dialog li { padding: 9px 0; }
+.settings-dialog li + li { border-top: 1px solid var(--color-line); }
+.restore-button { font-size: 11px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 4px 7px; }
+.restore-button:hover { background: var(--color-hover); }
+.settings-delete:hover { color: var(--color-danger); }

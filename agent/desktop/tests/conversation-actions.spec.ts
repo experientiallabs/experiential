@@ -33,7 +33,7 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
     });
-    await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_thread_actions", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+    await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_thread_actions", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test", accountEmail: "jordan@example.test" }));
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
@@ -47,9 +47,19 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     await dragThread(page, row, "Archive");
     await expect(row).toHaveCount(0);
     expect(await readFile(join(directory, "session.jsonl"), "utf8")).toBe("sample saved transcript");
-    await page.getByRole("button", { name: /Archived/ }).click();
-    await page.getByRole("button", { name: "Actions for New conversation" }).press("Enter");
-    await page.getByRole("button", { name: "Restore", exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Archived conversations" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Switch account" })).toHaveCount(0);
+    const account = page.getByRole("button", { name: "jordan@example.test" });
+    await account.press("ArrowDown");
+    const settings = page.getByRole("menuitem", { name: "Settings" });
+    await expect(settings).toBeFocused();
+    await settings.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("list", { name: "Archived conversations" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Restore New conversation" }).press("Enter");
+    await expect(dialog.getByText("No archived conversations.")).toBeVisible();
+    await dialog.press("Escape");
+    await expect(account).toBeFocused();
     await expect(row).toBeVisible();
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
     await dragThread(page, row, "Delete");

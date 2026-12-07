@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Trash2, X } from "lucide-react";
 import type { Conversation } from "../../shared.js";
 
 export function folderName(path: string): string {
@@ -21,7 +21,6 @@ const DRAG_FORMAT = "application/x-exp-code-conversation";
 
 export function ProjectList({ projects, conversations, selectedId, runningId, onOpen, onCreate, onSelect, onAction }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [showArchive, setShowArchive] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -52,12 +51,11 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
         event.dataTransfer.setData(DRAG_FORMAT, thread.id);
         setMenuId(null); setDragId(thread.id);
       }} onDragEnd={clearActions}>
-      {thread.archived ? <span className="archived-thread" title={thread.title}><span>{thread.title}</span><small>{folderName(thread.workspace)}</small></span> :
-        <button className={`conversation-item project-thread ${thread.id === selectedId ? "selected" : ""}`}
+      <button className={`conversation-item project-thread ${thread.id === selectedId ? "selected" : ""}`}
           aria-current={thread.id === selectedId ? "page" : undefined} title={thread.title} onClick={() => onSelect(thread)}>
           <span className="truncate">{thread.title}</span>
           {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="Running" />}
-        </button>}
+        </button>
       <button className="thread-more icon-button" aria-label={`Actions for ${thread.title}`} disabled={running} onClick={(event) => {
         menuTrigger.current = event.currentTarget; setMenuId(thread.id);
       }}><MoreHorizontal size={14} /></button>
@@ -81,7 +79,6 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
     });
   }
   const threads = new Map(projects.map((project) => [project, [] as Conversation[]]));
-  const archived = conversations.filter((thread) => thread.archived);
   for (const thread of conversations) if (!thread.archived) threads.get(thread.workspace)?.push(thread);
   const names = projects.map(folderName);
   return <>
@@ -109,22 +106,15 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
           </ul>}
         </section>;
       })}
-      {archived.length > 0 && <section className="archived-section">
-        <button className="project-toggle w-full" aria-expanded={showArchive} onClick={() => setShowArchive(!showArchive)}>
-          {showArchive ? <ChevronDown size={12} /> : <ChevronRight size={12} />}<Archive size={14} />Archived
-          <span className="archive-count">{archived.length}</span>
-        </button>
-        {showArchive && <ul aria-label="Archived conversations" className="project-threads">{archived.map(threadRow)}</ul>}
-      </section>}
     </nav>
     {target && <section className="thread-actions" aria-label={`Conversation actions for ${target.title}`}
       onKeyDown={(event) => { if (event.key === "Escape") { clearActions(); menuTrigger.current?.focus(); } }}>
       <div className="thread-action-heading"><span>{target.title}</span>
         {!dragId && <button aria-label="Close conversation actions" onClick={() => { clearActions(); menuTrigger.current?.focus(); }}><X size={13} /></button>}
       </div>
-      <div className="thread-action-options">{([target.archived ? "restore" : "archive", "delete"] as const).map((action, index) => {
-        const Icon = action === "delete" ? Trash2 : action === "restore" ? ArchiveRestore : Archive;
-        const label = action === "delete" ? "Delete" : action === "restore" ? "Restore" : "Archive";
+      <div className="thread-action-options">{(["archive", "delete"] as const).map((action, index) => {
+        const Icon = action === "delete" ? Trash2 : Archive;
+        const label = action === "delete" ? "Delete" : "Archive";
         return <button key={action} ref={index === 0 ? firstAction : undefined} type="button"
           className={`thread-action ${action} ${hover === action ? "over" : ""}`}
           onClick={() => activate(target, action)} onDragOver={(event) => {
