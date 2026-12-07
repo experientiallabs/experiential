@@ -23,6 +23,8 @@ export interface DesktopModel {
   id: string;
   contextWindow?: number;
   prices?: TokenPrices;
+  /** Effective catalog discount applied to the gateway's published token rates. */
+  discountPercent?: number;
   priceIsUpperBound?: boolean;
   promotion?: string;
 }

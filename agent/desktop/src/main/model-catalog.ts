@@ -114,17 +114,32 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
       id: model.id, contextWindow: model.contextWindow ?? entry?.model.context_window ?? undefined,
       prices: applyDiscount(prices, discount)
     };
-    if (variableRate && result.prices) result.priceIsUpperBound = true;
+    if (entry || freeAlias) result.discountPercent = discount;
+    if (variableRate) result.priceIsUpperBound = true;
     if (band !== 3) result.promotion = freeAlias ? "Free alias" : discount ? `${discount}%${variableRate ? "+" : ""} off` :
       applicable.some((offer) => offer.free) ? "Free allowance" : "Promotional";
     return { result, band, order };
   }).sort((a, b) => a.band - b.band || a.order - b.order).map(({ result }) => result);
 }
 
-/** Keep known detail for callable IDs while fresh prices and offers are unavailable. */
+/** Refresh published fields for callable IDs while retaining their last catalog discounts and order. */
 export function retainPickerDetails(previous: DesktopModel[], available: DesktopModel[]): DesktopModel[] {
   const remaining = new Map(available.map((row) => [row.id, row]));
-  return [...previous.filter((row) => remaining.delete(row.id)), ...remaining.values()];
+  const retained: DesktopModel[] = [];
+  for (const saved of previous) {
+    const listed = remaining.get(saved.id);
+    if (!listed) continue;
+    remaining.delete(saved.id);
+    const discount = listed.discountPercent ?? saved.discountPercent;
+    const prices = applyDiscount(listed.prices, discount ?? 0);
+    retained.push({
+      ...saved, contextWindow: listed.contextWindow ?? saved.contextWindow,
+      prices: prices ? { ...saved.prices, ...prices } : saved.prices,
+      discountPercent: discount,
+      priceIsUpperBound: saved.priceIsUpperBound || (prices && discount === undefined ? true : undefined)
+    });
+  }
+  return [...retained, ...remaining.values()];
 }
 
 /** Load pricing and offers alongside the authoritative list of callable IDs. */
