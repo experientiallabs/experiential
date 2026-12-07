@@ -45,6 +45,10 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 
 ## Sign in and start working
 
+Under **Appearance** at the bottom of the sidebar, choose **System**, **Light**, or **Dark**.
+System follows your computer's appearance. You can change it before signing in, and the app
+remembers your choice on this computer after a restart.
+
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
 2. Choose **Sign in with Experiential** and approve access in your browser.
 3. Choose a project folder, select a model, and send your first message.
