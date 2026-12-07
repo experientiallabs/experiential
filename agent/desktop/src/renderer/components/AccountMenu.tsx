@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArchiveRestore, Check, ChevronsUpDown, Folder, LogIn, RefreshCw, Settings, Trash2, UserRound, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Archive, ArchiveRestore, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Folder, LogIn, RefreshCw, Settings, Trash2, UserRound, X } from "lucide-react";
 import type { Conversation, DesktopState } from "../../shared.js";
 import { folderName } from "./ProjectList.js";
 import { AppearancePicker } from "./AppearancePicker.js";
@@ -18,10 +18,13 @@ interface Props {
 
 export function AccountMenu({ account, connected, signingIn, switchDisabled, conversations, onLogin, onCancel, onRefresh, onAction }: Props) {
   const [open, setOpen] = useState(false);
+  const [showArchive, setShowArchive] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const settingsItem = useRef<HTMLButtonElement>(null);
   const settings = useRef<HTMLDialogElement>(null);
+  const archiveLink = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
   const archived = conversations.filter((thread) => thread.archived);
   const label = account?.label ?? "Account";
   const hasAccount = connected || account !== null;
@@ -36,6 +39,13 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
+
+  useLayoutEffect(() => {
+    const dialog = settings.current;
+    if (dialog?.open && (dialog === document.activeElement || !dialog.contains(document.activeElement))) {
+      (showArchive ? back : archiveLink).current?.focus();
+    }
+  }, [showArchive, archived.length]);
 
   function openSettings() {
     setOpen(false);
@@ -77,22 +87,34 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
         <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={14} /></button>
         <button ref={trigger} className="icon-button" aria-label="Settings" title="Settings" onClick={openSettings}><Settings size={15} /></button>
       </div>}
-    <dialog ref={settings} className="settings-dialog" aria-labelledby="settings-title" onClose={() => trigger.current?.focus()}>
-      <header><h2 id="settings-title">Settings</h2><button className="icon-button" aria-label="Close settings" onClick={() => settings.current?.close()}><X size={18} /></button></header>
-      <section className="settings-section"><h3>Account</h3>
-        <dl><div><dt>{account?.kind === "workspace" ? "Workspace" : "Signed in as"}</dt><dd>{account?.label ?? (connected ? "Connected account" : "Signed out")}</dd></div>
-          <div><dt>Remote gateway</dt><dd><span className="settings-connection">{connected && <Check size={13} />}{connected ? "Connected" : "Offline"}</span>
-          <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={13} /></button></dd></div></dl>
-      </section>
-      <div className="settings-section"><AppearancePicker /></div>
-      <section className="settings-section"><h3>Archived conversations</h3>
-        {archived.length === 0 ? <p className="settings-empty">No archived conversations.</p> :
-        <ul aria-label="Archived conversations">{archived.map((thread) => <li key={thread.id}>
+    <dialog ref={settings} className="settings-dialog" aria-labelledby="settings-title" onClose={() => {
+      setShowArchive(false);
+      trigger.current?.focus();
+    }}>
+      <header>
+        {showArchive && <button ref={back} className="icon-button" aria-label="Back to settings" onClick={() => setShowArchive(false)}><ChevronLeft size={17} /></button>}
+        <h2 id="settings-title" className="flex-1">{showArchive ? "Archived conversations" : "Settings"}</h2>
+        <button className="icon-button" aria-label="Close settings" onClick={() => settings.current?.close()}><X size={18} /></button>
+      </header>
+      {showArchive ? <section className="settings-section">
+        {archived.length === 0 ? <p className="settings-empty" role="status">No archived conversations.</p> :
+        <ul className="settings-archive-list" aria-label="Archived conversations" tabIndex={0}>{archived.map((thread) => <li key={thread.id}>
           <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}><Folder size={12} />{thread.temporary ? "Temporary folder" : folderName(thread.workspace)}</small></div>
           <button className="restore-button" aria-label={`Restore ${thread.title}`} onClick={() => void onAction(thread, "restore")}><ArchiveRestore size={13} />Restore</button>
           <button className="icon-button settings-delete" aria-label={`Delete ${thread.title}`} title="Delete conversation" onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
         </li>)}</ul>}
-      </section>
+      </section> : <>
+        <section className="settings-section"><h3>Account</h3>
+          <dl><div><dt>{account?.kind === "workspace" ? "Workspace" : "Signed in as"}</dt><dd>{account?.label ?? (connected ? "Connected account" : "Signed out")}</dd></div>
+            <div><dt>Remote gateway</dt><dd><span className="settings-connection">{connected && <Check size={13} />}{connected ? "Connected" : "Offline"}</span>
+            <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={13} /></button></dd></div></dl>
+        </section>
+        <div className="settings-section"><AppearancePicker /></div>
+        <button ref={archiveLink} className="settings-section settings-archive-link" aria-describedby="settings-archive-count" onClick={() => setShowArchive(true)}>
+          <Archive size={15} aria-hidden />Archived conversations
+          <span id="settings-archive-count" aria-hidden>{archived.length}</span><ChevronRight size={15} aria-hidden />
+        </button>
+      </>}
     </dialog>
   </div>;
 }

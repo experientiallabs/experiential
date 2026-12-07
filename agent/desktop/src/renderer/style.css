@@ -182,3 +182,9 @@ summary::-webkit-details-marker { display: none; }
 .restore-button { font-size: 11px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 4px 7px; }
 .restore-button:hover { background: var(--color-hover); }
 .settings-delete:hover { color: var(--color-danger); }
+.settings-archive-link { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font-size: 13px; font-weight: 550; }
+.settings-archive-link:hover { background: var(--color-hover); }
+.settings-archive-link:focus-visible { outline-offset: -3px; }
+.settings-archive-link svg, .settings-archive-link span { color: var(--color-muted); }
+.settings-archive-link span { margin-left: auto; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.settings-archive-list { max-height: min(24rem, calc(100dvh - 190px)); overflow-y: auto; overscroll-behavior-y: contain; }

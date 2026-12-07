@@ -71,7 +71,8 @@ want to keep to a permanent location. Archiving keeps this folder. Confirming
 deletion removes the chat and its temporary files.
 
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
-then choose **Settings** to restore or delete an archived conversation. Dragging to **Delete** asks for confirmation before permanently
+then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
+Dragging to **Delete** asks for confirmation before permanently
 removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.

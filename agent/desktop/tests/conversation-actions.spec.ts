@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
+import { ConversationStore } from "../src/main/storage.js";
 import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
 
 async function dragThread(page: Page, source: Locator, action: "Archive" | "Delete") {
@@ -27,6 +28,14 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
   const gateway = await startFakeGateway();
   let app: ElectronApplication | undefined;
   try {
+    const store = new ConversationStore(join(root, "app", "conversations"));
+    await store.load();
+    const sampleTitles = Array.from({ length: 16 }, (_, index) => `Archived sample ${index + 1}`);
+    for (const title of sampleTitles) {
+      const thread = await store.create(folder);
+      thread.title = title;
+      await store.setArchived(thread.id, true);
+    }
     app = await electron.launch({ chromiumSandbox: true,
       ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
@@ -78,10 +87,33 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     const settings = page.getByRole("menuitem", { name: "Settings" });
     await expect(settings).toBeFocused();
     await settings.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Settings" });
-    await expect(dialog.getByRole("list", { name: "Archived conversations" })).toBeVisible();
-    await dialog.getByRole("button", { name: "Restore Archive this thread" }).press("Enter");
-    await expect(dialog.getByText("No archived conversations.")).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    const openArchive = dialog.getByRole("button", { name: "Archived conversations", exact: true });
+    await expect(openArchive).toHaveAccessibleDescription(String(sampleTitles.length + 1));
+    await expect(dialog.getByRole("list", { name: "Archived conversations" })).toHaveCount(0);
+    await openArchive.press("Enter");
+    const archiveDialog = page.getByRole("dialog", { name: "Archived conversations", exact: true });
+    const back = archiveDialog.getByRole("button", { name: "Back to settings" });
+    await expect(back).toBeFocused();
+    await back.press("Enter");
+    await expect(openArchive).toBeFocused();
+    await openArchive.press("Enter");
+    const archiveList = archiveDialog.getByRole("list", { name: "Archived conversations" });
+    const last = archiveList.getByRole("listitem").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    expect(await archiveList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+    await expect(back).toBeInViewport();
+    await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); });
+    for (const title of sampleTitles) await archiveList.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
+    await archiveList.getByRole("button", { name: "Restore Archive this thread" }).press("Enter");
+    await expect(archiveDialog.getByText("No archived conversations.")).toBeVisible();
+    await archiveDialog.press("Escape");
+    await expect(account).toBeFocused();
+    await account.press("ArrowDown");
+    await settings.press("Enter");
+    await expect(openArchive).toBeVisible();
+    await expect(dialog.getByText("No archived conversations.")).toHaveCount(0);
     await dialog.press("Escape");
     await expect(account).toBeFocused();
     await expect(row).toBeVisible();
