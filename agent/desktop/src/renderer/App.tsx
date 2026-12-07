@@ -9,6 +9,7 @@ import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
+import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection } from "./selection.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
@@ -23,6 +24,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [completedRuns, setCompletedRuns] = useState(0);
   const [checking, setChecking] = useState(true);
   const [filesOpen, setFilesOpen] = useState(false);
   const [preview, setPreview] = useState<FilePreview | null>(null);
@@ -62,7 +64,10 @@ export function App() {
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {
         setView((current) => ({ ...current, state: { ...current.state, active: event.active } }));
-        if (!event.active) void refresh().catch((failure: Error) => setError(failure.message));
+        if (!event.active) {
+          setCompletedRuns((count) => count + 1);
+          void refresh().catch((failure: Error) => setError(failure.message));
+        }
       }
       if (event.type === "error") setError(event.message);
     });
@@ -160,6 +165,8 @@ export function App() {
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
         onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={(project) => void openConversation(window.desktop.newConversation(project))} onSelect={selectConversation} onAction={changeConversation} />
+      {!signingIn && (state.connected || state.account) &&
+        <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns} />}
       <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
         conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
         onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />

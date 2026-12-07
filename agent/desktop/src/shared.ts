@@ -25,6 +25,17 @@ export interface DesktopModel {
   prices?: TokenPrices;
   promotion?: string;
 }
+export interface DailyModelAllowance {
+  model?: { slug: string; name: string };
+  unit: "credits" | "tokens";
+  used: number;
+  limit: number;
+}
+export interface AccountUsage {
+  balanceCredits: number | null;
+  /** Null when the plan could not be read, empty when it reports no daily allowance. */
+  daily: DailyModelAllowance[] | null;
+}
 export interface DesktopState {
   projects: string[];
   conversations: Conversation[];
@@ -48,6 +59,7 @@ export interface FilePreview {
 export interface DesktopApi {
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
+  accountUsage(): Promise<AccountUsage>;
   modelCatalog(): Promise<DesktopModel[]>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;

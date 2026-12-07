@@ -106,6 +106,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return preference;
   });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
+  handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:model-catalog", () => service.modelCatalog());
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:send", (id: string, prompt: string, model: string) => {

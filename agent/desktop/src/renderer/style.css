@@ -112,6 +112,23 @@ summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 .account-footer { position: relative; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.account-usage { flex: none; margin: 12px 0 0; padding: 12px 7px 0; border-top: 1px solid var(--color-line); font-size: 12px; }
+.account-usage + .account-footer { margin-top: 10px; padding-top: 6px; }
+.account-usage-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.account-usage-balance, .account-usage-figure, .account-usage-caption { font-variant-numeric: tabular-nums; }
+.account-usage-balance { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.account-usage-meter, .account-usage-empty { margin-top: 10px; }
+.account-usage-figure { font-size: 11px; color: var(--color-muted); }
+.account-usage-meter progress { display: block; width: 100%; height: 4px; margin: 5px 0; appearance: none; overflow: hidden; border: 0; border-radius: 4px; }
+.account-usage-meter progress::-webkit-progress-bar { background: var(--color-line-strong); }
+.account-usage-meter progress::-webkit-progress-value { background: var(--color-accent); border-radius: inherit; }
+.account-usage-caption, .account-usage-model, .account-usage-empty span:last-child, .account-usage-details summary { font-size: 11px; color: var(--color-muted); }
+.account-usage-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-usage-empty span { display: block; }
+.account-usage-details summary { display: flex; align-items: center; gap: 3px; width: fit-content; margin-top: 6px; cursor: pointer; }
+.account-usage-details[open] summary svg { transform: rotate(90deg); }
+.account-usage-list { max-height: 18vh; overflow-y: auto; }
+.account-usage-list .account-usage-row > span:first-child { overflow-wrap: anywhere; }
 .account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }
 .account-trigger { width: 100%; padding: 7px 5px; border-radius: 7px; color: var(--color-muted); text-align: left; }
 .account-trigger:hover, .account-trigger[aria-expanded=true], .account-menu button:hover, .account-menu button:focus-visible { background: var(--color-hover); }
