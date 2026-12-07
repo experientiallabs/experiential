@@ -1,11 +1,12 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
+import type { AppearancePreference } from "../shared.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
-import { ConversationStore, workspaceFile } from "./storage.js";
+import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
 const ORIGIN = "exp-code://app";
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -17,6 +18,15 @@ let window: BrowserWindow | null = null;
 let service: DesktopService;
 let loginController: AbortController | null = null;
 let quitting = false;
+let savingAppearance: Promise<void> = Promise.resolve();
+
+function isAppearance(value: unknown): value is AppearancePreference {
+  return value === "system" || value === "light" || value === "dark";
+}
+
+function windowBackground(): string {
+  return nativeTheme.shouldUseDarkColors ? "#1a1a1a" : "#ffffff";
+}
 
 function trusted(event: IpcMainInvokeEvent): void {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== `${ORIGIN}/index.html`) {
@@ -44,12 +54,15 @@ async function openWindow(): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: "#fafafa", title: "EXP Code", show: false, icon: join(__dirname, "branding", "experiential.png"),
+  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: "EXP Code", show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  nativeTheme.on("updated", () => {
+    if (window && !window.isDestroyed()) window.setBackgroundColor(windowBackground());
+  });
   window.once("ready-to-show", () => window?.show());
   await window.loadURL(`${ORIGIN}/index.html`);
 }
@@ -71,6 +84,27 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   }, () => credentials.read());
   await service.initialize();
+  const appearancePath = join(app.getPath("userData"), "appearance.json");
+  try {
+    const saved: unknown = JSON.parse(await readFile(appearancePath, "utf8"));
+    if (isAppearance(saved)) nativeTheme.themeSource = saved;
+  } catch {
+    // A missing or unreadable preference leaves the app following the OS.
+  }
+  handle("desktop:appearance", async (preference?: unknown) => {
+    if (preference === undefined) {
+      await savingAppearance;
+      return nativeTheme.themeSource;
+    }
+    if (!isAppearance(preference)) throw new Error("Choose System, Light, or Dark.");
+    const change = savingAppearance.then(async () => {
+      await writeJson(appearancePath, preference);
+      nativeTheme.themeSource = preference;
+    });
+    savingAppearance = change.catch(() => {});
+    await change;
+    return preference;
+  });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:send", (id: string, prompt: string, model: string) => {
@@ -134,5 +168,5 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   quitting = true;
   loginController?.abort();
-  void (service?.close() ?? Promise.resolve()).finally(() => app.quit());
+  void Promise.allSettled([service?.close(), savingAppearance]).then(() => app.quit());
 });
