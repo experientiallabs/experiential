@@ -131,6 +131,8 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
           })}
         </div>)}
       </div>
+      {matches.length > 0 && promotionalOnly && promotionStatus === "partial" &&
+        <p role="status" className="model-empty">{emptyPromotions.partial}</p>}
       {!matches.length && <p role="status" className="model-empty">{promotionalOnly ? emptyPromotions[promotionStatus] : "No matching models"}</p>}
     </div>}
   </div>;

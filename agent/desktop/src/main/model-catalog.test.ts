@@ -38,14 +38,15 @@ it("joins eligible plan and listed campaigns across pages, preserving route IDs 
   vi.stubGlobal("fetch", fetch);
   const { models, status } = await fetchPickerModels(gateway);
   expect(status).toBe("ready");
-  expect(models.map((model) => model.id)).toEqual(["included", "suffix:free", "base", "other-lane", "second", "suffix", "unlisted", "custom"]);
+  expect(models.map((model) => model.id)).toEqual(["included", "suffix:free", "base", "second", "unlisted", "suffix", "custom", "other-lane"]);
   const byId = new Map(models.map((model) => [model.id, model]));
   expect(byId.get("included")?.prices).toEqual({ input: 0, output: 0, cacheWrite: 0 });
   expect(byId.get("base")).toMatchObject({ promotion: "25% off", prices: { input: 1500000000, cacheWrite: 225000000 } });
-  expect(byId.get("other-lane")).toMatchObject({ promotion: "Promotional", prices: { input: 2000000000 } });
+  expect(byId.get("other-lane")?.promotion).toBeUndefined();
+  expect(byId.get("other-lane")?.prices?.input).toBe(2000000000);
   expect(byId.get("suffix")?.promotion).toBeUndefined();
   expect(byId.get("suffix:free")?.prices?.input).toBe(0);
-  expect(byId.get("unlisted")?.promotion).toBeUndefined();
+  expect(byId.get("unlisted")?.promotion).toBe("25% off");
   expect(byId.get("custom")?.promotion).toBeUndefined();
   expect(byId.get("second")?.promotion).toBe("50% off");
 });
@@ -78,10 +79,48 @@ it.each(["omitted", "null", "unrecognized", "unavailable"])("shows verified offe
   }));
   const { models, status } = await fetchPickerModels(gateway, undefined, ids.map((id) => ({ id })));
   expect(status).toBe("partial");
-  expect(models.filter(m => m.promotion).map(m => m.id)).toEqual(["campaign", "fixed", "all-plans"]);
+  expect(models.filter(m => m.promotion).map(m => m.id)).toEqual(["campaign", "fixed", "all-plans", "hidden"]);
   expect(models.find(m => m.id === "all-plans")).toMatchObject({ promotion: "25%+ off", prices: { input: 300000000 }, priceIsUpperBound: true });
   expect(models.find(m => m.id === "fixed")).toMatchObject({ promotion: "30% off", prices: { input: 280000000 } });
   expect(models.find(m => m.id === "fixed")?.priceIsUpperBound).toBeUndefined();
   expect(models.find(m => m.id === "paid-only")?.promotion).toBeUndefined();
   expect(models.find(m => m.id === "not-callable")).toBeUndefined();
+});
+
+it("uses the catalog's account tier and every covered callable model even with an empty featured list", async () => {
+  const rows = [row("included", 100), row("campaign"), row("smaller", 10), row("marketing"), row("unavailable")];
+  const ids = rows.slice(0, -1).map((r) => r.model.slug);
+  const promotions = [
+    { slugs: ["campaign", "unavailable"], listed_slugs: [], percent_off: 50, providers: ["b"], display_order: 0 },
+    { slugs: ["marketing"], listed_slugs: ["marketing"], percent_off: 90, display_only: true, display_order: 1 }
+  ];
+  const paths: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    paths.push(path);
+    if (path === "/api/models") {
+      expect(new URL(String(url)).searchParams.get("include_viewer_plan")).toBe("true");
+      return Response.json({ models: rows, promotions, total: rows.length, viewer_plan: "pro" });
+    }
+    if (path === "/v1/models") return Response.json({ data: ids.map((id) => ({ id })) });
+    return new Response("", { status: 503 });
+  }));
+  const { models, status } = await fetchPickerModels(gateway);
+  expect(paths.sort()).toEqual(["/api/models", "/v1/models"]);
+  expect(status).toBe("ready");
+  expect(models.filter((m) => m.promotion).map((m) => [m.id, m.promotion, m.prices?.input])).toEqual([
+    ["included", "100% off", 0], ["campaign", "50% off", 1000000000], ["smaller", "10% off", 1800000000]
+  ]);
+});
+
+it("lists a covered provider offer without discounting a different default provider", async () => {
+  const entry = row("multi");
+  entry.providers.push({ ...entry.providers[1]!, id: "alternate", provider: "alternate" });
+  vi.stubGlobal("fetch", vi.fn(async (url) => new URL(String(url)).pathname === "/api/models"
+    ? Response.json({ models: [entry], total: 1, viewer_plan: "free", promotions: [
+      { slugs: ["multi"], listed_slugs: [], providers: ["alternate"], percent_off: 60, display_order: 1 },
+    ] })
+    : Response.json({ data: [{ id: "multi" }] })));
+  const { models } = await fetchPickerModels(gateway);
+  expect(models[0]).toMatchObject({ promotion: "Offer on selected providers", prices: { input: 2000000000 } });
 });
