@@ -376,8 +376,11 @@ uv run pytest -q
     - Ink (text/titles): `#0a0a0a` · Grid/hairlines: `#ececec` · Background: white
     - Accents, in order of use: `#0070f3` (primary blue), `#7928ca` purple, `#f5a623` amber,
       `#ee0000` red, `#50e3c2` teal
-    The palette above is the contract. Rendering scripts for one-off visuals do not belong in the
-    repository (rule 5).
+    - EXP Code Desktop follows the Experiential website. Use green (`#168a49`) on light
+      surfaces and mint (`#b6f7c8`) on charcoal in dark mode. Error text uses `#dc3c3c`
+      in light mode and `#f87171` in dark mode. Keep these theme tokens in
+      `agent/desktop/src/renderer/style.css`.
+    Rendering scripts for one-off visuals do not belong in the repository (rule 5).
 
 16. **Follow prior art; one mechanism per concern.** Before building anything, find how the
     codebase already does it and do it that way, even when the existing mechanism is less
