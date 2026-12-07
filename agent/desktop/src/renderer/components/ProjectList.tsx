@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2, X } from "lucide-react";
+import { useState, type DragEvent } from "react";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from "lucide-react";
 import type { Conversation } from "../../shared.js";
 
 export function folderName(path: string): string {
@@ -35,52 +35,65 @@ function SectionToggle({ section, expanded, onToggle, children }: {
 }
 
 const DRAG_FORMAT = "application/x-exp-code-conversation";
+const threadActions = [
+  { action: "archive", label: "Archive", Icon: Archive },
+  { action: "delete", label: "Delete", Icon: Trash2 },
+] as const;
+
+function dismissThreadPopover(container: Element | null) {
+  container?.querySelector<HTMLElement>(".thread-action-popover:popover-open")?.hidePopover();
+}
 
 export function ProjectList({ projects, conversations, selectedId, runningId, onOpen, onCreate, onSelect, onAction }: Props) {
   const [expanded, setExpanded] = useState({ projects: true, chats: true });
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
   const [dragId, setDragId] = useState<string | null>(null);
-  const [menuId, setMenuId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
-  const firstAction = useRef<HTMLButtonElement>(null);
-  const menuTrigger = useRef<HTMLButtonElement | null>(null);
-  const target = conversations.find((thread) => thread.id === (dragId ?? menuId));
-  useEffect(() => { if (menuId) firstAction.current?.focus(); }, [menuId]);
-  function clearActions() {
-    setDragId(null); setMenuId(null); setHover(null);
-  }
-  function activate(thread: Conversation, action: "archive" | "restore" | "delete") {
-    clearActions();
-    void onAction(thread, action);
+  const draggedThread = dragId ? conversations.find((thread) => thread.id === dragId) : undefined;
+  function endDrag() {
+    setDragId(null); setHover(null);
   }
   function accepts(event: DragEvent) {
     return dragId !== null && event.dataTransfer.types.includes(DRAG_FORMAT);
   }
-  function drop(event: DragEvent, action: "archive" | "restore" | "delete") {
+  function drop(event: DragEvent, action: "archive" | "delete") {
     event.preventDefault();
-    if (target && accepts(event) && event.dataTransfer.getData(DRAG_FORMAT) === target.id) activate(target, action);
+    if (!draggedThread || !accepts(event) || event.dataTransfer.getData(DRAG_FORMAT) !== draggedThread.id) return;
+    endDrag();
+    void onAction(draggedThread, action);
   }
   function threadRow(thread: Conversation) {
     const running = thread.id === runningId;
+    const actionsId = `conversation-actions-${thread.id}`;
     return <li key={thread.id} className={`thread-row ${thread.id === selectedId ? "current" : ""} ${dragId === thread.id ? "dragging" : ""}`}
       draggable={!running} onDragStart={(event) => {
         if (running) { event.preventDefault(); return; }
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(DRAG_FORMAT, thread.id);
-        setMenuId(null); setDragId(thread.id);
-      }} onDragEnd={clearActions}>
+        dismissThreadPopover(event.currentTarget.closest("nav"));
+        setDragId(thread.id);
+      }} onDragEnd={endDrag}>
       <button className="project-thread"
           aria-current={thread.id === selectedId ? "page" : undefined} title={thread.title} onClick={() => onSelect(thread)}>
           <span className="truncate">{thread.title}</span>
           {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="Running" />}
         </button>
-      <button className="thread-more icon-button" aria-label={`Actions for ${thread.title}`} disabled={running} onClick={(event) => {
-        menuTrigger.current = event.currentTarget; setMenuId(thread.id);
-      }}><MoreHorizontal size={14} /></button>
+      <button type="button" className="thread-more icon-button" aria-label={`Actions for ${thread.title}`}
+        disabled={running} popoverTarget={actionsId}><MoreHorizontal size={14} /></button>
+      {!running && <div id={actionsId} popover="auto" role="group" aria-label={`Actions for ${thread.title}`} className="thread-action-popover"
+        onToggle={(event) => {
+          if (event.newState === "open") event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
+        }}>
+        <span className="thread-action-pointer" aria-hidden="true" />
+        {threadActions.map(({ action, label, Icon }) => <button key={action} type="button" className={`icon-button ${action}`}
+          aria-label={label} title={label} popoverTarget={actionsId} popoverTargetAction="hide"
+          onClick={() => void onAction(thread, action)}><Icon size={15} /></button>)}
+      </div>}
     </li>;
   }
   function toggleSection(section: SidebarSection) {
-    if (target && section === (target.temporary ? "chats" : "projects")) clearActions();
+    dismissThreadPopover(document.getElementById(`${section}-list`));
+    if (draggedThread && section === (draggedThread.temporary ? "chats" : "projects")) endDrag();
     setExpanded((current) => ({ ...current, [section]: !current[section] }));
   }
   function toggleProject(project: string) {
@@ -150,23 +163,18 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
         </div>
       </section>
     </nav>
-    {target && <section className="thread-actions" aria-label={`Conversation actions for ${target.title}`}
-      onKeyDown={(event) => { if (event.key === "Escape") { clearActions(); menuTrigger.current?.focus(); } }}>
-      <div className="thread-action-heading"><span>{target.title}</span>
-        {!dragId && <button aria-label="Close conversation actions" onClick={() => { clearActions(); menuTrigger.current?.focus(); }}><X size={13} /></button>}
-      </div>
-      <div className="thread-action-options">{(["archive", "delete"] as const).map((action, index) => {
-        const Icon = action === "delete" ? Trash2 : Archive;
-        const label = action === "delete" ? "Delete" : "Archive";
-        return <button key={action} ref={index === 0 ? firstAction : undefined} type="button"
+    {draggedThread && <section className="thread-actions" aria-label={`Conversation actions for ${draggedThread.title}`}>
+      <div className="thread-action-heading"><span>{draggedThread.title}</span></div>
+      <div className="thread-action-options">{threadActions.map(({ action, label, Icon }) => (
+        <button key={action} type="button"
           className={`thread-action ${action} ${hover === action ? "over" : ""}`}
-          onClick={() => activate(target, action)} onDragOver={(event) => {
+          onDrop={(event) => drop(event, action)} onDragOver={(event) => {
             if (!accepts(event)) return;
             event.preventDefault(); event.dataTransfer.dropEffect = "move"; setHover(action);
-          }} onDragLeave={() => setHover(null)} onDrop={(event) => drop(event, action)}>
+          }} onDragLeave={() => setHover(null)}>
           <Icon size={17} />{label}
-        </button>;
-      })}</div>
+        </button>
+      ))}</div>
     </section>}
   </>;
 }
