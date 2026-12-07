@@ -2,9 +2,10 @@
 
 import { type TLiteral, type TUnion, Type } from "typebox";
 import { PlatformError } from "./client.js";
+import { NANO_PER_USD } from "../gateway/token-prices.js";
 
 /** One nano-dollar in dollars: platform money fields ending in `_nano_usd` are whole nano-dollars. */
-export const NANO_PER_USD = 1_000_000_000;
+export { NANO_PER_USD };
 
 /** A dollar amount: cents for large figures, more digits for the sub-cent costs of single calls. */
 export function usd(value: number | null | undefined): string {

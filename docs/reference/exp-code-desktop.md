@@ -83,6 +83,18 @@ verified against another gateway is not reused. For development, explicit
 `EXP_CODE_DESKTOP_GATEWAY_URL` and `EXP_CODE_DESKTOP_PLATFORM_URL` overrides select a matching
 gateway and approval service; these are also used with isolated test fixtures.
 
+Open the model picker in the composer to search the models your key can call.
+EXP Code loads the catalog at startup and saves it locally for the current login.
+On later launches your saved list opens immediately. New models, prices, and
+offers appear in place as the gateway responds. The app checks again every five
+minutes while it is open. **Refresh connection** checks immediately.
+Featured promotions and plan discounts appear first. Click **Promotional** to show
+just those models. Beside the context window, three slash-separated prices show
+input, output, and cache reads in USD per million tokens, rounded to the nearest
+cent. These prices include applicable discounts. Hover over them for exact amounts
+and labels. A dash marks an unpublished rate. Select a row or use the arrow keys
+and Enter. A `:free` row sends that exact model ID.
+
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
 

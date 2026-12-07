@@ -1,7 +1,9 @@
 import type { RunEvent } from "../../src/runner/protocol.js";
+import type { TokenPrices } from "../../src/gateway/token-prices.js";
 
 export type { RunEvent };
 export type AppearancePreference = "system" | "light" | "dark";
+export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
   id: string;
@@ -17,17 +19,28 @@ export interface Turn {
   events: RunEvent[];
   loadError?: string;
 }
+export interface DesktopModel {
+  id: string;
+  contextWindow?: number;
+  prices?: TokenPrices;
+  /** Effective catalog discount applied to the gateway's published token rates. */
+  discountPercent?: number;
+  priceIsUpperBound?: boolean;
+  promotion?: string;
+}
 export interface DesktopState {
   projects: string[];
   conversations: Conversation[];
   active: { conversationId: string; runId: string } | null;
   account: { label: string; kind: "member" | "workspace" } | null;
   connected: boolean;
-  models: { id: string; vision: boolean }[];
+  models: DesktopModel[];
+  promotionStatus: PromotionStatus;
   problem: string | null;
 }
 export type DesktopEvent =
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
+  | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
   | { type: "error"; message: string };
 export interface FilePreview {

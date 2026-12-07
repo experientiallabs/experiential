@@ -10,6 +10,7 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { LARGE_MODEL_ALIAS, SMALL_MODEL_ALIAS } from "../gateway/config.js";
+import { listedTokenPrices } from "../gateway/token-prices.js";
 import type { PlatformClient } from "./client.js";
 import { count, failure, failureFrom, NANO_PER_USD, ratePerMillion, result, table , literalUnion } from "./format.js";
 
@@ -49,14 +50,14 @@ function wholeNumber(...values: unknown[]): number | undefined {
 export function listedModelRow(entry: unknown): ModelRow | undefined {
   const object = record(entry);
   if (typeof object?.id !== "string" || object.id === "") return undefined;
-  const pricing = record(object.pricing) ?? {};
+  const prices = listedTokenPrices(object.pricing);
   return {
     id: object.id,
     contextWindow: wholeNumber(object.context_window, object.context_window_tokens, object.context_length),
     maxOutputTokens: wholeNumber(object.max_output_tokens, object.maximum_output_tokens),
-    inputPrice: wholeNumber(pricing.input_nano_usd_per_million_tokens),
-    cachedInputPrice: wholeNumber(pricing.cached_input_nano_usd_per_million_tokens),
-    outputPrice: wholeNumber(pricing.output_nano_usd_per_million_tokens),
+    inputPrice: prices?.input,
+    cachedInputPrice: prices?.cacheRead,
+    outputPrice: prices?.output,
     callable: true,
     global: (GLOBAL_MODEL_NAMES as readonly string[]).includes(object.id)
   };

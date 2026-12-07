@@ -1,14 +1,15 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
-import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
+import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
+import { DesktopModelCache } from "./model-cache.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -37,14 +38,17 @@ export class DesktopService {
   private starting: Promise<void> | null = null;
   private closed = false;
   private recoveryProblem: string | null = null;
+  private readonly catalog: DesktopModelCache;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
     private env: NodeJS.ProcessEnv,
     private emit: (event: DesktopEvent) => void,
-    private credentials: () => Promise<SavedCredentials | null>,
+    private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
-  ) {}
+  ) {
+    this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }));
+  }
   async initialize(): Promise<void> {
     await this.store.load();
     // A terminated app never silently replays a command on the next launch.
@@ -82,7 +86,7 @@ export class DesktopService {
       }
     } finally { this.changing.delete(id); }
   }
-  private workspaceLookup?: { key: string; origin: string; name: Promise<string | undefined> };
+  private workspaceLookup?: { key: string; origin: string; label?: string };
 
   private async gateway() {
     const gateway = desktopGateway(this.env, await this.credentials());
@@ -90,29 +94,37 @@ export class DesktopService {
     return gateway;
   }
   async state(refreshConnection = false): Promise<DesktopState> {
-    if (refreshConnection) clearModelCache();
-    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
+    let loginRead = false;
     try {
       const saved = await this.credentials();
       const gateway = desktopGateway(this.env, saved);
+      loginRead = true;
+      if (!gateway) this.catalog.reset();
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
-      if (gateway) {
-        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
+      if (gateway && !this.closed) {
+        state.models = await this.catalog.get(gateway, saved?.catalogId, refreshConnection);
+        state.promotionStatus = this.catalog.promotionStatus;
         state.connected = true;
         const origin = platformOrigin(gateway);
         if (!state.account && origin) {
           if (this.workspaceLookup?.origin !== origin || this.workspaceLookup.key !== gateway.apiKey) {
             const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 2000 });
-            const name = client.whoami().then((account) => typeof account.org_name === "string" ? redactKeys(account.org_name.trim()).slice(0, 160) : undefined).catch(() => undefined);
-            this.workspaceLookup = { key: gateway.apiKey, origin, name };
+            const lookup = this.workspaceLookup = { key: gateway.apiKey, origin, label: "" };
+            void client.whoami().then((account) => {
+              if (this.closed || this.workspaceLookup !== lookup || typeof account.org_name !== "string") return;
+              lookup.label = redactKeys(account.org_name.trim()).slice(0, 160);
+              if (lookup.label) this.emit({ type: "connection-changed" });
+            }).catch(() => {});
           }
-          const label = await this.workspaceLookup.name;
+          const label = this.workspaceLookup.label;
           if (label) state.account = { label, kind: "workspace" };
         }
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
+      if (!loginRead) { this.catalog.reset(); this.workspaceLookup = undefined; }
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
@@ -220,7 +232,7 @@ export class DesktopService {
   }
   async close(): Promise<void> {
     this.closed = true;
-    await this.starting;
+    await Promise.all([this.catalog.close(), this.starting]);
     const run = this.active;
     if (!run) return;
     await this.stop();
