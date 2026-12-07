@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
+  appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   login: () => ipcRenderer.invoke("desktop:login"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),

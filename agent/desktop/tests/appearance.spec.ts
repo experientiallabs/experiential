@@ -1,0 +1,49 @@
+import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+test("changes appearance from the sidebar and restores it on launch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-appearance-e2e-"));
+  let application: ElectronApplication | undefined;
+  const launch = async () => {
+    application = await electron.launch({
+      // Exercise Electron's native theme instead of Playwright's default light emulation.
+      colorScheme: null,
+      chromiumSandbox: true,
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+        ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
+        ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+        EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"),
+      },
+    });
+    return application.firstWindow();
+  };
+  try {
+    let page = await launch();
+    await expect(page.getByRole("radio", { name: "System" })).toBeChecked();
+    await page.getByRole("radio", { name: "Dark" }).check();
+    await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(15, 15, 15)");
+    await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(182, 247, 200)");
+    await application!.close();
+
+    page = await launch();
+    const dark = page.getByRole("radio", { name: "Dark" });
+    await expect(dark).toBeChecked();
+    await expect(page.locator(".app-layout")).toHaveCSS("background-color", "rgb(26, 26, 26)");
+    await dark.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
+    await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(250, 250, 250)");
+    await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(22, 138, 73)");
+    await page.getByRole("radio", { name: "System" }).check();
+    await expect.poll(() => application!.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("system");
+    const osDark = await application!.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+    await expect.poll(() => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)).toBe(osDark);
+  } finally {
+    await application?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
