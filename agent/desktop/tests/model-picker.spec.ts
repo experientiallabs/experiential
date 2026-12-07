@@ -5,14 +5,20 @@ import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
 
-test("filters the callable catalog and sends the selected promotional alias", async () => {
+test("shows the account's promotions and token prices first and sends the selected callable ID", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-picker-"));
   const gateway = await startFakeGateway();
   gateway.setModels([
-    { id: "sample-coder:free", supports_reasoning: true, context_window_tokens: 128000 },
     { id: "sample-coder", supports_reasoning: true },
-    { id: "sample-vision", supports_image_input: true }
+    { id: "sample-coder:free", supports_reasoning: true, context_window_tokens: 128000 },
+    { id: "sample-plan", context_window_tokens: 1000000 }
   ]);
+  gateway.setRead("/api/v1/credits", { data: { plan: { tier: "pro" } } });
+  gateway.setRead("/api/models", { total: 2, models: ["sample-plan", "sample-coder"].map((slug) => ({
+    model: { slug }, default_provider_ids: ["primary"], providers: [{ id: "primary", provider: "test",
+      input_nano_usd_per_million: 500000000, output_nano_usd_per_million: 3000000000, cached_input_nano_usd_per_million: 50000000,
+      plan_discounts: { pro: slug === "sample-plan" ? 50 : 0 } }]
+  })), promotions: [{ slugs: ["sample-coder"], listed_slugs: ["sample-coder"], free: true, free_only_via_suffix: true, display_order: 0 }] });
   let app: ElectronApplication | undefined;
   try {
     app = await electron.launch({ chromiumSandbox: true,
@@ -31,21 +37,23 @@ test("filters the callable catalog and sends the selected promotional alias", as
     const search = page.getByRole("combobox", { name: "Search models" });
     await trigger.click();
     await expect(search).toBeFocused();
-    await page.getByRole("button", { name: "Vision", exact: true }).click();
-    await expect(page.getByRole("option")).toHaveCount(1);
-    await expect(page.getByRole("option", { name: "sample-vision" })).toBeVisible();
-    await page.getByRole("button", { name: "Reasoning", exact: true }).click();
-    await expect(page.getByRole("option")).toHaveCount(2);
+    const list = page.getByRole("listbox", { name: "Available models" });
+    const promo = list.getByRole("group", { name: "Promotional", exact: true });
+    await expect(list.getByRole("group").first()).toHaveAccessibleName("Promotional");
+    await expect(promo.getByRole("option")).toHaveCount(2);
+    await expect(promo.getByRole("option").first()).toHaveAccessibleName("sample-coder:free");
+    await expect(promo.getByRole("option", { name: "sample-plan" })).toHaveAccessibleDescription(/Context 1M.*Input \$0\.25.*Output \$1\.5.*Cache read \$0\.025/);
+    await expect(list.getByRole("group", { name: "Models", exact: true }).getByRole("option")).toHaveAccessibleName("sample-coder");
+    await expect(page.getByRole("dialog").getByRole("button")).toHaveCount(0);
     await search.fill("unlisted");
     await expect(page.getByText("No matching models")).toBeVisible();
     await search.press("Escape");
     await expect(trigger).toBeFocused();
     await trigger.press("Enter");
-    await page.getByRole("button", { name: "Promotional", exact: true }).click();
     await search.fill("sample coder");
-    await expect(page.getByRole("option")).toHaveCount(1);
-    await expect(page.getByRole("option")).toContainText("128K context");
-    await search.press("ArrowDown"); await search.press("Enter");
+    await expect(page.getByRole("option")).toHaveCount(2);
+    await expect(promo.getByRole("option")).toHaveAccessibleDescription(/Context 128K/);
+    await search.press("ArrowDown"); await search.press("ArrowUp"); await search.press("Enter");
     await expect(trigger).toHaveAccessibleName("Choose model, sample-coder:free");
     gateway.script([{ text: "Selected the requested model." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Hello");

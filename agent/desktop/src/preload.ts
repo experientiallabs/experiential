@@ -4,6 +4,7 @@ import type { DesktopApi, DesktopEvent } from "./shared.js";
 const api: DesktopApi = {
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
+  modelCatalog: () => ipcRenderer.invoke("desktop:model-catalog"),
   login: () => ipcRenderer.invoke("desktop:login"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),

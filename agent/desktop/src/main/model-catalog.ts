@@ -1,0 +1,129 @@
+import type { GatewayConfig } from "../../../src/gateway/config.js";
+import { fetchGatewayModels, type ListedModel } from "../../../src/gateway/models.js";
+import { tokenPrices, type TokenPrices } from "../../../src/gateway/token-prices.js";
+import { PlatformClient, platformOrigin } from "../../../src/platform/client.js";
+import type { DesktopModel } from "../shared.js";
+
+type Tier = "free" | "pro" | "max" | "ultra";
+const FEATURED_PLAN_DISCOUNT = 20;
+interface Lane {
+  id: string;
+  provider: string;
+  billing_source?: string;
+  plan_discounts?: Partial<Record<Tier, number>> | null;
+  input_nano_usd_per_million?: number | null;
+  output_nano_usd_per_million?: number | null;
+  cached_input_nano_usd_per_million?: number | null;
+  cache_write_input_nano_usd_per_million?: number | null;
+}
+interface Entry {
+  model: { slug: string; owning_org_id?: string | null; context_window?: number | null };
+  providers: Lane[];
+  default_provider_ids?: string[];
+}
+interface Offer {
+  slugs: string[];
+  listed_slugs?: string[];
+  display_order: number;
+  display_only?: boolean;
+  free?: boolean;
+  free_only_via_suffix?: boolean;
+  badge_style?: string;
+  percent_off?: number;
+  providers?: string[];
+}
+interface CatalogPage { models: Entry[]; promotions?: Offer[]; total: number }
+interface Catalog { entries: Map<string, Entry>; offers: Offer[] }
+
+async function readCatalog(client: PlatformClient): Promise<Catalog> {
+  const entries = new Map<string, Entry>();
+  let offers: Offer[] = [];
+  let offset = 0;
+  while (true) {
+    const page = await client.get<CatalogPage>("/api/models", { limit: 1000, offset });
+    if (!Array.isArray(page?.models)) throw new Error("Missing model catalog.");
+    if (offset === 0) offers = (page.promotions ?? []).filter((offer) => !offer.display_only && Array.isArray(offer.slugs))
+      .sort((a, b) => a.display_order - b.display_order);
+    for (const entry of page.models) {
+      const slug = entry.model?.slug;
+      if (slug && (!entries.has(slug) || entry.model.owning_org_id)) entries.set(slug, entry);
+    }
+    offset += page.models.length;
+    if (!page.models.length || offset >= page.total || !Number.isFinite(page.total)) return { entries, offers };
+  }
+}
+
+function leadLane(entry: Entry): Lane | undefined {
+  const lanes = (entry.providers ?? []).filter((lane) => lane.billing_source !== "customer_managed");
+  for (const id of entry.default_provider_ids ?? []) {
+    const lane = lanes.find((candidate) => candidate.id === id);
+    if (lane) return lane;
+  }
+  return lanes[0];
+}
+
+function percent(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 100 ? value : 0;
+}
+
+function applyDiscount(prices: TokenPrices | undefined, discount: number): TokenPrices | undefined {
+  if (!prices || !discount) return prices;
+  return Object.fromEntries(Object.entries(prices).map(([key, rate]) => [key, Math.round(rate * (1 - discount / 100))]));
+}
+
+/** Join the account's display catalog to the exact aliases its local runner can use. */
+export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Tier): DesktopModel[] {
+  const campaigns = new Map<string, Offer[]>();
+  const placement = new Map<string, number>();
+  for (const offer of catalog?.offers ?? []) {
+    for (const slug of offer.slugs) {
+      const id = offer.free_only_via_suffix ? slug + ":free" : slug;
+      const covering = campaigns.get(id) ?? [];
+      covering.push(offer);
+      campaigns.set(id, covering);
+    }
+    for (const slug of offer.listed_slugs ?? offer.slugs) {
+      const id = offer.free_only_via_suffix ? slug + ":free" : slug;
+      if (!placement.has(id)) placement.set(id, placement.size);
+    }
+  }
+  return listed.map((model) => {
+    const freeAlias = model.id.endsWith(":free");
+    const entry = catalog?.entries.get(model.id) ?? (freeAlias ? catalog?.entries.get(model.id.slice(0, -5)) : undefined);
+    const lane = entry && leadLane(entry);
+    const published = tokenPrices(lane?.input_nano_usd_per_million, lane?.output_nano_usd_per_million,
+      lane?.cached_input_nano_usd_per_million, lane?.cache_write_input_nano_usd_per_million);
+    const prices = model.prices || published ? { ...published, ...model.prices } : undefined;
+    const isPublic = entry != null && !entry.model.owning_org_id;
+    const plan = isPublic && tier ? percent(lane?.plan_discounts?.[tier]) : 0;
+    const offers = isPublic ? campaigns.get(model.id) ?? [] : [];
+    const applicable = offers.filter((offer) => lane && (!offer.providers?.length || offer.providers.includes(lane.provider)));
+    const offerRate = Math.max(0, ...applicable.map((offer) => offer.free
+      ? (offer.badge_style === "free" ? 100 : 0) : percent(offer.percent_off)));
+    const discount = freeAlias ? 100 : Math.max(plan, offerRate);
+    const position = isPublic ? placement.get(model.id) : undefined;
+    // Free plan models lead, followed by listed campaigns and the catalog's featured plan discounts.
+    const band = !freeAlias && plan === 100 ? 0 : position !== undefined ? 1 : !freeAlias && plan >= FEATURED_PLAN_DISCOUNT ? 2 : 3;
+    const order = position !== undefined && band === 1 ? position : band === 2 ? -plan : 0;
+    const result: DesktopModel = {
+      id: model.id, contextWindow: model.contextWindow ?? entry?.model.context_window ?? undefined,
+      prices: applyDiscount(prices, discount)
+    };
+    if (band !== 3) result.promotion = freeAlias ? "Free alias" : discount ? `${discount}% off` :
+      applicable.some((offer) => offer.free) ? "Free allowance" : "Promotional";
+    return { result, band, order };
+  }).sort((a, b) => a.band - b.band || a.order - b.order).map(({ result }) => result);
+}
+
+/** Read catalog details on demand. Either optional read can fail while chat remains usable. */
+export async function fetchPickerModels(gateway: GatewayConfig): Promise<DesktopModel[]> {
+  const origin = platformOrigin(gateway);
+  if (!origin) return pickerModels(await fetchGatewayModels(gateway));
+  const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 6000 });
+  const [listed, catalog, credits] = await Promise.all([
+    fetchGatewayModels(gateway),
+    readCatalog(client).catch(() => undefined),
+    client.get<{ data?: { plan?: { tier?: Tier } | null } }>("/api/v1/credits").catch(() => undefined)
+  ]);
+  return pickerModels(listed, catalog, credits?.data?.plan?.tier);
+}

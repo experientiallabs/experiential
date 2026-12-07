@@ -191,7 +191,7 @@ export function App() {
             {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
             {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setView((current) => ({ ...current, selectedId: current.state.active?.conversationId ?? current.selectedId }))}>A conversation is running. Open it to stop or follow its progress.</button>}
             <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected && !selected.temporary ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
-              tools={<ModelPicker models={state.models} value={model} onChange={setModel} disabled={!!state.active || busy} />}
+              tools={<ModelPicker models={state.models} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
