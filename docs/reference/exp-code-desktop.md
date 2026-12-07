@@ -54,6 +54,12 @@ starts its first conversation. Opening a known folder selects its latest convers
 Use the **+** beside a project to start another conversation in the same folder.
 Each thread has its own history, and the sidebar remembers projects across restarts.
 
+Drag a conversation to **Archive** to hide it from its project. Expand **Archived**
+to restore it. Dragging to **Delete** asks for confirmation before permanently
+removing the local thread, its transcript, and run logs. Project files stay in
+place. The **…** button beside each conversation offers the same actions by
+keyboard or mouse. Finish or stop a running conversation before moving it.
+
 Use **Sign in with Experiential** to approve access in your browser at
 `https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
 loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. **Switch account**

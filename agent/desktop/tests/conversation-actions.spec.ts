@@ -1,0 +1,65 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { startFakeGateway } from "../../src/testing/fake-gateway.js";
+import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
+
+async function dragThread(page: Page, source: Locator, action: "Archive" | "Delete") {
+  const start = await source.boundingBox();
+  if (!start) throw new Error("The conversation is outside the sidebar.");
+  await page.mouse.move(start.x + 15, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 30, start.y + start.height / 2 + 8, { steps: 4 });
+  const target = page.getByRole("button", { name: action, exact: true });
+  await expect(target).toBeVisible();
+  const end = await target.boundingBox();
+  if (!end) throw new Error("The drop target is outside the sidebar.");
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 });
+  await page.mouse.up();
+}
+
+test("archives by dragging, restores by keyboard, and deletes only the confirmed conversation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-archive-"));
+  const folder = join(root, "project");
+  await mkdir(folder);
+  await writeFile(join(folder, "source.txt"), "keep this file");
+  const gateway = await startFakeGateway();
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ chromiumSandbox: true,
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+        ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+        EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
+    });
+    await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_thread_actions", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+    await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Refresh connection" }).click();
+    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await page.getByRole("button", { name: "Open project" }).click();
+    const row = page.getByRole("list", { name: "Conversations in project" }).getByRole("button", { name: "New conversation", exact: true });
+    await expect(row).toBeVisible();
+    const id = await page.evaluate(async () => (await window.desktop.state()).conversations[0]!.id);
+    const directory = join(root, "app", "conversations", id);
+    await writeFile(join(directory, "session.jsonl"), "sample saved transcript");
+    await dragThread(page, row, "Archive");
+    await expect(row).toHaveCount(0);
+    expect(await readFile(join(directory, "session.jsonl"), "utf8")).toBe("sample saved transcript");
+    await page.getByRole("button", { name: /Archived/ }).click();
+    await page.getByRole("button", { name: "Actions for New conversation" }).press("Enter");
+    await page.getByRole("button", { name: "Restore", exact: true }).press("Enter");
+    await expect(row).toBeVisible();
+    await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
+    await dragThread(page, row, "Delete");
+    await expect(row).toBeVisible();
+    await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); });
+    await dragThread(page, row, "Delete");
+    await expect(row).toHaveCount(0);
+    await expect(access(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(join(folder, "source.txt"), "utf8")).toBe("keep this file");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});

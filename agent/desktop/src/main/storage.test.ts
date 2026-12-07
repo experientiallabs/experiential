@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -44,6 +44,47 @@ it("groups existing conversations by their saved folder without modifying their 
   await reopened.load();
   expect(reopened.projects).toEqual([first.workspace]);
   expect(await readFile(join(store.root, "index.json"), "utf8")).toBe(history);
+});
+it("archives, restores and deletes a thread while retaining the project and sibling threads", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"));
+  await store.load();
+  const first = await store.openProject(root);
+  await writeFile(join(store.directory(first.id), "session.jsonl"), "saved thread");
+  const source = join(root, "source.txt");
+  await writeFile(source, "project file");
+  await store.setArchived(first.id, true);
+  const sibling = await store.openProject(root);
+  expect(sibling.id).not.toBe(first.id);
+  const reopened = new ConversationStore(store.root);
+  await reopened.load();
+  expect(reopened.get(first.id).archived).toBe(true);
+  expect(await readFile(join(reopened.directory(first.id), "session.jsonl"), "utf8")).toBe("saved thread");
+  await reopened.setArchived(first.id, false);
+  expect(reopened.get(first.id).archived).toBe(false);
+  await reopened.deleteConversation(first.id);
+  await expect(access(reopened.directory(first.id))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(source, "utf8")).toBe("project file");
+  expect(reopened.get(sibling.id).id).toBe(sibling.id);
+  await reopened.deleteConversation(sibling.id);
+  await reopened.load();
+  expect(reopened.projects).toEqual([first.workspace]);
+  expect(reopened.conversations).toEqual([]);
+});
+it("recovers an interrupted delete on either side of the index commit", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"));
+  await store.load();
+  const thread = await store.openProject(root);
+  const staged = join(store.root, `.deleting-${thread.id}`);
+  await rename(store.directory(thread.id), staged);
+  await store.load();
+  await expect(access(store.directory(thread.id))).resolves.toBeUndefined();
+  await rename(store.directory(thread.id), staged);
+  await writeFile(join(store.root, "index.json"), "[]");
+  await store.load();
+  await expect(access(staged)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(store.deleteConversation("../source")).rejects.toThrow();
 });
 it("refuses traversal, absolute paths, directories, and links outside a workspace", async () => {
   const root = await directory(); const outside = await directory();

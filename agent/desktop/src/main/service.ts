@@ -65,6 +65,22 @@ export class DesktopService {
     return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
   }
   isBusy(): boolean { return this.active !== null || this.starting !== null; }
+  private readonly changing = new Set<string>();
+  async changeConversation(id: string, change: "archive" | "restore" | "delete"): Promise<void> {
+    const thread = this.store.get(id);
+    if (this.starting || this.active?.conversationId === id || this.changing.has(id)) {
+      throw new Error("Wait for the conversation's current action to finish.");
+    }
+    this.changing.add(id);
+    try {
+      if (change === "delete") {
+        for (const run of thread.runs) await waitForPreviousRunner(this.store.runDirectory(id, run), run);
+        await this.store.deleteConversation(id);
+      } else {
+        await this.store.setArchived(id, change === "archive");
+      }
+    } finally { this.changing.delete(id); }
+  }
   private async gateway() {
     const gateway = desktopGateway(this.env, await this.credentials());
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
@@ -96,6 +112,7 @@ export class DesktopService {
     this.starting = new Promise((resolve) => { started = resolve; });
     try {
       const conversation = this.store.get(id);
+      if (conversation.archived || this.changing.has(id)) throw new Error("Restore the conversation and finish any pending action before sending.");
       for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");

@@ -32,6 +32,7 @@ export function App() {
   const promptRevision = useRef(0);
   const previewRequest = useRef(0);
   const refreshRequest = useRef(0);
+  const currentSelection = useRef<string | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const selected = state.conversations.find((item) => item.id === selectedId);
   const turns = selectedId ? cache[selectedId] ?? [] : [];
@@ -45,7 +46,8 @@ export function App() {
       const next = await window.desktop.state(refreshConnection);
       if (request !== refreshRequest.current) return;
       setState(next);
-      setSelectedId((id) => id ?? next.conversations[0]?.id ?? null);
+      setSelectedId((id) => next.conversations.some((thread) => thread.id === id && !thread.archived)
+        ? id : next.conversations.find((thread) => !thread.archived)?.id ?? null);
       setModel((id) => next.models.some((entry) => entry.id === id) ? id : next.models.find((entry) => entry.id === "experiential-large-model")?.id ?? next.models[0]?.id ?? "");
     } catch (failure) {
       if (request === refreshRequest.current) throw failure;
@@ -64,6 +66,7 @@ export function App() {
     return () => { refreshRequest.current += 1; unsubscribe(); };
   }, [refresh]);
   useEffect(() => {
+    currentSelection.current = selectedId;
     setPreview(null); setPreviewPath(null); previewRequest.current += 1; follows.current = true;
     if (!selectedId) return;
     void window.desktop.history(selectedId).then((history) => setCache((current) => ({ ...current, [selectedId]: mergeTurns(current[selectedId] ?? [], history) }))).catch((failure: Error) => setError(failure.message));
@@ -111,6 +114,28 @@ export function App() {
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
+  async function changeConversation(thread: Conversation, action: "archive" | "restore" | "delete") {
+    setError(null);
+    try {
+      if (action === "delete") {
+        if (!await window.desktop.deleteConversation(thread.id)) return;
+        setCache((current) => { const next = { ...current }; delete next[thread.id]; return next; });
+      } else {
+        await window.desktop.setArchived(thread.id, action === "archive");
+      }
+      setState((current) => ({ ...current, conversations: action === "delete"
+        ? current.conversations.filter((item) => item.id !== thread.id)
+        : current.conversations.map((item) => item.id === thread.id ? { ...item, archived: action === "archive" } : item) }));
+      if (currentSelection.current === thread.id && action !== "restore") {
+        const visible = state.conversations.filter((item) => item.id !== thread.id && !item.archived);
+        setSelectedId((visible.find((item) => item.workspace === thread.workspace) ?? visible[0])?.id ?? null);
+        updatePrompt("");
+      }
+    } catch (failure) {
+      setError((failure as Error).message);
+      void refresh().catch(() => {});
+    }
+  }
   async function openFile(path: string) {
     if (!selectedId) return;
     const request = ++previewRequest.current;
@@ -122,7 +147,7 @@ export function App() {
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
-        onOpen={() => chooseWorkspace()} onCreate={(project) => void chooseWorkspace(project)} onSelect={selectConversation} />
+        onOpen={() => chooseWorkspace()} onCreate={(project) => void chooseWorkspace(project)} onSelect={selectConversation} onAction={changeConversation} />
       <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
         {signingIn ? <button className="button w-full" onClick={() => void window.desktop.cancelLogin()}>Cancel sign-in</button> : <button className="button w-full" disabled={checking || !!state.active || busy} onClick={() => void signIn()}><LogIn size={14} />{state.connected ? "Switch account" : "Sign in"}</button>}
       </div>
