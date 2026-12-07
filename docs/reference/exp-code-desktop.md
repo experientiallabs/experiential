@@ -67,6 +67,11 @@ verified against another gateway is not reused. For development, explicit
 `EXP_CODE_DESKTOP_GATEWAY_URL` and `EXP_CODE_DESKTOP_PLATFORM_URL` overrides select a matching
 gateway and approval service; these are also used with isolated test fixtures.
 
+Open the model selector in the composer to search available models by name or
+filter by **Promotional**, **Reasoning**, or **Vision**. Promotional entries use
+the exact `:free` alias returned for your account. The picker shows the context
+window when the gateway supplies it. Use the arrow keys and Enter to select a model.
+
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
 

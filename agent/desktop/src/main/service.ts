@@ -76,7 +76,9 @@ export class DesktopService {
     try {
       const gateway = desktopGateway(this.env, await this.credentials());
       if (gateway) {
-        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
+        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision, reasoning, contextWindow }) => ({
+          id, vision: vision === true, reasoning, contextWindow
+        }));
         state.connected = true;
         if (!state.models.length) state.problem = "This account has no available models.";
       }

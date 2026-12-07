@@ -3,6 +3,7 @@ import { FileText, FolderOpen, LogIn, PanelRightClose, PanelRightOpen, Plus, Ref
 import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
+import { ModelPicker } from "./components/ModelPicker.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
@@ -142,7 +143,7 @@ export function App() {
             {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
             {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setSelectedId(state.active!.conversationId)}>A conversation is running. Open it to stop or follow its progress.</button>}
             <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!selected || !prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected ? "Ask EXP Code to work in this folder..." : "Choose a folder to get started"}
-              tools={<select aria-label="Model" className="max-w-[240px] rounded-lg bg-transparent px-2 py-1.5 text-xs outline-none" value={model} onChange={(event) => setModel(event.target.value)} disabled={!!state.active || busy}>{!state.models.length && <option value="">No models available</option>}{state.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}</select>}
+              tools={<ModelPicker models={state.models} value={model} onChange={setModel} disabled={!!state.active || busy} />}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>

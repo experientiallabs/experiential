@@ -14,11 +14,17 @@ export interface Turn {
   events: RunEvent[];
   loadError?: string;
 }
+export interface DesktopModel {
+  id: string;
+  vision: boolean;
+  reasoning?: boolean;
+  contextWindow?: number;
+}
 export interface DesktopState {
   conversations: Conversation[];
   active: { conversationId: string; runId: string } | null;
   connected: boolean;
-  models: { id: string; vision: boolean }[];
+  models: DesktopModel[];
   problem: string | null;
 }
 export type DesktopEvent =
