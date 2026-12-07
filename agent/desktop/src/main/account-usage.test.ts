@@ -46,3 +46,24 @@ it("distinguishes zero, no daily limit, and a missing or unreadable allowance", 
   vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 403 })));
   expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: null, daily: null });
 });
+
+it("uses the shared day measured across included models before the legacy credit allowance", async () => {
+  respond({ plan: { ...plan,
+    org_wide: [{ window: "5h", used_tokens: 80, limit_tokens: 100 }, { window: "day", used_tokens: 37, limit_tokens: 200 }],
+    allowance: { today: { used_credits: 8, limit_credits: 10 } },
+    included_models: [{ slug: "a", name: "A", windows: [{ window: "day", used_tokens: 1, limit_tokens: 8 }] }],
+  } });
+  expect((await readAccountUsage(gateway)).daily).toEqual([
+    { percent: 18.5 }, { percent: 12.5, model: { slug: "a", name: "A" } },
+  ]);
+});
+
+it("shows a valid credit day when token details are absent or a sibling window is malformed", async () => {
+  const allowance = { today: { used_credits: 15, limit_credits: 60 } };
+  respond({ plan: { tier: "max", allowance } });
+  expect((await readAccountUsage(gateway)).daily).toEqual([{ percent: 25 }]);
+  respond({ plan: { allowance, included_models: [{ windows: null }], org_wide: [] } });
+  expect((await readAccountUsage(gateway)).daily).toEqual([{ percent: 25 }]);
+  respond({ plan: { tier: "max" } });
+  expect((await readAccountUsage(gateway)).daily).toBeNull();
+});

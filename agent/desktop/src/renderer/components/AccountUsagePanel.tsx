@@ -53,7 +53,7 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
   const pending = usage === undefined;
   const balance = usage?.balanceCredits;
   const daily = usage?.daily ?? [];
-  const dailyStatus = pending ? "Loading" : usage?.daily ? "No daily limit reported" : "Unavailable";
+  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No daily allowance" : "Unavailable";
   return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
     <a className="account-usage-link" href={PLATFORM_CREDITS_URL} title="Open the platform Credits page in your browser"
       onClick={(event) => { event.preventDefault(); onOpen(); }}>
@@ -64,10 +64,7 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
       {daily[0] ? <AllowanceMeter allowance={daily[0]} /> :
         <div className="account-usage-row">
           <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
-          <span className="account-usage-figure" title={dailyStatus}>
-            <span aria-hidden>{pending ? "…" : "N/A"}</span>
-            <span className="sr-only">{dailyStatus}</span>
-          </span>
+          <span className="account-usage-figure">{dailyStatus}</span>
         </div>}
       {daily.length > 1 && <span className="account-usage-more">View all {daily.length} daily limits<ArrowUpRight size={12} aria-hidden /></span>}
       <span className="sr-only">Opens the platform Credits page in your browser</span>

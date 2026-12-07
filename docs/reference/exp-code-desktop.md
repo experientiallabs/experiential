@@ -102,6 +102,10 @@ New browser approvals can display the approving member’s email. Older logins u
 name when the gateway supplies it. Switching accounts replaces the desktop login after successful approval and verification. Sending is disabled
 while switching accounts. Cancelling verification leaves the previous login intact.
 
+The sidebar shows the workspace’s daily plan usage. It uses the shared token
+allowance or the daily credit allowance shown on the platform Credits page. Click
+the meter to see your individual limits and reset times.
+
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
 `login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
