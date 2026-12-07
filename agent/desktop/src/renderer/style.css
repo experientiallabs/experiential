@@ -196,6 +196,22 @@ summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 .account-footer { position: relative; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.account-usage { flex: none; margin-top: 12px; padding-top: 5px; border-top: 1px solid var(--color-line); color: var(--color-muted); }
+.account-usage + .account-footer { margin-top: 11px; padding-top: 6px; }
+.account-usage-link { display: block; padding-bottom: 2px; border-radius: 7px; color: inherit; text-decoration: none; -webkit-app-region: no-drag; }
+.account-usage-link:hover, .account-usage-link:focus-visible { background: var(--color-hover); color: var(--color-ink); }
+.account-usage-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.account-usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 6px 10px; }
+.account-usage-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 400; line-height: 18px; }
+.account-usage-label svg { flex: none; color: var(--color-muted-2); }
+.account-usage-figure { font: 400 11px/1 var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.account-usage-meter .account-usage-figure { flex: none; white-space: nowrap; }
+.account-usage-meter progress { display: block; width: calc(100% - 43px); height: 3px; margin: 0 10px 2px 33px; appearance: none; overflow: hidden; border: 0; border-radius: 3px; }
+.account-usage-meter progress::-webkit-progress-bar { background: var(--color-line-strong); }
+.account-usage-meter progress::-webkit-progress-value { background: var(--color-accent); border-radius: inherit; }
+.account-usage-model { margin: 0 10px 4px 33px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.account-usage-more { display: flex; align-items: center; gap: 3px; margin: 7px 10px 0 33px; font-size: 11px; }
+@media (max-width: 1000px) { .account-usage-row { gap: 2px; } }
 .account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }
 .account-trigger { width: 100%; padding: 7px 5px; border-radius: 7px; color: var(--color-muted); text-align: left; }
 .account-trigger:hover, .account-trigger[aria-expanded=true], .account-menu button:hover, .account-menu button:focus-visible { background: var(--color-hover); }

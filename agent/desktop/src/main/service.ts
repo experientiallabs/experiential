@@ -10,6 +10,7 @@ import type { Conversation, ConversationTarget, DesktopEvent, DesktopState, Skil
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
+import { readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -96,8 +97,11 @@ export class DesktopService {
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
     return gateway;
   }
+  async accountUsage() {
+    return readAccountUsage(await this.gateway());
+  }
   async state(refreshConnection = false): Promise<DesktopState> {
-    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
     let loginRead = false;
     try {
       const saved = await this.credentials();
@@ -108,6 +112,7 @@ export class DesktopService {
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
       if (gateway && !this.closed) {
         state.models = await this.catalog.get(gateway, saved?.catalogId, refreshConnection);
+        state.promotionStatus = this.catalog.promotionStatus;
         state.connected = true;
         const origin = platformOrigin(gateway);
         if (!state.account && origin) {
