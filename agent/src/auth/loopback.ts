@@ -70,13 +70,13 @@ const FAILURE_PAGE = `<!doctype html>
 Run <code>exp-code login</code> again and use the new URL.</p>
 </body></html>`;
 
-function successPage(platform: string): string {
+function successPage(platform: string, desktop: boolean): string {
   const href = escapeHtml(platform);
   return `<!doctype html>
 <html><head><meta http-equiv="refresh" content="1;url=${href}"></head>
 <body style="font-family: system-ui; padding: 48px; color: #171717;">
 <h1 style="font-size: 18px;">exp-code is logged in</h1>
-<p>The key was handed to your terminal. You can close this tab or return to
+<p>${desktop ? "Return to the EXP Code app to finish signing in." : "The key was handed to your terminal."} You can close this tab or return to
 <a href="${href}">the Experiential platform</a>.</p>
 </body></html>`;
 }
@@ -125,7 +125,7 @@ export class LoopbackLogin {
       }
       this.key = token;
       if (this.requestAccountLabel) this.email = displayEmail(url.searchParams.get("account_email"));
-      respond(response, 200, successPage(this.platform));
+      respond(response, 200, successPage(this.platform, this.requestAccountLabel));
       for (const resolve of this.waiters.splice(0)) resolve(token);
     });
     this.server = server;

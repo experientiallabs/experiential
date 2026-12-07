@@ -113,7 +113,9 @@ it("accepts a display email only on the approved desktop callback", async () => 
     const path = "/callback?token=xpl_test_key&account_email=" + encodeURIComponent(email);
     expect((await callback(login, path + "&state=wrong")).status).toBe(400);
     expect(login.accountEmail).toBeUndefined();
-    expect((await callback(login, path + "&state=right")).status).toBe(200);
+    const approved = await callback(login, path + "&state=right");
+    expect(approved.status).toBe(200);
+    expect(await approved.text()).toContain(optIn ? "Return to the EXP Code app" : "your terminal");
     expect(login.accountEmail).toBe(expected);
   }
 });
