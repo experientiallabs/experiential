@@ -42,6 +42,8 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
+    const projectChats = page.getByRole("list", { name: "Conversations in Field notes", exact: true });
+    await expect(projectChats.getByRole("button", { name: "New conversation", exact: true })).toHaveAttribute("aria-current", "page");
     const left = page.getByRole("separator", { name: "Conversations" });
     const right = page.getByRole("separator", { name: "Workspace files" });
     const navigation = page.getByRole("complementary", { name: "Conversations" });
@@ -74,6 +76,7 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     await page.getByRole("button", { name: "Show workspace files" }).click();
     await expect(navigation).toHaveCSS("width", "290px");
     await expect(files).toHaveCSS("width", "275px");
+    await expect(projectChats.getByRole("button", { name: "Start a field notes document", exact: true })).toHaveAttribute("aria-current", "page");
 
     await left.press("ArrowLeft");
     await expect(navigation).toHaveCSS("width", "274px");
