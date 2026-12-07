@@ -44,8 +44,7 @@ export function ModelPicker({ models, value, onChange, disabled }: {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [promotionalOnly, setPromotionalOnly] = useState(false);
-  const [catalog, setCatalog] = useState<DesktopModel[] | null>(null);
-  const [active, setActive] = useState(0);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -54,19 +53,15 @@ export function ModelPicker({ models, value, onChange, disabled }: {
   const visible = open && !disabled && models.length > 0;
   useEffect(() => {
     if (!visible) { setOpen(false); return; }
-    let current = true;
     search.current?.focus();
-    setCatalog(null);
-    void window.desktop.modelCatalog().then((rows) => { if (current) setCatalog(rows); },
-      () => { if (current) setCatalog(models); });
     function outside(event: PointerEvent) {
       if (!container.current?.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener("pointerdown", outside);
-    return () => { current = false; document.removeEventListener("pointerdown", outside); };
-  }, [visible, models]);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [visible]);
 
-  const rows = visible && catalog ? catalog : [];
+  const rows = visible ? models : [];
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = rows.filter((model) => {
     if (promotionalOnly && !model.promotion) return false;
@@ -76,20 +71,20 @@ export function ModelPicker({ models, value, onChange, disabled }: {
   const promoted = matches.filter((model) => model.promotion);
   const other = matches.filter((model) => !model.promotion);
   const groups = [{ label: "Promotional", rows: promoted, start: 0 }, { label: "Models", rows: other, start: promoted.length }];
-  const index = Math.min(active, matches.length - 1);
+  const ordered = [...promoted, ...other];
+  const index = ordered.length ? Math.max(0, ordered.findIndex((row) => row.id === highlightedId)) : -1;
   function close() { setOpen(false); trigger.current?.focus(); }
   function choose(id: string) { onChange(id); close(); }
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      if (!matches.length) return;
-      const picked = index < promoted.length ? promoted[index] : other[index - promoted.length];
+      const picked = ordered[index];
       if (picked) choose(picked.id);
     } else if (matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
-      setActive(next);
+      setHighlightedId(ordered[next]!.id);
       document.getElementById(`${resultsId}-${next}`)?.scrollIntoView({ block: "nearest" });
     }
   }
@@ -99,7 +94,9 @@ export function ModelPicker({ models, value, onChange, disabled }: {
     <button ref={trigger} className="model-trigger" type="button" aria-label={`Choose model, ${value || "no models available"}`}
       aria-haspopup="dialog" aria-expanded={visible} disabled={disabled || !models.length} onClick={() => {
         if (visible) { close(); return; }
-        setCatalog(null); setQuery(""); setPromotionalOnly(false); setActive(0); setOpen(true);
+        setQuery(""); setPromotionalOnly(false);
+        setHighlightedId((models.find((entry) => entry.promotion) ?? models[0])?.id ?? null);
+        setOpen(true);
       }}>
       <Layers size={14} /><span>{value || "No models available"}</span><ChevronDown size={12} />
     </button>
@@ -107,13 +104,13 @@ export function ModelPicker({ models, value, onChange, disabled }: {
       <div className="model-toolbar">
         <div className="model-search"><Search size={15} /><input ref={search} role="combobox" aria-label="Search models"
           aria-autocomplete="list" aria-expanded="true" aria-controls={resultsId} aria-activedescendant={index >= 0 ? `${resultsId}-${index}` : undefined}
-          placeholder="Search models…" value={query} onChange={(event) => { setQuery(event.target.value); setActive(0); list.current?.scrollTo(0, 0); }} onKeyDown={keyDown} /></div>
+          placeholder="Search models…" value={query} onChange={(event) => { setQuery(event.target.value); setHighlightedId(null); list.current?.scrollTo(0, 0); }} onKeyDown={keyDown} /></div>
         <button className="model-promo-filter" type="button" aria-pressed={promotionalOnly} aria-controls={resultsId}
-          onClick={() => { setPromotionalOnly(!promotionalOnly); setActive(0); list.current?.scrollTo(0, 0); search.current?.focus(); }}>
+          onClick={() => { setPromotionalOnly(!promotionalOnly); setHighlightedId(null); list.current?.scrollTo(0, 0); search.current?.focus(); }}>
           <Tag size={12} aria-hidden="true" />Promotional
         </button>
       </div>
-      <div ref={list} id={resultsId} role="listbox" aria-label="Available models" aria-busy={catalog === null} className="model-results">
+      <div ref={list} id={resultsId} role="listbox" aria-label="Available models" className="model-results">
         {groups.map((group) => group.rows.length > 0 && <div role="group" aria-label={group.label} key={group.label}>
           {!promotionalOnly && <div className="model-section" aria-hidden="true">{group.label}</div>}
           {group.rows.map((model, offset) => {
@@ -129,8 +126,7 @@ export function ModelPicker({ models, value, onChange, disabled }: {
           })}
         </div>)}
       </div>
-      {!matches.length && <p role="status" className="model-empty">{catalog === null ? "Loading models…" :
-        promotionalOnly ? "No matching promotional models" : "No matching models"}</p>}
+      {!matches.length && <p role="status" className="model-empty">{promotionalOnly ? "No matching promotional models" : "No matching models"}</p>}
     </div>}
   </div>;
 }
