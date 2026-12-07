@@ -15,8 +15,14 @@ test("creates, imports, edits, launches and removes skills in their selected sco
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
   });
   try {
-    await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_skills", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" }));
     const page = await app.firstWindow();
+    const tiles = page.getByRole("group", { name: "Run a skill" });
+    const pdf = tiles.getByRole("button", { name: "Run PDF", exact: true });
+    await expect(page.getByRole("button", { name: "Sign in with Experiential", exact: true })).toBeVisible();
+    await expect(pdf).toBeVisible();
+    await expect(pdf).toBeDisabled();
+    await expect(tiles.getByRole("button", { name: "Run Charts", exact: true })).toBeVisible();
+    await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_skills", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" }));
     await page.getByRole("button", { name: "Refresh connection" }).click();
     const tab = page.getByRole("tab", { name: "Skills" });
     await expect(tab).toHaveAttribute("aria-selected", "true");
@@ -24,8 +30,7 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     await expect(page.getByRole("tabpanel", { name: "Files", exact: true })).toBeVisible();
     await page.keyboard.press("Home");
     await expect(tab).toBeFocused();
-    const tiles = page.getByRole("group", { name: "Run a skill" });
-    const pdf = tiles.getByRole("button", { name: "Run PDF", exact: true });
+    await expect(pdf).toBeEnabled();
     const tooltip = page.getByRole("tooltip");
     await expect(tiles.locator("svg")).toHaveCount(0);
     await expect(tooltip).toHaveCount(0);
@@ -112,5 +117,12 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     await editor.getByRole("button", { name: "Delete skill" }).click();
     await done.click();
     await expect(page.getByRole("button", { name: "Run Handoff" })).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Message" }).fill("Create a one-page field report.");
+    gateway.script([{ text: "The PDF instructions are loaded." }]);
+    await pdf.click();
+    await expect(page.getByText("The PDF instructions are loaded.", { exact: true })).toBeVisible({ timeout: 25_000 });
+    const request = JSON.stringify(gateway.completions().at(-1));
+    expect(request).toContain("SimpleDocTemplate");
+    expect(request).toContain("Create a one-page field report.");
   } finally { await app.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }
 });

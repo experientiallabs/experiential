@@ -16,14 +16,14 @@ function subscribeToResize(notify: () => void) {
 }
 const viewportWidth = () => window.innerWidth;
 
-function SidebarToggle({ side, open, disabled, toggle }: {
-  side: Side; open: boolean; disabled?: boolean; toggle: () => void;
+function SidebarToggle({ side, open, toggle }: {
+  side: Side; open: boolean; toggle: () => void;
 }) {
   const { id, name, Close, Open } = panels[side];
   const Icon = open ? Close : Open;
   const label = `${open ? "Hide" : "Show"} ${name.toLowerCase()}`;
   return <button type="button" className={side === "right" ? "icon-button ml-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
-    title={label} aria-label={label} aria-expanded={open} aria-controls={id} disabled={disabled} onClick={toggle}>
+    title={label} aria-label={label} aria-expanded={open} aria-controls={id} onClick={toggle}>
     <Icon aria-hidden="true" size={18} />
   </button>;
 }
@@ -73,15 +73,14 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
 }
 
 export function DesktopLayout({ navigation, heading, notices, workspace, children }: {
-  navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement | null; children: ReactNode;
+  navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement; children: ReactNode;
 }) {
   const [open, setOpen] = useState({ left: true, right: true });
   const [widths, setWidths] = useState({ left: 230, right: 305 });
   const viewport = useSyncExternalStore(subscribeToResize, viewportWidth);
   const budget = Math.max(0, viewport - Math.min(MIN_CHAT, Math.floor(viewport / 2)));
   const left = open.left ? widths.left : 0;
-  const workspaceOpen = open.right && workspace !== null;
-  const right = workspaceOpen ? widths.right : 0;
+  const right = open.right ? widths.right : 0;
   // When both panels outgrow the window, share the space each can actually use.
   const leftWidth = Math.min(left, budget - Math.min(right, Math.floor(budget / 2)));
   const rightWidth = Math.min(right, budget - leftWidth);
@@ -90,7 +89,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
     setWidths((current) => {
       if (current[side] === width) return current;
       return side === "left"
-        ? { left: width, right: workspaceOpen ? rightWidth : current.right }
+        ? { left: width, right: open.right ? rightWidth : current.right }
         : { left: open.left ? leftWidth : current.left, right: width };
     });
   }
@@ -113,14 +112,14 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
         <SidebarToggle side="left" open={open.left} toggle={() => toggle("left")} />
         {heading}
-        <SidebarToggle side="right" open={workspaceOpen} disabled={!workspace} toggle={() => toggle("right")} />
+        <SidebarToggle side="right" open={open.right} toggle={() => toggle("right")} />
       </header>
       {notices}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-        {workspaceOpen && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
+        {open.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
           resize={(next) => resize("right", next)} collapse={(original) => collapse("right", original)} />}
-        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!workspaceOpen}
+        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!open.right}
           style={{ "--workspace-width": `${rightWidth}px` } as CSSProperties}>
           {workspace}
         </aside>

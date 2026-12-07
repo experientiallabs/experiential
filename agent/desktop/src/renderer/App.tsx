@@ -54,7 +54,7 @@ export function App() {
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
-  const showWorkspace = state.connected || state.conversations.length > 0 || !!draft;
+  const showChat = state.connected || state.conversations.length > 0 || !!draft;
   const canSend = state.connected && !!model && !state.active && !busy && !signingIn;
 
   const refresh = useCallback(async (refreshConnection = false) => {
@@ -223,11 +223,11 @@ export function App() {
     {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
-  const workspacePanel = showWorkspace ? <WorkspacePanel id={selectedId} files={files}
-    openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} /> : null;
+  const workspacePanel = <WorkspacePanel id={selectedId} files={files}
+    openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />;
   return <>
     <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
-      {!showWorkspace ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
+      {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">

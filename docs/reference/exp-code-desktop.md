@@ -62,7 +62,10 @@ message saves the conversation in the sidebar. Choose the **Files** tab in the r
 
 ### Skills
 
-The right panel opens on **Skills**. Hover over a skill button or focus it with the
+The right panel opens on **Skills**, including before sign-in. EXP Code includes Charts, Data analysis,
+PDF, Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
+
+Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
 in the current conversation with its history, folder, and model. A message in the composer
 goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
@@ -75,8 +78,9 @@ skills can be opened to read their instructions. Deleting a conversation also re
 the skills saved to that chat. If a name is shared, its button runs the chat copy first,
 then the app-wide copy, then the built-in. **Manage** lists each copy.
 
-![Compact skill buttons with descriptions available on hover or keyboard focus](../../assets/desktop-skills/01-skill-library.png)
+![The six bundled skill buttons available on first launch](../../assets/desktop-skills/bundled-skills.png)
 
+[Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
 [Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
 [Skill buttons](../../assets/desktop-skills/skills-tiles.png) ·
 [Hover description](../../assets/desktop-skills/skills-tiles-hover.png) ·
