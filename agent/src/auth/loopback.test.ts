@@ -3,8 +3,8 @@ import { authorizeUrl, defaultKeyName, KEY_NAME_MAX_LENGTH, LoopbackLogin, newSt
 
 const open: LoopbackLogin[] = [];
 
-async function started(state = "s_expected-1"): Promise<LoopbackLogin> {
-  const login = new LoopbackLogin("https://platform.example/", state);
+async function started(state = "s_expected-1", requestAccountLabel = false): Promise<LoopbackLogin> {
+  const login = new LoopbackLogin("https://platform.example/", state, requestAccountLabel);
   open.push(login);
   await login.start();
   return login;
@@ -101,4 +101,21 @@ describe("loopback listener", () => {
     controller.abort();
     await expect(pending).resolves.toBeNull();
   });
+});
+
+
+it("accepts a display email only on the approved desktop callback", async () => {
+  for (const [optIn, email, expected] of [
+    [false, "jordan@example.test", undefined], [true, "jordan@example.test", "jordan@example.test"], [true, "bad\nvalue@example.test", undefined]
+  ] as const) {
+    const login = await started("right", optIn);
+    expect(new URL(login.url("exp-code")).searchParams.has("desktop_account")).toBe(optIn);
+    const path = "/callback?token=xpl_test_key&account_email=" + encodeURIComponent(email);
+    expect((await callback(login, path + "&state=wrong")).status).toBe(400);
+    expect(login.accountEmail).toBeUndefined();
+    const approved = await callback(login, path + "&state=right");
+    expect(approved.status).toBe(200);
+    expect(await approved.text()).toContain(optIn ? "Return to the EXP Code app" : "your terminal");
+    expect(login.accountEmail).toBe(expected);
+  }
 });

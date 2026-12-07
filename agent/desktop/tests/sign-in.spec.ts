@@ -32,11 +32,13 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     const url = new URL(await application!.evaluate(() => (globalThis as unknown as { approvalUrls: string[] }).approvalUrls.at(-1)!));
     expect(url.origin).toBe("https://platform.experientiallabs.ai");
     expect(url.pathname).toBe("/cli/auth");
+    expect(url.searchParams.get("desktop_account")).toBe("1");
     return url;
   };
-  const approve = async (url: URL, key: string, state = url.searchParams.get("state")!) => {
+  const approve = async (url: URL, key: string, state = url.searchParams.get("state")!, email = "jordan@example.test") => {
     const callback = new URL(`http://127.0.0.1:${url.searchParams.get("port")}/callback`);
     callback.searchParams.set("state", state); callback.searchParams.set("token", key);
+    callback.searchParams.set("account_email", email);
     return fetch(callback);
   };
   try {
@@ -72,7 +74,8 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("Wait until the account switch finishes");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-    await page.getByRole("button", { name: "Switch account", exact: true }).click();
+    await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();
     await approval(3);
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await page.getByRole("textbox", { name: "Message", exact: true }).press("Enter");
@@ -85,17 +88,21 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await page.evaluate(() => window.desktop.state())).conversations[0]!.runs).toHaveLength(0);
     await page.getByRole("button", { name: "Cancel sign-in", exact: true }).click();
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-    await page.getByRole("button", { name: "Switch account", exact: true }).click();
-    expect((await approve(await approval(4), "xpl_desktop_second_account")).status).toBe(200);
-    await expect(page.getByRole("button", { name: "Switch account", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();
+    expect((await approve(await approval(4), "xpl_desktop_second_account", undefined, "sam@example.test")).status).toBe(200);
+    await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
     const encrypted = await readFile(join(root, "app/login.enc"));
     expect(encrypted.toString()).not.toContain("xpl_");
     const saved = decryptTestCredentials(encrypted);
+    expect(saved.accountEmail).toBe("sam@example.test");
     expect(saved.hostedKey).toBe("xpl_desktop_second_account");
     expect(saved.baseUrl).toBe(gateway.baseUrl);
     await expect(readFile(join(root, "config/agent/credentials.json"))).rejects.toMatchObject({ code: "ENOENT" });
     await application!.close(); application = undefined;
     page = await launch();
+    await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     expect(await application!.evaluate(() => (globalThis as unknown as { approvalUrls: string[] }).approvalUrls)).toHaveLength(0);
   } finally { await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
+import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { DesktopEvent, DesktopState } from "../shared.js";
@@ -65,6 +66,24 @@ export class DesktopService {
     return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
   }
   isBusy(): boolean { return this.active !== null || this.starting !== null; }
+  private readonly changing = new Set<string>();
+  async changeConversation(id: string, change: "archive" | "restore" | "delete"): Promise<void> {
+    const thread = this.store.get(id);
+    if (this.starting || this.active?.conversationId === id || this.changing.has(id)) {
+      throw new Error("Wait for the conversation's current action to finish.");
+    }
+    this.changing.add(id);
+    try {
+      if (change === "delete") {
+        for (const run of thread.runs) await waitForPreviousRunner(this.store.runDirectory(id, run), run);
+        await this.store.deleteConversation(id);
+      } else {
+        await this.store.setArchived(id, change === "archive");
+      }
+    } finally { this.changing.delete(id); }
+  }
+  private workspaceLookup?: { key: string; origin: string; name: Promise<string | undefined> };
+
   private async gateway() {
     const gateway = desktopGateway(this.env, await this.credentials());
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
@@ -72,20 +91,34 @@ export class DesktopService {
   }
   async state(refreshConnection = false): Promise<DesktopState> {
     if (refreshConnection) clearModelCache();
-    const state: DesktopState = { conversations: [], active: null, connected: false, models: [], problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: this.recoveryProblem };
     try {
-      const gateway = desktopGateway(this.env, await this.credentials());
+      const saved = await this.credentials();
+      const gateway = desktopGateway(this.env, saved);
+      if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
+      if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
       if (gateway) {
         state.models = (await fetchGatewayModels(gateway)).map(({ id, vision, reasoning, contextWindow }) => ({
           id, vision: vision === true, reasoning, contextWindow
         }));
         state.connected = true;
+        const origin = platformOrigin(gateway);
+        if (!state.account && origin) {
+          if (this.workspaceLookup?.origin !== origin || this.workspaceLookup.key !== gateway.apiKey) {
+            const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 2000 });
+            const name = client.whoami().then((account) => typeof account.org_name === "string" ? redactKeys(account.org_name.trim()).slice(0, 160) : undefined).catch(() => undefined);
+            this.workspaceLookup = { key: gateway.apiKey, origin, name };
+          }
+          const label = await this.workspaceLookup.name;
+          if (label) state.account = { label, kind: "workspace" };
+        }
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
+    state.projects = [...this.store.projects];
     state.conversations = [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
     state.active = this.activeState();
     return state;
@@ -97,6 +130,7 @@ export class DesktopService {
     this.starting = new Promise((resolve) => { started = resolve; });
     try {
       const conversation = this.store.get(id);
+      if (conversation.archived || this.changing.has(id)) throw new Error("Restore the conversation and finish any pending action before sending.");
       for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");

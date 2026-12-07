@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent } from "../../../src/runner/protocol.js";
 import type { Conversation, FilePreview, Turn } from "../shared.js";
@@ -48,7 +48,9 @@ export async function workspaceFile(workspace: string, value: unknown): Promise<
 }
 export class ConversationStore {
   conversations: Conversation[] = [];
+  projects: string[] = [];
   private saving: Promise<void> = Promise.resolve();
+  private opening: Promise<unknown> = Promise.resolve();
   constructor(readonly root: string) {}
   directory(id: string): string { return join(this.root, checkedId(id)); }
   runDirectory(id: string, runId: string): string { return join(this.directory(id), "runs", checkedId(runId)); }
@@ -63,10 +65,32 @@ export class ConversationStore {
         checkedText(item.title, 200, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.archived !== undefined && typeof item.archived !== "boolean") throw new Error("Invalid archive state.");
       }
       this.conversations = data as Conversation[];
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    let folders: string[] = [];
+    try {
+      const saved: unknown = JSON.parse(await readFile(join(this.root, "projects.json"), "utf8"));
+      if (!Array.isArray(saved) || !saved.every((path) => typeof path === "string" && isAbsolute(path))) {
+        throw new Error("Invalid project folder list.");
+      }
+      folders = saved;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    this.projects = [...new Set([...folders, ...this.conversations.map((item) => item.workspace)])];
+    if (this.projects.length !== folders.length) await writeJson(join(this.root, "projects.json"), this.projects);
+    // A staged directory is restored if the app stopped before committing the index.
+    for (const name of await readdir(this.root)) {
+      if (!name.startsWith(".deleting-")) continue;
+      const id = name.slice(".deleting-".length);
+      if (!ID.test(id)) continue;
+      const staged = join(this.root, name);
+      if (this.conversations.some((item) => item.id === id)) await rename(staged, this.directory(id));
+      else await rm(staged, { recursive: true, force: true });
     }
   }
   async save(): Promise<void> {
@@ -78,14 +102,63 @@ export class ConversationStore {
     if (!found) throw new Error("Conversation not found.");
     return found;
   }
-  async create(workspace: string): Promise<Conversation> {
+  /** Opening a folder again selects its latest thread. Only the native picker registers folders. */
+  openProject(workspace: string): Promise<Conversation> {
+    const operation = this.opening.then(async () => {
+      const path = await realpath(workspace);
+      if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
+      if (!this.projects.includes(path)) {
+        const projects = [...this.projects, path];
+        await writeJson(join(this.root, "projects.json"), projects);
+        this.projects = projects;
+      }
+      const latest = this.conversations.filter((item) => item.workspace === path && !item.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      return latest ?? this.create(path);
+    });
+    this.opening = operation.catch(() => {});
+    return operation;
+  }
+  async newConversation(project: string): Promise<Conversation> {
+    if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
+    return this.create(project, true);
+  }
+  async create(workspace: string, requireSamePath = false): Promise<Conversation> {
     const path = await realpath(workspace);
+    if (requireSamePath && path !== workspace) throw new Error("This project folder moved. Open it again.");
     if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
     const conversation = { id: randomUUID(), title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [] };
     await mkdir(join(this.directory(conversation.id), "runs"), { recursive: true, mode: 0o700 });
     this.conversations.unshift(conversation);
-    await this.save();
+    try { await this.save(); }
+    catch (error) {
+      this.conversations = this.conversations.filter((item) => item.id !== conversation.id);
+      await rm(this.directory(conversation.id), { recursive: true, force: true });
+      throw error;
+    }
     return conversation;
+  }
+  async setArchived(id: string, archived: boolean): Promise<void> {
+    if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
+    const thread = this.get(id);
+    const previous = thread.archived;
+    thread.archived = archived;
+    try { await this.save(); }
+    catch (error) { thread.archived = previous; throw error; }
+  }
+  async deleteConversation(id: string): Promise<void> {
+    const thread = this.get(id);
+    const directory = this.directory(id);
+    const staged = join(this.root, `.deleting-${id}`);
+    await rename(directory, staged);
+    this.conversations = this.conversations.filter((item) => item.id !== id);
+    try { await this.save(); }
+    catch (error) {
+      this.conversations.push(thread);
+      await rename(staged, directory);
+      throw error;
+    }
+    try { await rm(staged, { recursive: true, force: true, maxRetries: 3 }); }
+    catch { throw new Error("Conversation removed from the list. Reopen EXP Code to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];
