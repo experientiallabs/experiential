@@ -119,6 +119,7 @@ summary::-webkit-details-marker { display: none; }
 .account-usage-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 400; line-height: 18px; }
 .account-usage-label svg { flex: none; color: var(--color-muted-2); }
 .account-usage-figure { font: 400 11px/1 var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.account-usage-meter .account-usage-figure { flex: none; white-space: nowrap; }
 .account-usage-meter progress { display: block; width: calc(100% - 43px); height: 3px; margin: 0 10px 2px 33px; appearance: none; overflow: hidden; border: 0; border-radius: 3px; }
 .account-usage-meter progress::-webkit-progress-bar { background: var(--color-line-strong); }
 .account-usage-meter progress::-webkit-progress-value { background: var(--color-accent); border-radius: inherit; }
@@ -127,6 +128,7 @@ summary::-webkit-details-marker { display: none; }
 .account-usage-details[open] summary svg { transform: rotate(90deg); }
 .account-usage-list { max-height: 18vh; overflow-y: auto; }
 .account-usage-list .account-usage-label { padding-left: 23px; overflow-wrap: anywhere; font-size: 12px; }
+@media (max-width: 1000px) { .account-usage-row { gap: 2px; } }
 .account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }
 .account-trigger { width: 100%; padding: 7px 5px; border-radius: 7px; color: var(--color-muted); text-align: left; }
 .account-trigger:hover, .account-trigger[aria-expanded=true], .account-menu button:hover, .account-menu button:focus-visible { background: var(--color-hover); }

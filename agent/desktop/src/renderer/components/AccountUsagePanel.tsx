@@ -64,7 +64,7 @@ export function AccountUsagePanel({ completedRuns }: { completedRuns: number }) 
       <div className="account-usage-row">
         <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
         <span className="account-usage-figure" title={dailyStatus}>
-          <span aria-hidden>{pending ? "…" : "—"}</span>
+          <span aria-hidden>{pending ? "…" : "N/A"}</span>
           <span className="sr-only">{dailyStatus}</span>
         </span></div>}
     {other.length > 0 && <details className="account-usage-details">
