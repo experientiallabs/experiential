@@ -862,3 +862,7 @@ impl Collector {
 #[cfg(test)]
 #[path = "collector_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "collector_bench_test.rs"]
+mod bench_tests;
