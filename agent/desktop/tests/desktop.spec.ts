@@ -3,21 +3,23 @@ import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
+import { hostedPage, startTestPlatform } from "./platform.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
 test("local file work, isolated rendering, cancellation, errors, and restart", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-e2e-"));
   const workspace = join(root, "workspace"); await mkdir(workspace);
   const gateway = await startFakeGateway();
+  const platform = await startTestPlatform();
   let application: ElectronApplication | undefined;
   const launch = async () => {
     const saved = await holdTestCredentials(root);
     application = await electron.launch({
       chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: ["--use-mock-keychain", resolve(".")] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
     });
-    await installTestEncryption(application, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+    await installTestEncryption(application, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }, platform.origin));
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
@@ -68,6 +70,22 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await page.getByRole("textbox", { name: "Message" }).fill("Wait for a while");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    const active = await page.evaluate(async () => (await window.desktop.state()).active);
+    expect(active).toBeTruthy();
+    await page.getByRole("textbox", { name: "Message" }).fill("My next question");
+    await page.getByRole("button", { name: "Platform", exact: true }).click();
+    const site = await hostedPage(application!, platform.origin);
+    await site.getByRole("link", { name: "Models" }).click();
+    await expect(site.getByRole("heading")).toHaveText("/models");
+    expect(await site.evaluate(() => [typeof window.desktop, typeof process, typeof require])).toEqual(["undefined", "undefined", "undefined"]);
+    await site.getByRole("button", { name: "Open Chat in page" }).click();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
+    expect(await page.evaluate(async () => (await window.desktop.state()).active)).toEqual(active);
+    await page.getByRole("button", { name: "Platform", exact: true }).click();
+    await expect(site.getByRole("heading")).toHaveText("/models");
+    // Main cancels this document navigation as it focuses the already-mounted Chat.
+    await site.getByRole("link", { name: "Chat", exact: true }).click({ noWaitAfter: true });
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
@@ -90,6 +108,6 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Recovered after the app interruption.")).toBeVisible({ timeout: 30_000 });
   } finally {
-    await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+    await application?.close(); await platform.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });

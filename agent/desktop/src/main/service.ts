@@ -12,8 +12,8 @@ import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
 /** Give tools an ordinary local environment without inheriting unrelated application secrets. */
-export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.ProcessEnv {
-  const result: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: "1", AGENT_GATEWAY_KEY: key, DO_NOT_TRACK: "1" };
+export function runnerEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: "1", DO_NOT_TRACK: "1" };
   for (const name of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR", "EXP_CODE_HOME"]) {
     if (env[name] !== undefined) result[name] = env[name];
   }
@@ -35,6 +35,7 @@ export class DesktopService {
   private active: ActiveRun | null = null;
   private starting: Promise<void> | null = null;
   private closed = false;
+  private accountGeneration = 0;
   private recoveryProblem: string | null = null;
   constructor(
     readonly store: ConversationStore,
@@ -91,6 +92,7 @@ export class DesktopService {
   async send(id: string, prompt: string, model: string): Promise<string> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
+    const generation = this.accountGeneration;
     let started!: () => void;
     this.starting = new Promise((resolve) => { started = resolve; });
     try {
@@ -116,8 +118,9 @@ export class DesktopService {
       try {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
+        if (generation !== this.accountGeneration) throw new Error("The platform account changed before the run started.");
         child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", conversation.workspace], {
-          cwd: conversation.workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
+          cwd: conversation.workspace, env: runnerEnvironment(this.env), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
         conversation.runs = conversation.runs.filter((entry) => entry !== runId);
@@ -133,6 +136,12 @@ export class DesktopService {
       child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
+      });
+      child.send({ type: "gateway", key: gateway.apiKey }, (error) => {
+        if (error && this.active === run) {
+          this.emit({ type: "error", message: "Could not connect the local runner to the gateway." });
+          this.kill(run, "SIGTERM");
+        }
       });
       return runId;
     } finally { this.starting = null; started(); }
@@ -182,6 +191,15 @@ export class DesktopService {
       await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
     } catch {
       this.kill(run, "SIGTERM");
+    }
+  }
+  interruptAccount(): void {
+    this.accountGeneration++;
+    const run = this.active;
+    if (run) {
+      clearTimeout(run.stopTimer);
+      this.kill(run, "SIGTERM");
+      run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
     }
   }
   async close(): Promise<void> {

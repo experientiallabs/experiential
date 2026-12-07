@@ -3,19 +3,21 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
+import { startTestPlatform } from "./platform.js";
 import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
 
 test("preserves edits and another conversation's draft while sending", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-composer-e2e-"));
   const gateway = await startFakeGateway();
+  const platform = await startTestPlatform();
   let application: ElectronApplication | undefined;
   try {
     application = await electron.launch({
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: ["--use-mock-keychain", resolve(".")] }),
       chromiumSandbox: true,
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
     });
-    await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_composer", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+    await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_composer", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }, platform.origin));
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
@@ -65,6 +67,6 @@ test("preserves edits and another conversation's draft while sending", async () 
     await finish();
     await expect(composer).toHaveValue("");
   } finally {
-    await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+    await application?.close(); await platform.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });

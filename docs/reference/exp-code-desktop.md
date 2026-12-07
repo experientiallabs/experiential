@@ -46,26 +46,37 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 ## Sign in and start working
 
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
-2. Choose **Sign in with Experiential** and approve access in your browser.
-3. Choose a project folder, select a model, and send your first message.
+2. Choose **Sign in with Experiential**. Finish signing in on the platform inside the app.
+3. In **Chat**, confirm the organization shown by **Connect Chat**. Choose a project folder,
+   select a model, and send your first message.
 
-Use **Sign in with Experiential** to approve access in your browser at
-`https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
-loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. **Switch account**
-replaces the desktop login after successful approval and verification. Sending is disabled
-while switching accounts. Cancelling verification leaves the previous login intact.
+**Platform** opens the live Experiential website in the same window. Use its usual navigation
+to browse models, usage, and settings. Selecting **Chat** in either navigation returns to
+your local conversation. Switching views preserves the folder, draft, and running task.
+Use Command+1 and Command+2 on macOS, or Ctrl+1 and Ctrl+2 on Linux, to switch views.
+
+The platform session determines the account and organization used by Chat. Connecting Chat
+creates a 30-day member key for the remote gateway. Use **Sign out** or **Switch account**
+in the desktop toolbar to revoke the connected key and end this installation's session.
+Signing out on the website or changing its organization also disconnects Chat and stops
+the previous account's running task. An organization change requires a new connection.
+Local conversations are grouped by account and organization. On upgrading from 0.1.0, sign
+in again and use **Import earlier local chats** to associate existing conversations with
+the intended account.
 
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
 `login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
 the app never falls back to plaintext. Desktop sign-in is separate from CLI sign-in and does
-not read or write the CLI credential file. Keys never enter the chat renderer.
+not read or write the CLI credential file. The website has an isolated browser session and
+receives no desktop bridge. The main process verifies the key at the gateway and provides
+it only to the bundled runner. Neither web view receives it.
 
 Desktop sign-in and inference ignore CLI gateway selection and key environment variables,
 so local CLI settings cannot redirect the app or override an account switch. A saved key
 verified against another gateway is not reused. For development, explicit
 `EXP_CODE_DESKTOP_GATEWAY_URL` and `EXP_CODE_DESKTOP_PLATFORM_URL` overrides select a matching
-gateway and approval service; these are also used with isolated test fixtures.
+gateway and platform. Use HTTPS, or HTTP on loopback for local development.
 
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.

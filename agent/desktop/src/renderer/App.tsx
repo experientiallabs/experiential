@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, LogIn, PanelRightClose, PanelRightOpen, Plus, RefreshCw, X } from "lucide-react";
-import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
+import type { Conversation, DesktopState, FilePreview, PlatformAccount, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
 import { ChatStarters } from "./components/ChatStarters.js";
@@ -11,7 +11,7 @@ import { WelcomeScreen } from "./components/WelcomeScreen.js";
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
 const empty: DesktopState = { conversations: [], active: null, connected: false, models: [], problem: null };
 
-export function App() {
+export function App({ account }: { account: PlatformAccount | null }) {
   const [state, setState] = useState(empty);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
@@ -97,7 +97,7 @@ export function App() {
   }
   async function signIn() {
     setSigningIn(true); setError(null);
-    try { await window.desktop.login(); await refresh(true); }
+    try { await window.desktop.login(account); await refresh(true); }
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
@@ -109,23 +109,24 @@ export function App() {
     catch (failure) { if (request === previewRequest.current) setPreviewError((failure as Error).message); }
   }
   const folderName = (conversation: Conversation) => conversation.workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? conversation.workspace;
+  const connectLabel = !account ? "Sign in with Experiential" : account.organization ? `Connect Chat to ${account.organization.name}` : "Choose an organization";
   return <div className="app-layout">
     <aside className="sidebar">
-      <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <button className="button mt-5 w-full justify-start" disabled={!state.connected} onClick={() => void chooseWorkspace()}><Plus size={16} />New conversation</button>
       <p className="mono-label mb-2 mt-7 px-2">Conversations</p>
       <nav aria-label="Conversations" className="min-h-0 flex-1 space-y-1 overflow-y-auto">{state.conversations.map((conversation) => <button key={conversation.id} className={`conversation-item ${conversation.id === selectedId ? "selected" : ""}`} onClick={() => { setSelectedId(conversation.id); updatePrompt(""); setError(null); }}>
         <span className="block truncate text-[13px]">{conversation.title}</span><span className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted"><FolderOpen size={11} />{folderName(conversation)}{state.active?.conversationId === conversation.id && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}</span>
       </button>)}</nav>
       <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
-        {signingIn ? <button className="button w-full" onClick={() => void window.desktop.cancelLogin()}>Cancel sign-in</button> : <button className="button w-full" disabled={checking || !!state.active || busy} onClick={() => void signIn()}><LogIn size={14} />{state.connected ? "Switch account" : "Sign in"}</button>}
+        {!state.connected && <button className="button w-full" disabled={checking || signingIn || busy} onClick={() => void signIn()}><LogIn size={14} />{account ? "Connect Chat" : "Sign in"}</button>}
+        {!!state.legacyCount && state.connected && <button className="button mt-2 w-full" onClick={() => void window.desktop.importConversations().then(() => refresh()).catch((failure: Error) => setError(failure.message))}>Import {state.legacyCount} earlier local {state.legacyCount === 1 ? "chat" : "chats"} into this account</button>}
       </div>
     </aside>
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected ? folderName(selected) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
-      {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
+      {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} account={account} label={connectLabel} problem={state.problem} signIn={() => void signIn()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
@@ -139,7 +140,7 @@ export function App() {
             </div>
           </div>
           <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
-            {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
+            {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Connecting to Experiential..." : state.problem ?? connectLabel}</p>}
             {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setSelectedId(state.active!.conversationId)}>A conversation is running. Open it to stop or follow its progress.</button>}
             <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!selected || !prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected ? "Ask EXP Code to work in this folder..." : "Choose a folder to get started"}
               tools={<select aria-label="Model" className="max-w-[240px] rounded-lg bg-transparent px-2 py-1.5 text-xs outline-none" value={model} onChange={(event) => setModel(event.target.value)} disabled={!!state.active || busy}>{!state.models.length && <option value="">No models available</option>}{state.models.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}</select>}

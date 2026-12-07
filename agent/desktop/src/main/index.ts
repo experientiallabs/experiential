@@ -1,8 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { login } from "../../../src/auth/login.js";
-import { desktopEnvironment } from "./connection.js";
+import type { Destination, DesktopEvent, PlatformAccount } from "../shared.js";
+import { PlatformAccountSession } from "./platform-account.js";
+import { PlatformView } from "./platform-view.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile } from "./storage.js";
@@ -15,7 +16,9 @@ const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
 let service: DesktopService;
-let loginController: AbortController | null = null;
+let accounts: PlatformAccountSession;
+let platform: PlatformView | undefined;
+let accountAction = false;
 let quitting = false;
 
 function trusted(event: IpcMainInvokeEvent): void {
@@ -26,7 +29,22 @@ function trusted(event: IpcMainInvokeEvent): void {
 function handle<Args extends unknown[]>(channel: string, action: (...args: Args) => unknown) {
   ipcMain.handle(channel, (event, ...args: unknown[]) => { trusted(event); return action(...args as Args); });
 }
-async function openWindow(): Promise<void> {
+function emit(event: DesktopEvent) {
+  if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
+}
+function shellChanged() {
+  if (platform && window && !window.isDestroyed()) emit({ type: "shell", shell: platform.state() });
+}
+function owner(): string {
+  if (!accounts.owner) throw new Error("Sign in to an organization to use local conversations.");
+  return accounts.owner;
+}
+function conversation(id: string) {
+  const item = service.store.get(id);
+  if (item.owner !== owner()) throw new Error("Conversation not found in this account.");
+  return item;
+}
+async function openWindow(hosted: Electron.Session): Promise<void> {
   const isolated = session.fromPartition("exp-code-desktop", { cache: false });
   isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   isolated.setPermissionCheckHandler(() => false);
@@ -50,6 +68,7 @@ async function openWindow(): Promise<void> {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  platform = new PlatformView(window, accounts.origin, hosted, () => accounts.current, () => accounts.refresh(), shellChanged);
   window.once("ready-to-show", () => window?.show());
   await window.loadURL(`${ORIGIN}/index.html`);
 }
@@ -67,48 +86,81 @@ if (ownsLock) void app.whenReady().then(async () => {
     encrypt: async (value) => safeStorage.encryptString(value),
     decrypt: async (value) => safeStorage.decryptString(value),
   });
+  const hosted = session.fromPartition("persist:exp-code-platform");
+  accounts = new PlatformAccountSession(process.env, credentials, (url, options) => hosted.fetch(url, options), (identityChanged) => {
+    if (identityChanged) service.interruptAccount();
+    platform?.accountChanged();
+  }, () => hosted.clearStorageData({ origin: accounts.origin }));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
-    if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
-  }, () => credentials.read());
+    const id = event.type === "events" ? event.conversationId : event.type === "state" ? event.active?.conversationId : null;
+    if (!id || service.store.get(id).owner === accounts.owner) emit(event);
+  }, () => accounts.credentials());
   await service.initialize();
-  handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
-  handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (id: string, prompt: string, model: string) => {
-    if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+  handle("desktop:shell", () => platform!.state());
+  handle("desktop:navigate", (destination: Destination) => platform!.show(destination));
+  handle("desktop:retry-platform", () => platform!.retry());
+  handle("desktop:back", () => platform!.back());
+  handle("desktop:state", async (refreshConnection = false) => {
+    const state = await service.state(refreshConnection === true);
+    return { ...state, conversations: state.conversations.filter((c) => c.owner === accounts.owner),
+      active: state.active && service.store.get(state.active.conversationId).owner === accounts.owner ? state.active : null,
+      legacyCount: accounts.owner ? state.conversations.filter((c) => c.owner === undefined).length : 0 };
+  });
+  handle("desktop:import-conversations", async () => {
+    await accounts.refresh();
+    await service.store.importLegacy(owner());
+  });
+  handle("desktop:history", (id: string) => service.store.history(conversation(id).id));
+  handle("desktop:send", async (id: string, prompt: string, model: string) => {
+    await accounts.refresh();
+    if (accountAction) throw new Error("Finish the account change before sending a message.");
+    conversation(id);
     return service.send(id, prompt, model);
   });
   handle("desktop:stop", () => service.stop());
-  handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
-  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(service.store.get(id).workspace, path)));
+  handle("desktop:preview", (id: string, path: string) => service.store.preview(conversation(id).id, path));
+  handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(conversation(id).workspace, path)));
   handle("desktop:copy-text", (value: string) => {
     if (typeof value !== "string" || value.length > 1_000_000) throw new Error("This text is too large to copy.");
     clipboard.writeText(value);
   });
   handle("desktop:choose-workspace", async () => {
+    const selectedOwner = owner();
     const result = await dialog.showOpenDialog(window!, { title: "Choose a workspace", buttonLabel: "Use this folder", properties: ["openDirectory", "createDirectory"] });
     if (result.canceled || !result.filePaths[0]) return null;
-    return service.store.create(result.filePaths[0]);
+    await accounts.refresh();
+    if (owner() !== selectedOwner) throw new Error("The platform account changed. Choose a folder again.");
+    return service.store.create(result.filePaths[0], selectedOwner);
   });
-  handle("desktop:cancel-login", () => { loginController?.abort(); });
-  handle("desktop:login", async () => {
-    if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
-    if (service.isBusy()) throw new Error("Stop the current run before switching accounts.");
-    loginController = new AbortController();
-    let error = "Sign-in did not finish. Try again.";
+  handle("desktop:login", async (expected: PlatformAccount | null) => {
+    if (accountAction || service.isBusy()) throw new Error("Finish the current action before signing in.");
+    accountAction = true;
     try {
-      const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
-        saveCredentials: (value, signal) => credentials.save(value, signal),
-        openBrowser: async (url) => { await shell.openExternal(url); return true; },
-      }, { noBrowser: false });
-      if (code !== 0) throw new Error(error);
-    } finally { loginController = null; }
+      if (!expected) { platform!.signIn(); return; }
+      if (!expected.organization) { platform!.chooseOrganization(); return; }
+      await accounts.authorize(expected);
+    } finally { accountAction = false; }
+  });
+  handle("desktop:logout", async () => {
+    if (accountAction) throw new Error("An account change is already in progress.");
+    accountAction = true;
+    service.interruptAccount();
+    try {
+      const warning = await accounts.logout();
+      platform!.signedOut();
+      return warning;
+    }
+    finally { accountAction = false; }
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ label: "EXP Code", submenu: [{ role: "about" as const }, { role: "quit" as const }] }] : []),
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+    { label: "View", submenu: [
+      { label: "Chat", accelerator: "CmdOrCtrl+1", click: () => platform?.show("chat") },
+      { label: "Platform", accelerator: "CmdOrCtrl+2", click: () => platform?.show("platform") },
+      { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
-  await openWindow();
+  await openWindow(hosted);
 }).catch((error: Error) => { dialog.showErrorBox("EXP Code could not open", error.message); app.quit(); });
 app.on("second-instance", () => { window?.show(); window?.focus(); });
 app.on("window-all-closed", () => app.quit());
@@ -116,6 +168,5 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
-  loginController?.abort();
   void (service?.close() ?? Promise.resolve()).finally(() => app.quit());
 });

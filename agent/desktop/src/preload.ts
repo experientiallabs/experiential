@@ -2,9 +2,14 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
+  shell: () => ipcRenderer.invoke("desktop:shell"),
+  navigate: (destination) => ipcRenderer.invoke("desktop:navigate", destination),
+  retryPlatform: () => ipcRenderer.invoke("desktop:retry-platform"),
+  back: () => ipcRenderer.invoke("desktop:back"),
+  logout: () => ipcRenderer.invoke("desktop:logout"),
+  importConversations: () => ipcRenderer.invoke("desktop:import-conversations"),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
-  login: () => ipcRenderer.invoke("desktop:login"),
-  cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
+  login: (expected) => ipcRenderer.invoke("desktop:login", expected),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),
   history: (id) => ipcRenderer.invoke("desktop:history", id),
   send: (id, prompt, model) => ipcRenderer.invoke("desktop:send", id, prompt, model),

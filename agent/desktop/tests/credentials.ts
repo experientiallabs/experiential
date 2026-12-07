@@ -3,15 +3,18 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedCredentials } from "../../src/auth/credentials.js";
+import type { DesktopLogin } from "../src/main/credentials.js";
+import { testAccount } from "./platform.js";
 
 // Test-only encryption. Production always uses Electron's operating-system provider.
 const key = randomBytes(32);
-export function encryptTestCredentials(credentials: SavedCredentials): Buffer {
+export function encryptTestCredentials(credentials: SavedCredentials, origin?: string): Buffer {
   const nonce = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", key, nonce);
-  const encrypted = Buffer.concat([cipher.update(JSON.stringify(credentials)), cipher.final()]);
+  const binding = origin ? { origin, userId: testAccount.userId, orgId: testAccount.organization!.id, sessionId: testAccount.sessionId, keyId: "fixture-key" } : undefined;
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify({ ...credentials, binding })), cipher.final()]);
   return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
 }
-export function decryptTestCredentials(value: Buffer): SavedCredentials {
+export function decryptTestCredentials(value: Buffer): DesktopLogin {
   const cipher = createDecipheriv("aes-256-gcm", key, value.subarray(0, 12));
   cipher.setAuthTag(value.subarray(12, 28));
   return JSON.parse(Buffer.concat([cipher.update(value.subarray(28)), cipher.final()]).toString());
@@ -44,6 +47,6 @@ export async function installTestEncryption(application: ElectronApplication, ro
     safeStorage.decryptStringAsync = async (value) => ({ result: safeStorage.decryptString(value), shouldReEncrypt: false });
   }, key.toString("hex"));
   const page = await application.firstWindow();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^(Sign in|Connect Chat)$/ })).toBeEnabled();
   if (saved) await writeFile(join(root, "app/login.enc"), saved, { mode: 0o600 });
 }

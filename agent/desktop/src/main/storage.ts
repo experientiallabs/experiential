@@ -78,14 +78,20 @@ export class ConversationStore {
     if (!found) throw new Error("Conversation not found.");
     return found;
   }
-  async create(workspace: string): Promise<Conversation> {
+  async create(workspace: string, owner?: string): Promise<Conversation> {
     const path = await realpath(workspace);
     if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
-    const conversation = { id: randomUUID(), title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [] };
+    const conversation = { id: randomUUID(), title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [], ...(owner ? { owner } : {}) };
     await mkdir(join(this.directory(conversation.id), "runs"), { recursive: true, mode: 0o700 });
     this.conversations.unshift(conversation);
     await this.save();
     return conversation;
+  }
+  async importLegacy(owner: string): Promise<void> {
+    const legacy = this.conversations.filter((item) => item.owner === undefined);
+    for (const item of legacy) item.owner = owner;
+    try { await this.save(); }
+    catch (error) { for (const item of legacy) delete item.owner; throw error; }
   }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];

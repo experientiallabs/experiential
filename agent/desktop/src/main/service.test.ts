@@ -56,19 +56,19 @@ it("refuses overlapping sends and cancels a real running tool", async () => {
   await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toBeNull();
   expect((await context.service.store.history(context.conversation.id))[0]?.events.some((event) => event.type === "run_end" && event.status === "aborted")).toBe(true);
 });
-it("passes only the required credential and ordinary environment to the runner", () => {
-  expect(runnerEnvironment({ PATH: "/bin", HOME: "/tmp/user", AWS_SECRET_ACCESS_KEY: "private", EXP_API_KEY: "old", NODE_OPTIONS: "--require malicious.js" }, "runtime-key")).toEqual({ PATH: "/bin", HOME: "/tmp/user", ELECTRON_RUN_AS_NODE: "1", AGENT_GATEWAY_KEY: "runtime-key", DO_NOT_TRACK: "1" });
+it("keeps credentials out of the runner's initial process environment", () => {
+  expect(runnerEnvironment({ PATH: "/bin", HOME: "/tmp/user", AGENT_GATEWAY_KEY: "fixture", AWS_SECRET_ACCESS_KEY: "private", EXP_API_KEY: "old", NODE_OPTIONS: "--require malicious.js" })).toEqual({ PATH: "/bin", HOME: "/tmp/user", ELECTRON_RUN_AS_NODE: "1", DO_NOT_TRACK: "1" });
 });
-it("does not launch a runner when the app closes during startup", async () => {
+it.each(["closing", "account changed"])("does not launch a runner during startup after %s", async (reason) => {
   const context = await setup();
   let entered!: () => void; let release!: () => void;
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   const paused = new Promise<void>((resolve) => { release = resolve; });
   const save = context.service.store.save.bind(context.service.store);
   vi.spyOn(context.service.store, "save").mockImplementationOnce(async () => { await save(); entered(); await paused; });
-  const rejected = expect(context.service.send(context.conversation.id, "Never run this", "fake-model")).rejects.toThrow("closing");
+  const rejected = expect(context.service.send(context.conversation.id, "Never run this", "fake-model")).rejects.toThrow(reason);
   await saving;
-  const closed = context.service.close();
+  const closed = reason === "closing" ? context.service.close() : context.service.interruptAccount();
   release();
   await Promise.all([closed, rejected]);
   expect(context.service.activeState()).toBeNull();

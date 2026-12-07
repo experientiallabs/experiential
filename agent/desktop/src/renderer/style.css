@@ -22,6 +22,11 @@
   --color-danger: #dc3c3c;
 }
 html, body, #root { height: 100%; margin: 0; }
+.desktop-window { display: flex; flex-direction: column; height: 100%; }
+.desktop-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--color-line); background: var(--color-surface); font-size: 12px; }
+.desktop-bar nav button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; color: var(--color-muted); }
+.desktop-bar nav button:hover { background: var(--color-hover); }
+.desktop-bar nav button[aria-current="page"] { color: var(--color-accent); background: var(--color-accent-soft); }
 body { color: var(--color-ink); background: var(--color-background); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 button, summary, select { -webkit-app-region: no-drag; }
 button { cursor: pointer; }

@@ -1,4 +1,4 @@
 import { createRoot } from "react-dom/client";
-import { App } from "./App.js";
+import { DesktopWindow } from "./DesktopWindow.js";
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<DesktopWindow />);
