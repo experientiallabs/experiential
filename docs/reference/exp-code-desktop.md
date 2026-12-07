@@ -84,6 +84,10 @@ verified against another gateway is not reused. For development, explicit
 gateway and approval service; these are also used with isolated test fixtures.
 
 Open the model picker in the composer to search the models your key can call.
+EXP Code loads the catalog at startup and saves it locally for the current login.
+On later launches your saved list opens immediately. New models, prices, and
+offers appear in place as the gateway responds. The app checks again every five
+minutes while it is open. **Refresh connection** checks immediately.
 Featured promotions and plan discounts appear first. Click **Promotional** to show
 just those models. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest

@@ -35,6 +35,7 @@ export interface DesktopState {
 }
 export type DesktopEvent =
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
+  | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
   | { type: "error"; message: string };
 export interface FilePreview {
@@ -47,7 +48,6 @@ export interface FilePreview {
 export interface DesktopApi {
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
-  modelCatalog(): Promise<DesktopModel[]>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;
