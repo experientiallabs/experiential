@@ -124,8 +124,9 @@ EXP Code loads the catalog at startup and saves it locally for the current login
 On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
-Featured promotions and plan discounts appear first. Click **Promotional** to show
-just those models. Beside the context window, three slash-separated prices show
+The picker uses the signed-in workspace’s catalog prices. Featured offers appear
+first. **Promotional** shows all callable models covered by a discount or free
+allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest
 cent. These prices include applicable discounts. Hover over them for exact amounts
 and labels. A dash marks an unpublished rate. Select a row or use the arrow keys
