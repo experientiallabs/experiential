@@ -42,7 +42,7 @@ summary::-webkit-details-marker { display: none; }
 .icon-button:hover { background: var(--color-hover); color: var(--color-ink); }
 .sidebar-navigation { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 18px; margin-top: 20px; }
 .sidebar-group { display: flex; flex-direction: column; min-height: 32px; }
-.sidebar-group-heading { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 32px; padding-inline: 8px 2px; }
+.sidebar-group-heading { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 32px; margin-inline-start: -8px; padding-inline-end: 2px; }
 .sidebar-group-heading h2 { font-size: 12px; font-weight: 600; color: var(--color-muted); }
 .sidebar-group-heading .icon-button { width: 28px; height: 28px; padding: 0; }
 .sidebar-group-list { overflow-y: auto; overscroll-behavior: contain; }
