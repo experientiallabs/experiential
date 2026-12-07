@@ -7,6 +7,7 @@ import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { folderName, ProjectList } from "./components/ProjectList.js";
+import { AppearancePicker } from "./components/AppearancePicker.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
@@ -123,7 +124,9 @@ export function App() {
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
         onOpen={() => chooseWorkspace()} onCreate={(project) => void chooseWorkspace(project)} onSelect={selectConversation} />
-      <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
+      <div className="mt-4 border-t border-line pt-4 text-xs text-muted">
+        <AppearancePicker />
+        <div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
         {signingIn ? <button className="button w-full" onClick={() => void window.desktop.cancelLogin()}>Cancel sign-in</button> : <button className="button w-full" disabled={checking || !!state.active || busy} onClick={() => void signIn()}><LogIn size={14} />{state.connected ? "Switch account" : "Sign in"}</button>}
       </div>
     </aside>

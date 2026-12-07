@@ -1,6 +1,8 @@
 import type { RunEvent } from "../../src/runner/protocol.js";
 
 export type { RunEvent };
+export type AppearancePreference = "system" | "light" | "dark";
+
 export interface Conversation {
   id: string;
   title: string;
@@ -34,6 +36,7 @@ export interface FilePreview {
 }
 /** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
 export interface DesktopApi {
+  appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
