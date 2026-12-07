@@ -33,6 +33,7 @@ mod execution_context;
 mod first_token_bound;
 mod google_account_verdicts;
 mod guardrails;
+mod host_events;
 mod image_output;
 mod logprobs;
 #[cfg(test)]
@@ -727,6 +728,9 @@ fn exp_gateway_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<RegexDetector>()?;
     module.add_class::<guardrails::input_latch::PyOptionalInputDecision>()?;
     module.add_class::<capture::python::CaptureCollector>()?;
+    module.add_function(wrap_pyfunction!(host_events::attach_host_events, module)?)?;
+    module.add_function(wrap_pyfunction!(host_events::drain_host_events, module)?)?;
+    module.add_function(wrap_pyfunction!(host_events::host_event_drops, module)?)?;
     module.add_class::<capture::python::CaptureResponse>()?;
     // Hosts feature-detect `CaptureCollector.batched(..., facts_output=True)`.
     module.add("CAPTURE_FACTS_VERSION", capture::facts::FACTS_VERSION)?;
