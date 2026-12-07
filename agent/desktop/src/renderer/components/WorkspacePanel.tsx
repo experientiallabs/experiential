@@ -69,14 +69,14 @@ export function WorkspacePanel({ id, files, openFile, canRun, hasPrompt, launch 
   return <aside id="workspace-panel" aria-label="Workspace" className="workspace-panel">
     <div role="tablist" aria-label="Workspace tools" ref={bar} className="workspace-tabs">
       {tabs.map((value) => <button role="tab" key={value} id={`workspace-tab-${value}`} aria-selected={tab === value} aria-controls={`workspace-${value}`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={navigate}>
-        {value === "skills" ? <><BookOpen size={15} />Skills</> : <><FolderOpen size={15} />Workspace files</>}
+        {value === "skills" ? <><BookOpen size={15} />Skills</> : <><FolderOpen size={15} />Files</>}
       </button>)}
     </div>
     <div hidden={tab !== "skills"} role="tabpanel" tabIndex={0} id="workspace-skills" aria-labelledby="workspace-tab-skills" className="workspace-pane">
       <Skills key={id ?? "new"} id={id} canRun={canRun} hasPrompt={hasPrompt} launch={launch} />
     </div>
     <div hidden={tab !== "files"} role="tabpanel" tabIndex={0} id="workspace-files" aria-labelledby="workspace-tab-files" className="workspace-pane">
-      <div className="skill-library-header"><h2>Workspace files</h2><span className="text-xs text-muted">{files.length}</span></div>
+      <div className="skill-library-header"><h2>Files</h2><span className="text-xs text-muted">{files.length}</span></div>
       {files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="skill-hint">Files appear here after the agent starts working.</p>}
     </div>
   </aside>;

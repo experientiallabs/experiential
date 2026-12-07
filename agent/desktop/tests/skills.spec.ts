@@ -21,7 +21,7 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     const tab = page.getByRole("tab", { name: "Skills" });
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await tab.focus(); await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tabpanel", { name: "Workspace files" })).toBeVisible();
+    await expect(page.getByRole("tabpanel", { name: "Files", exact: true })).toBeVisible();
     await page.keyboard.press("Home");
     await expect(tab).toBeFocused();
     const create = page.getByRole("button", { name: "Add skill" });

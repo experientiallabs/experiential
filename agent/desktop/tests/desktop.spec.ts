@@ -46,9 +46,9 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await folderToggle.click();
     await expect(projectChat).toHaveAttribute("aria-current", "page");
     await expect(page.locator("main > header")).not.toContainText("workspace");
-    const files = page.getByRole("tab", { name: "Workspace files" });
+    const files = page.getByRole("tab", { name: "Files", exact: true });
     await expect(page.getByRole("tab", { name: "Skills" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tabpanel", { name: "Workspace files" })).toHaveCount(0);
+    await expect(page.getByRole("tabpanel", { name: "Files", exact: true })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("empty-workspace.png") });
     expect(await page.evaluate(() => ({ require: typeof (globalThis as unknown as { require?: unknown }).require, process: typeof (globalThis as unknown as { process?: unknown }).process }))).toEqual({ require: "undefined", process: "undefined" });

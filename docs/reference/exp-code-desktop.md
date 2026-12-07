@@ -58,7 +58,7 @@ conversation. Picking a known folder selects its latest conversation. The **+**
 beside a folder name selects an existing empty conversation in that project. It
 starts a fresh one when every visible conversation already has a message. The
 sidebar highlights the selected conversation and remembers projects across restarts.
-To see files from a run, choose the **Workspace files** tab in the right panel.
+To see files from a run, choose the **Files** tab in the right panel.
 
 ### Skills
 
@@ -78,7 +78,7 @@ the skills saved to that chat.
 
 [Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
 [Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
-[Workspace files tab](../../assets/desktop-skills/04-workspace-files.png)
+[Files tab](../../assets/desktop-skills/04-workspace-files.png)
 
 ### Chats and projects
 
