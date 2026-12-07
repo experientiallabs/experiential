@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writ
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent } from "../../../src/runner/protocol.js";
-import type { Conversation, FilePreview, ProjectChatSelection, Turn } from "../shared.js";
+import type { Conversation, FilePreview, OpenedProject, Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
@@ -57,6 +57,9 @@ export class ConversationStore {
   private openedProjects: string[] = [];
   get projects(): string[] {
     return [...new Set([...this.openedProjects, ...this.conversations.filter((thread) => !thread.temporary).map((thread) => thread.workspace)])];
+  }
+  get savedConversations(): Conversation[] {
+    return this.conversations.filter((thread) => thread.runs.length > 0 || thread.archived).sort((a, b) => b.updatedAt - a.updatedAt);
   }
   private saving: Promise<void> = Promise.resolve();
   private opening: Promise<unknown> = Promise.resolve();
@@ -158,14 +161,9 @@ export class ConversationStore {
     if (!found) throw new Error("Conversation not found.");
     return found;
   }
-  private queueProject(operation: () => Promise<Conversation>): Promise<Conversation> {
-    const result = this.opening.then(operation);
-    this.opening = result.catch(() => {});
-    return result;
-  }
   /** Opening a folder again selects its latest thread. Only the native picker registers folders. */
-  openProject(workspace: string): Promise<Conversation> {
-    return this.queueProject(async () => {
+  openProject(workspace: string): Promise<OpenedProject> {
+    const result = this.opening.then(async () => {
       const path = await projectDirectory(workspace);
       if (this.conversations.some((thread) => thread.temporary && (path === thread.workspace || path.startsWith(thread.workspace + sep)))) {
         throw new Error("Choose a project outside the temporary chat folder.");
@@ -175,23 +173,18 @@ export class ConversationStore {
         await writeJson(join(this.root, "projects.json"), projects);
         this.openedProjects = projects;
       }
-      const latest = this.conversations.filter((item) => item.workspace === path && !item.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      return latest ?? this.createInDirectory(path);
+      const latest = this.savedConversations.find((thread) => thread.workspace === path && !thread.temporary && !thread.archived);
+      return { workspace: path, latest: latest ?? null };
     });
+    this.opening = result.catch(() => {});
+    return result;
   }
-  async newConversation(project?: string, selection?: ProjectChatSelection): Promise<Conversation> {
+  async newConversation(project?: string): Promise<Conversation> {
     if (project === undefined) return this.create();
     if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
-    return this.queueProject(async () => {
-      const path = await projectDirectory(project);
-      if (path !== project) throw new Error("This project folder moved. Open it again.");
-      const drafts = this.conversations.filter((thread) =>
-        thread.workspace === path && !thread.temporary && !thread.archived &&
-        thread.runs.length === 0 && thread.id !== selection?.sendingId
-      );
-      const selected = drafts.find((thread) => thread.id === selection?.selectedId);
-      return selected ?? drafts.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? this.createInDirectory(path);
-    });
+    const path = await projectDirectory(project);
+    if (path !== project) throw new Error("This project folder moved. Open it again.");
+    return this.createInDirectory(path);
   }
   async create(workspace?: string): Promise<Conversation> {
     return this.createInDirectory(workspace === undefined ? undefined : await projectDirectory(workspace));

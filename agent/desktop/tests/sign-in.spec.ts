@@ -81,11 +81,11 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await page.getByRole("textbox", { name: "Message", exact: true }).press("Enter");
     const blocked = await page.evaluate(async () => {
       const state = await window.desktop.state();
-      try { await window.desktop.send(state.conversations[0]!.id, "blocked", state.models[0]!.id); return "started"; }
+      try { await window.desktop.send({ project: state.projects[0]! }, "blocked", state.models[0]!.id); return "started"; }
       catch (error) { return (error as Error).message; }
     });
     expect(blocked).toContain("Finish or cancel sign-in");
-    expect((await page.evaluate(() => window.desktop.state())).conversations[0]!.runs).toHaveLength(0);
+    expect((await page.evaluate(() => window.desktop.state())).conversations).toHaveLength(0);
     await page.getByRole("button", { name: "Cancel sign-in", exact: true }).click();
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();

@@ -13,10 +13,9 @@ export interface Conversation {
   archived?: boolean;
   temporary?: true;
 }
-export interface ProjectChatSelection {
-  selectedId?: string | null;
-  sendingId?: string | null;
-}
+export interface ChatDraft { project: string | null }
+export type ConversationTarget = string | ChatDraft;
+export interface OpenedProject { workspace: string; latest: Conversation | null }
 export interface Turn {
   id: string;
   index: number;
@@ -55,12 +54,11 @@ export interface DesktopApi {
   state(refreshConnection?: boolean): Promise<DesktopState>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
-  chooseWorkspace(): Promise<Conversation | null>;
-  newConversation(project?: string, selection?: ProjectChatSelection): Promise<Conversation>;
+  chooseWorkspace(): Promise<OpenedProject | null>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
-  send(id: string, prompt: string, model: string): Promise<string>;
+  send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

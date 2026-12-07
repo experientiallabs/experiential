@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
 import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from "lucide-react";
-import type { Conversation } from "../../shared.js";
+import type { ChatDraft, Conversation } from "../../shared.js";
 
 export function folderName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
@@ -10,9 +10,11 @@ interface Props {
   projects: string[];
   conversations: Conversation[];
   selectedId: string | null;
+  draft: ChatDraft | null;
   runningId?: string;
   onOpen: () => Promise<string | null>;
   onCreate: (project?: string) => void;
+  onFocusDraft: () => void;
   onSelect: (conversation: Conversation) => void;
   onAction: (thread: Conversation, action: "archive" | "restore" | "delete") => Promise<void>;
 }
@@ -44,7 +46,7 @@ function dismissThreadPopover(container: Element | null) {
   container?.querySelector<HTMLElement>(".thread-action-popover:popover-open")?.hidePopover();
 }
 
-export function ProjectList({ projects, conversations, selectedId, runningId, onOpen, onCreate, onSelect, onAction }: Props) {
+export function ProjectList({ projects, conversations, selectedId, draft, runningId, onOpen, onCreate, onFocusDraft, onSelect, onAction }: Props) {
   const [expanded, setExpanded] = useState({ projects: true, chats: true });
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
   const [dragId, setDragId] = useState<string | null>(null);
@@ -119,6 +121,8 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
   const threads = new Map(projects.map((project) => [project, [] as Conversation[]]));
   for (const thread of conversations) if (!thread.temporary && !thread.archived) threads.get(thread.workspace)?.push(thread);
   const names = projects.map(folderName);
+  const draftRow = <li className="thread-row current"><button type="button" className="project-thread" aria-current="page"
+    onClick={onFocusDraft}>New conversation</button></li>;
   return <>
     <nav aria-label="Conversations" className="sidebar-navigation">
       <section className="sidebar-group" aria-labelledby="projects-heading">
@@ -144,6 +148,7 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
                 }}><Plus size={15} /></button>
               </div>
               {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
+                {draft?.project === project && draftRow}
                 {threads.get(project)?.map(threadRow)}
               </ul>}
             </section>;
@@ -159,7 +164,9 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
           }}><SquarePen size={15} /></button>
         </div>
         <div id="chats-list" className="sidebar-group-list" hidden={!expanded.chats}>
-          {chats.length > 0 && <ul aria-label="Chats without a project">{chats.map(threadRow)}</ul>}
+          {(chats.length > 0 || draft?.project === null) && <ul aria-label="Chats without a project">
+            {draft?.project === null && draftRow}{chats.map(threadRow)}
+          </ul>}
         </div>
       </section>
     </nav>

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import type { AppearancePreference, ProjectChatSelection } from "../shared.js";
+import type { AppearancePreference, ConversationTarget } from "../shared.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
@@ -107,9 +107,9 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (id: string, prompt: string, model: string) => {
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(id, prompt, model);
+    return service.send(target, prompt, model);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
@@ -123,7 +123,6 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });
-  handle("desktop:new-conversation", (project?: string, selection?: ProjectChatSelection) => service.store.newConversation(project, selection));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
@@ -9,20 +9,25 @@ import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
-import { reconcileSelection } from "./selection.js";
+import { reconcileSelection, type View } from "./selection.js";
+import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
 const empty: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: null };
 
 export function App() {
-  const [{ state, selectedId }, setView] = useState({ state: empty, selectedId: null as string | null });
+  const [{ state, selection }, setView] = useState<View>({ state: empty, selection: null });
+  const selectedId = typeof selection === "string" ? selection : null;
+  const draft = typeof selection === "object" ? selection : null;
+  const target = selection ?? chatsDraft;
+  const drafts = useComposerDrafts();
+  const prompt = drafts.read(target).text;
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
-  const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const sendingId = useRef<string | null>(null);
+  const sending = useRef(false);
   const [signingIn, setSigningIn] = useState(false);
   const [checking, setChecking] = useState(true);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -30,15 +35,17 @@ export function App() {
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const scrolling = useRef<HTMLDivElement>(null);
   const follows = useRef(true);
-  const promptRevision = useRef(0);
+  const navigation = useRef(0);
   const previewRequest = useRef(0);
   const refreshRequest = useRef(0);
   const threadRevision = useRef(0);
-  const previousSelection = useRef<string | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const selected = state.conversations.find((item) => item.id === selectedId);
+  const title = selected?.title ?? (draft ? "New conversation" : null);
+  const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   const running = state.active?.conversationId === selectedId;
   const latestFiles = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files");
@@ -71,10 +78,6 @@ export function App() {
     void refresh().catch((failure: Error) => setError(failure.message));
     return () => { refreshRequest.current += 1; unsubscribe(); };
   }, [refresh]);
-  useLayoutEffect(() => {
-    if (previousSelection.current !== null) { promptRevision.current += 1; setPrompt(""); }
-    previousSelection.current = selectedId;
-  }, [selectedId]);
   useEffect(() => {
     let currentThread = true;
     setPreview(null); setPreviewPath(null); previewRequest.current += 1; follows.current = true;
@@ -88,47 +91,58 @@ export function App() {
   useEffect(() => { if (previewPath) previewDialog.current?.showModal(); }, [previewPath]);
 
   function updatePrompt(value: string) {
-    promptRevision.current += 1;
-    setPrompt(value);
+    drafts.write(target, value);
+    if (selection === null && value) setView((current) => ({ ...current, selection: chatsDraft }));
   }
   function selectConversation(conversation: Conversation) {
-    setView((current) => reconcileSelection({ ...current, selectedId: conversation.id }, current.state));
+    navigation.current += 1;
+    setView((current) => reconcileSelection({ ...current, selection: conversation.id }, current.state));
     setError(null);
   }
-  function addConversation(conversation: Conversation, selectIfEmpty = false) {
-    threadRevision.current += 1;
-    setView(({ state: current, selectedId: previous }) => ({
-      selectedId: selectIfEmpty ? previous ?? conversation.id : conversation.id,
-      state: { ...current,
-        projects: conversation.temporary || current.projects.includes(conversation.workspace) ? current.projects : [...current.projects, conversation.workspace],
-        conversations: [conversation, ...current.conversations.filter((item) => item.id !== conversation.id)]
-      }
-    }));
-  }
-  async function openConversation(request: Promise<Conversation | null>) {
+  async function openProject() {
     setError(null);
     try {
-      const conversation = await request;
-      if (conversation) addConversation(conversation);
-      return conversation?.workspace ?? null;
+      const opened = await window.desktop.chooseWorkspace();
+      if (!opened) return null;
+      const { workspace, latest } = opened;
+      navigation.current += 1;
+      threadRevision.current += 1;
+      setView(({ state }) => ({
+        selection: latest?.id ?? { project: workspace },
+        state: { ...state, projects: state.projects.includes(workspace) ? state.projects : [...state.projects, workspace],
+          conversations: latest ? [latest, ...state.conversations.filter((thread) => thread.id !== latest.id)] : state.conversations }
+      }));
+      return workspace;
     } catch (failure) { setError((failure as Error).message); return null; }
   }
   function newConversation(project?: string) {
-    void openConversation(window.desktop.newConversation(project, { selectedId, sendingId: sendingId.current }));
+    navigation.current += 1;
+    setView((current) => ({ ...current, selection: { project: project ?? null } }));
+    setError(null);
   }
   async function send() {
-    if (!prompt.trim() || !state.connected || !model || state.active || busy || signingIn) return;
-    const submittedRevision = promptRevision.current;
+    if (!prompt.trim() || !state.connected || !model || state.active || sending.current || signingIn) return;
+    sending.current = true;
+    const startedAt = navigation.current;
+    // Keep the submitted draft on disk until the host accepts it.
+    const cleared = drafts.write(target, "", false);
     setBusy(true); setError(null); follows.current = true;
     try {
-      const conversation = selected ?? await window.desktop.newConversation();
-      if (!selected) addConversation(conversation, true);
-      sendingId.current = conversation.id;
-      await window.desktop.send(conversation.id, prompt, model);
-      if (promptRevision.current === submittedRevision) updatePrompt("");
+      const conversation = await window.desktop.send(target, prompt, model);
+      const next = drafts.read(target);
+      const follow = startedAt === navigation.current;
+      if (typeof target !== "string" && follow && next.text) drafts.write(conversation.id, next.text);
+      if (next === cleared || (typeof target !== "string" && follow)) drafts.write(target, "");
+      threadRevision.current += 1;
+      setView((current) => ({
+        selection: follow ? conversation.id : current.selection,
+        state: { ...current.state, conversations: [conversation, ...current.state.conversations.filter((thread) => thread.id !== conversation.id)] }
+      }));
       await refresh();
-    } catch (failure) { setError((failure as Error).message); }
-    finally { sendingId.current = null; setBusy(false); }
+    } catch (failure) {
+      if (drafts.read(target) === cleared) drafts.write(target, prompt);
+      setError((failure as Error).message);
+    } finally { sending.current = false; setBusy(false); }
   }
   async function signIn() {
     setSigningIn(true); setError(null);
@@ -164,8 +178,8 @@ export function App() {
   return <div className="app-layout">
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
-      <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
-        onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={newConversation} onSelect={selectConversation} onAction={changeConversation} />
+      <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
+        onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} />
       <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
         conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
         onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
@@ -173,30 +187,33 @@ export function App() {
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
         <span className="shrink-0 text-[13px] text-muted">EXP Code</span>
-        {selected && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={selected.title}>{selected.title}</span></>}
+        {title && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={title}>{title}</span></>}
         <button aria-label="Workspace files" title="Workspace files" aria-expanded={!!selected && filesOpen}
           aria-controls={selected && filesOpen ? "workspace-files" : undefined} className="icon-button ml-auto shrink-0" disabled={!selected}
           onClick={() => setFilesOpen((open) => !open)}>{filesOpen && selected ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button>
       </header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
-      {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
+      {!state.connected && !state.conversations.length && !draft ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">
                 <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
-                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : selected ? "EXP Code works directly in this project folder on your computer." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
-                {selected && <ChatStarters starters={STARTERS} onPick={updatePrompt} />}
-                {selected && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. Commands can access files outside the working directory. Model requests use the remote Experiential gateway.</p>}
+                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "EXP Code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
+                {(selected || draft) && <ChatStarters starters={STARTERS} onPick={updatePrompt} />}
+                {(selected || draft) && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. Commands can access files outside the working directory. Model requests use the remote Experiential gateway.</p>}
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} answer={updatePrompt} />)}
               <div ref={bottom} />
             </div>
           </div>
           <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
             {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
-            {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => setView((current) => ({ ...current, selectedId: current.state.active?.conversationId ?? current.selectedId }))}>A conversation is running. Open it to stop or follow its progress.</button>}
-            <ChatComposer value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={selected && !selected.temporary ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
+            {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => {
+              navigation.current += 1;
+              setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
+            }}>A conversation is running. Open it to stop or follow its progress.</button>}
+            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
               tools={<ModelPicker models={state.models} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
