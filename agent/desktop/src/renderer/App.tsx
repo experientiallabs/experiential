@@ -6,6 +6,7 @@ import { ChatComposer } from "./components/ChatComposer.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
+import { AppearancePicker } from "./components/AppearancePicker.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
@@ -117,7 +118,9 @@ export function App() {
       <nav aria-label="Conversations" className="min-h-0 flex-1 space-y-1 overflow-y-auto">{state.conversations.map((conversation) => <button key={conversation.id} className={`conversation-item ${conversation.id === selectedId ? "selected" : ""}`} onClick={() => { setSelectedId(conversation.id); updatePrompt(""); setError(null); }}>
         <span className="block truncate text-[13px]">{conversation.title}</span><span className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted"><FolderOpen size={11} />{folderName(conversation)}{state.active?.conversationId === conversation.id && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}</span>
       </button>)}</nav>
-      <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
+      <div className="mt-4 border-t border-line pt-4 text-xs text-muted">
+        <AppearancePicker />
+        <div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
         {signingIn ? <button className="button w-full" onClick={() => void window.desktop.cancelLogin()}>Cancel sign-in</button> : <button className="button w-full" disabled={checking || !!state.active || busy} onClick={() => void signIn()}><LogIn size={14} />{state.connected ? "Switch account" : "Sign in"}</button>}
       </div>
     </aside>

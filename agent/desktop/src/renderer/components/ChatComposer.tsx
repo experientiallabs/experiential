@@ -89,7 +89,7 @@ export function ChatComposer({
         />
         <div className={clsx("flex items-center gap-1", compact ? "px-2 pb-2 pt-0.5" : "px-2.5 pb-2.5 pt-1")}>
           {tools}
-          <div className="min-w-0 flex-1 break-words px-1.5 text-[12px] leading-4 text-muted-2" data-testid={statusTestId} role="status">
+          <div className="min-w-0 flex-1 break-words px-1.5 text-[12px] leading-4 text-muted" data-testid={statusTestId} role="status">
             {status}
           </div>
           {running ? (
@@ -108,7 +108,7 @@ export function ChatComposer({
           ) : (
             <button
               aria-label="Send"
-              className={clsx("grid shrink-0 place-items-center rounded-full bg-accent text-on-ink transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25", compact ? "h-8 w-8" : "h-9 w-9")}
+              className={clsx("grid shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25", compact ? "h-8 w-8" : "h-9 w-9")}
               disabled={sendDisabled}
               type="submit"
             >
