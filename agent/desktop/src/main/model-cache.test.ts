@@ -121,6 +121,30 @@ it("keeps a saved catalog across a temporary failure and drops it when the gatew
   });
 });
 
+it("lets a manual retry publish promotions before a stalled startup request finishes", async () => {
+  const arrived = gate(), late = gate();
+  let listings = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/api/models") return catalog(["current"], 100);
+    if (path === "/api/v1/credits") return credits();
+    if (++listings !== 1) return models(["current"]);
+    arrived.release();
+    await late.pending;
+    return new Response("", { status: 403 });
+  }));
+  const first = cache.get(gateway, "login");
+  await arrived.pending;
+  expect((await cache.get(gateway, "login", true))[0]?.id).toBe("current");
+  await vi.waitFor(async () => expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off"));
+  late.release();
+  await first;
+  expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off");
+  expect(listings).toBe(2);
+  await cache.close();
+  expect(await readdir(root)).toHaveLength(1);
+});
+
 it("revalidates an open app on the five-minute interval without another picker action", async () => {
   vi.useFakeTimers();
   let ids = ["existing"];

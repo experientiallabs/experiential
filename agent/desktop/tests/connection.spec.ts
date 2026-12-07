@@ -60,6 +60,10 @@ test("keeps a successful refresh when an older connection check fails later", as
       response.end(JSON.stringify({ org_id: "sample-org", org_name: "Sample workspace" }));
       return;
     }
+    if (request.url !== "/v1/models") {
+      response.writeHead(404).end();
+      return;
+    }
     if (++requests === 1) {
       releaseFailure = () => new Promise<void>((resolve) => {
         response.writeHead(503, { "content-type": "application/json" });

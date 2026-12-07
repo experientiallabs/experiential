@@ -68,6 +68,10 @@ export class DesktopModelCache {
     }
     await entry.disk;
     if (this.current !== entry) return [];
+    // An explicit retry supersedes a pending read. Its late reply must not replace the new catalog.
+    if (force && entry.pending) {
+      this.current = entry = { gateway, login, path: entry.path, disk: entry.disk, rows: entry.rows, status: entry.status, next: 0 };
+    }
     if (!entry.pending && (force || Date.now() >= entry.next)) {
       if (force) clearModelCache();
       this.refresh(entry);
