@@ -35,6 +35,8 @@ test("shows the account's promotions and token prices first and sends the select
     await page.getByRole("button", { name: "Choose a folder" }).click();
     const trigger = page.getByRole("button", { name: /^Choose model/ });
     const search = page.getByRole("combobox", { name: "Search models" });
+    const draft = page.getByRole("textbox", { name: "Message" });
+    await draft.fill("Keep this draft while choosing a model");
     await trigger.click();
     await expect(search).toBeFocused();
     const list = page.getByRole("listbox", { name: "Available models" });
@@ -63,6 +65,10 @@ test("shows the account's promotions and token prices first and sends the select
     await expect(page.getByText("No matching promotional models")).toBeVisible();
     await filter.click();
     await expect(page.getByText("No matching models")).toBeVisible();
+    await search.press("Enter");
+    await expect(search).toBeFocused();
+    await expect(draft).toHaveValue("Keep this draft while choosing a model");
+    expect(gateway.completions()).toHaveLength(0);
     await search.press("Escape");
     await expect(trigger).toBeFocused();
     await trigger.press("Enter");
@@ -72,7 +78,7 @@ test("shows the account's promotions and token prices first and sends the select
     await search.press("ArrowDown"); await search.press("ArrowUp"); await search.press("Enter");
     await expect(trigger).toHaveAccessibleName("Choose model, sample-coder:free");
     gateway.script([{ text: "Selected the requested model." }]);
-    await page.getByRole("textbox", { name: "Message" }).fill("Hello");
+    await draft.fill("Hello");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Selected the requested model.", { exact: true })).toBeVisible({ timeout: 30000 });
     expect(gateway.completions().at(-1)).toMatchObject({ model: "sample-coder:free" });
