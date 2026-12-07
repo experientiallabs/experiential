@@ -9,7 +9,12 @@ import { encryptTestCredentials, installTestEncryption } from "./credentials.js"
 test("shows gateway failures before any conversation and retries without another sign-in", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-connection-e2e-"));
   let status = 503;
-  const gateway = createServer((_request, response) => {
+  const gateway = createServer((request, response) => {
+    if (request.url === "/api/whoami") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ org_id: "sample-org", org_name: "Sample workspace" }));
+      return;
+    }
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(status === 200 ? { data: [{ id: "test-model" }] } : { error: { message: "Test gateway unavailable" } }));
   });
@@ -49,7 +54,12 @@ test("keeps a successful refresh when an older connection check fails later", as
   let requests = 0;
   let releaseFailure!: () => Promise<void>;
   let releaseSuccess!: () => Promise<void>;
-  const gateway = createServer((_request, response) => {
+  const gateway = createServer((request, response) => {
+    if (request.url === "/api/whoami") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ org_id: "sample-org", org_name: "Sample workspace" }));
+      return;
+    }
     if (++requests === 1) {
       releaseFailure = () => new Promise<void>((resolve) => {
         response.writeHead(503, { "content-type": "application/json" });
@@ -85,7 +95,10 @@ test("keeps a successful refresh when an older connection check fails later", as
     await page.waitForTimeout(300);
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.getByRole("button", { name: "Sample workspace" }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+    await page.getByRole("button", { name: "Close settings" }).click();
     await expect.poll(() => requests).toBe(3);
     await application.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
     await page.getByRole("button", { name: "Open project", exact: true }).click();

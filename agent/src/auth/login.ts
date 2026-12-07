@@ -27,6 +27,7 @@ export interface AuthIo {
   /** Aborts the login (Ctrl+C outside the paste prompt). */
   signal?: AbortSignal;
   /** An embedding app can persist the verified key in its operating system's protected store. */
+  requestAccountLabel?: boolean;
   saveCredentials?: (credentials: SavedCredentials, signal?: AbortSignal) => Promise<string>;
 }
 
@@ -67,6 +68,7 @@ export async function login(io: AuthIo, options: { noBrowser: boolean }): Promis
 
   let key: string | null = null;
   let pasted = false;
+  let accountEmail: string | undefined;
   try {
     if (options.noBrowser) {
       if (!interactive) {
@@ -82,7 +84,7 @@ export async function login(io: AuthIo, options: { noBrowser: boolean }): Promis
       key = await readMaskedLine(io.stdin, io.out, "API key: ", io.signal);
       pasted = true;
     } else {
-      const listener = new LoopbackLogin(platform);
+      const listener = new LoopbackLogin(platform, undefined, io.requestAccountLabel);
       try {
         await listener.start();
         const url = listener.url(keyName);
@@ -106,6 +108,7 @@ export async function login(io: AuthIo, options: { noBrowser: boolean }): Promis
           pasted = listener.received() === null && typed !== null;
           if (key === null && !stopPrompt.signal.aborted) key = await fromBrowser;
         }
+        if (key !== null && !pasted) accountEmail = listener.accountEmail;
       } finally {
         await listener.close();
       }
@@ -151,6 +154,7 @@ export async function login(io: AuthIo, options: { noBrowser: boolean }): Promis
     const persist = io.saveCredentials ?? ((credentials: SavedCredentials) => saveCredentials(io.env, credentials));
     path = await persist({
       hostedKey: key,
+      ...(accountEmail ? { accountEmail } : {}),
       ...(override !== "" ? { baseUrl } : {}),
       savedAt: new Date().toISOString(),
       keyName: savedName

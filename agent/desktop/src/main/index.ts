@@ -124,6 +124,21 @@ if (ownsLock) void app.whenReady().then(async () => {
     return service.store.openProject(result.filePaths[0]);
   });
   handle("desktop:new-conversation", (project: string) => service.store.newConversation(project));
+  handle("desktop:set-archived", (id: string, archived: boolean) => {
+    if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
+    return service.changeConversation(id, archived ? "archive" : "restore");
+  });
+  handle("desktop:delete-conversation", async (id: string) => {
+    const thread = service.store.get(id);
+    const { response } = await dialog.showMessageBox(window!, {
+      type: "warning", buttons: ["Cancel", "Delete conversation"], defaultId: 0, cancelId: 0,
+      message: `Delete “${thread.title}”?`,
+      detail: "This permanently deletes the local conversation, its transcript, and its run history. Your project files are kept."
+    });
+    if (response !== 1) return false;
+    await service.changeConversation(id, "delete");
+    return true;
+  });
   handle("desktop:cancel-login", () => { loginController?.abort(); });
   handle("desktop:login", async () => {
     if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
@@ -132,6 +147,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     let error = "Sign-in did not finish. Try again.";
     try {
       const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
+        requestAccountLabel: true,
         saveCredentials: (value, signal) => credentials.save(value, signal),
         openBrowser: async (url) => { await shell.openExternal(url); return true; },
       }, { noBrowser: false });

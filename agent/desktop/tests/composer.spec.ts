@@ -28,7 +28,7 @@ test("preserves edits and another conversation's draft while sending", async () 
       }));
     }, root);
     await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
-    const conversations = page.getByRole("list", { name: /^Conversations in / }).getByRole("button");
+    const conversations = page.getByRole("list", { name: /^Conversations in / }).getByRole("button", { name: "New conversation", exact: true });
     await expect(conversations).toHaveCount(1);
     const composer = page.getByRole("textbox", { name: "Message" });
     const send = page.getByRole("button", { name: "Send", exact: true });

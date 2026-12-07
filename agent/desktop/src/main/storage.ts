@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent } from "../../../src/runner/protocol.js";
 import type { Conversation, FilePreview, Turn } from "../shared.js";
@@ -68,6 +68,7 @@ export class ConversationStore {
         checkedText(item.title, 200, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.archived !== undefined && typeof item.archived !== "boolean") throw new Error("Invalid archive state.");
       }
       this.conversations = data as Conversation[];
     } catch (error) {
@@ -84,6 +85,15 @@ export class ConversationStore {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     this.openedProjects = folders;
+    // A staged directory is restored if the app stopped before committing the index.
+    for (const name of await readdir(this.root)) {
+      if (!name.startsWith(".deleting-")) continue;
+      const id = name.slice(".deleting-".length);
+      if (!ID.test(id)) continue;
+      const staged = join(this.root, name);
+      if (this.conversations.some((item) => item.id === id)) await rename(staged, this.directory(id));
+      else await rm(staged, { recursive: true, force: true });
+    }
   }
   async save(): Promise<void> {
     this.saving = this.saving.catch(() => {}).then(() => writeJson(join(this.root, "index.json"), this.conversations));
@@ -104,7 +114,7 @@ export class ConversationStore {
         await writeJson(join(this.root, "projects.json"), projects);
         this.openedProjects = projects;
       }
-      const latest = this.conversations.filter((item) => item.workspace === path).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      const latest = this.conversations.filter((item) => item.workspace === path && !item.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
       return latest ?? this.create(path);
     });
     this.opening = operation.catch(() => {});
@@ -128,6 +138,29 @@ export class ConversationStore {
       throw error;
     }
     return conversation;
+  }
+  async setArchived(id: string, archived: boolean): Promise<void> {
+    if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
+    const thread = this.get(id);
+    const previous = thread.archived;
+    thread.archived = archived;
+    try { await this.save(); }
+    catch (error) { thread.archived = previous; throw error; }
+  }
+  async deleteConversation(id: string): Promise<void> {
+    const thread = this.get(id);
+    const directory = this.directory(id);
+    const staged = join(this.root, `.deleting-${id}`);
+    await rename(directory, staged);
+    this.conversations = this.conversations.filter((item) => item.id !== id);
+    try { await this.save(); }
+    catch (error) {
+      this.conversations.push(thread);
+      await rename(staged, directory);
+      throw error;
+    }
+    try { await rm(staged, { recursive: true, force: true, maxRetries: 3 }); }
+    catch { throw new Error("Conversation removed from the list. Reopen EXP Code to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];
