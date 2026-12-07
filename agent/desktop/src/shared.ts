@@ -27,9 +27,7 @@ export interface DesktopModel {
 }
 export interface DailyModelAllowance {
   model?: { slug: string; name: string };
-  unit: "credits" | "tokens";
-  used: number;
-  limit: number;
+  percent: number;
 }
 export interface AccountUsage {
   balanceCredits: number | null;

@@ -15,7 +15,7 @@ it("reads the signed-in balance in cents and the shared daily token allowance on
   const fetch = respond({ total_credits: 25, total_usage: 12.6, plan: { ...plan, free_core: {
     today: { window: "day", used_tokens: 84_000, limit_tokens: 200_000 }
   } } });
-  expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: 1240, daily: [{ unit: "tokens", used: 84_000, limit: 200_000 }] });
+  expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: 1240, daily: [{ percent: 42 }] });
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe("https://desktop.example/api/v1/credits");
@@ -31,8 +31,8 @@ it("preserves a paid pool and separate daily model limits, excluding hourly and 
     ],
   } });
   expect(await readAccountUsage(gateway)).toEqual({ balanceCredits: -50, daily: [
-    { unit: "credits", used: 0, limit: 800 },
-    { model: { name: "Model A", slug: "a" }, unit: "tokens", used: 11, limit: 10 },
+    { percent: 0 },
+    { model: { name: "Model A", slug: "a" }, percent: 100 },
   ] });
 });
 

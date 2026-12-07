@@ -18,16 +18,16 @@ interface Credits {
 
 function dailyAllowances(plan?: Plan | null): DailyModelAllowance[] | null {
   if (!plan || plan.free_core === undefined || plan.allowance === undefined || !Array.isArray(plan.included_models)) return null;
-  const daily: DailyModelAllowance[] = [];
+  const daily: { model?: DailyModelAllowance["model"]; used: number; limit: number }[] = [];
   if (plan.free_core) {
     const window = plan.free_core.today;
     if (window?.window !== "day") return null;
-    daily.push({ unit: "tokens", used: window.used_tokens, limit: window.limit_tokens });
+    daily.push({ used: window.used_tokens, limit: window.limit_tokens });
   }
   if (plan.allowance) {
     const window = plan.allowance.today;
     if (!window) return null;
-    daily.push({ unit: "credits", used: window.used_credits, limit: window.limit_credits });
+    daily.push({ used: window.used_credits, limit: window.limit_credits });
   }
   for (const entry of plan.included_models) {
     if (!Array.isArray(entry?.windows)) return null;
@@ -36,9 +36,10 @@ function dailyAllowances(plan?: Plan | null): DailyModelAllowance[] | null {
     const name = entry.name || entry.slug;
     if (typeof name !== "string" || typeof entry.slug !== "string") return null;
     const model = { name: redactKeys(name).slice(0, 160), slug: redactKeys(entry.slug).slice(0, 512) };
-    daily.push({ model, unit: "tokens", used: window.used_tokens, limit: window.limit_tokens });
+    daily.push({ model, used: window.used_tokens, limit: window.limit_tokens });
   }
-  return daily.every(({ used, limit }) => Number.isFinite(used) && used >= 0 && Number.isFinite(limit) && limit > 0) ? daily : null;
+  if (daily.some(({ used, limit }) => !Number.isFinite(used) || used < 0 || !Number.isFinite(limit) || limit <= 0)) return null;
+  return daily.map(({ model, used, limit }) => ({ model, percent: Math.min(used / limit, 1) * 100 }));
 }
 
 /** Read only the balance and daily limits of the currently authenticated gateway account. */

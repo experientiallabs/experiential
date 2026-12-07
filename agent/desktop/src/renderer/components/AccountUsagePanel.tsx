@@ -1,22 +1,26 @@
 import { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Gauge } from "lucide-react";
 import type { AccountUsage, DailyModelAllowance } from "../../shared.js";
+import { CreditCoins } from "./CreditCoins.js";
 
-const numbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const refreshInterval = 60_000;
 
-function AllowanceMeter({ allowance, heading }: { allowance: DailyModelAllowance; heading: string }) {
-  const { used, limit, unit, model } = allowance;
-  const percentUsed = Math.min(100, (used * 100) / limit);
-  const percent = percentUsed > 0 && percentUsed < 1 ? "<1%" : `${Math.floor(percentUsed)}%`;
-  const amount = (value: number) => value >= 10_000 ? compact.format(value) : numbers.format(value);
-  const exact = `${numbers.format(used)} of ${numbers.format(limit)} ${unit} used`;
+function formatCredits(value: number) {
+  const size = Math.abs(value);
+  return value.toLocaleString("en-US", { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
+}
+
+function AllowanceMeter({ allowance, primary = false }: { allowance: DailyModelAllowance; primary?: boolean }) {
+  const { percent, model } = allowance;
+  const label = primary ? "Daily plan usage" : model?.name ?? "Included models";
+  const figure = percent > 0 && percent < 1 ? "<1%" : `${percent >= 100 ? 100 : Math.min(99, Math.round(percent))}%`;
   return <div className="account-usage-meter">
-    <div className="account-usage-row"><span>{heading}</span><span className="account-usage-figure">{percent}</span></div>
-    {model && heading !== model.name && <div className="account-usage-model" title={model.name}>{model.name}</div>}
-    <progress aria-label={model ? `${model.name} daily usage` : heading} aria-valuetext={exact} value={Math.min(used, limit)} max={limit} />
-    <div className="account-usage-caption" title={exact}>{amount(used)} / {amount(limit)} {unit}</div>
+    <div className="account-usage-row">
+      <span className="account-usage-label">{primary && <Gauge size={15} strokeWidth={1.8} aria-hidden />}{label}</span>
+      <span className="account-usage-figure">{figure}</span>
+    </div>
+    {primary && model && <div className="account-usage-model" title={model.name}>{model.name}</div>}
+    <progress aria-label={model ? `${model.name} daily usage` : label} aria-valuetext={`${figure} used`} value={percent} max={100} />
   </div>;
 }
 
@@ -50,18 +54,23 @@ export function AccountUsagePanel({ completedRuns }: { completedRuns: number }) 
   const pending = usage === undefined;
   const balance = usage?.balanceCredits;
   const [first, ...other] = usage?.daily ?? [];
+  const dailyStatus = pending ? "Loading" : usage?.daily ? "No daily limit reported" : "Unavailable";
   return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
-    <div className="account-usage-row">
-      <span title="General-purpose credit balance">General credits</span>
-      <strong className="account-usage-balance">{balance != null ? numbers.format(balance) : pending ? "…" : "Unavailable"}</strong>
+    <div className="account-usage-row" title="General-purpose credit balance">
+      <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden />Credits</span>
+      <span className="account-usage-figure">{balance != null ? formatCredits(balance) : pending ? "…" : "Unavailable"}</span>
     </div>
-    {first ? <AllowanceMeter allowance={first} heading="Daily model usage" /> :
-      <div className="account-usage-empty"><span>Daily model usage</span>
-        <span>{pending ? "Loading…" : usage?.daily ? "No daily limit reported" : "Unavailable"}</span></div>}
+    {first ? <AllowanceMeter allowance={first} primary /> :
+      <div className="account-usage-row">
+        <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
+        <span className="account-usage-figure" title={dailyStatus}>
+          <span aria-hidden>{pending ? "…" : "—"}</span>
+          <span className="sr-only">{dailyStatus}</span>
+        </span></div>}
     {other.length > 0 && <details className="account-usage-details">
       <summary><ChevronRight size={12} aria-hidden />{other.length} more daily {other.length === 1 ? "limit" : "limits"}</summary>
       <div className="account-usage-list">{other.map((allowance) =>
-        <AllowanceMeter key={allowance.model?.slug ?? allowance.unit} heading={allowance.model?.name ?? "Included models"} allowance={allowance} />)}</div>
+        <AllowanceMeter key={allowance.model?.slug ?? "shared"} allowance={allowance} />)}</div>
     </details>}
   </section>;
 }

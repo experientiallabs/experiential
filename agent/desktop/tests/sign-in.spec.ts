@@ -74,7 +74,8 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     const usage = page.getByRole("region", { name: "Account usage" });
     await expect(usage.getByText("1,240")).toBeVisible();
-    await expect(usage.getByRole("progressbar", { name: "Daily model usage" })).toHaveAttribute("aria-valuetext", "84,000 of 200,000 tokens used");
+    await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used");
+    await expect(usage).not.toContainText(/tokens|84K|200K/i);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     expect(await page.evaluate(async () => JSON.stringify(await window.desktop.state()))).not.toContain("xpl_");
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
@@ -103,7 +104,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
     await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
     await expect(usage.getByText("0", { exact: true })).toBeVisible();
-    await expect(usage.getByText("Unavailable")).toBeVisible();
+    await expect(usage.getByTitle("Unavailable")).toBeVisible();
     await expect(usage.getByRole("progressbar")).toHaveCount(0);
     const encrypted = await readFile(join(root, "app/login.enc"));
     expect(encrypted.toString()).not.toContain("xpl_");
