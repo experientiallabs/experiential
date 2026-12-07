@@ -45,9 +45,10 @@ pub(crate) struct LaneFacts {
     pub(crate) public: String,
     /// The provider a customer's own-key variant of this rung presents (never masked).
     pub(crate) byok_public: String,
-    /// The rung's own zero-data-retention posture.
+    /// The rung's own zero-data-retention posture; None when the host does
+    /// not know it (no ZDR header is then attested, never a guess).
     #[serde(default)]
-    pub(crate) zero_data_retention: bool,
+    pub(crate) zero_data_retention: Option<bool>,
     /// Zero data retention only when dispatched under the provider's ZDR constraint.
     #[serde(default)]
     pub(crate) zero_data_retention_on_request: bool,
@@ -66,7 +67,7 @@ pub(crate) struct Presentation {
     /// The public provider, or None when the table does not know the rung
     /// (the header is then dropped, never passed through as a wire dialect).
     pub(crate) provider: Option<String>,
-    /// The ZDR attestation, or None when the rung is unknown.
+    /// The ZDR attestation, or None when the rung or its posture is unknown.
     pub(crate) zdr: Option<bool>,
 }
 
@@ -88,10 +89,9 @@ impl LaneTable {
                 } else {
                     facts.public.clone()
                 }),
-                zdr: Some(
-                    facts.zero_data_retention
-                        || (facts.zero_data_retention_on_request && zdr_constrained),
-                ),
+                zdr: facts.zero_data_retention.map(|native| {
+                    native || (facts.zero_data_retention_on_request && zdr_constrained)
+                }),
             },
         }
     }
