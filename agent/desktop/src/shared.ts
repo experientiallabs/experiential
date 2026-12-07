@@ -2,7 +2,9 @@ import type { RunEvent } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
 
 export type { RunEvent };
+export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
+export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
   id: string;
@@ -27,7 +29,17 @@ export interface DesktopModel {
   id: string;
   contextWindow?: number;
   prices?: TokenPrices;
+  priceIsUpperBound?: boolean;
   promotion?: string;
+}
+export interface DailyModelAllowance {
+  model?: { slug: string; name: string };
+  percent: number;
+}
+export interface AccountUsage {
+  balanceCredits: number | null;
+  /** Null when the plan could not be read, empty when it reports no daily allowance. */
+  daily: DailyModelAllowance[] | null;
 }
 export interface DesktopState {
   projects: string[];
@@ -36,6 +48,7 @@ export interface DesktopState {
   account: { label: string; kind: "member" | "workspace" } | null;
   connected: boolean;
   models: DesktopModel[];
+  promotionStatus: PromotionStatus;
   problem: string | null;
 }
 export type DesktopEvent =
@@ -53,6 +66,8 @@ export interface FilePreview {
 export interface DesktopApi {
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
+  accountUsage(): Promise<AccountUsage>;
+  openCredits(): Promise<void>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;

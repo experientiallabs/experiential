@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { GatewayConfig } from "../../../src/gateway/config.js";
 import { clearModelCache, fetchGatewayModels, ListingError, MODEL_CACHE_TTL_MS } from "../../../src/gateway/models.js";
 import { tokenPrices } from "../../../src/gateway/token-prices.js";
-import type { DesktopModel } from "../shared.js";
+import type { DesktopModel, PromotionStatus } from "../shared.js";
 import { fetchPickerModels, pickerModels, retainPickerDetails } from "./model-catalog.js";
 import { writeJson } from "./storage.js";
 
@@ -13,6 +13,7 @@ interface Entry {
   login?: string;
   path?: string;
   rows?: DesktopModel[];
+  status?: PromotionStatus;
   error?: Error;
   disk: Promise<void>;
   first?: Promise<void>;
@@ -24,9 +25,10 @@ async function readSnapshot(path: string): Promise<DesktopModel[] | undefined> {
   try {
     const rows: unknown = JSON.parse(await readFile(path, "utf8"));
     if (!Array.isArray(rows) || !rows.every((row) => row && typeof row.id === "string" && row.id.trim())) return;
-    return rows.map(({ id, contextWindow, promotion, prices }) => ({
+    return rows.map(({ id, contextWindow, promotion, prices, priceIsUpperBound }) => ({
       id, contextWindow: Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : undefined,
       prices: tokenPrices(prices?.input, prices?.output, prices?.cacheRead, prices?.cacheWrite),
+      priceIsUpperBound: priceIsUpperBound === true || undefined,
       promotion: typeof promotion === "string" ? promotion : undefined
     }));
   } catch { return undefined; }
@@ -38,6 +40,10 @@ export class DesktopModelCache {
   private timer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
   constructor(private directory: string, private changed: () => void) {}
+
+  get promotionStatus(): PromotionStatus {
+    return this.current?.status ?? "loading";
+  }
 
   reset(): void {
     clearTimeout(this.timer);
@@ -72,8 +78,9 @@ export class DesktopModelCache {
     return entry.rows ?? [];
   }
 
-  private publish(entry: Entry, rows: DesktopModel[]): void {
-    if (JSON.stringify(entry.rows) === JSON.stringify(rows)) return;
+  private publish(entry: Entry, rows: DesktopModel[], status = entry.status): void {
+    if (entry.status === status && JSON.stringify(entry.rows) === JSON.stringify(rows)) return;
+    entry.status = status;
     entry.rows = rows;
     this.changed();
   }
@@ -102,6 +109,7 @@ export class DesktopModelCache {
     }, async (error: Error) => {
       if (this.current !== entry) return;
       entry.error = error;
+      entry.status = "partial";
       if (error instanceof ListingError && !error.transient) {
         clearModelCache();
         entry.rows = undefined;
@@ -109,9 +117,9 @@ export class DesktopModelCache {
       }
       this.changed();
     });
-    entry.pending = fetchPickerModels(entry.gateway, listing, previous).then(async (rows) => {
+    entry.pending = fetchPickerModels(entry.gateway, listing, previous).then(async ({ models, status }) => {
       if (this.current !== entry) return;
-      this.publish(entry, rows);
+      this.publish(entry, models, status);
       await this.persist(entry);
     }).catch(() => {}).finally(async () => {
       await entry.first;
