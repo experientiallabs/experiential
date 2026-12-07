@@ -10,9 +10,8 @@ conversation at a time and includes the agent and its Node runtime.
 
 ## Download and install
 
-**[Browse desktop releases](https://github.com/experientiallabs/experiential/releases?q=exp-code-desktop-v&expanded=true)**
+**[Browse desktop releases](https://github.com/experientiallabs/experiential/releases?q=EXP+Code+desktop&expanded=true)**
 
-The first desktop release is being prepared. Published installers will appear on that page.
 Choose a desktop release and use its platform download table:
 
 | Platform | Recommended download | Alternative |
@@ -178,8 +177,7 @@ against unauthorized creation, updates, and deletion through a repository rulese
    links directly to the versioned installers and checksums. The README and this guide link
    to the desktop-only release list, so subsequent desktop releases need no URL changes.
    Keep the release out of the repository's overall **Latest** designation, which is shared
-   with the other distributions. After the first publication, remove the pre-release notices
-   from the README and this guide in the launch documentation update.
+   with the other distributions.
 
 The macOS job requires signing credentials, signs with hardened runtime, notarizes and staples
 the app, then checks the signature, Gatekeeper assessment, and stapled ticket in both installer

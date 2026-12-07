@@ -38,15 +38,12 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   -d '{"model":"opus-5","messages":[{"role":"user","content":"Help me"}]}'
 ```
 
-## EXP Code desktop
+### EXP Code desktop
 
 Work with the open-source EXP Code agent in a desktop app. Choose a folder, ask it to read
 files, write code, or create documents, and follow its work in chat.
 
-**[Desktop downloads](https://github.com/experientiallabs/experiential/releases?q=exp-code-desktop-v&expanded=true)** · **[Installation guide](./docs/reference/exp-code-desktop.md#download-and-install)**
-
-> The first desktop release is being prepared. Installers will appear on the desktop
-> releases page after publication.
+**[Desktop downloads](https://github.com/experientiallabs/experiential/releases?q=EXP+Code+desktop&expanded=true)** · **[Installation guide](./docs/reference/exp-code-desktop.md#download-and-install)**
 
 | Platform | Installer |
 | --- | --- |
