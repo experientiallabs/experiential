@@ -167,3 +167,13 @@ it.each([{ status: "disabled", routable: true }, { status: "active", routable: f
   expect(models[0]?.promotion).toBeUndefined();
   expect(models[0]?.prices?.input).toBe(2_000_000_000);
 });
+
+it("keeps chat pricing complete when only a non-chat offer has unknown payment eligibility", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => new URL(String(url)).pathname === "/v1/models"
+    ? Response.json({ data: [{ id: "chat" }, { id: "audio:free", supports_completions: false }] })
+    : Response.json({ models: [row("chat", 20), row("audio", 0)], total: 2, viewer_plan: "pro",
+      promotions: [{ id: "gated-audio", slugs: ["audio"], free_only_via_suffix: true, requires_payment: true, display_order: 0 }] })));
+  const result = await fetchPickerModels(gateway);
+  expect(result.status).toBe("ready");
+  expect(result.models.map((model) => model.id)).toEqual(["chat"]);
+});
