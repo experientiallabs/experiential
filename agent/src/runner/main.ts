@@ -3,7 +3,7 @@
  * root:
  *
  *   AGENT_GATEWAY_KEY=xpl_... [AGENT_CALLBACK_TOKEN=...] node runner.mjs <runId>
- *     [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools]
+ *     [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools] [--skill FILE ...]
  *
  * The secrets are read once and deleted from this process's environment. When the runner is
  * root, the model's commands run as the unprivileged account (default `user`) with a minimal
@@ -24,6 +24,7 @@ interface RunnerArgs {
   workDir: string;
   user: string;
   platformTools: boolean;
+  skillPaths?: string[];
 }
 
 /** Parse the runner's arguments, or return a usage error. */
@@ -36,10 +37,14 @@ export function parseRunnerArgs(argv: string[]): RunnerArgs | string {
     else if (arg === "--work-dir" && value !== undefined) ((args.workDir = value), (index += 1));
     else if (arg === "--user" && value !== undefined) ((args.user = value), (index += 1));
     else if (arg === "--platform-tools") args.platformTools = true;
+    else if (arg === "--skill" && value !== undefined && !value.startsWith("-")) {
+      (args.skillPaths ??= []).push(value);
+      index += 1;
+    }
     else if (args.runId === "" && !arg.startsWith("-")) args.runId = arg;
     else return `unexpected argument: ${arg}`;
   }
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(args.runId)) return "usage: runner.mjs <runId> [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools]";
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(args.runId)) return "usage: runner.mjs <runId> [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools] [--skill FILE ...]";
   return args;
 }
 
@@ -72,7 +77,7 @@ export async function main(): Promise<void> {
   // The model's tools run as the account and cannot read the private session directory, so the
   // skills live in a root-owned, world-readable place.
   const skillsRoot = account ? SHARED_SKILLS_ROOT : undefined;
-  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, platformTools: parsed.platformTools });
+  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, skillPaths: parsed.skillPaths, platformTools: parsed.platformTools });
   process.exit(status === "error" ? 1 : 0);
 }
 

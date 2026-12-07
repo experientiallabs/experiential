@@ -78,7 +78,49 @@ summary::-webkit-details-marker { display: none; }
 .thread-action.delete { color: var(--color-danger); }
 .thread-action:hover, .thread-action.over { color: var(--color-accent); background: var(--color-accent-soft); border-color: var(--color-accent); }
 .thread-action.delete:hover, .thread-action.delete.over { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface)); border-color: var(--color-danger); }
-.files-panel { width: 235px; flex-shrink: 0; overflow: auto; border-left: 1px solid var(--color-line); padding: 23px 16px; }
+.workspace-panel { width: clamp(255px, 25vw, 340px); display: flex; flex: none; min-height: 0; flex-direction: column; border-left: 1px solid var(--color-line); background: var(--color-background); }
+.workspace-tabs { display: flex; flex: none; gap: 16px; padding-inline: 18px; border-bottom: 1px solid var(--color-line); }
+.workspace-tabs button { display: flex; align-items: center; gap: 6px; height: 45px; border-bottom: 2px solid transparent; color: var(--color-muted); font-size: 12px; }
+.workspace-tabs button[aria-selected="true"] { color: var(--color-ink); border-color: var(--color-accent); font-weight: 600; }
+.workspace-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 16px; }
+.workspace-pane:focus-visible { outline: 1px solid var(--color-line-focus); outline-offset: -2px; }
+.skill-library-header, .skill-dialog-header, .skill-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.skill-library-header h2, .skill-dialog-header h2 { font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
+.skill-library-header .button { padding: 5px 8px; gap: 4px; font-size: 11px; }
+.skill-hint { margin-top: 5px; color: var(--color-muted); font-size: 12px; line-height: 1.55; }
+.skill-group { margin-top: 24px; }
+.skill-group h3 { margin-bottom: 5px; }
+.skill-row { display: flex; align-items: center; gap: 6px; padding-block: 9px; border-bottom: 1px solid var(--color-line); }
+.skill-row:last-child { border-bottom-color: transparent; }
+.skill-detail { display: flex; flex: 1; min-width: 0; align-items: flex-start; gap: 9px; text-align: left; }
+.skill-detail strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; }
+.skill-detail small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin-top: 2px; color: var(--color-muted); font-size: 11px; line-height: 1.45; }
+.skill-icon, .skill-run { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; }
+.skill-icon { background: var(--color-surface-subtle); color: var(--color-ink-soft); }
+.skill-run { border: 1px solid var(--color-line-strong); color: var(--color-ink-soft); }
+.skill-run:hover:enabled, .skill-detail:hover .skill-icon { background: var(--color-accent-soft); color: var(--color-accent); }
+.skill-dialog { margin: auto; width: min(470px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow-y: auto; border: 1px solid var(--color-line-strong); border-radius: 14px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 16px 54px rgb(0 0 0 / .2); }
+.skill-dialog::backdrop { background: rgb(0 0 0 / .32); }
+.skill-dialog-header { justify-content: flex-start; padding: 12px 20px; border-bottom: 1px solid var(--color-line); }
+.skill-form { display: grid; gap: 16px; padding: 20px; font-size: 13px; }
+.skill-form > label, .skill-form legend { display: grid; gap: 6px; font-size: 12px; font-weight: 550; }
+.skill-form > label input, .skill-form textarea { width: 100%; padding: 8px 10px; background: var(--color-background); color: var(--color-ink); border: 1px solid var(--color-line-strong); border-radius: 6px; font-size: 13px; font-weight: 400; }
+.skill-form textarea { resize: vertical; min-height: 72px; line-height: 1.6; }
+.skill-form > label input:focus-visible, .skill-form textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.skill-form input:read-only { color: var(--color-muted); }
+.skill-import { display: flex; gap: 10px; align-items: center; }
+.skill-import span { flex: 1; color: var(--color-muted); font-size: 11px; }
+.skill-scopes { display: flex; gap: 6px; margin-top: 5px; }
+.skill-scopes label { position: relative; }
+.skill-scopes input { position: absolute; opacity: 0; }
+.skill-scopes span { display: flex; align-items: center; gap: 6px; border: 1px solid var(--color-line); border-radius: 6px; padding: 6px 10px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
+.skill-scopes :checked + span { background: var(--color-accent-soft); color: var(--color-accent); }
+.skill-scopes :disabled + span { cursor: default; }
+.skill-scopes :disabled:not(:checked) + span { opacity: .5; }
+.skill-scopes :focus-visible + span { outline: 2px solid var(--color-accent); }
+.skill-dialog-footer { justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--color-line); }
+.skill-dialog-footer .primary { padding: 8px 12px; font-size: 12px; }
+.skill-delete { color: var(--color-danger); }
 .file-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 5px; text-align: left; font-size: 12px; border-radius: 6px; }
 .file-item:hover { background: var(--color-hover); }
 .model-picker { position: relative; min-width: 0; }
@@ -109,7 +151,7 @@ summary::-webkit-details-marker { display: none; }
 .preview-modal { margin: auto; width: min(950px, calc(100% - 80px)); height: min(720px, calc(100% - 80px)); overflow: hidden; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 18px 50px light-dark(rgb(20 20 18 / .14), rgb(0 0 0 / .65)); }
 .preview-modal::backdrop { background: light-dark(rgb(10 10 10 / .2), rgb(0 0 0 / .6)); }
 @media (prefers-color-scheme: dark) { .brand-mark { filter: invert(1); } }
-@media (max-width: 1000px) { .files-panel { width: 190px; } .sidebar { width: 200px; } }
+@media (max-width: 1000px) { .workspace-panel { width: 230px; } .workspace-pane { padding-inline: 12px; } .workspace-tabs { gap: 12px; padding-inline: 12px; } .sidebar { width: 200px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 .account-footer { position: relative; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }

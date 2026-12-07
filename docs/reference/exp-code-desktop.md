@@ -58,7 +58,29 @@ conversation. Picking a known folder selects its latest conversation. The **+**
 beside a folder name selects an existing empty conversation in that project. It
 starts a fresh one when every visible conversation already has a message. The
 sidebar highlights the selected conversation and remembers projects across restarts.
-To see files from a run, open **Workspace files** in the upper right.
+To see files from a run, choose the **Workspace files** tab in the right panel.
+
+### Skills
+
+The right panel opens on **Skills**. Click the play button beside a skill to run it
+in the selected conversation with its history, working folder, and model. Type a request
+in the composer first to send it with the skill. Launching without a selected conversation
+starts a temporary chat.
+
+Choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
+Choose **This chat** to keep the skill with one conversation or **All chats** to make
+it available across this desktop installation. Import copies the name, description,
+and Markdown instructions. Open a saved skill by name to edit or delete it. Built-in
+skills can be opened to read their instructions. Deleting a conversation also removes
+the skills saved to that chat.
+
+![The Skills tab with chat, app-wide, and built-in skills](../../assets/desktop-skills/01-skill-library.png)
+
+[Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
+[Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
+[Workspace files tab](../../assets/desktop-skills/04-workspace-files.png)
+
+### Chats and projects
 
 Click the compose icon beside **Chats**, or send the first message with no conversation
 selected, to work without opening a project. EXP Code creates a private working folder in the system

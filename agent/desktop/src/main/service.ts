@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { clearModelCache, fetchGatewayModels, MODEL_CACHE_TTL_MS } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
-import type { DesktopEvent, DesktopModel, DesktopState } from "../shared.js";
+import type { DesktopEvent, DesktopModel, DesktopState, SkillRef } from "../shared.js";
+import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { fetchPickerModels } from "./model-catalog.js";
@@ -34,6 +35,7 @@ interface ActiveRun {
   done: Promise<void>;
 }
 export class DesktopService {
+  readonly skills: DesktopSkills;
   private active: ActiveRun | null = null;
   private starting: Promise<void> | null = null;
   private closed = false;
@@ -45,7 +47,7 @@ export class DesktopService {
     private emit: (event: DesktopEvent) => void,
     private credentials: () => Promise<SavedCredentials | null>,
     private executable = process.execPath,
-  ) {}
+  ) { this.skills = new DesktopSkills(store, join(dirname(runner), "skills")); }
   async initialize(): Promise<void> {
     await this.store.load();
     // A terminated app never silently replays a command on the next launch.
@@ -132,7 +134,7 @@ export class DesktopService {
     state.active = this.activeState();
     return state;
   }
-  async send(id: string, prompt: string, model: string): Promise<string> {
+  async send(id: string, message: string, model: string, skill?: SkillRef): Promise<string> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
@@ -141,6 +143,8 @@ export class DesktopService {
       const conversation = this.store.get(id);
       if (conversation.archived || this.changing.has(id)) throw new Error("Restore the conversation and finish any pending action before sending.");
       for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
+      if (typeof message !== "string") throw new Error("Invalid message.");
+      const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
       const workspace = await this.store.workingDirectory(id);
@@ -153,16 +157,17 @@ export class DesktopService {
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false };
-      await writeJson(join(directory, "run.json"), spec);
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
-      conversation.runs.push(runId);
-      if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
-      conversation.updatedAt = Date.now();
       let child: ChildProcess;
       try {
+        const skills = await this.skills.forRun(id, directory, skill);
+        await writeJson(join(directory, "run.json"), spec);
+        conversation.runs.push(runId);
+        if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
+        conversation.updatedAt = Date.now();
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace, ...skills.flatMap((path) => ["--skill", path])], {
           cwd: workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, PanelRightClose, PanelRightOpen, X } from "lucide-react";
-import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
+import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import type { Conversation, DesktopState, FilePreview, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
 import { ModelPicker } from "./components/ModelPicker.js";
@@ -11,6 +11,7 @@ import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
 import { reconcileSelection } from "./selection.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
+import { WorkspacePanel } from "./components/WorkspacePanel.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
 const empty: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: null };
@@ -25,7 +26,7 @@ export function App() {
   const sendingId = useRef<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [checking, setChecking] = useState(true);
-  const [filesOpen, setFilesOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -43,6 +44,8 @@ export function App() {
   const running = state.active?.conversationId === selectedId;
   const latestFiles = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
+  const showWorkspace = state.connected || state.conversations.length > 0;
+  const canSend = state.connected && !!model && !state.active && !busy && !signingIn;
 
   const refresh = useCallback(async (refreshConnection = false) => {
     const request = ++refreshRequest.current;
@@ -115,15 +118,15 @@ export function App() {
   function newConversation(project?: string) {
     void openConversation(window.desktop.newConversation(project, { selectedId, sendingId: sendingId.current }));
   }
-  async function send() {
-    if (!prompt.trim() || !state.connected || !model || state.active || busy || signingIn) return;
+  async function send(skill?: SkillRef) {
+    if ((!prompt.trim() && !skill) || !canSend) return;
     const submittedRevision = promptRevision.current;
     setBusy(true); setError(null); follows.current = true;
     try {
       const conversation = selected ?? await window.desktop.newConversation();
       if (!selected) addConversation(conversation, true);
       sendingId.current = conversation.id;
-      await window.desktop.send(conversation.id, prompt, model);
+      await window.desktop.send(conversation.id, prompt, model, skill);
       if (promptRevision.current === submittedRevision) updatePrompt("");
       await refresh();
     } catch (failure) { setError((failure as Error).message); }
@@ -173,9 +176,9 @@ export function App() {
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
         <span className="shrink-0 text-[13px] text-muted">EXP Code</span>
         {selected && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={selected.title}>{selected.title}</span></>}
-        <button aria-label="Workspace files" title="Workspace files" aria-expanded={!!selected && filesOpen}
-          aria-controls={selected && filesOpen ? "workspace-files" : undefined} className="icon-button ml-auto shrink-0" disabled={!selected}
-          onClick={() => setFilesOpen((open) => !open)}>{filesOpen && selected ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button>
+        <button aria-label={panelOpen ? "Hide workspace panel" : "Show workspace panel"} title={panelOpen ? "Hide workspace panel" : "Show workspace panel"} aria-expanded={showWorkspace && panelOpen}
+          aria-controls={showWorkspace && panelOpen ? "workspace-panel" : undefined} className="icon-button ml-auto shrink-0" disabled={!showWorkspace}
+          onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button>
       </header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
@@ -201,7 +204,7 @@ export function App() {
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
         </div>
-        {selected && filesOpen && <aside id="workspace-files" aria-label="Workspace files" className="files-panel"><div className="mb-5 flex items-center gap-2 text-xs font-medium"><FolderOpen size={15} />Workspace files<span className="ml-auto text-muted">{files.length}</span></div>{files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => void openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="text-xs leading-6 text-muted">Files appear here after the agent starts working.</p>}</aside>}
+        {panelOpen && <WorkspacePanel id={selectedId} files={files} openFile={(path) => void openFile(path)} canRun={canSend} hasPrompt={!!prompt.trim()} launch={(skill) => void send(skill)} />}
       </div>}
     </main>
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>

@@ -2,7 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import type { AppearancePreference, ProjectChatSelection } from "../shared.js";
+import type { AppearancePreference, ProjectChatSelection, SkillDraft, SkillRef, SkillScope } from "../shared.js";
+import { readSkillFile } from "./skills.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
@@ -108,9 +109,17 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:model-catalog", () => service.modelCatalog());
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (id: string, prompt: string, model: string) => {
+  handle("desktop:skills", (id: string | null) => service.skills.list(id));
+  handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
+  handle("desktop:save-skill", (id: string | null, scope: SkillScope, draft: SkillDraft, create: boolean) => service.skills.save(id, scope, draft, create));
+  handle("desktop:remove-skill", (id: string | null, skill: SkillRef) => service.skills.remove(id, skill));
+  handle("desktop:import-skill", async () => {
+    const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
+    return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
+  });
+  handle("desktop:send", (id: string, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(id, prompt, model);
+    return service.send(id, prompt, model, skill);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));

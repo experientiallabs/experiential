@@ -3,6 +3,15 @@ import type { TokenPrices } from "../../src/gateway/token-prices.js";
 
 export type { RunEvent };
 export type AppearancePreference = "system" | "light" | "dark";
+export type SkillScope = "chat" | "app" | "builtin";
+export interface SkillRef { scope: SkillScope; name: string }
+export interface SkillSummary extends SkillRef { description: string }
+export interface SkillDraft {
+  name: string;
+  description: string;
+  instructions: string;
+  manualOnly?: true;
+}
 
 export interface Conversation {
   id: string;
@@ -60,7 +69,12 @@ export interface DesktopApi {
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
-  send(id: string, prompt: string, model: string): Promise<string>;
+  skills(id: string | null): Promise<SkillSummary[]>;
+  readSkill(id: string | null, skill: SkillRef): Promise<SkillDraft>;
+  saveSkill(id: string | null, scope: Exclude<SkillScope, "builtin">, draft: SkillDraft, create: boolean): Promise<void>;
+  removeSkill(id: string | null, skill: SkillRef): Promise<void>;
+  importSkill(): Promise<SkillDraft | null>;
+  send(id: string, prompt: string, model: string, skill?: SkillRef): Promise<string>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;
