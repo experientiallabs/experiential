@@ -26,8 +26,12 @@ type Connection = Grant & { connectionId: string };
 export class DesktopConnectors {
   private pending = new Map<ConnectorId, Pending>();
   private lifetimes = new Map<ConnectorId, AbortController>();
+  private disconnecting = new Map<ConnectorId, Promise<void>>();
   private refreshing = new Map<string, Promise<Connection>>();
   constructor(private options: Options) {}
+  private requireAvailable(id: ConnectorId) {
+    if (this.disconnecting.has(id)) throw new Error("This connector is disconnecting. Wait for it to finish.");
+  }
   private path(account: string, id: ConnectorId) { return join(this.options.directory, account, id + ".enc"); }
   private async read(account: string, id: ConnectorId): Promise<Connection | null> {
     let bytes: Buffer;
@@ -52,14 +56,16 @@ export class DesktopConnectors {
   }
   async connect(id: ConnectorId, override?: string) {
     checkedConnector(id);
-    const account = await this.options.account();
-    if (!account) throw new Error("Sign in to EXP Code first.");
+    this.requireAvailable(id);
     if (this.pending.has(id)) throw new Error("A sign-in is already in progress.");
     const entry: Pending = { controller: new AbortController() };
     this.pending.set(id, entry);
     this.options.changed();
     const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(15 * 60_000)]);
     try {
+      const account = await this.options.account();
+      signal.throwIfAborted();
+      if (!account) throw new Error("Sign in to EXP Code first.");
       const previous = await this.read(account, id);
       const clientId = override ?? previous?.clientId ?? this.options.clientIds[id];
       if (typeof clientId !== "string" || !/^[a-zA-Z0-9._-]{3,110}$/.test(clientId)) throw new Error("Enter the public app client ID.");
@@ -84,14 +90,24 @@ export class DesktopConnectors {
     this.lifetimes.get(id)?.abort();
     this.lifetimes.delete(id);
   }
-  reset() { for (const id of connectorIds) { this.cancel(id); this.invalidate(id); } }
-  async disconnect(id: ConnectorId) {
+  async reset() {
+    for (const id of connectorIds) { this.cancel(id); this.invalidate(id); }
+    await Promise.allSettled(this.disconnecting.values());
+  }
+  disconnect(id: ConnectorId): Promise<void> {
     checkedConnector(id);
+    const existing = this.disconnecting.get(id);
+    if (existing) return existing;
     this.cancel(id);
     this.invalidate(id);
-    const account = await this.options.account();
-    if (account) await rm(this.path(account, id), { force: true });
-    this.options.changed();
+    const removal = this.options.account()
+      .then(account => account ? rm(this.path(account, id), { force: true }) : undefined)
+      .finally(() => {
+        this.disconnecting.delete(id);
+        this.options.changed();
+      });
+    this.disconnecting.set(id, removal);
+    return removal;
   }
   async sessions(selected: unknown, signal: AbortSignal): Promise<ConnectorSession[]> {
     if (!Array.isArray(selected) || selected.length > connectorIds.length) throw new Error("Invalid chat connector selection.");
@@ -101,27 +117,33 @@ export class DesktopConnectors {
     });
     if (new Set(choices.map(c => c.id)).size !== choices.length) throw new Error("Duplicate chat connector selection.");
     if (!choices.length) return [];
+    // Capture the lifetime before looking up the account so disconnect and account switches can cancel a starting run.
+    const lifetimes = choices.map(({ id, connectionId }) => {
+      this.requireAvailable(id);
+      const lifetime = this.lifetimes.get(id) ?? new AbortController();
+      this.lifetimes.set(id, lifetime);
+      return { id, connectionId, lifetime };
+    });
     const account = await this.options.account();
     if (!account) throw new Error("Sign in to EXP Code first.");
     const opened: ConnectorSession[] = [];
     try {
-      for (const { id, connectionId } of choices) {
-        const lifetime = this.lifetimes.get(id) ?? new AbortController();
-        this.lifetimes.set(id, lifetime);
+      for (const { id, connectionId, lifetime } of lifetimes) {
         const active = AbortSignal.any([signal, lifetime.signal]);
+        active.throwIfAborted();
         let grant = await this.read(account, id);
         if (!grant) throw new Error("Connect " + (id === "github" ? "GitHub" : "Slack") + " in Settings first.");
         if (grant.connectionId !== connectionId) throw new Error("This connection changed. Select it again in the chat.");
         if (grant.expiresAt !== undefined && grant.expiresAt < Date.now() + 60_000) {
           const path = this.path(account, id);
-          let task = this.refreshing.get(path);
+          let task = this.refreshing.get(connectionId);
           if (!task) {
             task = refreshGrant(id, grant, lifetime.signal, this.options.fetch).then(async tokens => {
               const renewed = { ...tokens, connectionId };
               await saveEncrypted(path, this.options.encryption, renewed, lifetime.signal);
               return renewed;
-            }).finally(() => this.refreshing.delete(path));
-            this.refreshing.set(path, task);
+            }).finally(() => this.refreshing.delete(connectionId));
+            this.refreshing.set(connectionId, task);
           }
           grant = await task;
         }

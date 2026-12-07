@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import type { ConnectorId } from "../shared.js";
 import { ConnectorApprovals } from "./connector-approvals.js";
@@ -34,6 +34,7 @@ afterEach(async () => {
 async function fixture() {
   root = await mkdtemp(join(tmpdir(), "exp-connector-test-"));
   let account = "first";
+  const readAccount = vi.fn(async () => account);
   let challenge: string | null = null;
   const calls: { id: ConnectorId; name: string; args: unknown }[] = [];
   const secrets = new Map<string, string>();
@@ -72,7 +73,7 @@ async function fixture() {
     return json({ jsonrpc: "2.0", id: rpc.id, result });
   };
   const connectors = new DesktopConnectors({
-    directory: root, account: async () => account, clientIds: { github: "github-client", slack: "slack-client" },
+    directory: root, account: readAccount, clientIds: { github: "github-client", slack: "slack-client" },
     encryption: { available: async () => true, encrypt: async value => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async value => secrets.get(value.toString())! },
     changed: () => {}, fetch: fetchProvider, confirm: approvals.confirm,
     open: async href => {
@@ -89,7 +90,7 @@ async function fixture() {
       expect((await fetch(callback)).ok).toBe(true);
     },
   });
-  return { connectors, approvals, calls, switchAccount: () => { connectors.reset(); account = "second"; } };
+  return { connectors, approvals, calls, readAccount, switchAccount: async () => { await connectors.reset(); account = "second"; } };
 }
 
 it("connects both accounts and takes real runner read and write calls through MCP and human review", async () => {
@@ -157,7 +158,25 @@ it("refuses unlisted actions, declined, stopped or disconnected writes and keeps
   await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
   await connectors.connect("slack");
   await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("changed");
-  switchAccount();
+  await switchAccount();
   expect((await connectors.statuses()).every(row => !row.label)).toBe(true);
   await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+});
+
+it("finishes a pending disconnect before allowing new connector sessions or sign-ins", async () => {
+  const { connectors, readAccount } = await fixture();
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  let finishLookup!: (account: string) => void;
+  readAccount.mockImplementationOnce(() => new Promise<string>(resolve => { finishLookup = resolve; }));
+  const removal = connectors.disconnect("slack");
+  try {
+    expect(connectors.disconnect("slack")).toBe(removal);
+    await expect(connectors.sessions(selected, new AbortController().signal)).rejects.toThrow("disconnecting");
+    await expect(connectors.connect("slack")).rejects.toThrow("disconnecting");
+  } finally {
+    finishLookup("first");
+    await removal;
+  }
+  expect((await connectors.statuses()).find(row => row.id === "slack")?.label).toBeUndefined();
 });

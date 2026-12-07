@@ -1,6 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
 import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge } from "../shared.js";
@@ -97,8 +96,8 @@ if (ownsLock) void app.whenReady().then(async () => {
     clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
     confirm: approvals.confirm, changed: () => emit({ type: "connectors-changed" }),
     account: async () => {
-      const gateway = desktopGateway(process.env, await credentials.read());
-      return gateway ? createHash("sha256").update(gateway.baseUrl + "\0" + gateway.apiKey).digest("hex") : null;
+      const saved = await credentials.read();
+      return saved && desktopGateway(process.env, saved) ? saved.catalogId : null;
     },
   });
   handle("desktop:connectors", () => connectors.statuses());
@@ -107,7 +106,10 @@ if (ownsLock) void app.whenReady().then(async () => {
     return connectors.connect(id, client);
   });
   handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
-  handle("desktop:connector-disconnect", (id: ConnectorId) => connectors.disconnect(id));
+  handle("desktop:connector-disconnect", (id: ConnectorId) => {
+    if (loginController) throw new Error("Finish signing in to EXP Code first.");
+    return connectors.disconnect(id);
+  });
   handle("desktop:connector-review", () => approvals.current());
   handle("desktop:connector-decide", (id: string, approved: boolean) => approvals.decide(id, approved));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, connectors);
@@ -174,10 +176,10 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:login", async () => {
     if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
     if (service.isBusy()) throw new Error("Stop the current run before switching accounts.");
-    connectors.reset();
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
+      await connectors.reset();
       const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
         requestAccountLabel: true,
         saveCredentials: (value, signal) => credentials.save(value, signal),
@@ -200,6 +202,5 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   quitting = true;
   loginController?.abort();
-  connectors?.reset();
-  void Promise.allSettled([service?.close(), savingAppearance]).then(() => app.quit());
+  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance]).then(() => app.quit());
 });

@@ -24,7 +24,7 @@ export class DesktopCredentials {
     try {
       const credentials = parseCredentials(JSON.parse(await this.encryption.decrypt(encrypted)));
       if (!credentials) throw new Error("Invalid saved login");
-      // An opaque identifier for this encrypted login keeps private model lists apart on disk.
+      // Identify the current encrypted sign-in's model cache and connector grants on disk.
       return { ...credentials, catalogId: createHash("sha256").update(encrypted).digest("hex") };
     } catch { throw new Error("The saved login cannot be unlocked. Unlock your system key store or sign in again."); }
   }
