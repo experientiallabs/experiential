@@ -168,6 +168,15 @@ if (ownsLock) void app.whenReady().then(async () => {
     { label: "View", submenu: [
       { label: "Chat", accelerator: "CmdOrCtrl+1", click: () => platform?.show("chat") },
       { label: "Last platform page", accelerator: "CmdOrCtrl+2", click: () => platform?.show("platform") },
+      { label: "Focus other pane", accelerator: "F6", click: () => platform?.focusPane() },
+      { label: "Back", accelerator: process.platform === "darwin" ? "Cmd+[" : "Alt+Left", click: () => {
+        const history = window?.webContents.navigationHistory;
+        if (history?.canGoBack()) history.goBack();
+      } },
+      { label: "Forward", accelerator: process.platform === "darwin" ? "Cmd+]" : "Alt+Right", click: () => {
+        const history = window?.webContents.navigationHistory;
+        if (history?.canGoForward()) history.goForward();
+      } },
       { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   await openWindow(hosted);

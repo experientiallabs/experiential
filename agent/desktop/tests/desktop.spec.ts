@@ -96,9 +96,23 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     expect((await local()).bounds.x).toBeLessThan(expanded);
     await site.getByRole("button", { name: "Change appearance" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await site.getByRole("button", { name: "Account menu" }).click();
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--color-accent"))).toBe("#50e3c2");
+    for (const [open, close] of [["Account menu", "Close menu"], ["Show credit offer", "Dismiss offer"]] as const) {
+      await site.getByRole("button", { name: open }).click();
+      const button = site.getByRole("button", { name: close });
+      await expect.poll(async () => {
+        const popup = await button.locator("..").boundingBox();
+        const { visible, bounds } = await local();
+        return !!popup && visible && (bounds.x >= popup.x + popup.width || bounds.x + bounds.width <= popup.x ||
+          bounds.y >= popup.y + popup.height || bounds.y + bounds.height <= popup.y);
+      }).toBe(true);
+      await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
+      await button.click();
+      await checkBounds();
+    }
+    await site.getByRole("button", { name: "Open dialog" }).click();
     await expect.poll(async () => (await local()).visible).toBe(false);
-    await site.getByRole("button", { name: "Close menu" }).click();
+    await site.getByRole("button", { name: "Close dialog" }).click();
     await checkBounds();
     await nav.getByRole("link", { name: "Models" }).click();
     await expect(site.getByRole("heading")).toHaveText("/models");

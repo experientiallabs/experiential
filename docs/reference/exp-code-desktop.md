@@ -55,11 +55,12 @@ The sidebar, account menu, appearance, and platform pages come from the live web
 Select **Models** or **Usage** to open the usual page. Select **Chat** to return to
 EXP Code with the same folder, conversation, draft, and running task. **Conversation
 history** in Chat reopens earlier local conversations. Command+1 on macOS or Ctrl+1 on
-Linux opens Chat. Command+2 or Ctrl+2 returns to the last platform page.
+Linux opens Chat. Command+2 or Ctrl+2 returns to the last platform page. F6 moves
+keyboard focus between Chat and the sidebar. The View menu also provides Back and Forward.
 
 The platform session determines Chat's account and organization. Connecting Chat
 creates a 30-day member key for the remote gateway. Choose **Sign out** in the
-sidebar account menu to disconnect Chat and sign out on the website. To switch
+sidebar account menu to revoke the device key and sign out of this installation. To switch
 accounts, sign out, sign in with the other account, and connect Chat again.
 **Account → Sign out of this device** in the application menu also works when the
 site is unavailable. Signing out or changing organizations stops the previous

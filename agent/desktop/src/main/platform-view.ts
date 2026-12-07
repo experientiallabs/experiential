@@ -19,7 +19,7 @@ export class PlatformView {
   private refreshTimer?: NodeJS.Timeout;
   private clearHistory = false;
   private navigating = false;
-  private theme: ShellState["theme"] = null;
+  private appearance: ShellState["appearance"] = null;
   private bounds: Rectangle | null = null;
 
   constructor(private window: BrowserWindow, private chat: WebContentsView, private origin: string,
@@ -34,14 +34,16 @@ export class PlatformView {
     partition.setDisplayMediaRequestHandler((_request, answer) => answer({}));
     partition.webRequest.onBeforeSendHeaders({ urls: [origin + "/*"] }, (details, done) => {
       const headers = details.requestHeaders;
-      if (details.webContentsId === site.id && platformRoute(details.url, origin) === "chat") headers["X-EXP-Code-Shell"] = "1";
+      if (details.webContentsId === site.id) {
+        if (platformRoute(details.url, origin) === "chat") headers["X-EXP-Code-Shell"] = "1";
+        if (details.method === "POST" && new URL(details.url).pathname === "/auth/sign-out" &&
+            details.frame === site.mainFrame && details.initiatorOrigin === origin) {
+          headers["X-EXP-Code-Desktop"] = "1";
+          void beforeSignOut().finally(() => done({ requestHeaders: headers }));
+          return;
+        }
+      }
       done({ requestHeaders: headers });
-    });
-    partition.webRequest.onBeforeRequest({ urls: [origin + "/auth/sign-out"] }, (details, done) => {
-      if (details.method === "POST" && details.webContentsId === site.id && details.frame === site.mainFrame &&
-          details.initiatorOrigin === origin) {
-        void beforeSignOut().finally(() => done({}));
-      } else { done({}); }
     });
     site.on("will-attach-webview", (event) => event.preventDefault());
     const guard = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
@@ -67,10 +69,17 @@ export class PlatformView {
     window.on("focus", () => this.scheduleCheck());
     window.contentView.addChildView(chat);
     this.hide();
-    const layout = (event: IpcMainEvent, value: Rectangle | null, theme: unknown) => {
+    const layout = (event: IpcMainEvent, value: Rectangle | null, colors: NonNullable<ShellState["appearance"]> | null) => {
       if (this.navigating || event.sender !== site || !event.senderFrame || event.senderFrame !== site.mainFrame ||
           platformRoute(event.senderFrame.url, origin) !== "chat") return;
-      if ((theme === "dark" || theme === "light") && this.theme !== theme) { this.theme = theme; this.changed(); }
+      if (colors && (colors.theme === "light" || colors.theme === "dark")) {
+        const hex = (value: unknown) => typeof value === "string" && /^#[a-f\d]{6}$/i.test(value) ? value : null;
+        const accent = hex(colors.accent), danger = hex(colors.danger);
+        if (colors.theme !== this.appearance?.theme || accent !== this.appearance.accent || danger !== this.appearance.danger) {
+          this.appearance = { theme: colors.theme, accent, danger };
+          this.changed();
+        }
+      }
       this.bounds = value && [value.x, value.y, value.width, value.height].every(Number.isFinite) ? value : null;
       this.place();
     };
@@ -88,7 +97,7 @@ export class PlatformView {
       if (!chat.webContents.isDestroyed()) chat.webContents.close();
     });
   }
-  state(): ShellState { return { platformError: this.error, theme: this.theme, account: this.getAccount() }; }
+  state(): ShellState { return { platformError: this.error, appearance: this.appearance, account: this.getAccount() }; }
   private scheduleCheck(): void {
     clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => { void this.checkAccount().catch(() => {}); }, 180);
@@ -138,6 +147,10 @@ export class PlatformView {
   show(destination: Destination): void {
     if (destination !== "chat" && destination !== "platform") throw new Error("Unknown desktop destination.");
     this.load(destination === "chat" ? this.origin + "/chat" : this.lastSite);
+  }
+  focusPane(): void {
+    if (this.chat.getVisible() && !this.chat.webContents.isFocused()) this.chat.webContents.focus();
+    else this.window.webContents.focus();
   }
   retry(): void { this.load(this.origin + "/chat"); }
   signIn(): void { this.load(this.origin + "/signin?next=%2Fchat"); }

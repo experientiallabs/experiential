@@ -104,6 +104,7 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await site.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(site).toHaveURL(platform.origin + "/");
     expect(platform.revoked).toContain("key-3");
+    expect(platform.requests.filter((r) => r.path === "/auth/sign-out").map((r) => r.deviceSignOut)).toEqual([true, true]);
     await expect(site.getByRole("link", { name: "Chat", exact: true })).toHaveCount(0);
     await expect.poll(() => localView(application!).then((v) => v.visible)).toBe(false);
     await expect.poll(() => readFile(join(root, "app/login.enc")).then(() => false, () => true)).toBe(true);

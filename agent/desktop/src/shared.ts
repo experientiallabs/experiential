@@ -10,7 +10,7 @@ export interface PlatformAccount {
 export type Destination = "chat" | "platform";
 export interface ShellState {
   platformError: string | null;
-  theme: "light" | "dark" | null;
+  appearance: { theme: "light" | "dark"; accent: string | null; danger: string | null } | null;
   account: PlatformAccount | null;
 }
 export interface Conversation {

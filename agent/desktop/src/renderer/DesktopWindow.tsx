@@ -14,9 +14,16 @@ export function DesktopWindow() {
     return () => { received = true; unsubscribe(); };
   }, []);
   useEffect(() => {
-    if (shell?.theme) document.documentElement.dataset.theme = shell.theme;
-    else delete document.documentElement.dataset.theme;
-  }, [shell?.theme]);
+    const root = document.documentElement;
+    const appearance = shell?.appearance;
+    if (appearance) root.dataset.theme = appearance.theme;
+    else delete root.dataset.theme;
+    for (const name of ["accent", "danger"] as const) {
+      const color = appearance?.[name];
+      if (color) root.style.setProperty("--color-" + name, color);
+      else root.style.removeProperty("--color-" + name);
+    }
+  }, [shell?.appearance]);
   const problem = error || shell?.platformError;
   const account = shell?.account ?? null;
   return <>
