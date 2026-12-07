@@ -108,7 +108,6 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
-  handle("desktop:model-catalog", () => service.modelCatalog());
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:send", (id: string, prompt: string, model: string) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");

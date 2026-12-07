@@ -115,15 +115,22 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
   }).sort((a, b) => a.band - b.band || a.order - b.order).map(({ result }) => result);
 }
 
-/** Read catalog details on demand. Either optional read can fail while chat remains usable. */
-export async function fetchPickerModels(gateway: GatewayConfig): Promise<DesktopModel[]> {
+/** Keep known detail for callable IDs while fresh prices and offers are unavailable. */
+export function retainPickerDetails(previous: DesktopModel[], available: DesktopModel[]): DesktopModel[] {
+  const remaining = new Map(available.map((row) => [row.id, row]));
+  return [...previous.filter((row) => remaining.delete(row.id)), ...remaining.values()];
+}
+
+/** Load pricing and offers alongside the authoritative list of callable IDs. */
+export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchGatewayModels(gateway), previous: DesktopModel[] = []): Promise<DesktopModel[]> {
   const origin = platformOrigin(gateway);
-  if (!origin) return pickerModels(await fetchGatewayModels(gateway));
+  if (!origin) return pickerModels(await listing);
   const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 6000 });
   const [listed, catalog, credits] = await Promise.all([
-    fetchGatewayModels(gateway),
+    listing,
     readCatalog(client).catch(() => undefined),
     client.get<{ data?: { plan?: { tier?: Tier } | null } }>("/api/v1/credits").catch(() => undefined)
   ]);
-  return pickerModels(listed, catalog, credits?.data?.plan?.tier);
+  const models = pickerModels(listed, catalog, credits?.data?.plan?.tier);
+  return catalog && credits ? models : retainPickerDetails(previous, models);
 }

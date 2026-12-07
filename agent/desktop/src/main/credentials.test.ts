@@ -29,7 +29,7 @@ it("persists only the OS encryption result and decrypts saved logins on read", a
   expect(encryption.encrypt).toHaveBeenCalledWith(JSON.stringify(saved));
   expect(await readFile(store.path, "utf8")).toBe("encrypted fixture");
   expect(await readdir(root)).toEqual(["login.enc"]);
-  expect(await store.read()).toEqual(saved);
+  expect(await store.read()).toEqual({ ...saved, catalogId: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(encryption.decrypt).toHaveBeenCalledWith(Buffer.from("encrypted fixture"));
 });
 it("never falls back to plaintext when protected storage is unavailable", async () => {

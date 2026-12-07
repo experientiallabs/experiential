@@ -1,16 +1,16 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
-import { clearModelCache, fetchGatewayModels, MODEL_CACHE_TTL_MS } from "../../../src/gateway/models.js";
+import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
-import type { DesktopEvent, DesktopModel, DesktopState } from "../shared.js";
+import type { DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { readAccountUsage } from "./account-usage.js";
-import { fetchPickerModels } from "./model-catalog.js";
+import { DesktopModelCache } from "./model-cache.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -39,14 +39,17 @@ export class DesktopService {
   private starting: Promise<void> | null = null;
   private closed = false;
   private recoveryProblem: string | null = null;
+  private readonly catalog: DesktopModelCache;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
     private env: NodeJS.ProcessEnv,
     private emit: (event: DesktopEvent) => void,
-    private credentials: () => Promise<SavedCredentials | null>,
+    private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
-  ) {}
+  ) {
+    this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }));
+  }
   async initialize(): Promise<void> {
     await this.store.load();
     // A terminated app never silently replays a command on the next launch.
@@ -84,8 +87,7 @@ export class DesktopService {
       }
     } finally { this.changing.delete(id); }
   }
-  private workspaceLookup?: { key: string; origin: string; name: Promise<string | undefined> };
-  private pickerCache?: { key: string; url: string; expires: number; models: Promise<DesktopModel[]> };
+  private workspaceLookup?: { key: string; origin: string; label?: string };
 
   private async gateway() {
     const gateway = desktopGateway(this.env, await this.credentials());
@@ -95,39 +97,37 @@ export class DesktopService {
   async accountUsage() {
     return readAccountUsage(await this.gateway());
   }
-  async modelCatalog(): Promise<DesktopModel[]> {
-    const gateway = await this.gateway();
-    const cached = this.pickerCache;
-    if (cached && cached.key === gateway.apiKey && cached.url === gateway.baseUrl && cached.expires > Date.now()) return cached.models;
-    const models = fetchPickerModels(gateway);
-    this.pickerCache = { key: gateway.apiKey, url: gateway.baseUrl, expires: Date.now() + MODEL_CACHE_TTL_MS, models };
-    try { return await models; }
-    catch (error) { if (this.pickerCache?.models === models) this.pickerCache = undefined; throw error; }
-  }
   async state(refreshConnection = false): Promise<DesktopState> {
-    if (refreshConnection) { clearModelCache(); this.pickerCache = undefined; }
     const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: this.recoveryProblem };
+    let loginRead = false;
     try {
       const saved = await this.credentials();
       const gateway = desktopGateway(this.env, saved);
+      loginRead = true;
+      if (!gateway) this.catalog.reset();
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
-      if (gateway) {
-        state.models = (await fetchGatewayModels(gateway)).map(({ id, contextWindow, prices }) => ({ id, contextWindow, prices }));
+      if (gateway && !this.closed) {
+        state.models = await this.catalog.get(gateway, saved?.catalogId, refreshConnection);
         state.connected = true;
         const origin = platformOrigin(gateway);
         if (!state.account && origin) {
           if (this.workspaceLookup?.origin !== origin || this.workspaceLookup.key !== gateway.apiKey) {
             const client = new PlatformClient({ origin, apiKey: gateway.apiKey, timeoutMs: 2000 });
-            const name = client.whoami().then((account) => typeof account.org_name === "string" ? redactKeys(account.org_name.trim()).slice(0, 160) : undefined).catch(() => undefined);
-            this.workspaceLookup = { key: gateway.apiKey, origin, name };
+            const lookup = this.workspaceLookup = { key: gateway.apiKey, origin, label: "" };
+            void client.whoami().then((account) => {
+              if (this.closed || this.workspaceLookup !== lookup || typeof account.org_name !== "string") return;
+              lookup.label = redactKeys(account.org_name.trim()).slice(0, 160);
+              if (lookup.label) this.emit({ type: "connection-changed" });
+            }).catch(() => {});
           }
-          const label = await this.workspaceLookup.name;
+          const label = this.workspaceLookup.label;
           if (label) state.account = { label, kind: "workspace" };
         }
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
+      if (!loginRead) { this.catalog.reset(); this.workspaceLookup = undefined; }
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
@@ -236,7 +236,7 @@ export class DesktopService {
   }
   async close(): Promise<void> {
     this.closed = true;
-    await this.starting;
+    await Promise.all([this.catalog.close(), this.starting]);
     const run = this.active;
     if (!run) return;
     await this.stop();

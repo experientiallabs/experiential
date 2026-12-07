@@ -62,6 +62,7 @@ export function App() {
   }, []);
   useEffect(() => {
     const unsubscribe = window.desktop.onEvent((event) => {
+      if (event.type === "connection-changed") void refresh().catch((failure: Error) => setError(failure.message));
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {
         setView((current) => ({ ...current, state: { ...current.state, active: event.active } }));

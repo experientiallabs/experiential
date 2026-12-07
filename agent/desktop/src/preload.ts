@@ -6,7 +6,6 @@ const api: DesktopApi = {
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
   openCredits: () => ipcRenderer.invoke("desktop:open-credits"),
-  modelCatalog: () => ipcRenderer.invoke("desktop:model-catalog"),
   login: () => ipcRenderer.invoke("desktop:login"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),

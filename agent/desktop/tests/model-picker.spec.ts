@@ -8,11 +8,12 @@ import { encryptTestCredentials, installTestEncryption } from "./credentials.js"
 test("shows the account's promotions and token prices first and sends the selected callable ID", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-picker-"));
   const gateway = await startFakeGateway();
-  gateway.setModels([
+  const initialModels = [
     { id: "sample-coder", supports_reasoning: true },
     { id: "sample-coder:free", supports_reasoning: true, context_window_tokens: 128000 },
     { id: "sample-plan", context_window_tokens: 1000000 }
-  ]);
+  ];
+  gateway.setModels(initialModels);
   gateway.setRead("/api/v1/credits", { data: { plan: { tier: "pro" } } });
   gateway.setRead("/api/models", { total: 2, models: ["sample-plan", "sample-coder"].map((slug) => ({
     model: { slug }, default_provider_ids: ["primary"], providers: [{ id: "primary", provider: "test",
@@ -32,9 +33,12 @@ test("shows the account's promotions and token prices first and sends the select
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect.poll(() => gateway.requests.some((request) => request.path === "/api/models")).toBe(true);
     await page.getByRole("button", { name: "Add project" }).click();
     const trigger = page.getByRole("button", { name: /^Choose model/ });
     const search = page.getByRole("combobox", { name: "Search models" });
+    const draft = page.getByRole("textbox", { name: "Message" });
+    await draft.fill("Keep this draft while choosing a model");
     await trigger.click();
     await expect(search).toBeFocused();
     const list = page.getByRole("listbox", { name: "Available models" });
@@ -63,16 +67,29 @@ test("shows the account's promotions and token prices first and sends the select
     await expect(page.getByText("No matching promotional models")).toBeVisible();
     await filter.click();
     await expect(page.getByText("No matching models")).toBeVisible();
+    await search.press("Enter");
+    await expect(search).toBeFocused();
+    await expect(draft).toHaveValue("Keep this draft while choosing a model");
+    expect(gateway.completions()).toHaveLength(0);
     await search.press("Escape");
     await expect(trigger).toBeFocused();
     await trigger.press("Enter");
     await search.fill("sample coder");
     await expect(page.getByRole("option")).toHaveCount(2);
     await expect(promo.getByRole("option")).toHaveAccessibleDescription(/128K context/);
-    await search.press("ArrowDown"); await search.press("ArrowUp"); await search.press("Enter");
+    await search.press("ArrowDown");
+    gateway.setModels([{ id: "sample-coder-published" }, ...initialModels]);
+    await page.evaluate(() => window.desktop.state(true));
+    await expect(list.getByRole("option", { name: "sample-coder-published" })).toBeVisible();
+    await expect(search).toHaveValue("sample coder");
+    await expect(search).toBeFocused();
+    const highlighted = await search.getAttribute("aria-activedescendant");
+    expect(await page.evaluate((id) => document.getElementById(id!)?.getAttribute("aria-label"), highlighted)).toBe("sample-coder");
+    await search.fill("sample-coder:free");
+    await search.press("Enter");
     await expect(trigger).toHaveAccessibleName("Choose model, sample-coder:free");
     gateway.script([{ text: "Selected the requested model." }]);
-    await page.getByRole("textbox", { name: "Message" }).fill("Hello");
+    await draft.fill("Hello");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Selected the requested model.", { exact: true })).toBeVisible({ timeout: 30000 });
     expect(gateway.completions().at(-1)).toMatchObject({ model: "sample-coder:free" });
