@@ -4,7 +4,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedCredentials } from "../../src/auth/credentials.js";
 import type { DesktopLogin } from "../src/main/credentials.js";
-import { testAccount } from "./platform.js";
+import { localChatPage, testAccount } from "./platform.js";
 
 // Test-only encryption. Production always uses Electron's operating-system provider.
 const key = randomBytes(32);
@@ -46,7 +46,8 @@ export async function installTestEncryption(application: ElectronApplication, ro
     safeStorage.encryptStringAsync = async (value) => safeStorage.encryptString(value);
     safeStorage.decryptStringAsync = async (value) => ({ result: safeStorage.decryptString(value), shouldReEncrypt: false });
   }, key.toString("hex"));
-  const page = await application.firstWindow();
-  await expect(page.getByRole("button", { name: /^(Sign in|Connect Chat)$/ })).toBeEnabled();
+  const page = await localChatPage(application);
+  await expect(page.getByRole("button", { name: /^(Sign in with Experiential|Connect Chat(?: to .+)?)$/ })).toBeEnabled();
+  if (saved) await expect(page.getByRole("button", { name: /^Connect Chat(?: to .+)?$/ })).toBeEnabled();
   if (saved) await writeFile(join(root, "app/login.enc"), saved, { mode: 0o600 });
 }

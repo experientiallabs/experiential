@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
-import { startTestPlatform } from "./platform.js";
+import { localChatPage, startTestPlatform } from "./platform.js";
 import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
 
 test("preserves edits and another conversation's draft while sending", async () => {
@@ -18,7 +18,7 @@ test("preserves edits and another conversation's draft while sending", async () 
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
     });
     await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_composer", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }, platform.origin));
-    const page = await application.firstWindow();
+    const page = await localChatPage(application);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     await application.evaluate(({ dialog, ipcMain }, folder) => {
@@ -30,6 +30,7 @@ test("preserves edits and another conversation's draft while sending", async () 
       }));
     }, root);
     await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
+    await page.getByLabel("Conversation history").click();
     const conversations = page.getByRole("navigation", { name: "Conversations" }).getByRole("button");
     await expect(conversations).toHaveCount(1);
     const composer = page.getByRole("textbox", { name: "Message" });
@@ -50,6 +51,7 @@ test("preserves edits and another conversation's draft while sending", async () 
     await send.click();
     await expect(page.getByText("Starting...", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    await page.getByLabel("Conversation history").click();
     await expect(conversations).toHaveCount(2);
     // Identical text in a different conversation is still a new draft.
     await composer.fill("My next message");

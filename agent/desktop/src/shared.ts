@@ -9,10 +9,8 @@ export interface PlatformAccount {
 }
 export type Destination = "chat" | "platform";
 export interface ShellState {
-  destination: Destination;
   platformError: string | null;
-  platformHost: string;
-  canGoBack: boolean;
+  theme: "light" | "dark" | null;
   account: PlatformAccount | null;
 }
 export interface Conversation {
@@ -50,10 +48,7 @@ export interface FilePreview {
 /** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
 export interface DesktopApi {
   shell(): Promise<ShellState>;
-  navigate(destination: Destination): Promise<void>;
   retryPlatform(): Promise<void>;
-  back(): Promise<void>;
-  logout(): Promise<string | null>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   login(expected: PlatformAccount | null): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;

@@ -142,6 +142,19 @@ export class PlatformAccountSession {
     if (!result.ok && ![404, 409].includes(result.status)) throw new Error("Could not revoke the desktop key.");
   }
 
+  /** The sidebar starts a normal website sign-out. Revoke the local grant while its session still exists. */
+  beforeWebsiteSignOut(): Promise<void> {
+    return this.serialized(async () => {
+      const account = await this.observe();
+      const saved = await this.store.read();
+      if (saved?.binding && this.matches(saved, account)) {
+        await this.revoke(saved.binding.keyId);
+        await this.store.clear();
+        clearModelCache();
+      }
+    });
+  }
+
   logout(): Promise<string | null> {
     return this.serialized(async () => {
       let warning: string | null = null;

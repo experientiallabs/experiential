@@ -3,10 +3,7 @@ import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
   shell: () => ipcRenderer.invoke("desktop:shell"),
-  navigate: (destination) => ipcRenderer.invoke("desktop:navigate", destination),
   retryPlatform: () => ipcRenderer.invoke("desktop:retry-platform"),
-  back: () => ipcRenderer.invoke("desktop:back"),
-  logout: () => ipcRenderer.invoke("desktop:logout"),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   login: (expected) => ipcRenderer.invoke("desktop:login", expected),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),

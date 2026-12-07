@@ -46,20 +46,24 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 ## Sign in and start working
 
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
-2. Choose **Sign in with Experiential**. Finish signing in on the platform inside the app.
-3. In **Chat**, confirm the organization shown by **Connect Chat**. Choose a project folder,
+2. Select **Chat** in the platform sidebar and choose **Sign in with Experiential**.
+   Finish signing in on the platform inside the app.
+3. In **Chat**, confirm the organization shown by **Connect Chat**, choose a folder,
    select a model, and send your first message.
 
-**Platform** opens the live Experiential website in the same window. Use its usual navigation
-to browse models, usage, and settings. Selecting **Chat** in either navigation returns to
-your local conversation. Switching views preserves the folder, draft, and running task.
-Use Command+1 and Command+2 on macOS, or Ctrl+1 and Ctrl+2 on Linux, to switch views.
+The sidebar, account menu, appearance, and platform pages come from the live website.
+Select **Models** or **Usage** to open the usual page. Select **Chat** to return to
+EXP Code with the same folder, conversation, draft, and running task. **Conversation
+history** in Chat reopens earlier local conversations. Command+1 on macOS or Ctrl+1 on
+Linux opens Chat. Command+2 or Ctrl+2 returns to the last platform page.
 
-The platform session determines the account and organization used by Chat. Connecting Chat
-creates a 30-day member key for the remote gateway. Use **Sign out** or **Switch account**
-in the desktop toolbar to revoke the connected key and end this installation's session.
-Signing out on the website or changing its organization also disconnects Chat and stops
-the previous account's running task. An organization change requires a new connection.
+The platform session determines Chat's account and organization. Connecting Chat
+creates a 30-day member key for the remote gateway. Choose **Sign out** in the
+sidebar account menu to disconnect Chat and sign out on the website. To switch
+accounts, sign out, sign in with the other account, and connect Chat again.
+**Account → Sign out of this device** in the application menu also works when the
+site is unavailable. Signing out or changing organizations stops the previous
+account's running task. An organization change requires a new connection.
 Local conversations are grouped by account and organization. When upgrading from 0.1.0,
 sign in again, choose your folder, and start a conversation. Earlier histories are stored in
 the original `conversations/` directory. New histories use `conversations/by-account/`.
@@ -221,11 +225,11 @@ agent/desktop run test:e2e`. CI exercises both development and packaged apps on 
 Linux. Tests use an isolated temporary home and a local fake gateway with the real bundled
 agent: no customer credentials or paid model requests are needed. They cover file writes,
 saved context, restart, cancellation, forced host termination, large-log recovery, error
-handling, and the renderer/preview boundaries. Sign-in tests exercise the real loopback
-handoff, state validation, cancellation, account switching, and encrypted persistence with a
-simulated browser approval, test encryption provider, and test gateway. They also verify
-packaged icons and font loading. These tests do not exercise live account approval or a user's
-OS key store.
+handling, and file preview permissions. The sidebar scenarios check the Chat outlet after
+collapse, page changes, appearance changes, and account menus. Sign-in tests use the
+embedded website session, account and organization switches, encrypted persistence,
+and sign-out during a run. Tests also verify packaged icons and font loading. The suite
+uses a test encryption provider instead of a personal OS credential store.
 
 The MVP does not include cloud conversation import, attachments, a terminal emulator,
 multiple concurrent runs, worktree management, or a shared package for other clients.

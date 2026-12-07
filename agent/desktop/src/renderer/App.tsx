@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, LogIn, PanelRightClose, PanelRightOpen, Plus, RefreshCw, X } from "lucide-react";
+import { FileText, FolderOpen, History, LogIn, PanelRightClose, PanelRightOpen, Plus, RefreshCw, X } from "lucide-react";
 import type { Conversation, DesktopState, FilePreview, PlatformAccount, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -31,6 +31,7 @@ export function App({ account }: { account: PlatformAccount | null }) {
   const promptRevision = useRef(0);
   const previewRequest = useRef(0);
   const refreshRequest = useRef(0);
+  const historyMenu = useRef<HTMLDetailsElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const selected = state.conversations.find((item) => item.id === selectedId);
   const turns = selectedId ? cache[selectedId] ?? [] : [];
@@ -111,18 +112,33 @@ export function App({ account }: { account: PlatformAccount | null }) {
   const folderName = (conversation: Conversation) => conversation.workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? conversation.workspace;
   const connectLabel = !account ? "Sign in with Experiential" : account.organization ? `Connect Chat to ${account.organization.name}` : "Choose an organization";
   return <div className="app-layout">
-    <aside className="sidebar">
-      <button className="button mt-5 w-full justify-start" disabled={!state.connected} onClick={() => void chooseWorkspace()}><Plus size={16} />New conversation</button>
-      <p className="mono-label mb-2 mt-7 px-2">Conversations</p>
-      <nav aria-label="Conversations" className="min-h-0 flex-1 space-y-1 overflow-y-auto">{state.conversations.map((conversation) => <button key={conversation.id} className={`conversation-item ${conversation.id === selectedId ? "selected" : ""}`} onClick={() => { setSelectedId(conversation.id); updatePrompt(""); setError(null); }}>
-        <span className="block truncate text-[13px]">{conversation.title}</span><span className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted"><FolderOpen size={11} />{folderName(conversation)}{state.active?.conversationId === conversation.id && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}</span>
-      </button>)}</nav>
-      <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
-        {!state.connected && <button className="button w-full" disabled={checking || signingIn || busy} onClick={() => void signIn()}><LogIn size={14} />{account ? "Connect Chat" : "Sign in"}</button>}
-      </div>
-    </aside>
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected ? folderName(selected) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
+      <header className="chat-header">
+        <span className="shrink-0 text-[13px] font-medium">EXP Code</span>
+        {selected && <span className="min-w-0 truncate text-xs text-muted" title={selected.workspace}>{folderName(selected)}</span>}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <span className="gateway-status"><i className={state.connected ? "bg-accent" : "bg-line-strong"} />{state.connected ? "Remote gateway connected" : "Not connected"}</span>
+          <button aria-label="Refresh connection" title="Refresh connection" className="icon-button" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={14} /></button>
+          {!state.connected && !!state.conversations.length && <button className="button" disabled={checking || signingIn || busy} onClick={() => void signIn()}><LogIn size={14} />{account ? "Connect Chat" : "Sign in"}</button>}
+          <button aria-label="New conversation" title="New conversation" className="icon-button" disabled={!state.connected} onClick={() => void chooseWorkspace()}><Plus size={17} /></button>
+          <details className="history-menu" ref={historyMenu} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }} onKeyDown={(event) => {
+            if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+          }}>
+            <summary className="icon-button" aria-label="Conversation history" title="Conversation history"><History size={16} /></summary>
+            <nav aria-label="Conversations" className="history-list">
+              {!state.conversations.length && <p className="px-2 py-3 text-xs text-muted">No local conversations yet.</p>}
+              {state.conversations.map((conversation) => <button key={conversation.id} aria-current={conversation.id === selectedId ? "true" : undefined} className={`conversation-item ${conversation.id === selectedId ? "selected" : ""}`} onClick={() => {
+                setSelectedId(conversation.id); updatePrompt(""); setError(null);
+                if (historyMenu.current) { historyMenu.current.open = false; historyMenu.current.querySelector("summary")?.focus(); }
+              }}>
+                <span className="block truncate text-[13px]">{conversation.title}</span>
+                <span className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted"><FolderOpen size={11} />{folderName(conversation)}{state.active?.conversationId === conversation.id && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}</span>
+              </button>)}
+            </nav>
+          </details>
+          <button aria-label="Toggle files" title="Workspace files" aria-expanded={filesOpen} className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}</button>
+        </div>
+      </header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
       {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} account={account} label={connectLabel} problem={state.problem} signIn={() => void signIn()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">

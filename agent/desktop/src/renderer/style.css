@@ -5,28 +5,26 @@
 @theme {
   --font-sans: Geist, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono", monospace;
-  --color-background: #fafafa;
-  --color-ink: #0a0a0a;
-  --color-ink-soft: color-mix(in srgb, #0a0a0a 62%, #ffffff);
-  --color-muted: #737373;
-  --color-muted-2: #a3a3a3;
-  --color-line: #ededed;
-  --color-line-strong: #e0e0e0;
-  --color-line-focus: #168a49;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f5f5f5;
-  --color-hover: #efefef;
-  --color-on-ink: #ffffff;
-  --color-accent: #168a49;
-  --color-accent-soft: #eafaf0;
-  --color-danger: #dc3c3c;
+  --color-background: light-dark(#fafafa, #0f0f0f);
+  --color-ink: light-dark(#0a0a0a, #f2f2f2);
+  --color-ink-soft: color-mix(in srgb, var(--color-ink) 62%, var(--color-surface));
+  --color-muted: light-dark(#6b6e6b, #b3b3b3);
+  --color-muted-2: light-dark(#8b8e8b, #9a9a9a);
+  --color-line: light-dark(#ededed, rgb(255 255 255 / .14));
+  --color-line-strong: light-dark(#e0e0e0, rgb(255 255 255 / .24));
+  --color-line-focus: light-dark(#bdbdbd, rgb(255 255 255 / .42));
+  --color-surface: light-dark(#ffffff, #1a1a1a);
+  --color-surface-subtle: light-dark(#f5f5f5, #232323);
+  --color-hover: light-dark(#efefef, #292929);
+  --color-on-ink: light-dark(#ffffff, #0a0a0a);
+  --color-accent: light-dark(#168a49, #b6f7c8);
+  --color-accent-soft: light-dark(#eafaf0, rgb(182 247 200 / .16));
+  --color-danger: light-dark(#dc3c3c, #f87171);
 }
 html, body, #root { height: 100%; margin: 0; }
-.desktop-window { display: flex; flex-direction: column; height: 100%; }
-.desktop-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--color-line); background: var(--color-surface); font-size: 12px; }
-.desktop-bar nav button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; color: var(--color-muted); }
-.desktop-bar nav button:hover { background: var(--color-hover); }
-.desktop-bar nav button[aria-current="page"] { color: var(--color-accent); background: var(--color-accent-soft); }
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 body { color: var(--color-ink); background: var(--color-background); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 button, summary, select { -webkit-app-region: no-drag; }
 button { cursor: pointer; }
@@ -35,11 +33,16 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .app-layout { display: flex; height: 100%; overflow: hidden; background: var(--color-surface); }
-.sidebar { display: flex; flex-direction: column; width: 230px; flex-shrink: 0; border-right: 1px solid var(--color-line); background: var(--color-background); padding: 20px 14px; }
+.chat-header { display: flex; align-items: center; gap: 12px; height: 48px; flex-shrink: 0; padding: 0 clamp(12px, 2vw, 26px); border-bottom: 1px solid var(--color-line); }
+.gateway-status { display: inline-flex; align-items: center; gap: 6px; color: var(--color-muted); font-size: 11px; }
+.gateway-status i { width: 6px; height: 6px; border-radius: 50%; }
+.history-menu { position: relative; }
+.history-menu summary { cursor: pointer; }
+.history-list { position: absolute; z-index: 2; right: 0; top: calc(100% + 5px); width: min(275px, 75vw); max-height: min(420px, 70vh); overflow: auto; padding: 5px; border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-surface); box-shadow: 0 4px 20px rgb(0 0 0 / .12); }
 .mono-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--color-muted); }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 8px 12px; background: var(--color-surface); font-size: 12px; }
 .button:hover { background: var(--color-hover); }
-.button.primary { background: var(--color-accent); color: white; border-color: var(--color-accent); padding: 11px 16px; font-size: 13px; }
+.button.primary { background: var(--color-accent); color: var(--color-on-ink); border-color: var(--color-accent); padding: 11px 16px; font-size: 13px; }
 .button.primary:hover { filter: brightness(.94); }
 .icon-button { display: grid; place-items: center; padding: 7px; border-radius: 7px; color: var(--color-muted); }
 .icon-button:hover { background: var(--color-hover); color: var(--color-ink); }
@@ -50,7 +53,12 @@ summary::-webkit-details-marker { display: none; }
 .file-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 5px; text-align: left; font-size: 12px; border-radius: 6px; }
 .file-item:hover { background: var(--color-hover); }
 .preview-modal[open] { display: flex; flex-direction: column; }
-.preview-modal { margin: auto; width: min(950px, calc(100% - 80px)); height: min(720px, calc(100% - 80px)); overflow: hidden; border-radius: 16px; background: white; box-shadow: 0 24px 90px rgb(0 0 0 / .16); }
+.preview-modal { margin: auto; width: min(950px, calc(100% - 80px)); height: min(720px, calc(100% - 80px)); overflow: hidden; border-radius: 16px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 24px 90px rgb(0 0 0 / .16); }
 .preview-modal::backdrop { background: rgb(0 0 0 / .22); }
-@media (max-width: 1000px) { .files-panel { width: 190px; } .sidebar { width: 200px; } }
+@media (max-width: 1000px) { .files-panel { width: 190px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+@media (max-width: 600px) { .gateway-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .files-panel { width: min(34%, 180px); } }
+
+:root[data-theme="dark"] img[alt="Experiential"] { filter: invert(1); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) img[alt="Experiential"] { filter: invert(1); } }

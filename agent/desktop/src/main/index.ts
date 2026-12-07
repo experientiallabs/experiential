@@ -1,7 +1,7 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Destination, DesktopEvent, PlatformAccount } from "../shared.js";
+import type { DesktopEvent, PlatformAccount } from "../shared.js";
 import { PlatformAccountSession } from "./platform-account.js";
 import { PlatformView } from "./platform-view.js";
 import { DesktopCredentials } from "./credentials.js";
@@ -15,6 +15,7 @@ if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_C
 const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
+let chat: WebContentsView | undefined;
 let service: DesktopService;
 let accounts: PlatformAccountSession;
 let platform: PlatformView | undefined;
@@ -22,7 +23,7 @@ let accountAction = false;
 let quitting = false;
 
 function trusted(event: IpcMainInvokeEvent): void {
-  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== `${ORIGIN}/index.html`) {
+  if (!chat || chat.webContents.isDestroyed() || event.sender !== chat.webContents || event.senderFrame !== chat.webContents.mainFrame || event.senderFrame.url !== `${ORIGIN}/index.html`) {
     throw new Error("This action is only available in the app window.");
   }
 }
@@ -30,7 +31,7 @@ function handle<Args extends unknown[]>(channel: string, action: (...args: Args)
   ipcMain.handle(channel, (event, ...args: unknown[]) => { trusted(event); return action(...args as Args); });
 }
 function emit(event: DesktopEvent) {
-  if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
+  if (chat && !chat.webContents.isDestroyed()) chat.webContents.send("desktop:event", event);
 }
 function shellChanged() {
   if (platform && window && !window.isDestroyed()) emit({ type: "shell", shell: platform.state() });
@@ -62,15 +63,29 @@ async function openWindow(hosted: Electron.Session): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: "#fafafa", title: "EXP Code", show: false, icon: join(__dirname, "branding", "experiential.png"),
-    webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
+  const secureViews = { contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, navigateOnDragDrop: false };
+  window = new BrowserWindow({
+    width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: "#fafafa", title: "EXP Code", show: false,
+    icon: join(__dirname, "branding", "experiential.png"),
+    webPreferences: { ...secureViews, session: hosted, preload: join(__dirname, "platform-layout.cjs"),
+      additionalArguments: ["--exp-platform-origin=" + accounts.origin] },
   });
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  window.webContents.on("will-attach-webview", (event) => event.preventDefault());
-  platform = new PlatformView(window, accounts.origin, hosted, () => accounts.current, () => accounts.refresh(), shellChanged);
+  chat = new WebContentsView({ webPreferences: {
+    ...secureViews, session: isolated, preload: join(__dirname, "preload.cjs"), spellcheck: false,
+  } });
+  chat.webContents.on("will-navigate", (event) => event.preventDefault());
+  chat.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  chat.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  platform = new PlatformView(window, chat, accounts.origin, () => accounts.current, () => accounts.refresh(), async () => {
+    service.interruptAccount();
+    try { await accounts.beforeWebsiteSignOut(); }
+    catch {
+      if (window && !window.isDestroyed()) void dialog.showMessageBox(window, { type: "warning", message: "Check the desktop key in your platform API keys. The platform could not confirm revocation." });
+    }
+  }, shellChanged);
   window.once("ready-to-show", () => window?.show());
-  await window.loadURL(`${ORIGIN}/index.html`);
+  await chat.webContents.loadURL(`${ORIGIN}/index.html`);
+  platform.show("chat");
 }
 if (ownsLock) void app.whenReady().then(async () => {
   if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("EXP Code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
@@ -89,7 +104,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   const hosted = session.fromPartition("persist:exp-code-platform");
   accounts = new PlatformAccountSession(process.env, credentials, (url, options) => hosted.fetch(url, options), (identityChanged) => {
     if (identityChanged) service.interruptAccount();
-    platform?.accountChanged();
+    shellChanged();
   }, () => hosted.clearStorageData({ origin: accounts.origin }));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations", "by-account")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     const id = event.type === "events" ? event.conversationId : event.type === "state" ? event.active?.conversationId : null;
@@ -97,9 +112,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   }, () => accounts.credentials());
   await service.initialize();
   handle("desktop:shell", () => platform!.state());
-  handle("desktop:navigate", (destination: Destination) => platform!.show(destination));
   handle("desktop:retry-platform", () => platform!.retry());
-  handle("desktop:back", () => platform!.back());
   handle("desktop:state", async (refreshConnection = false) => {
     const state = await service.state(refreshConnection === true);
     return { ...state, conversations: state.conversations.filter((c) => c.owner === accounts.owner),
@@ -136,23 +149,25 @@ if (ownsLock) void app.whenReady().then(async () => {
       await accounts.authorize(expected);
     } finally { accountAction = false; }
   });
-  handle("desktop:logout", async () => {
-    if (accountAction) throw new Error("An account change is already in progress.");
+  async function signOut() {
+    if (accountAction) return;
     accountAction = true;
     service.interruptAccount();
     try {
       const warning = await accounts.logout();
-      platform!.signedOut();
-      return warning;
-    }
-    finally { accountAction = false; }
-  });
+      platform?.signedOut();
+      if (warning && window) await dialog.showMessageBox(window, { type: "warning", message: warning });
+    } catch (error) {
+      if (window) await dialog.showMessageBox(window, { type: "error", message: (error as Error).message });
+    } finally { accountAction = false; }
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ label: "EXP Code", submenu: [{ role: "about" as const }, { role: "quit" as const }] }] : []),
+    { label: "Account", submenu: [{ label: "Sign out of this device", click: () => { void signOut(); } }] },
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "View", submenu: [
       { label: "Chat", accelerator: "CmdOrCtrl+1", click: () => platform?.show("chat") },
-      { label: "Platform", accelerator: "CmdOrCtrl+2", click: () => platform?.show("platform") },
+      { label: "Last platform page", accelerator: "CmdOrCtrl+2", click: () => platform?.show("platform") },
       { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   await openWindow(hosted);

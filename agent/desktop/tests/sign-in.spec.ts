@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { decryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import { hostedPage, startTestPlatform } from "./platform.js";
+import { hostedPage, localChatPage, localView, startTestPlatform } from "./platform.js";
 
 test("the same window signs in, switches accounts and organizations, and signs out", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-sign-in-"));
@@ -25,7 +25,7 @@ test("the same window signs in, switches accounts and organizations, and signs o
         EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_GATEWAY: "local", EXP_CODE_BASE_URL: "http://127.0.0.1:1/v1", EXP_API_KEY: "xpl_old_environment_key" },
     });
     await installTestEncryption(application, root, saved);
-    const page = await application.firstWindow();
+    const page = await localChatPage(application);
     if (saved) await page.getByRole("button", { name: "Refresh connection" }).click();
     return page;
   }
@@ -34,7 +34,7 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await expect(page.getByRole("heading", { name: "Sign in to EXP Code" })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
-    await expect(page.getByRole("img", { name: "Experiential", exact: true })).toHaveCount(2);
+    await expect(page.getByRole("img", { name: "Experiential", exact: true })).toHaveCount(1);
     expect(await page.getByRole("img", { name: "Experiential", exact: true }).evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
     await expect(page.getByText("E", { exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("remote-sign-in.png") });
@@ -51,6 +51,7 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await expect(site.getByRole("heading")).toHaveText("/signin");
     await site.getByRole("link", { name: "Sign in as Alice" }).click();
     const connect = page.getByRole("button", { name: "Connect Chat to Lab" });
+    await expect.poll(() => localView(application!).then((v) => v.visible)).toBe(true);
     await expect(connect).toBeVisible();
     expect(platform.grants).toHaveLength(0);
     await connect.click();
@@ -70,8 +71,12 @@ test("the same window signs in, switches accounts and organizations, and signs o
     page = await launch();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     expect(platform.grants).toHaveLength(1);
-    await page.getByRole("button", { name: "Switch account" }).click();
     site = await hostedPage(application!, platform.origin);
+    await site.getByRole("button", { name: "Account menu" }).click();
+    await site.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(site).toHaveURL(platform.origin + "/");
+    await site.getByRole("link", { name: "Chat", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in with Experiential" }).click();
     await expect(site.getByRole("heading")).toHaveText("/signin");
     await site.getByRole("link", { name: "Sign in as Bob" }).click();
     await page.getByRole("button", { name: "Connect Chat to Lab" }).click();
@@ -81,10 +86,10 @@ test("the same window signs in, switches accounts and organizations, and signs o
     expect(await page.evaluate(async () => (await window.desktop.state()).conversations)).toHaveLength(0);
     expect(await page.evaluate((id) => window.desktop.history(id).then(() => false, () => true), aliceChat)).toBe(true);
 
-    await page.getByRole("button", { name: "Platform", exact: true }).click();
+    await site.getByRole("button", { name: "Account menu" }).click();
     await site.getByRole("link", { name: "Switch organization" }).click();
-    await expect(site.locator("#account")).toHaveText("bob@example.test Studio");
-    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    await expect(site).toHaveURL(platform.origin + "/usage");
+    await site.getByRole("link", { name: "Chat", exact: true }).click();
     await expect(page.getByRole("button", { name: "Connect Chat to Studio" })).toBeVisible();
     await page.getByRole("button", { name: "Connect Chat to Studio" }).click();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
@@ -97,10 +102,11 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await expect(page.getByText("bash", { exact: true })).toBeVisible();
     const run = await page.evaluate(async () => (await window.desktop.state()).active!);
     const events = join(root, "app", "conversations", "by-account", run.conversationId, "runs", run.runId, "events.jsonl");
-    await page.getByRole("button", { name: "Platform", exact: true }).click();
-    await site.getByRole("link", { name: "Sign out on website" }).click();
-    await expect(site.locator("#account")).toHaveText("Signed out");
-    await page.getByRole("button", { name: "Chat", exact: true }).click();
+    await site.getByRole("button", { name: "Account menu" }).click();
+    await site.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(site).toHaveURL(platform.origin + "/");
+    expect(platform.revoked).toContain("key-3");
+    await site.getByRole("link", { name: "Chat", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Sign in to EXP Code" })).toBeVisible();
     await expect.poll(() => readFile(join(root, "app/login.enc")).then(() => false, () => true)).toBe(true);
     await expect.poll(async () => (await readFile(events, "utf8")).includes('"type":"run_end"')).toBe(true);

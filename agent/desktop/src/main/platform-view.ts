@@ -1,7 +1,5 @@
-import { WebContentsView, type BrowserWindow, type Session } from "electron";
+import { ipcMain, type BrowserWindow, type IpcMainEvent, type Rectangle, type WebContentsView } from "electron";
 import type { Destination, PlatformAccount, ShellState } from "../shared.js";
-
-const BAR_HEIGHT = 48;
 
 /** Classify top-level routes before allowing Chromium to load or hand them to the local UI. */
 export function platformRoute(value: string, origin: string): "chat" | "site" | "external" | "blocked" {
@@ -14,157 +12,135 @@ export function platformRoute(value: string, origin: string): "chat" | "site" | 
   return url.protocol === "https:" ? "external" : "blocked";
 }
 
+/** The live website owns the whole window. The local view covers only its Chat outlet. */
 export class PlatformView {
-  readonly view: WebContentsView;
-  destination: Destination = "chat";
   private error: string | null = null;
   private lastSite: string;
-  private started = false;
-  private loginPending = false;
-  private forgetHistory = false;
   private refreshTimer?: NodeJS.Timeout;
+  private clearHistory = false;
+  private navigating = false;
+  private theme: ShellState["theme"] = null;
+  private bounds: Rectangle | null = null;
 
-  constructor(private window: BrowserWindow, private origin: string, partition: Session,
-    private getAccount: () => PlatformAccount | null, private checkAccount: () => Promise<unknown>, private changed: () => void) {
+  constructor(private window: BrowserWindow, private chat: WebContentsView, private origin: string,
+    private getAccount: () => PlatformAccount | null, private checkAccount: () => Promise<unknown>,
+    beforeSignOut: () => Promise<void>, private changed: () => void) {
     this.lastSite = origin + "/usage";
+    const site = window.webContents;
+    const partition = site.session;
     partition.setPermissionRequestHandler((_wc, _permission, answer) => answer(false));
     partition.setPermissionCheckHandler(() => false);
     partition.setDevicePermissionHandler(() => false);
     partition.setDisplayMediaRequestHandler((_request, answer) => answer({}));
-    this.view = new WebContentsView({ webPreferences: { session: partition, sandbox: true, contextIsolation: true,
-      nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, webSecurity: true, navigateOnDragDrop: false } });
-    const contents = this.view.webContents;
-    contents.on("will-attach-webview", (event) => event.preventDefault());
+    partition.webRequest.onBeforeSendHeaders({ urls: [origin + "/*"] }, (details, done) => {
+      const headers = details.requestHeaders;
+      if (details.webContentsId === site.id && platformRoute(details.url, origin) === "chat") headers["X-EXP-Code-Shell"] = "1";
+      done({ requestHeaders: headers });
+    });
+    partition.webRequest.onBeforeRequest({ urls: [origin + "/auth/sign-out"] }, (details, done) => {
+      if (details.method === "POST" && details.webContentsId === site.id && details.frame === site.mainFrame &&
+          details.initiatorOrigin === origin) {
+        void beforeSignOut().finally(() => done({}));
+      } else { done({}); }
+    });
+    site.on("will-attach-webview", (event) => event.preventDefault());
     const guard = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
-      const route = platformRoute(event.url, this.origin);
-      if (event.isMainFrame && route === "chat") {
-        event.preventDefault();
-        this.show("chat");
-      } else if (route === "blocked" && !(event.url === "about:blank" && !event.isMainFrame)) {
-        event.preventDefault();
-      }
+      if (platformRoute(event.url, origin) === "blocked" && !(event.url === "about:blank" && !event.isMainFrame)) event.preventDefault();
     };
-    contents.on("will-frame-navigate", guard);
-    contents.on("will-redirect", guard);
-    contents.setWindowOpenHandler(({ url }) => {
-      const route = platformRoute(url, origin);
-      if (route === "chat") this.show("chat");
-      else if (route === "site" || route === "external") this.load(url);
+    site.on("will-frame-navigate", guard);
+    site.on("will-redirect", guard);
+    site.setWindowOpenHandler(({ url }) => {
+      if (platformRoute(url, origin) !== "blocked") this.load(url);
       return { action: "deny" };
     });
-    contents.on("did-navigate", (_event, url) => this.arrived(url));
-    contents.on("did-navigate-in-page", (_event, url, main) => { if (main) this.arrived(url); });
-    contents.on("did-finish-load", () => this.scheduleCheck());
-    contents.on("did-fail-load", (_e, code, _message, _url, main) => {
-      if (main && code !== -3) this.failed();
+    site.on("did-start-navigation", (event) => {
+      if (event.isMainFrame && !event.isSameDocument) { this.navigating = true; this.hide(); }
     });
-    contents.on("render-process-gone", () => this.failed());
-    window.contentView.addChildView(this.view);
-    this.view.setVisible(false);
-    window.on("resize", () => this.resize());
+    site.on("did-navigate", (_event, url) => this.arrived(url));
+    site.on("did-navigate-in-page", (_event, url, main) => { if (main) this.arrived(url); });
+    site.on("dom-ready", () => site.send("platform:measure"));
+    site.on("did-finish-load", () => this.scheduleCheck());
+    site.on("did-fail-load", (_event, code, _message, _url, main) => { if (main && code !== -3) this.failed(); });
+    site.on("render-process-gone", () => this.failed());
+    window.on("page-title-updated", (event) => event.preventDefault());
+    window.on("resize", () => { this.place(); site.send("platform:measure"); });
     window.on("focus", () => this.scheduleCheck());
+    window.contentView.addChildView(chat);
+    this.hide();
+    const layout = (event: IpcMainEvent, value: Rectangle | null, theme: unknown) => {
+      if (this.navigating || event.sender !== site || !event.senderFrame || event.senderFrame !== site.mainFrame ||
+          platformRoute(event.senderFrame.url, origin) !== "chat") return;
+      if ((theme === "dark" || theme === "light") && this.theme !== theme) { this.theme = theme; this.changed(); }
+      this.bounds = value && [value.x, value.y, value.width, value.height].every(Number.isFinite) ? value : null;
+      this.place();
+    };
+    ipcMain.on("platform:chat-layout", layout);
     const cookieChanged = (_event: Electron.Event, cookie: Electron.Cookie) => {
-      const host = new URL(this.origin).hostname;
+      const host = new URL(origin).hostname;
       const domain = cookie.domain?.replace(/^\./, "");
       if (domain && (domain === host || host.endsWith("." + domain))) this.scheduleCheck();
     };
     partition.cookies.on("changed", cookieChanged);
     window.once("closed", () => {
-      if (this.refreshTimer) clearTimeout(this.refreshTimer);
+      clearTimeout(this.refreshTimer);
+      ipcMain.removeListener("platform:chat-layout", layout);
       partition.cookies.removeListener("changed", cookieChanged);
-      if (!contents.isDestroyed()) contents.close();
+      if (!chat.webContents.isDestroyed()) chat.webContents.close();
     });
   }
-  state(): ShellState {
-    const url = this.view.webContents.getURL();
-    return { destination: this.destination, platformError: this.error, account: this.getAccount(),
-      platformHost: url.startsWith("https:") || url.startsWith("http:") ? new URL(url).host : new URL(this.origin).host,
-      canGoBack: this.view.webContents.navigationHistory.canGoBack() };
-  }
+  state(): ShellState { return { platformError: this.error, theme: this.theme, account: this.getAccount() }; }
   private scheduleCheck(): void {
     clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => { void this.checkAccount().catch(() => {}); }, 180);
   }
   private arrived(url: string): void {
-    if (this.forgetHistory) {
-      this.view.webContents.navigationHistory.clear();
-      this.forgetHistory = false;
-    }
+    this.navigating = false;
+    const site = this.window.webContents;
     const route = platformRoute(url, this.origin);
-    if (route === "chat") {
-      // Next.js client-side navigation commits without a cancellable navigation event.
-      // Restore the previous website entry while Chat keeps its existing renderer.
-      this.show("chat");
-      const history = this.view.webContents.navigationHistory;
-      const previous = history.getAllEntries()[history.getActiveIndex() - 1];
-      if (previous && platformRoute(previous.url, this.origin) === "site") history.goBack();
-      else this.load(this.lastSite);
-      return;
-    }
-    if (route === "site") this.lastSite = url;
+    if (this.clearHistory) { site.navigationHistory.clear(); this.clearHistory = false; }
+    if (route === "site" && !/^\/(?:auth\/|signin(?:\/|$))/.test(new URL(url).pathname)) this.lastSite = url;
     this.error = null;
-    this.updateVisibility();
+    this.hide();
+    this.window.setTitle(route === "external" ? new URL(url).host + " | EXP Code" : "EXP Code");
+    site.send("platform:measure");
     this.changed();
     this.scheduleCheck();
   }
+  private hide(): void { this.bounds = null; this.chat.setVisible(false); }
   private failed(): void {
-    this.error = "The platform page could not load. Check your connection and try again.";
-    this.updateVisibility();
+    this.error = "The platform could not load. Check your connection and try again.";
+    this.place();
     this.changed();
   }
-  private load(url: string): void {
-    this.started = true;
-    this.error = null;
-    this.updateVisibility();
-    // did-fail-load owns the visible error, including retries and Chromium's cancelled navigations.
-    void this.view.webContents.loadURL(url).catch(() => {});
-  }
-  resize(): void {
+  private place(): void {
     if (this.window.isDestroyed()) return;
-    const [width, height] = this.window.getContentSize();
-    const top = Math.round(BAR_HEIGHT * this.window.webContents.getZoomFactor());
-    this.view.setBounds({ x: 0, y: top, width: width!, height: Math.max(0, height! - top) });
+    const [width, height] = this.window.getContentSize() as [number, number];
+    if (this.error) {
+      this.chat.setBounds({ x: 0, y: 0, width, height });
+      this.chat.setVisible(true);
+      return;
+    }
+    const b = this.bounds;
+    if (!b || platformRoute(this.window.webContents.getURL(), this.origin) !== "chat") { this.chat.setVisible(false); return; }
+    const zoom = this.window.webContents.getZoomFactor();
+    const left = Math.max(0, Math.ceil(b.x * zoom)), top = Math.max(0, Math.ceil(b.y * zoom));
+    const right = Math.min(width, Math.floor((b.x + b.width) * zoom)), bottom = Math.min(height, Math.floor((b.y + b.height) * zoom));
+    if (right <= left || bottom <= top) { this.chat.setVisible(false); return; }
+    this.chat.setBounds({ x: left, y: top, width: right - left, height: bottom - top });
+    this.chat.setVisible(true);
   }
-  private updateVisibility(): void {
-    this.resize();
-    this.view.setVisible(this.destination === "platform" && !this.error);
+  private load(url: string): void {
+    this.error = null;
+    this.hide();
+    this.changed();
+    void this.window.loadURL(url).catch(() => {});
   }
   show(destination: Destination): void {
     if (destination !== "chat" && destination !== "platform") throw new Error("Unknown desktop destination.");
-    this.destination = destination;
-    if (destination === "chat") this.loginPending = false;
-    if (destination === "platform" && !this.started) this.load(this.lastSite);
-    this.updateVisibility();
-    if (destination === "platform" && !this.error) this.view.webContents.focus();
-    else this.window.webContents.focus();
-    this.changed();
-    this.scheduleCheck();
+    this.load(destination === "chat" ? this.origin + "/chat" : this.lastSite);
   }
-  retry(): void { this.load(this.lastSite); this.changed(); }
-  back(): void {
-    const history = this.view.webContents.navigationHistory;
-    if (this.destination === "platform" && history.canGoBack()) history.goBack();
-  }
-  signIn(): void {
-    this.loginPending = true;
-    this.load(this.origin + "/signin?next=%2Fusage");
-    this.show("platform");
-  }
-  chooseOrganization(): void {
-    this.load(this.origin + "/orgs");
-    this.show("platform");
-  }
-  accountChanged(): void {
-    if (this.loginPending && this.getAccount()?.organization) {
-      this.loginPending = false;
-      this.show("chat");
-    } else this.changed();
-  }
-  signedOut(): void {
-    this.loginPending = false;
-    this.forgetHistory = true;
-    this.lastSite = this.origin + "/usage";
-    if (this.started) this.load(this.lastSite);
-    this.show("chat");
-  }
+  retry(): void { this.load(this.origin + "/chat"); }
+  signIn(): void { this.load(this.origin + "/signin?next=%2Fchat"); }
+  chooseOrganization(): void { this.load(this.origin + "/orgs"); }
+  signedOut(): void { this.clearHistory = true; this.lastSite = this.origin + "/usage"; this.signIn(); }
 }

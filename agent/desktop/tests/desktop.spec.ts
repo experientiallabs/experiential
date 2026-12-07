@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
-import { hostedPage, startTestPlatform } from "./platform.js";
+import { hostedPage, localChatPage, localView, startTestPlatform } from "./platform.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
 test("local file work, isolated rendering, cancellation, errors, and restart", async ({}, testInfo) => {
@@ -20,7 +20,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
     });
     await installTestEncryption(application, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }, platform.origin));
-    const page = await application.firstWindow();
+    const page = await localChatPage(application);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
     return page;
@@ -73,19 +73,51 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     const active = await page.evaluate(async () => (await window.desktop.state()).active);
     expect(active).toBeTruthy();
     await page.getByRole("textbox", { name: "Message" }).fill("My next question");
-    await page.getByRole("button", { name: "Platform", exact: true }).click();
     const site = await hostedPage(application!, platform.origin);
-    await site.getByRole("link", { name: "Models" }).click();
+    const nav = site.getByRole("navigation", { name: "Platform" });
+    const local = () => localView(application!);
+    const chatLink = nav.getByRole("link", { name: "Chat" });
+    await expect(chatLink).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "Desktop destinations" })).toHaveCount(0);
+    const checkBounds = async () => {
+      await expect.poll(async () => {
+        const box = await site.locator("[data-exp-code-chat-outlet]").boundingBox();
+        const view = await local();
+        return !!box && view.visible && ["x", "y", "width", "height"].every((key) => {
+          const k = key as keyof typeof box;
+          return Math.abs(view.bounds[k] - box[k]) <= 1;
+        });
+      }).toBe(true);
+    };
+    await checkBounds();
+    const expanded = (await local()).bounds.x;
+    await site.getByRole("button", { name: "Toggle sidebar" }).click();
+    await checkBounds();
+    expect((await local()).bounds.x).toBeLessThan(expanded);
+    await site.getByRole("button", { name: "Change appearance" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await site.getByRole("button", { name: "Account menu" }).click();
+    await expect.poll(async () => (await local()).visible).toBe(false);
+    await site.getByRole("button", { name: "Close menu" }).click();
+    await checkBounds();
+    await nav.getByRole("link", { name: "Models" }).click();
     await expect(site.getByRole("heading")).toHaveText("/models");
+    await expect.poll(async () => (await local()).visible).toBe(false);
     expect(await site.evaluate(() => [typeof window.desktop, typeof process, typeof require])).toEqual(["undefined", "undefined", "undefined"]);
     await site.getByRole("button", { name: "Open Chat in page" }).click();
+    await expect(chatLink).toHaveAttribute("aria-current", "page");
+    await checkBounds();
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
     expect(await page.evaluate(async () => (await window.desktop.state()).active)).toEqual(active);
-    await page.getByRole("button", { name: "Platform", exact: true }).click();
-    await expect(site.getByRole("heading")).toHaveText("/models");
-    // Main cancels this document navigation as it focuses the already-mounted Chat.
-    await site.getByRole("link", { name: "Chat", exact: true }).click({ noWaitAfter: true });
+    for (const name of ["Usage", "Settings"]) {
+      await nav.getByRole("link", { name }).click();
+      await expect(site.getByRole("heading")).toHaveText("/" + name.toLowerCase());
+      await expect.poll(async () => (await local()).visible).toBe(false);
+    }
+    await chatLink.click();
+    await checkBounds();
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
+    expect(platform.requests.filter((r) => r.desktopChat).every((r) => r.path === "/chat")).toBe(true);
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);

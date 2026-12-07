@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startTestPlatform } from "./platform.js";
+import { localChatPage, startTestPlatform } from "./platform.js";
 import { encryptTestCredentials, installTestEncryption } from "./credentials.js";
 
 test("shows gateway failures before any conversation and retries without another sign-in", async () => {
@@ -25,7 +25,7 @@ test("shows gateway failures before any conversation and retries without another
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
     });
     await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_saved_account", baseUrl, savedAt: new Date().toISOString(), keyName: "test" }, platform.origin));
-    const page = await application.firstWindow();
+    const page = await localChatPage(application);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Connection unavailable" })).toBeVisible();
     await expect(page.getByRole("alert")).toContainText("503");
@@ -78,7 +78,7 @@ test("keeps a successful refresh when an older connection check fails later", as
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_PLATFORM_URL: platform.origin, EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
     });
     await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_saved_account", baseUrl, savedAt: new Date().toISOString(), keyName: "test" }, platform.origin));
-    const page = await application.firstWindow();
+    const page = await localChatPage(application);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect.poll(() => requests).toBe(1);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -92,6 +92,7 @@ test("keeps a successful refresh when an older connection check fails later", as
     await expect.poll(() => requests).toBe(3);
     await application.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
     await page.getByRole("button", { name: "New conversation", exact: true }).click();
+    await page.getByLabel("Conversation history").click();
     const conversation = page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /New conversation/ });
     await expect(conversation).toBeVisible();
     await releaseSuccess();
