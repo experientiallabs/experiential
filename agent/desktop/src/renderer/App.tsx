@@ -204,7 +204,7 @@ export function App() {
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
         </div>
-        {panelOpen && <WorkspacePanel id={selectedId} files={files} openFile={(path) => void openFile(path)} canRun={canSend} hasPrompt={!!prompt.trim()} launch={(skill) => void send(skill)} />}
+        {panelOpen && <WorkspacePanel id={selectedId} files={files} openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />}
       </div>}
     </main>
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>

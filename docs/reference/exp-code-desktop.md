@@ -62,21 +62,24 @@ To see files from a run, choose the **Files** tab in the right panel.
 
 ### Skills
 
-The right panel opens on **Skills**. Click the play button beside a skill to run it
-in the selected conversation with its history, working folder, and model. Type a request
-in the composer first to send it with the skill. Launching without a selected conversation
-starts a temporary chat.
+The right panel opens on **Skills**. Hover over a skill button or focus it with the
+keyboard to read its description. Click the button or press Enter to run the skill
+in the current conversation with its history, folder, and model. A message in the composer
+goes with the skill. Launching without a selected conversation starts a temporary chat.
 
-Choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
+Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
 Choose **This chat** to keep the skill with one conversation or **All chats** to make
 it available across this desktop installation. Import copies the name, description,
-and Markdown instructions. Open a saved skill by name to edit or delete it. Built-in
+and Markdown instructions. In **Manage**, open a saved skill by name to edit or delete it. Built-in
 skills can be opened to read their instructions. Deleting a conversation also removes
-the skills saved to that chat.
+the skills saved to that chat. If a name is shared, its button runs the chat copy first,
+then the app-wide copy, then the built-in. **Manage** lists each copy.
 
-![The Skills tab with chat, app-wide, and built-in skills](../../assets/desktop-skills/01-skill-library.png)
+![Compact skill buttons with descriptions available on hover or keyboard focus](../../assets/desktop-skills/01-skill-library.png)
 
 [Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
+[Skill buttons](../../assets/desktop-skills/skills-tiles.png) ·
+[Hover description](../../assets/desktop-skills/skills-tiles-hover.png) ·
 [Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
 [Files tab](../../assets/desktop-skills/04-workspace-files.png)
 
