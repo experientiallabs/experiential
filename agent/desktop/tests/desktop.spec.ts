@@ -110,7 +110,8 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
     expect(await page.evaluate(async () => (await window.desktop.state()).active)).toEqual(active);
     for (const name of ["Usage", "Settings"]) {
-      await nav.getByRole("link", { name }).click();
+      if (name === "Settings") await site.getByRole("button", { name: "Account menu" }).click();
+      await site.getByRole("link", { name, exact: true }).click();
       await expect(site.getByRole("heading")).toHaveText("/" + name.toLowerCase());
       await expect.poll(async () => (await local()).visible).toBe(false);
     }

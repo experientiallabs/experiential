@@ -62,10 +62,13 @@ export async function startTestPlatform(initial: "alice" | null = "alice") {
       if (action === "studio") change("org", "studio"); else change("member", action);
       res.writeHead(303, { location: action === "studio" ? "/usage" : "/chat" }); res.end(); return;
     }
+    if (path === "/chat" && !user) {
+      res.writeHead(307, { location: "/signin?next=%2Fchat" }); res.end(); return;
+    }
     res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
     const outlet = '<div data-exp-code-chat-outlet></div>';
     const chat = req.headers["x-exp-code-shell"] === "1" ? outlet : "<h1>Hosted Chat</h1>";
-    const links = ["Models", "Usage", "Chat", "Settings"].map((label) => {
+    const links = (user ? ["Usage", "Chat", "Models"] : ["Models"]).map((label) => {
       const href = "/" + label.toLowerCase();
       return `<a href="${href}" ${path === href ? 'aria-current="page"' : ""}>${label}</a>`;
     }).join("");
@@ -74,9 +77,9 @@ export async function startTestPlatform(initial: "alice" | null = "alice") {
       <aside aria-label="Platform sidebar"><span>Experiential</span><nav aria-label="Platform">${links}</nav>
         <button onclick="document.body.classList.toggle('collapsed')">Toggle sidebar</button>
         <button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">Change appearance</button>
-        <button onclick="document.querySelector('[data-exp-code-overlay]').hidden=false">Account menu</button>
-        <div data-exp-code-overlay hidden><p id="account">${account ? account.email + " " + account.organization.name : "Signed out"}</p>
-          <a href="/test/studio">Switch organization</a>
+        ${user ? '<button onclick="document.getElementById(&quot;account-popup&quot;).hidden=false">Account menu</button>' : '<a href="/signin?next=%2Fchat">Log in</a>'}
+        <div data-exp-code-overlay id="account-popup" hidden><p id="account">${account ? account.email + " " + account.organization.name : "Signed out"}</p>
+          <a href="/settings">Settings</a><a href="/test/studio">Switch organization</a>
           <button onclick="fetch('/auth/sign-out',{method:'POST'}).then(r=>{if(r.ok)location.href='/'})">Sign out</button>
           <button onclick="this.parentElement.hidden=true">Close menu</button></div>
       </aside><main>${path === "/chat" ? chat : "<h1>" + path + "</h1>"}

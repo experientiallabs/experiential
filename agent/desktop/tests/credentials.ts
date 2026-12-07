@@ -46,8 +46,9 @@ export async function installTestEncryption(application: ElectronApplication, ro
     safeStorage.encryptStringAsync = async (value) => safeStorage.encryptString(value);
     safeStorage.decryptStringAsync = async (value) => ({ result: safeStorage.decryptString(value), shouldReEncrypt: false });
   }, key.toString("hex"));
-  const page = await localChatPage(application);
-  await expect(page.getByRole("button", { name: /^(Sign in with Experiential|Connect Chat(?: to .+)?)$/ })).toBeEnabled();
-  if (saved) await expect(page.getByRole("button", { name: /^Connect Chat(?: to .+)?$/ })).toBeEnabled();
-  if (saved) await writeFile(join(root, "app/login.enc"), saved, { mode: 0o600 });
+  if (saved) {
+    const page = await localChatPage(application);
+    await expect(page.getByRole("button", { name: /^Connect Chat(?: to .+)?$/ })).toBeEnabled();
+    await writeFile(join(root, "app/login.enc"), saved, { mode: 0o600 });
+  }
 }

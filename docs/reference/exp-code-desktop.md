@@ -46,8 +46,8 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 ## Sign in and start working
 
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
-2. Select **Chat** in the platform sidebar and choose **Sign in with Experiential**.
-   Finish signing in on the platform inside the app.
+2. Sign in on the Experiential platform in the app window. Select **Chat** in the
+   sidebar if you land on another page.
 3. In **Chat**, confirm the organization shown by **Connect Chat**, choose a folder,
    select a model, and send your first message.
 

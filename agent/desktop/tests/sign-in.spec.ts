@@ -31,13 +31,9 @@ test("the same window signs in, switches accounts and organizations, and signs o
   }
   try {
     let page = await launch();
-    await expect(page.getByRole("heading", { name: "Sign in to EXP Code" })).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
-    await expect(page.getByRole("img", { name: "Experiential", exact: true })).toHaveCount(1);
-    expect(await page.getByRole("img", { name: "Experiential", exact: true }).evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
-    await expect(page.getByText("E", { exact: true })).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath("remote-sign-in.png") });
+    let site = await hostedPage(application!, platform.origin);
+    await expect(site.getByRole("heading")).toHaveText("/signin");
+    await expect.poll(() => localView(application!).then((v) => v.visible)).toBe(false);
     const { appPath, packaged } = await application!.evaluate(({ app }) => ({ appPath: app.getAppPath(), packaged: app.isPackaged }));
     expect((await readFile(join(appPath, "dist/branding/experiential.png"))).subarray(1, 4).toString()).toBe("PNG");
     if (packaged && process.platform === "darwin") {
@@ -46,13 +42,16 @@ test("the same window signs in, switches accounts and organizations, and signs o
       expect(icon).toBeTruthy();
       expect(await readFile(resolve(appPath, "..", icon!))).toEqual(await readFile(join(appPath, "dist/branding/experiential.icns")));
     }
-    await page.getByRole("button", { name: "Sign in with Experiential" }).click();
-    let site = await hostedPage(application!, platform.origin);
-    await expect(site.getByRole("heading")).toHaveText("/signin");
     await site.getByRole("link", { name: "Sign in as Alice" }).click();
     const connect = page.getByRole("button", { name: "Connect Chat to Lab" });
     await expect.poll(() => localView(application!).then((v) => v.visible)).toBe(true);
     await expect(connect).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
+    await expect(page.getByRole("img", { name: "Experiential", exact: true })).toHaveCount(1);
+    expect(await page.getByRole("img", { name: "Experiential", exact: true }).evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await expect(page.getByText("E", { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("connect-local-chat.png") });
     expect(platform.grants).toHaveLength(0);
     await connect.click();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
@@ -75,8 +74,7 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await site.getByRole("button", { name: "Account menu" }).click();
     await site.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(site).toHaveURL(platform.origin + "/");
-    await site.getByRole("link", { name: "Chat", exact: true }).click();
-    await page.getByRole("button", { name: "Sign in with Experiential" }).click();
+    await site.getByRole("link", { name: "Log in", exact: true }).click();
     await expect(site.getByRole("heading")).toHaveText("/signin");
     await site.getByRole("link", { name: "Sign in as Bob" }).click();
     await page.getByRole("button", { name: "Connect Chat to Lab" }).click();
@@ -106,8 +104,8 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await site.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(site).toHaveURL(platform.origin + "/");
     expect(platform.revoked).toContain("key-3");
-    await site.getByRole("link", { name: "Chat", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Sign in to EXP Code" })).toBeVisible();
+    await expect(site.getByRole("link", { name: "Chat", exact: true })).toHaveCount(0);
+    await expect.poll(() => localView(application!).then((v) => v.visible)).toBe(false);
     await expect.poll(() => readFile(join(root, "app/login.enc")).then(() => false, () => true)).toBe(true);
     await expect.poll(async () => (await readFile(events, "utf8")).includes('"type":"run_end"')).toBe(true);
     expect(platform.requests.some((request) => request.hasAuthorization)).toBe(false);
