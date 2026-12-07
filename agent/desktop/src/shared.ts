@@ -17,6 +17,7 @@ export interface Turn {
   loadError?: string;
 }
 export interface DesktopState {
+  projects: string[];
   conversations: Conversation[];
   active: { conversationId: string; runId: string } | null;
   connected: boolean;
@@ -40,6 +41,7 @@ export interface DesktopApi {
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;
+  newConversation(project: string): Promise<Conversation>;
   history(id: string): Promise<Turn[]>;
   send(id: string, prompt: string, model: string): Promise<string>;
   stop(): Promise<void>;

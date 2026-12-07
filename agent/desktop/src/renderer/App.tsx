@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, LogIn, PanelRightClose, PanelRightOpen, Plus, RefreshCw, X } from "lucide-react";
+import { FileText, FolderOpen, LogIn, PanelRightClose, PanelRightOpen, RefreshCw, X } from "lucide-react";
 import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
+import { folderName, ProjectList } from "./components/ProjectList.js";
 import { AppearancePicker } from "./components/AppearancePicker.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
-const empty: DesktopState = { conversations: [], active: null, connected: false, models: [], problem: null };
+const empty: DesktopState = { projects: [], conversations: [], active: null, connected: false, models: [], problem: null };
 
 export function App() {
   const [state, setState] = useState(empty);
@@ -75,15 +76,24 @@ export function App() {
     promptRevision.current += 1;
     setPrompt(value);
   }
-  async function chooseWorkspace() {
+  function selectConversation(conversation: Conversation) {
+    if (conversation.id !== selectedId) updatePrompt("");
+    setSelectedId(conversation.id);
+    setError(null);
+  }
+  async function chooseWorkspace(project?: string) {
     setError(null);
     try {
-      const conversation = await window.desktop.chooseWorkspace();
+      const conversation = project === undefined ? await window.desktop.chooseWorkspace() : await window.desktop.newConversation(project);
       if (conversation) {
-        setState((current) => ({ ...current, conversations: [conversation, ...current.conversations] }));
-        setSelectedId(conversation.id); updatePrompt("");
+        setState((current) => ({ ...current,
+          projects: current.projects.includes(conversation.workspace) ? current.projects : [...current.projects, conversation.workspace],
+          conversations: [conversation, ...current.conversations.filter((item) => item.id !== conversation.id)]
+        }));
+        selectConversation(conversation);
       }
-    } catch (failure) { setError((failure as Error).message); }
+      return conversation?.workspace ?? null;
+    } catch (failure) { setError((failure as Error).message); return null; }
   }
   async function send() {
     if (!selected || !prompt.trim() || !state.connected || !model || state.active || busy || signingIn) return;
@@ -109,15 +119,11 @@ export function App() {
     try { const file = await window.desktop.preview(selectedId, path); if (request === previewRequest.current) setPreview(file); }
     catch (failure) { if (request === previewRequest.current) setPreviewError((failure as Error).message); }
   }
-  const folderName = (conversation: Conversation) => conversation.workspace.split(/[\\/]/).filter(Boolean).at(-1) ?? conversation.workspace;
   return <div className="app-layout">
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
-      <button className="button mt-5 w-full justify-start" disabled={!state.connected} onClick={() => void chooseWorkspace()}><Plus size={16} />New conversation</button>
-      <p className="mono-label mb-2 mt-7 px-2">Conversations</p>
-      <nav aria-label="Conversations" className="min-h-0 flex-1 space-y-1 overflow-y-auto">{state.conversations.map((conversation) => <button key={conversation.id} className={`conversation-item ${conversation.id === selectedId ? "selected" : ""}`} onClick={() => { setSelectedId(conversation.id); updatePrompt(""); setError(null); }}>
-        <span className="block truncate text-[13px]">{conversation.title}</span><span className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted"><FolderOpen size={11} />{folderName(conversation)}{state.active?.conversationId === conversation.id && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}</span>
-      </button>)}</nav>
+      <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
+        onOpen={() => chooseWorkspace()} onCreate={(project) => void chooseWorkspace(project)} onSelect={selectConversation} />
       <div className="mt-4 border-t border-line pt-4 text-xs text-muted">
         <AppearancePicker />
         <div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
@@ -125,7 +131,7 @@ export function App() {
       </div>
     </aside>
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected ? folderName(selected) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected ? folderName(selected.workspace) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
       {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">

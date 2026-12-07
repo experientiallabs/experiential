@@ -88,8 +88,8 @@ test("keeps a successful refresh when an older connection check fails later", as
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect.poll(() => requests).toBe(3);
     await application.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
-    await page.getByRole("button", { name: "New conversation", exact: true }).click();
-    const conversation = page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /New conversation/ });
+    await page.getByRole("button", { name: "Open project", exact: true }).click();
+    const conversation = page.getByRole("list", { name: /^Conversations in / }).getByRole("button", { name: "New conversation", exact: true });
     await expect(conversation).toBeVisible();
     await releaseSuccess();
     await page.waitForTimeout(300);
