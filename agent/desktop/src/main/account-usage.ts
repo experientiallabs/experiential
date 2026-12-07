@@ -8,6 +8,7 @@ interface TokenWindow {
   limit_tokens: number;
 }
 interface Plan {
+  tier?: unknown;
   org_wide?: TokenWindow[];
   allowance?: { today: { used_credits: number; limit_credits: number } } | null;
   free_core?: { today: TokenWindow } | null;
@@ -56,15 +57,38 @@ function dailyAllowances(plan?: Plan | null): DailyModelAllowance[] | null {
   return complete && !invalid ? [] : null;
 }
 
+/** Share a credits read between the model picker and the usage panel for this login. */
+export class AccountCredits {
+  private current?: { origin: string; key: string; freshUntil: number; data: Promise<Credits["data"]> };
+
+  clear(): void { this.current = undefined; }
+
+  /** Retry a completed read on demand while sharing any request still in flight. */
+  expire(): void {
+    if (this.current && this.current.freshUntil !== Infinity) this.clear();
+  }
+
+  async get(gateway: GatewayConfig): Promise<Credits["data"]> {
+    const origin = platformOrigin(gateway);
+    if (!origin) return undefined;
+    const current = this.current;
+    if (current && current.origin === origin && current.key === gateway.apiKey && Date.now() < current.freshUntil) {
+      return current.data;
+    }
+    const client = new PlatformClient({ origin, apiKey: gateway.apiKey });
+    const data = client.get<Credits>("/api/v1/credits").then((reply) => reply?.data, () => undefined);
+    const entry = { origin, key: gateway.apiKey, freshUntil: Infinity, data };
+    this.current = entry;
+    const result = await data;
+    entry.freshUntil = Date.now() + 30_000;
+    return result;
+  }
+}
+
 /** Read only the balance and daily limits of the currently authenticated gateway account. */
-export async function readAccountUsage(gateway: GatewayConfig): Promise<AccountUsage> {
-  const origin = platformOrigin(gateway);
-  const unavailable = { balanceCredits: null, daily: null };
-  if (!origin) return unavailable;
-  const client = new PlatformClient({ origin, apiKey: gateway.apiKey });
-  const response = await client.get<Credits>("/api/v1/credits").catch(() => null);
-  const data = response?.data;
-  if (!data) return unavailable;
+export async function readAccountUsage(gateway: GatewayConfig, credits = new AccountCredits()): Promise<AccountUsage> {
+  const data = await credits.get(gateway);
+  if (!data) return { balanceCredits: null, daily: null };
   const { total_credits: granted, total_usage: spent } = data;
   // The public balance counters are USD. One Experiential credit is one cent.
   const balanceCredits = typeof granted === "number" && Number.isFinite(granted) && typeof spent === "number" && Number.isFinite(spent)

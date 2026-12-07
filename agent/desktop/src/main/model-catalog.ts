@@ -3,6 +3,7 @@ import { fetchGatewayModels, type ListedModel } from "../../../src/gateway/model
 import { tokenPrices, type TokenPrices } from "../../../src/gateway/token-prices.js";
 import { PlatformClient, platformOrigin } from "../../../src/platform/client.js";
 import type { DesktopModel, PromotionStatus } from "../shared.js";
+import { AccountCredits } from "./account-usage.js";
 
 const TIERS = ["free", "pro", "max", "ultra"] as const;
 type Tier = typeof TIERS[number];
@@ -191,7 +192,7 @@ export function retainPickerDetails(previous: DesktopModel[], available: Desktop
 }
 
 /** Load pricing and offers alongside the authoritative list of callable IDs. */
-export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchGatewayModels(gateway), previous: DesktopModel[] = []):
+export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchGatewayModels(gateway), previous: DesktopModel[] = [], credits = new AccountCredits()):
     Promise<{ models: DesktopModel[]; status: Exclude<PromotionStatus, "loading"> }> {
   const origin = platformOrigin(gateway);
   if (!origin) return { models: pickerModels(await listing), status: "ready" };
@@ -200,8 +201,8 @@ export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchG
   // Older gateways publish the account tier only in the credits response.
   let tier = catalog?.tier;
   if (catalog && !tier) {
-    const credits = await client.get<{ data?: { plan?: { tier?: unknown } | null } }>("/api/v1/credits").catch(() => undefined);
-    tier = accountTier(credits?.data?.plan?.tier);
+    const data = await credits.get(gateway);
+    tier = accountTier(data?.plan?.tier);
   }
   const models = pickerModels(listed, catalog, tier);
   const hasUnknownOffer = listed.some((row) => catalog?.unconfirmedModels?.has(row.id));

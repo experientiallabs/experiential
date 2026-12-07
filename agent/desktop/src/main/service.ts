@@ -9,7 +9,7 @@ import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { Conversation, ConversationTarget, DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
-import { readAccountUsage } from "./account-usage.js";
+import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -39,6 +39,7 @@ export class DesktopService {
   private starting: Promise<void> | null = null;
   private closed = false;
   private recoveryProblem: string | null = null;
+  private readonly credits = new AccountCredits();
   private readonly catalog: DesktopModelCache;
   constructor(
     readonly store: ConversationStore,
@@ -48,7 +49,7 @@ export class DesktopService {
     private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
   ) {
-    this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }));
+    this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
   }
   async initialize(): Promise<void> {
     await this.store.load();
@@ -97,7 +98,7 @@ export class DesktopService {
     return gateway;
   }
   async accountUsage() {
-    return readAccountUsage(await this.gateway());
+    return readAccountUsage(await this.gateway(), this.credits);
   }
   async state(refreshConnection = false): Promise<DesktopState> {
     const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
@@ -106,7 +107,7 @@ export class DesktopService {
       const saved = await this.credentials();
       const gateway = desktopGateway(this.env, saved);
       loginRead = true;
-      if (!gateway) this.catalog.reset();
+      if (!gateway) { this.catalog.reset(); this.credits.clear(); }
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
       if (gateway && !this.closed) {
@@ -130,7 +131,7 @@ export class DesktopService {
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
-      if (!loginRead) { this.catalog.reset(); this.workspaceLookup = undefined; }
+      if (!loginRead) { this.catalog.reset(); this.credits.clear(); this.workspaceLookup = undefined; }
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
@@ -235,6 +236,7 @@ export class DesktopService {
       }
     } finally {
       if (this.active === run) this.active = null;
+      this.credits.clear();
       this.emit({ type: "state", active: this.activeState() });
     }
   }
@@ -253,6 +255,7 @@ export class DesktopService {
   }
   async close(): Promise<void> {
     this.closed = true;
+    this.credits.clear();
     await Promise.all([this.catalog.close(), this.starting]);
     const run = this.active;
     if (!run) return;

@@ -5,6 +5,7 @@ import type { GatewayConfig } from "../../../src/gateway/config.js";
 import { clearModelCache, fetchGatewayModels, ListingError, MODEL_CACHE_TTL_MS } from "../../../src/gateway/models.js";
 import { tokenPrices } from "../../../src/gateway/token-prices.js";
 import type { DesktopModel, PromotionStatus } from "../shared.js";
+import { AccountCredits } from "./account-usage.js";
 import { fetchPickerModels, pickerModels, retainPickerDetails } from "./model-catalog.js";
 import { writeJson } from "./storage.js";
 
@@ -40,7 +41,7 @@ export class DesktopModelCache {
   private current?: Entry;
   private timer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
-  constructor(private directory: string, private changed: () => void) {}
+  constructor(private directory: string, private changed: () => void, private credits = new AccountCredits()) {}
 
   get promotionStatus(): PromotionStatus {
     return this.current?.status ?? "loading";
@@ -74,7 +75,10 @@ export class DesktopModelCache {
       this.current = entry = { gateway, login, path: entry.path, disk: entry.disk, rows: entry.rows, status: entry.status, next: 0 };
     }
     if (!entry.pending && (force || Date.now() >= entry.next)) {
-      if (force) clearModelCache();
+      if (force) {
+        clearModelCache();
+        this.credits.expire();
+      }
       this.refresh(entry);
     }
     if (!entry.rows) await entry.first;
@@ -122,7 +126,7 @@ export class DesktopModelCache {
       }
       this.changed();
     });
-    entry.pending = fetchPickerModels(entry.gateway, listing, previous).then(async ({ models, status }) => {
+    entry.pending = fetchPickerModels(entry.gateway, listing, previous, this.credits).then(async ({ models, status }) => {
       if (this.current !== entry) return;
       this.publish(entry, models, status);
       await this.persist(entry);

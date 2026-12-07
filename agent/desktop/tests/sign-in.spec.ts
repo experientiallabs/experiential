@@ -8,6 +8,8 @@ import { decryptTestCredentials, holdTestCredentials, installTestEncryption } fr
 test("remote sign-in, cancellation, account switching, branding, and saved login", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-sign-in-"));
   const gateway = await startFakeGateway();
+  gateway.setRead("/api/models", { total: 1, models: [{ model: { slug: "fake-model" },
+    providers: [{ id: "lane", provider: "test", plan_discounts: { pro: 20 } }] }] });
   gateway.setRead("/api/v1/credits", { data: { total_credits: 25, total_usage: 12.6, plan: {
     tier: "pro", free_core: null, org_wide: [{ window: "day", used_tokens: 84_000, limit_tokens: 200_000 }],
     included_models: [{ slug: "sample-model", name: "Sample", windows: [{ window: "day", used_tokens: 1, limit_tokens: 10 }] }],
@@ -79,6 +81,8 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     const usage = page.getByRole("region", { name: "Account usage" });
     await expect(usage.getByText("1,240")).toBeVisible();
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).models[0]?.promotion)).toBe("20% off");
+    expect(gateway.requests.filter((request) => request.path === "/api/v1/credits")).toHaveLength(1);
     await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used. 84,000 of 200,000 tokens used today");
     await expect(usage).not.toContainText(/tokens|84K|200K/i);
     const creditLink = usage.getByRole("link");
@@ -122,7 +126,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
     await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
     await expect(usage.getByText("0", { exact: true })).toBeVisible();
-    await expect(usage.getByText("Unavailable", { exact: true })).toBeVisible();
+    await expect(usage.getByRole("link").getByText("View on Credits", { exact: true })).toBeVisible();
     await expect(usage.getByRole("progressbar")).toHaveCount(0);
     const encrypted = await readFile(join(root, "app/login.enc"));
     expect(encrypted.toString()).not.toContain("xpl_");

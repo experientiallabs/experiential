@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { readAccountUsage } from "./account-usage.js";
+import { AccountCredits, readAccountUsage } from "./account-usage.js";
+import { fetchPickerModels } from "./model-catalog.js";
 
 const gateway = { kind: "hosted" as const, baseUrl: "https://desktop.example/v1", apiKey: "xpl_test_only" };
 const plan = { allowance: null, free_core: null, included_models: [] };
@@ -9,7 +10,7 @@ function respond(data: unknown) {
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("reads the signed-in balance in cents and the shared daily token allowance once", async () => {
   const fetch = respond({ total_credits: 25, total_usage: 12.6, plan: { ...plan, free_core: {
@@ -77,4 +78,54 @@ it("keeps a token plan's individual limits separate when the workspace has no sh
   expect((await readAccountUsage(gateway)).daily).toEqual([
     { percent: 20, used: 4, limit: 20, unit: "tokens", model: { name: "A", slug: "a" } },
   ]);
+});
+
+it("shares one account read for the picker and meter, then refreshes after its lifetime or a completed run", async () => {
+  vi.useFakeTimers();
+  const credits = new AccountCredits();
+  const requests: string[] = [];
+  const read = vi.fn<typeof globalThis.fetch>(async (url) => {
+    const path = new URL(String(url)).pathname;
+    requests.push(path);
+    if (path === "/api/models") return Response.json({ total: 1, models: [{ model: { slug: "chat" },
+      providers: [{ id: "lane", provider: "test", plan_discounts: { pro: 50 } }] }] });
+    if (path === "/api/v1/credits") return Response.json({ data: { total_credits: 10, total_usage: 2,
+      plan: { ...plan, tier: "pro" } } });
+    throw new Error("Unexpected request");
+  });
+  vi.stubGlobal("fetch", read);
+  const [picker, usage] = await Promise.all([
+    fetchPickerModels(gateway, Promise.resolve([{ id: "chat" }]), [], credits), readAccountUsage(gateway, credits)
+  ]);
+  expect(picker.models[0]?.promotion).toBe("50% off");
+  expect(usage.balanceCredits).toBe(800);
+  await readAccountUsage(gateway, credits);
+  expect(requests.filter(path => path === "/api/v1/credits")).toHaveLength(1);
+  vi.advanceTimersByTime(30_001);
+  await readAccountUsage(gateway, credits);
+  credits.clear();
+  await readAccountUsage(gateway, credits);
+  expect(requests.filter(path => path === "/api/v1/credits")).toHaveLength(3);
+});
+
+it("keeps a previous login's delayed balance and tier out of the new account", async () => {
+  let release!: () => void;
+  const firstRead = new Promise<void>((resolve) => { release = resolve; });
+  const credits = new AccountCredits();
+  const read = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+    const first = new Headers(init?.headers).get("authorization") === `Bearer ${gateway.apiKey}`;
+    if (first) await firstRead;
+    return Response.json({ data: { total_credits: first ? 5 : 10, total_usage: 0,
+      plan: { ...plan, tier: first ? "pro" : "free" } } });
+  });
+  vi.stubGlobal("fetch", read);
+  const next = { ...gateway, apiKey: "xpl_second_fixture" };
+  const previous = readAccountUsage(gateway, credits);
+  const duplicate = readAccountUsage(gateway, credits);
+  expect((await readAccountUsage(next, credits)).balanceCredits).toBe(1000);
+  release();
+  expect((await previous).balanceCredits).toBe(500);
+  expect((await duplicate).balanceCredits).toBe(500);
+  expect((await credits.get(next))?.plan?.tier).toBe("free");
+  expect(read).toHaveBeenCalledTimes(2);
 });

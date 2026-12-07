@@ -56,7 +56,7 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
   const balance = usage?.balanceCredits;
   const daily = usage?.daily ?? [];
   const shared = daily.find((allowance) => !allowance.model);
-  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "Unavailable";
+  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "View on Credits";
   return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
     <a className="account-usage-link" href={PLATFORM_CREDITS_URL} title="Open the platform Credits page in your browser"
       onClick={(event) => { event.preventDefault(); onOpen(); }}>

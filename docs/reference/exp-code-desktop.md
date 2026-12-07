@@ -105,7 +105,8 @@ while switching accounts. Cancelling verification leaves the previous login inta
 The sidebar shows the workspace’s daily plan usage. It uses the shared token
 allowance or the daily credit allowance shown on the platform Credits page. Hover
 over the meter for the amount used and the limit. Plans with individual model
-limits only show **No shared daily limit**. Click through for model limits and reset times.
+limits only show **No shared daily limit**. If the gateway omits the counter, **View on Credits** opens the website.
+The picker and sidebar share the same credits response. Click through for model limits and reset times.
 
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
