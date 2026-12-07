@@ -36,11 +36,13 @@ function dailyAllowances(plan?: Plan | null): DailyModelAllowance[] | null {
     if (window?.window === "day") add(window.used_tokens, window.limit_tokens, "tokens");
     else invalid = true;
   }
-  // A configured shared token pool is the plan meter on the Credits page.
-  if (!daily.length && plan.allowance) {
+  const models = Array.isArray(plan.included_models) ? plan.included_models : [];
+  const tokenPlan = Array.isArray(plan.org_wide) && models.some((entry) =>
+    typeof entry?.slug === "string" && Array.isArray(entry.windows) && entry.windows.some((window) => window?.limit_tokens > 0));
+  if (!daily.length && !tokenPlan && plan.allowance) {
     add(plan.allowance.today?.used_credits, plan.allowance.today?.limit_credits, "credits");
   }
-  for (const entry of Array.isArray(plan.included_models) ? plan.included_models : []) {
+  for (const entry of models) {
     if (!Array.isArray(entry?.windows)) { invalid = true; continue; }
     const window = entry.windows.find((item) => item?.window === "day");
     if (!window) continue;

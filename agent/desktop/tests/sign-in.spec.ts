@@ -132,8 +132,16 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(saved.baseUrl).toBe(gateway.baseUrl);
     await expect(readFile(join(root, "config/agent/credentials.json"))).rejects.toMatchObject({ code: "ENOENT" });
     await application!.close(); application = undefined;
+    gateway.setRead("/api/v1/credits", { data: { plan: {
+      org_wide: [], allowance: { today: { used_credits: 7, limit_credits: 10 } }, free_core: null,
+      included_models: [{ slug: "sample-model", name: "Sample", windows: [{ window: "day", used_tokens: 4, limit_tokens: 20 }] }],
+    } } });
     page = await launch();
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
+    const reopenedUsage = page.getByRole("region", { name: "Account usage" });
+    await expect(reopenedUsage.getByText("No shared daily limit")).toBeVisible();
+    await expect(reopenedUsage.getByText("View model limit")).toBeVisible();
+    await expect(reopenedUsage.getByRole("progressbar")).toHaveCount(0);
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     expect(await application!.evaluate(() => (globalThis as unknown as { approvalUrls: string[] }).approvalUrls)).toHaveLength(0);
   } finally { await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }

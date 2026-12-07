@@ -67,3 +67,14 @@ it("shows a valid credit day when token details are absent or a sibling window i
   respond({ plan: { tier: "max" } });
   expect((await readAccountUsage(gateway)).daily).toBeNull();
 });
+
+it("keeps a token plan's individual limits separate when the workspace has no shared daily window", async () => {
+  respond({ plan: { ...plan,
+    org_wide: [{ window: "5h", used_tokens: 3, limit_tokens: 100 }],
+    allowance: { today: { used_credits: 7, limit_credits: 10 } },
+    included_models: [{ name: "A", slug: "a", windows: [{ window: "day", used_tokens: 4, limit_tokens: 20 }] }],
+  } });
+  expect((await readAccountUsage(gateway)).daily).toEqual([
+    { percent: 20, used: 4, limit: 20, unit: "tokens", model: { name: "A", slug: "a" } },
+  ]);
+});
