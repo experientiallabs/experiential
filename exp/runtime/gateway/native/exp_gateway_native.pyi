@@ -197,8 +197,8 @@ def replace_lane_table(json: str) -> int:
     """Swap in the host's lane presentation table; a bad document keeps the previous one.
 
     The document is ``{"mode": "shadow" | "on", "lanes": {deployment_id:
-    {"public", "byok_public", "zero_data_retention" (null when unknown),
-    "zero_data_retention_on_request"}}}``. Returns the number of lanes in force.
+    {"public", "byok_public", "zero_data_retention"} (each null when unknown),
+    plus "zero_data_retention_on_request"``. Returns the number of lanes in force.
 
     Raises:
         ValueError: The document is not a valid table.
