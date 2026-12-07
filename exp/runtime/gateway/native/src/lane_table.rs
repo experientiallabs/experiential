@@ -41,10 +41,14 @@ pub(crate) enum Mode {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LaneFacts {
-    /// The rung's public provider on host-funded traffic (masked when the host masks it).
-    pub(crate) public: String,
+    /// The rung's public provider on host-funded traffic (masked when the host
+    /// masks it); None when the host can attest the rung's posture but not
+    /// name it (the provider header is then dropped).
+    #[serde(default)]
+    pub(crate) public: Option<String>,
     /// The provider a customer's own-key variant of this rung presents (never masked).
-    pub(crate) byok_public: String,
+    #[serde(default)]
+    pub(crate) byok_public: Option<String>,
     /// The rung's own zero-data-retention posture; None when the host does
     /// not know it (no ZDR header is then attested, never a guess).
     #[serde(default)]
@@ -84,11 +88,11 @@ impl LaneTable {
                 zdr: None,
             },
             Some(facts) => Presentation {
-                provider: Some(if variant {
+                provider: if variant {
                     facts.byok_public.clone()
                 } else {
                     facts.public.clone()
-                }),
+                },
                 zdr: facts.zero_data_retention.map(|native| {
                     native || (facts.zero_data_retention_on_request && zdr_constrained)
                 }),
