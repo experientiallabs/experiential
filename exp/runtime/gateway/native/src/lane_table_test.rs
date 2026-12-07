@@ -5,7 +5,8 @@ const TABLE_JSON: &str = r#"{
   "lanes": {
     "mp-house": {"public": "experiential_cloud", "byok_public": "openrouter",
                  "zero_data_retention": false, "zero_data_retention_on_request": true},
-    "mp-zdr": {"public": "anthropic", "byok_public": "anthropic", "zero_data_retention": true}
+    "mp-zdr": {"public": "anthropic", "byok_public": "anthropic", "zero_data_retention": true},
+    "mp-unknown-posture": {"public": "openai", "byok_public": "openai"}
   }
 }"#;
 
@@ -34,6 +35,13 @@ fn an_on_request_rung_is_zdr_only_when_dispatched_constrained() {
 }
 
 #[test]
+fn a_rung_whose_posture_is_unknown_attests_nothing() {
+    let presented = table().present("mp-unknown-posture", true);
+    assert_eq!(presented.provider.as_deref(), Some("openai"));
+    assert_eq!(presented.zdr, None);
+}
+
+#[test]
 fn an_unknown_rung_presents_nothing() {
     let presented = table().present("mp-new", true);
     assert_eq!(
@@ -48,7 +56,7 @@ fn an_unknown_rung_presents_nothing() {
 #[test]
 fn a_bad_push_keeps_the_table_in_force() {
     // The only test that touches the process-wide table.
-    assert_eq!(replace(TABLE_JSON).unwrap(), 2);
+    assert_eq!(replace(TABLE_JSON).unwrap(), 3);
     for bad in [
         "not json",
         r#"{"mode": "on"}"#,
@@ -58,7 +66,7 @@ fn a_bad_push_keeps_the_table_in_force() {
     ] {
         assert!(replace(bad).is_err(), "{bad} must be refused");
         let kept = global().expect("the previous table stays");
-        assert_eq!(kept.lanes.len(), 2);
+        assert_eq!(kept.lanes.len(), 3);
         assert_eq!(kept.mode, Mode::On);
     }
 }
