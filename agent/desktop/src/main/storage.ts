@@ -49,7 +49,10 @@ export async function workspaceFile(workspace: string, value: unknown): Promise<
 }
 export class ConversationStore {
   conversations: Conversation[] = [];
-  projects: string[] = [];
+  private openedProjects: string[] = [];
+  get projects(): string[] {
+    return [...new Set([...this.openedProjects, ...this.conversations.filter((thread) => !thread.temporary).map((thread) => thread.workspace)])];
+  }
   private saving: Promise<void> = Promise.resolve();
   private opening: Promise<unknown> = Promise.resolve();
   constructor(readonly root: string, private readonly tempBase = tmpdir()) {}
@@ -130,8 +133,7 @@ export class ConversationStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    this.projects = [...new Set([...folders, ...this.conversations.filter((item) => !item.temporary).map((item) => item.workspace)])];
-    if (this.projects.length !== folders.length) await writeJson(join(this.root, "projects.json"), this.projects);
+    this.openedProjects = folders;
     // A staged directory is restored if the app stopped before committing the index.
     for (const name of await readdir(this.root)) {
       if (!name.startsWith(".deleting-")) continue;
@@ -159,10 +161,10 @@ export class ConversationStore {
       if (this.conversations.some((thread) => thread.temporary && (path === thread.workspace || path.startsWith(thread.workspace + sep)))) {
         throw new Error("Choose a project outside the temporary chat folder.");
       }
-      if (!this.projects.includes(path)) {
-        const projects = [...this.projects, path];
+      if (!this.openedProjects.includes(path)) {
+        const projects = [...this.openedProjects, path];
         await writeJson(join(this.root, "projects.json"), projects);
-        this.projects = projects;
+        this.openedProjects = projects;
       }
       const latest = this.conversations.filter((item) => item.workspace === path && !item.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
       return latest ?? this.create(path);
