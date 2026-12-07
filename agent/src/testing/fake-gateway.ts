@@ -49,6 +49,8 @@ export interface FakeGateway {
   completions: () => Record<string, unknown>[];
   /** Replace the `GET /v1/models` entries. */
   setModels: (models: unknown[]) => void;
+  /** Serve a fixture at a read-only catalog endpoint. */
+  setRead: (path: string, body: unknown) => void;
   /** Replace the queued turns. */
   script: (turns: FakeTurn[]) => void;
   /** Handle POSTs to any path other than chat completions. */
@@ -117,6 +119,7 @@ function turnChunks(turn: Exclude<FakeTurn, { status: number }>, index: number):
 export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: unknown[] = [{ id: "fake-model", object: "model", created: 0, owned_by: "exp" }]): Promise<FakeGateway> {
   let turns = [...initial];
   let models = [...initialModels];
+  const reads = new Map<string, unknown>();
   let served = 0;
   const requests: RecordedRequest[] = [];
   let postHandler: (request: RecordedRequest) => { status: number; body?: unknown } = () => ({ status: 200, body: {} });
@@ -126,6 +129,11 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     const recorded: RecordedRequest = { method: request.method ?? "GET", path, headers: request.headers, body: await readBody(request) };
     requests.push(recorded);
+    if (recorded.method === "GET" && reads.has(path)) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(reads.get(path)));
+      return;
+    }
     if (recorded.method === "GET" && path === "/v1/models") {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ object: "list", data: models }));
@@ -182,6 +190,7 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
     setModels: (next) => {
       models = [...next];
     },
+    setRead: (path, body) => { reads.set(path, body); },
     script: (next) => {
       turns = [...next];
     },

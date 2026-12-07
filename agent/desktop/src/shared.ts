@@ -1,4 +1,5 @@
 import type { RunEvent } from "../../src/runner/protocol.js";
+import type { TokenPrices } from "../../src/gateway/token-prices.js";
 
 export type { RunEvent };
 export type AppearancePreference = "system" | "light" | "dark";
@@ -19,9 +20,9 @@ export interface Turn {
 }
 export interface DesktopModel {
   id: string;
-  vision: boolean;
-  reasoning?: boolean;
   contextWindow?: number;
+  prices?: TokenPrices;
+  promotion?: string;
 }
 export interface DesktopState {
   projects: string[];
@@ -46,6 +47,7 @@ export interface FilePreview {
 export interface DesktopApi {
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
+  modelCatalog(): Promise<DesktopModel[]>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;

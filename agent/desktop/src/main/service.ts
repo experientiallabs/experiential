@@ -4,11 +4,12 @@ import { appendFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
-import { clearModelCache, fetchGatewayModels } from "../../../src/gateway/models.js";
+import { clearModelCache, fetchGatewayModels, MODEL_CACHE_TTL_MS } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
-import type { DesktopEvent, DesktopState } from "../shared.js";
+import type { DesktopEvent, DesktopModel, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
+import { fetchPickerModels } from "./model-catalog.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -83,14 +84,24 @@ export class DesktopService {
     } finally { this.changing.delete(id); }
   }
   private workspaceLookup?: { key: string; origin: string; name: Promise<string | undefined> };
+  private pickerCache?: { key: string; url: string; expires: number; models: Promise<DesktopModel[]> };
 
   private async gateway() {
     const gateway = desktopGateway(this.env, await this.credentials());
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
     return gateway;
   }
+  async modelCatalog(): Promise<DesktopModel[]> {
+    const gateway = await this.gateway();
+    const cached = this.pickerCache;
+    if (cached && cached.key === gateway.apiKey && cached.url === gateway.baseUrl && cached.expires > Date.now()) return cached.models;
+    const models = fetchPickerModels(gateway);
+    this.pickerCache = { key: gateway.apiKey, url: gateway.baseUrl, expires: Date.now() + MODEL_CACHE_TTL_MS, models };
+    try { return await models; }
+    catch (error) { if (this.pickerCache?.models === models) this.pickerCache = undefined; throw error; }
+  }
   async state(refreshConnection = false): Promise<DesktopState> {
-    if (refreshConnection) clearModelCache();
+    if (refreshConnection) { clearModelCache(); this.pickerCache = undefined; }
     const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], problem: this.recoveryProblem };
     try {
       const saved = await this.credentials();
@@ -98,9 +109,7 @@ export class DesktopService {
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
       if (gateway) {
-        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision, reasoning, contextWindow }) => ({
-          id, vision: vision === true, reasoning, contextWindow
-        }));
+        state.models = (await fetchGatewayModels(gateway)).map(({ id, contextWindow, prices }) => ({ id, contextWindow, prices }));
         state.connected = true;
         const origin = platformOrigin(gateway);
         if (!state.account && origin) {

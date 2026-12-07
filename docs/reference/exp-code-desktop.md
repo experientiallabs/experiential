@@ -83,10 +83,13 @@ verified against another gateway is not reused. For development, explicit
 `EXP_CODE_DESKTOP_GATEWAY_URL` and `EXP_CODE_DESKTOP_PLATFORM_URL` overrides select a matching
 gateway and approval service; these are also used with isolated test fixtures.
 
-Open the model selector in the composer to search available models by name or
-filter by **Promotional**, **Reasoning**, or **Vision**. Promotional entries use
-the exact `:free` alias returned for your account. The picker shows the context
-window when the gateway supplies it. Use the arrow keys and Enter to select a model.
+Open the model picker in the composer to search the models your key can call.
+The list starts with your account’s featured promotions and plan discounts,
+followed by the other available models. Each row shows the context window and
+standard input, output, and cache-read prices in USD per million tokens. A cache-write
+column appears when the catalog publishes that rate. A dash means the rate is
+unavailable. Select a row or use the arrow keys and Enter. A `:free` row sends
+that exact model ID.
 
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.

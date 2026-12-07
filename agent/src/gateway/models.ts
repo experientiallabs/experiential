@@ -15,11 +15,13 @@ import { join } from "node:path";
 import type { ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { expCodeUserAgent } from "../user-agent.js";
+import { listedTokenPrices, type TokenPrices } from "./token-prices.js";
 import type { GatewayConfig, GatewayKind } from "./config.js";
 
 /** One callable alias and whatever limits its listing states. */
 export interface ListedModel {
   id: string;
+  prices?: TokenPrices;
   /** The whole window: prompt plus the model's maximum output (`context_window_tokens`). */
   contextWindow?: number;
   /** The model's maximum output (`maximum_output_tokens`). */
@@ -100,6 +102,8 @@ export function parseListedModel(entry: unknown): ListedModel | undefined {
   const object = record(entry);
   if (object === undefined || typeof object.id !== "string" || object.id.trim() === "") return undefined;
   const model: ListedModel = { id: object.id };
+  const prices = listedTokenPrices(object.pricing);
+  if (prices) model.prices = prices;
   const contextWindow = positiveInteger(object.context_window_tokens);
   const maxTokens = positiveInteger(object.maximum_output_tokens);
   if (contextWindow !== undefined) model.contextWindow = contextWindow;
@@ -254,7 +258,13 @@ async function writeDiskCache(dir: string, path: string, listing: CachedListing,
       maximum_output_tokens: model.maxTokens,
       supports_image_input: model.vision,
       supports_reasoning: model.reasoning,
-      supported_reasoning_efforts: model.reasoningEfforts
+      supported_reasoning_efforts: model.reasoningEfforts,
+      pricing: model.prices && {
+        input_nano_usd_per_million_tokens: model.prices.input,
+        output_nano_usd_per_million_tokens: model.prices.output,
+        cached_input_nano_usd_per_million_tokens: model.prices.cacheRead,
+        cache_creation_input_nano_usd_per_million_tokens: model.prices.cacheWrite
+      }
     }));
     await writeFile(temp, JSON.stringify({ fetchedAt: listing.fetchedAt, models }), { mode: 0o600 });
     if (generation === cacheGeneration) await rename(temp, path);
