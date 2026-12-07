@@ -96,8 +96,8 @@ export class DesktopService {
       const saved = await this.credentials();
       const gateway = desktopGateway(this.env, saved);
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
-      if (gateway && saved) {
-        if (saved.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
+      if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
+      if (gateway) {
         state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
         state.connected = true;
         const origin = platformOrigin(gateway);
