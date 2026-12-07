@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArchiveRestore, Check, ChevronsUpDown, Folder, LogIn, RefreshCw, Settings, Trash2, UserRound, X } from "lucide-react";
 import type { Conversation, DesktopState } from "../../shared.js";
 import { folderName } from "./ProjectList.js";
+import { AppearancePicker } from "./AppearancePicker.js";
 
 interface Props {
   account: DesktopState["account"];
@@ -83,6 +84,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
           <div><dt>Remote gateway</dt><dd><span className="settings-connection">{connected && <Check size={13} />}{connected ? "Connected" : "Offline"}</span>
           <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={13} /></button></dd></div></dl>
       </section>
+      <div className="settings-section"><AppearancePicker /></div>
       <section className="settings-section"><h3>Archived conversations</h3>
         {archived.length === 0 ? <p className="settings-empty">No archived conversations.</p> :
         <ul aria-label="Archived conversations">{archived.map((thread) => <li key={thread.id}>

@@ -45,21 +45,22 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 
 ## Sign in and start working
 
-Under **Appearance** at the bottom of the sidebar, choose **System**, **Light**, or **Dark**.
-System follows your computer's appearance. You can change it before signing in, and the app
-remembers your choice on this computer after a restart.
+Open **Settings** from your account menu, or use the settings icon when signed out.
+Under **Appearance**, choose **System**, **Light**, or **Dark**. System follows your
+computer's appearance. The app remembers your choice after a restart.
 
 1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
 2. Choose **Sign in with Experiential** and approve access in your browser.
-3. Send your first message, or choose **Open project** to work in an existing folder.
+3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
-Use **Open project** in the sidebar to select another folder. Opening a new folder
-starts its first conversation. Opening a known folder selects its latest conversation.
-Use the **+** beside a project to start another conversation in the same folder.
-Each thread has its own history, and the sidebar remembers projects across restarts.
+The **+** beside **Projects** opens the folder picker. Adding a folder starts its first
+conversation. Picking a known folder selects its latest conversation. Use the **+**
+beside a folder name to start another conversation there. The sidebar highlights the
+selected conversation and remembers projects across restarts. To see files from a run,
+open **Workspace files** in the upper right.
 
-Choose **New chat**, or send the first message with no conversation selected, to work
-without opening a project. EXP Code creates a private working folder in the system
+Click the compose icon beside **Chats**, or send the first message with no conversation
+selected, to work without opening a project. EXP Code creates a private working folder in the system
 temporary directory for each chat. These conversations appear under **Chats**. Their
 transcripts survive app restarts and system temp cleanup. If the system clears a
 working folder, EXP Code creates an empty one for the next turn. Copy files you

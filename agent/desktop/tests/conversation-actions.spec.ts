@@ -38,7 +38,7 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
-    await page.getByRole("button", { name: "Open project" }).click();
+    await page.getByRole("button", { name: "Add project" }).click();
     const row = page.getByRole("list", { name: "Conversations in project" }).getByRole("button", { name: "New conversation", exact: true });
     await expect(row).toBeVisible();
     const id = await page.evaluate(async () => (await window.desktop.state()).conversations[0]!.id);

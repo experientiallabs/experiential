@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, SquarePen, Trash2, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2, X } from "lucide-react";
 import type { Conversation } from "../../shared.js";
 
 export function folderName(path: string): string {
@@ -51,7 +51,7 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
         event.dataTransfer.setData(DRAG_FORMAT, thread.id);
         setMenuId(null); setDragId(thread.id);
       }} onDragEnd={clearActions}>
-      <button className={`conversation-item project-thread ${thread.id === selectedId ? "selected" : ""}`}
+      <button className="project-thread"
           aria-current={thread.id === selectedId ? "page" : undefined} title={thread.title} onClick={() => onSelect(thread)}>
           <span className="truncate">{thread.title}</span>
           {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="Running" />}
@@ -83,35 +83,43 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
   for (const thread of conversations) if (!thread.temporary && !thread.archived) threads.get(thread.workspace)?.push(thread);
   const names = projects.map(folderName);
   return <>
-    <button className="button mt-5 w-full justify-start" onClick={() => onCreate()}><SquarePen size={15} />New chat</button>
-    <button className="button mt-1.5 w-full justify-start" onClick={() => void openFolder()}><FolderPlus size={15} />Open project</button>
-    <nav aria-label="Conversations" className="mt-5 min-h-0 flex-1 overflow-y-auto">
-      {chats.length > 0 && <section aria-label="Chats without a project">
-        <p className="mono-label mb-2 px-2">Chats</p>
-        <ul aria-label="Chats without a project">{chats.map(threadRow)}</ul>
-      </section>}
-      {projects.length > 0 && <p className={`mono-label mb-2 px-2 ${chats.length ? "mt-5" : ""}`}>Projects</p>}
-      {projects.map((project, index) => {
-        const name = names[index]!;
-        const label = names.indexOf(name) === names.lastIndexOf(name) ? name : project;
-        const closed = collapsed.has(project);
-        return <section key={project} aria-label={label} className="project-group">
-          <div className="project-heading">
-            <button className="project-toggle" aria-expanded={!closed} title={project} onClick={() => toggle(project)}>
-              {closed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-              {closed ? <Folder size={15} /> : <FolderOpen size={15} />}
-              <span className="truncate">{label}</span>
-            </button>
-            <button className="project-add icon-button" aria-label={`New conversation in ${label}`} title="New conversation" onClick={() => {
-              if (closed) toggle(project);
-              onCreate(project);
-            }}><Plus size={15} /></button>
-          </div>
-          {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
-            {threads.get(project)?.map(threadRow)}
-          </ul>}
-        </section>;
-      })}
+    <nav aria-label="Conversations" className="sidebar-navigation">
+      <section className="sidebar-group" aria-labelledby="projects-heading">
+        <div className="sidebar-group-heading">
+          <h2 id="projects-heading">Projects</h2>
+          <button type="button" className="icon-button" aria-label="Add project" title="Add project" onClick={() => void openFolder()}><Plus size={16} /></button>
+        </div>
+        <div className="sidebar-group-list">
+          {projects.map((project, index) => {
+            const name = names[index]!;
+            const label = names.indexOf(name) === names.lastIndexOf(name) ? name : project;
+            const closed = collapsed.has(project);
+            return <section key={project} aria-label={label} className="project-group">
+              <div className="project-heading">
+                <button className="project-toggle" aria-expanded={!closed} title={project} onClick={() => toggle(project)}>
+                  {closed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                  {closed ? <Folder size={15} /> : <FolderOpen size={15} />}
+                  <span className="truncate">{label}</span>
+                </button>
+                <button className="project-add icon-button" aria-label={`New conversation in ${label}`} title="New conversation" onClick={() => {
+                  if (closed) toggle(project);
+                  onCreate(project);
+                }}><Plus size={15} /></button>
+              </div>
+              {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
+                {threads.get(project)?.map(threadRow)}
+              </ul>}
+            </section>;
+          })}
+        </div>
+      </section>
+      <section className="sidebar-group" aria-labelledby="chats-heading">
+        <div className="sidebar-group-heading">
+          <h2 id="chats-heading">Chats</h2>
+          <button type="button" className="icon-button" aria-label="New chat in a temporary folder" title="New chat in a temporary folder" onClick={() => onCreate()}><SquarePen size={15} /></button>
+        </div>
+        {chats.length > 0 && <ul className="sidebar-group-list" aria-label="Chats without a project">{chats.map(threadRow)}</ul>}
+      </section>
     </nav>
     {target && <section className="thread-actions" aria-label={`Conversation actions for ${target.title}`}
       onKeyDown={(event) => { if (event.key === "Escape") { clearActions(); menuTrigger.current?.focus(); } }}>

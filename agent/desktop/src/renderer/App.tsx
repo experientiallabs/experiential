@@ -7,10 +7,9 @@ import { ModelPicker } from "./components/ModelPicker.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
-import { folderName, ProjectList } from "./components/ProjectList.js";
+import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
 import { reconcileSelection } from "./selection.js";
-import { AppearancePicker } from "./components/AppearancePicker.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
@@ -25,7 +24,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [checking, setChecking] = useState(true);
-  const [filesOpen, setFilesOpen] = useState(true);
+  const [filesOpen, setFilesOpen] = useState(false);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -161,13 +160,18 @@ export function App() {
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
         onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={(project) => void openConversation(window.desktop.newConversation(project))} onSelect={selectConversation} onAction={changeConversation} />
-      <div className="sidebar-appearance"><AppearancePicker /></div>
       <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
         conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
         onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
     </aside>
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7"><span className="text-[13px] font-medium">EXP Code</span>{selected && <><span className="text-line-strong">/</span><span className="truncate text-[13px] text-muted">{selected.title}</span></>}<span className="ml-auto truncate text-xs text-muted" title={selected?.workspace}>{selected?.temporary ? "Temporary folder" : selected ? folderName(selected.workspace) : ""}</span><button aria-label="Toggle files" className="icon-button" disabled={!selected} onClick={() => setFilesOpen(!filesOpen)}>{filesOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button></header>
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
+        <span className="shrink-0 text-[13px] text-muted">EXP Code</span>
+        {selected && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={selected.title}>{selected.title}</span></>}
+        <button aria-label="Workspace files" title="Workspace files" aria-expanded={!!selected && filesOpen}
+          aria-controls={selected && filesOpen ? "workspace-files" : undefined} className="icon-button ml-auto shrink-0" disabled={!selected}
+          onClick={() => setFilesOpen((open) => !open)}>{filesOpen && selected ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button>
+      </header>
       {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
       {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
       {!state.connected && !state.conversations.length ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
@@ -176,8 +180,8 @@ export function App() {
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">
                 <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
-                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : selected ? "EXP Code works directly in this project folder on your computer." : "Send a message to start in a temporary folder, or choose a project to work with its files."}</p>
-                {selected ? <ChatStarters starters={STARTERS} onPick={updatePrompt} /> : <button className="button primary" onClick={() => void openConversation(window.desktop.chooseWorkspace())}><FolderOpen size={16} />Choose a folder</button>}
+                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : selected ? "EXP Code works directly in this project folder on your computer." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
+                {selected && <ChatStarters starters={STARTERS} onPick={updatePrompt} />}
                 {selected && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. Commands can access files outside the working directory. Model requests use the remote Experiential gateway.</p>}
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} answer={updatePrompt} />)}
               <div ref={bottom} />
@@ -192,7 +196,7 @@ export function App() {
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
         </div>
-        {selected && filesOpen && <aside aria-label="Workspace files" className="files-panel"><div className="mb-5 flex items-center gap-2 text-xs font-medium"><FolderOpen size={15} />Workspace files<span className="ml-auto text-muted">{files.length}</span></div>{files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => void openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="text-xs leading-6 text-muted">Files appear here after the agent starts working.</p>}</aside>}
+        {selected && filesOpen && <aside id="workspace-files" aria-label="Workspace files" className="files-panel"><div className="mb-5 flex items-center gap-2 text-xs font-medium"><FolderOpen size={15} />Workspace files<span className="ml-auto text-muted">{files.length}</span></div>{files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => void openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="text-xs leading-6 text-muted">Files appear here after the agent starts working.</p>}</aside>}
       </div>}
     </main>
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>

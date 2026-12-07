@@ -37,8 +37,8 @@ export function AppearancePicker() {
     }
   }
 
-  return <fieldset className="mb-4" disabled={preference === null && !problem}>
-    <legend className="mb-1.5 text-[11px] font-medium text-muted">Appearance</legend>
+  return <fieldset disabled={preference === null && !problem}>
+    <legend className="mb-3 text-[13px] font-semibold">Appearance</legend>
     <div className="appearance-options">
       {choices.map(({ value, label, Icon }) => <label key={value} className="appearance-choice">
         <input type="radio" name="appearance" value={value} checked={preference === value} onChange={() => void choose(value)} />

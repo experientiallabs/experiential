@@ -5,7 +5,7 @@ import { join, resolve, sep } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
-test("starts project-free chats from the composer and New chat, and runs in separate temp folders", async () => {
+test("starts project-free chats from the composer and the Chats heading in separate temporary folders", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-temp-chat-"));
   const gateway = await startFakeGateway();
   let app: ElectronApplication | undefined;
@@ -26,6 +26,9 @@ test("starts project-free chats from the composer and New chat, and runs in sepa
   };
   try {
     let page = await launch();
+    const projects = page.getByRole("region", { name: "Projects", exact: true });
+    await expect(projects.getByRole("button", { name: "Add project" })).toBeVisible();
+    await expect(projects.getByRole("list")).toHaveCount(0);
     gateway.script([{ calls: [{ name: "write", arguments: { path: "note.txt", content: "hello from a temporary chat" } }] }, { text: "Saved the note." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Write a note");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -34,15 +37,21 @@ test("starts project-free chats from the composer and New chat, and runs in sepa
     const first = await page.evaluate(async () => (await window.desktop.state()).conversations[0]!);
     expect(first.workspace.startsWith(await realpath(root) + sep)).toBe(true);
     expect(await readFile(join(first.workspace, "note.txt"), "utf8")).toBe("hello from a temporary chat");
-    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    await page.getByRole("region", { name: "Chats", exact: true }).getByRole("button", { name: "New chat in a temporary folder" }).click();
     const list = page.getByRole("list", { name: "Chats without a project" });
-    await expect(list.getByRole("button", { name: "New conversation", exact: true })).toBeVisible();
+    const newChat = list.getByRole("button", { name: "New conversation", exact: true });
+    await expect(newChat).toHaveAttribute("aria-current", "page");
     const next = await page.evaluate(() => window.desktop.state());
     expect(next.projects).toEqual([]);
     const second = next.conversations.find((thread) => thread.id !== first.id)!;
     expect(second.workspace).not.toBe(first.workspace);
     await expect(access(join(second.workspace, "note.txt"))).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(page.getByText("Temporary folder", { exact: true })).toBeVisible();
+    await expect(page.locator("main > header")).not.toContainText("Temporary folder");
+    await expect(page.getByText("This chat has its own temporary folder.", { exact: false })).toBeVisible();
+    const firstChat = list.getByRole("button", { name: "Write a note", exact: true });
+    await firstChat.click();
+    await expect(firstChat).toHaveAttribute("aria-current", "page");
+    await expect(newChat).not.toHaveAttribute("aria-current", "page");
     await app!.close(); app = undefined;
     page = await launch();
     await page.getByRole("button", { name: "Write a note", exact: true }).click();

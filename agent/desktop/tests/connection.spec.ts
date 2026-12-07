@@ -41,7 +41,7 @@ test("shows gateway failures before any conversation and retries without another
     await page.getByRole("button", { name: "Retry connection", exact: true }).click();
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Choose a folder", exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   } finally {
     await application?.close();
     gateway.closeAllConnections(); await new Promise<void>((resolve) => gateway.close(() => resolve()));
@@ -101,7 +101,7 @@ test("keeps a successful refresh when an older connection check fails later", as
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect.poll(() => requests).toBe(3);
     await application.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
-    await page.getByRole("button", { name: "Open project", exact: true }).click();
+    await page.getByRole("button", { name: "Add project", exact: true }).click();
     const conversation = page.getByRole("list", { name: /^Conversations in / }).getByRole("button", { name: "New conversation", exact: true });
     await expect(conversation).toBeVisible();
     await releaseSuccess();

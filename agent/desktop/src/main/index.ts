@@ -119,7 +119,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     clipboard.writeText(value);
   });
   handle("desktop:choose-workspace", async () => {
-    const result = await dialog.showOpenDialog(window!, { title: "Open a project folder", buttonLabel: "Open project", properties: ["openDirectory", "createDirectory"] });
+    const result = await dialog.showOpenDialog(window!, { title: "Add a project folder", buttonLabel: "Add project", properties: ["openDirectory", "createDirectory"] });
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });

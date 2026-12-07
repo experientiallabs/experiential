@@ -26,7 +26,7 @@ test("filters the callable catalog and sends the selected promotional alias", as
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
-    await page.getByRole("button", { name: "Choose a folder" }).click();
+    await page.getByRole("button", { name: "Add project" }).click();
     const trigger = page.getByRole("button", { name: /^Choose model/ });
     const search = page.getByRole("combobox", { name: "Search models" });
     await trigger.click();

@@ -28,7 +28,14 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     expect(await application!.evaluate(({ app }) => app.commandLine.hasSwitch("no-sandbox"))).toBe(false);
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, workspace);
-    await page.getByRole("button", { name: "Choose a folder", exact: true }).click();
+    const projects = page.getByRole("region", { name: "Projects", exact: true });
+    await expect(projects.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await projects.getByRole("button", { name: "Add project", exact: true }).click();
+    await expect(projects.getByRole("button", { name: "New conversation", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("main > header")).not.toContainText("workspace");
+    const files = page.getByRole("button", { name: "Workspace files" });
+    await expect(files).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("complementary", { name: "Workspace files" })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("empty-workspace.png") });
     expect(await page.evaluate(() => ({ require: typeof (globalThis as unknown as { require?: unknown }).require, process: typeof (globalThis as unknown as { process?: unknown }).process }))).toEqual({ require: "undefined", process: "undefined" });
@@ -47,6 +54,8 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
       const state = await window.desktop.state();
       return window.desktop.preview(state.conversations[0]!.id, "../config/credentials.json").then(() => false, () => true);
     })).toBe(true);
+    await files.click();
+    await expect(files).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("button", { name: "notes.md", exact: true }).click();
     await expect(page.getByRole("dialog")).toContainText("The desktop agent wrote this file.");
     await page.getByRole("button", { name: "Close preview" }).click();
@@ -58,6 +67,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await application!.close(); application = undefined;
     page = await launch();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Workspace files" })).toHaveAttribute("aria-expanded", "false");
     gateway.script([{ text: "The notes file is still here." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("What did you create?");
     await page.getByRole("button", { name: "Send", exact: true }).click();
