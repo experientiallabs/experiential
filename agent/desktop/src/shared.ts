@@ -3,6 +3,7 @@ import type { TokenPrices } from "../../src/gateway/token-prices.js";
 
 export type { RunEvent };
 export type AppearancePreference = "system" | "light" | "dark";
+export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
   id: string;
@@ -22,6 +23,7 @@ export interface DesktopModel {
   id: string;
   contextWindow?: number;
   prices?: TokenPrices;
+  priceIsUpperBound?: boolean;
   promotion?: string;
 }
 export interface DesktopState {
@@ -31,6 +33,7 @@ export interface DesktopState {
   account: { label: string; kind: "member" | "workspace" } | null;
   connected: boolean;
   models: DesktopModel[];
+  promotionStatus: PromotionStatus;
   problem: string | null;
 }
 export type DesktopEvent =
