@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
+import { describeConnectorWrite } from "../connector-writes.js";
 import type { ConnectorId } from "../shared.js";
 import { ConnectorApprovals } from "./connector-approvals.js";
 import { refreshGrant } from "./connector-auth.js";
@@ -12,7 +13,10 @@ import { DesktopService } from "./service.js";
 import { ConversationStore } from "./storage.js";
 
 const tools = {
-  github: ["issue_read", "add_issue_comment", "delete_repository"],
+  github: [
+    "issue_read", "get_file_contents", "pull_request_read", "add_issue_comment", "create_branch", "push_files",
+    "create_pull_request", "update_pull_request", "pull_request_review_write", "merge_pull_request", "delete_repository",
+  ],
   slack: ["slack_read_thread", "slack_send_message", "slack_create_channel"],
 };
 it.each(["github", "slack"] as const)("refreshes the %s public client without a secret and preserves the refresh token if none is replaced", async id => {
@@ -58,6 +62,7 @@ async function fixture() {
     if (url.href === "https://api.github.com/user") return json({ login: "octo" });
     if (url.href === "https://slack.com/api/auth.test") return json({ ok: true, team: "Studio", user: "test" });
     expect([ "https://mcp.slack.com/mcp", "https://api.githubcopilot.com/mcp/" ]).toContain(url.href);
+    expect(request.headers.get("X-MCP-Toolsets")).toBe(id === "github" ? "repos,issues,pull_requests" : null);
     if (request.method === "DELETE") return new Response(null, { status: 204 });
     const rpc = await request.json() as { id?: number; method: string; params: { protocolVersion: string; name: string; arguments: Record<string, unknown> } };
     if (rpc.id === undefined) return new Response(null, { status: 202 });
@@ -65,10 +70,16 @@ async function fixture() {
     if (rpc.method === "initialize") result = { protocolVersion: rpc.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: id, version: "fixture" } };
     else if (rpc.method === "tools/list") result = { tools: tools[id].map(name => ({ name, description: name, inputSchema: { type: "object", properties: {
       owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" },
+      pullNumber: { type: "integer" }, method: { type: "string" }, event: { type: "string" }, branch: { type: "string" },
+      path: { type: "string" }, head: { type: "string" }, base: { type: "string" }, title: { type: "string" }, draft: { type: "boolean" },
+      message: { type: "string" }, files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } } },
       channel_id: { type: "string" }, content: { type: "string" }, ts: { type: "string" } } } })) };
     else if (rpc.method === "tools/call") {
       calls.push({ id, name: rpc.params.name, args: rpc.params.arguments });
-      result = { content: [{ type: "text", text: "Receipt from " + rpc.params.name }] };
+      const receipt = "Receipt from " + rpc.params.name;
+      if (rpc.params.name === "get_file_contents") result = { content: [{ type: "resource", resource: { uri: "file:///fixture/app.ts", text: receipt } }] };
+      else if (rpc.params.name === "merge_pull_request") result = { isError: true, content: [{ type: "text", text: "403 Resource not accessible by integration" }] };
+      else result = { content: [{ type: "text", text: receipt }] };
     } else throw new Error("Unexpected method " + rpc.method);
     return json({ jsonrpc: "2.0", id: rpc.id, result });
   };
@@ -103,34 +114,73 @@ it("connects both accounts and takes real runner read and write calls through MC
   const credentials = { hostedKey: "xpl_test_only", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" };
   service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, connectors);
   await service.initialize();
-  const issue = { owner: "test", repo: "project", issue_number: 14 };
+  const repo = { owner: "test", repo: "project" };
+  const issue = { ...repo, issue_number: 14 };
+  const branch = { ...repo, branch: "fix/issue-14" };
+  const pr = { ...repo, pullNumber: 15 };
   const slack = { channel_id: "C_TEST", content: "Approved Slack message" };
-  const comment = { ...issue, body: "Approved issue comment" };
+  const writes = [
+    ["github", "create_branch", branch],
+    ["github", "push_files", { ...branch, message: "Fix issue 14", files: [{ path: "app.ts", content: "// regression\n".repeat(950) }] }],
+    ["github", "create_pull_request", { ...repo, head: branch.branch, base: "main", title: "Fix issue 14", draft: true }],
+    ["github", "update_pull_request", { ...pr, title: "Fix issue 14 and add regression coverage" }],
+    ["github", "pull_request_review_write", { ...pr, method: "create", event: "COMMENT", body: "Verified the fix." }],
+    ["github", "add_issue_comment", { ...issue, body: "See PR #15." }],
+    ["slack", "slack_send_message", slack],
+  ] as const;
   gateway.script([
-    { calls: [{ name: "github_issue_read", arguments: issue }, { name: "slack_read_thread", arguments: { channel_id: "C_TEST", ts: "123.1" } }] },
-    { calls: [{ name: "github_add_issue_comment", arguments: comment }] },
-    { calls: [{ name: "slack_send_message", arguments: slack }] },
+    { calls: [{ name: "github_issue_read", arguments: { ...issue, method: "get" } }, { name: "github_get_file_contents", arguments: { ...repo, path: "app.ts" } },
+      { name: "slack_read_thread", arguments: { channel_id: "C_TEST", ts: "123.1" } }] },
+    ...writes.map(([provider, tool, args]) => ({ calls: [{ name: provider === "github" ? "github_" + tool : tool, arguments: args }] })),
+    { calls: [{ name: "github_pull_request_read", arguments: { ...pr, method: "get_check_runs" } }] },
     { text: "Done" },
   ]);
   const selected = (await connectors.statuses()).map(row => ({ id: row.id, connectionId: row.connectionId! }));
-  const chat = await service.send({ project: null }, "Read both threads and draft a reply to each.", "fake-model", selected);
-  for (const [provider, args] of [["github", comment], ["slack", slack]] as const) {
+  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model", selected);
+  for (const [provider, tool, args] of writes) {
     await expect.poll(async () => {
-      if (service!.activeState()) return approvals.current()?.provider;
+      if (service!.activeState()) return approvals.current()?.tool;
       const history = await service!.store.history(chat.id);
       return JSON.stringify(history[0]?.events.filter(e => ["error", "run_end", "tool_end"].includes(e.type))).slice(-1500);
-    }, { timeout: 10_000 }).toBe(provider);
+    }, { timeout: 10_000 }).toBe(tool);
     const review = approvals.current()!;
+    expect(review.provider).toBe(provider);
     expect(review.arguments).toEqual(args);
+    if (tool === "create_pull_request") expect(describeConnectorWrite(review)).toEqual({
+      action: "Open draft pull request", destination: "test/project · fix/issue-14 → main", summary: "Fix issue 14",
+    });
+    if (tool === "push_files") expect(describeConnectorWrite(review)).toEqual({
+      action: "Commit files", destination: "test/project · fix/issue-14", summary: "Fix issue 14\n\napp.ts",
+    });
     expect(calls.some(call => call.name === review.tool)).toBe(false);
     approvals.decide(review.id, true);
   }
   await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toBeNull();
-  expect(calls.map(call => call.name).sort()).toEqual(["add_issue_comment", "issue_read", "slack_read_thread", "slack_send_message"]);
+  expect(calls.map(call => call.name).sort()).toEqual(["issue_read", "get_file_contents", "pull_request_read", "slack_read_thread", ...writes.map(write => write[1])].sort());
   const requests = JSON.stringify(gateway.completions());
   for (const { name } of calls) expect(requests).toContain("Receipt from " + name);
   for (const hidden of ["fixture-slack-token", "fixture-github-token", "delete_repository", "slack_create_channel"]) expect(requests).not.toContain(hidden);
 }, 35_000);
+
+it("requires approval to merge and surfaces a GitHub installation permission denial", async () => {
+  const { connectors, approvals, calls } = await fixture();
+  await connectors.connect("github");
+  const selected = (await connectors.statuses()).filter(row => row.id === "github");
+  const signal = new AbortController().signal;
+  const [session] = await connectors.sessions(selected, signal);
+  const args = { owner: "octo", repo: "project", pullNumber: 42 };
+  try {
+    for (const approve of [false, true]) {
+      const pending = session!.call("github_merge_pull_request", args, signal);
+      const review = approvals.current()!;
+      expect(describeConnectorWrite(review)).toMatchObject({ action: "Merge pull request", destination: "octo/project #42" });
+      expect(calls).toHaveLength(0);
+      approvals.decide(review.id, approve);
+      await expect(pending).rejects.toThrow(approve ? /403.*\n.*installation owner/ : /declined/);
+    }
+    expect(calls).toEqual([{ id: "github", name: "merge_pull_request", args }]);
+  } finally { await session!.close(); }
+});
 
 it("refuses unlisted actions, declined, stopped or disconnected writes and keeps EXP accounts separate", async () => {
   const { connectors, approvals, calls, switchAccount } = await fixture();

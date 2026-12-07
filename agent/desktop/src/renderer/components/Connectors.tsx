@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Plug } from "lucide-react";
+import { describeConnectorWrite } from "../../connector-writes.js";
 import { connectorIds, type ConnectorApproval, type ConnectorId, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
 
 const providers = {
-  github: { name: "GitHub", icon: githubMark, description: "Read issues and pull requests. Comment on issues." },
+  github: { name: "GitHub", icon: githubMark, description: "Work on issues, commit code to branches, and open and review pull requests." },
   slack: { name: "Slack", icon: slackMark, description: "Search public channels, read threads, and send messages." },
 };
 const defaults: ConnectorStatus[] = connectorIds.map(id => ({ id, configured: false }));
@@ -107,18 +108,15 @@ export function WriteReview({ review }: { review: ConnectorApproval | null }) {
     else dialog.current?.close();
   }, [review?.id]);
   if (!review) return null;
-  const { arguments: args, provider } = review;
-  const where = provider === "github" ? String(args.owner) + "/" + String(args.repo) + " #" + String(args.issue_number) :
-    String(args.channel_id ?? args.channel ?? "Slack") + (args.thread_ts ? " · thread " + args.thread_ts : "");
-  const body = args.body ?? args.message ?? args.text ?? args.content;
+  const { action, destination, summary } = describeConnectorWrite(review);
   const decide = (yes: boolean) => void window.desktop.decideWrite(review.id, yes).catch((e: Error) => setProblem(e.message));
   return <dialog ref={dialog} aria-labelledby="write-title" className="settings-dialog connector-review" onCancel={event => { event.preventDefault(); decide(false); }}>
-    <header><h2 id="write-title">{provider === "github" ? "Post GitHub comment?" : "Send Slack message?"}</h2></header>
-    <div className="review-body"><p>{review.account}</p><strong>{where}</strong>
-      {typeof body === "string" && <pre dir="auto">{body}</pre>}
-      <details open={typeof body !== "string"}><summary>Full request</summary><pre>{JSON.stringify(args, null, 2)}</pre></details>
+    <header><h2 id="write-title">{action}?</h2></header>
+    <div className="review-body"><p>{review.account}</p><strong>{destination}</strong>
+      {typeof summary === "string" && summary.length > 0 && <pre dir="auto">{summary}</pre>}
+      <details open={!summary}><summary>Full request</summary><pre>{JSON.stringify(review.arguments, null, 2)}</pre></details>
       {problem && <p role="alert">{problem}</p>}
     </div>
-    <footer><button ref={cancel} className="button" onClick={() => decide(false)}>Cancel</button><button className="button primary" onClick={() => decide(true)}>{provider === "github" ? "Post comment" : "Send message"}</button></footer>
+    <footer><button ref={cancel} className="button" onClick={() => decide(false)}>Cancel</button><button className="button primary" onClick={() => decide(true)}>{action}</button></footer>
   </dialog>;
 }

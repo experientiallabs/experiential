@@ -1,12 +1,21 @@
-import { McpClient, McpHttpError, StreamableHttpTransport } from "@earendil-works/pi-mcp";
+import { McpClient, McpHttpError, StreamableHttpTransport, toLlmContent } from "@earendil-works/pi-mcp";
 import type { ChildProcess } from "node:child_process";
 import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
+import { githubWriteActions } from "../connector-writes.js";
 import type { ConnectorId } from "../shared.js";
 
 const providers = {
-  github: { url: "https://api.githubcopilot.com/mcp/", reads: ["issue_read", "list_issues", "search_issues", "pull_request_read", "list_pull_requests", "search_pull_requests"], writes: ["add_issue_comment"] },
+  github: {
+    url: "https://api.githubcopilot.com/mcp/",
+    reads: [
+      "get_file_contents", "get_commit", "list_branches", "list_commits", "search_code", "search_repositories",
+      "issue_read", "list_issues", "search_issues", "pull_request_read", "list_pull_requests", "search_pull_requests",
+    ],
+    writes: Object.keys(githubWriteActions),
+  },
   slack: { url: "https://mcp.slack.com/mcp", reads: ["slack_search_public", "slack_read_channel", "slack_read_thread", "slack_list_user_channels"], writes: ["slack_send_message"] },
 };
+const githubWriteAccessHelp = "Check your write access to this repository and have the installation owner approve Contents, Issues, and Pull requests read and write permissions.";
 export type ConfirmWrite = (provider: ConnectorId, account: string, tool: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<boolean>;
 export interface ConnectorSession {
   tools: HostTool[];
@@ -16,7 +25,9 @@ export interface ConnectorSession {
 export async function openConnectorSession(id: ConnectorId, token: string, account: string, confirm: ConfirmWrite, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
-  const transport = new StreamableHttpTransport({ url: provider.url, headers: { Authorization: "Bearer " + token },
+  const headers: Record<string, string> = { Authorization: "Bearer " + token };
+  if (id === "github") headers["X-MCP-Toolsets"] = "repos,issues,pull_requests";
+  const transport = new StreamableHttpTransport({ url: provider.url, headers,
     fetch: (url, init) => {
       // The transport uses DELETE with its own short timeout to close a cancelled session.
       const signals = [AbortSignal.timeout(30_000)];
@@ -44,17 +55,24 @@ export async function openConnectorSession(id: ConnectorId, token: string, accou
       if (!tool || !args || typeof args !== "object" || Array.isArray(args)) throw new Error("This connector action is unavailable.");
       const active = AbortSignal.any([signal, callSignal]);
       active.throwIfAborted();
-      if (JSON.stringify(args).length > 12_000) throw new Error("This connector request is too long. Shorten it and try again.");
+      const fileWrite = id === "github" && (tool.wireName === "push_files" || tool.wireName === "create_or_update_file");
+      const requestLimit = fileWrite ? 512 * 1024 : 12_000;
+      if (Buffer.byteLength(JSON.stringify(args), "utf8") > requestLimit) throw new Error("This connector request is too long. Split it into smaller requests.");
       if (!tool.readOnly && !await confirm(id, account, tool.wireName, args, active)) throw new Error("The user declined this write. Nothing was sent.");
       active.throwIfAborted();
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
+        if (id === "github" && !tool.readOnly && error instanceof McpHttpError && error.status === 403) throw new Error("GitHub denied this write. " + githubWriteAccessHelp);
         if (error instanceof McpHttpError) throw new Error("The connector returned HTTP " + error.status + ". Check your access in Settings before retrying.");
         if (!tool.readOnly) throw new Error("Delivery could not be confirmed. Check the destination before sending again.");
         throw error;
       });
-      const content = result.content.flatMap(item => item.type === "text" ? [item.text] : item.type === "resource_link" ? [item.uri] : []);
-      const text = (content.join("\n") || JSON.stringify(result.structuredContent ?? {})).slice(0, 40_000);
-      if (result.isError) throw new Error("Provider reported an error: " + text);
+      const content = toLlmContent(result).flatMap(item => item.type === "text" ? [item.text] : []);
+      const output = content.join("\n") || JSON.stringify(result.structuredContent ?? {});
+      const text = output.length > 40_000 ? output.slice(0, 40_000) + "\n[Connector output truncated]" : output;
+      if (result.isError) {
+        const denied = id === "github" && !tool.readOnly && /\b403\b|resource not accessible by integration/i.test(text);
+        throw new Error("Provider reported an error: " + text + (denied ? "\n" + githubWriteAccessHelp : ""));
+      }
       return text;
     } };
   } catch (error) {
