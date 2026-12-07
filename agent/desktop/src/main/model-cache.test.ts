@@ -1,0 +1,140 @@
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clearModelCache, MODEL_CACHE_TTL_MS } from "../../../src/gateway/models.js";
+import { DesktopModelCache } from "./model-cache.js";
+
+const gateway = { kind: "hosted" as const, apiKey: "xpl_fixture_account_one", baseUrl: "https://desktop.example/v1" };
+let root: string;
+let cache: DesktopModelCache;
+let changed = vi.fn();
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "desktop-model-cache-"));
+  changed = vi.fn();
+  cache = new DesktopModelCache(root, changed);
+});
+afterEach(async () => {
+  await cache.close(); clearModelCache(); vi.useRealTimers(); vi.unstubAllGlobals();
+  await rm(root, { recursive: true, force: true });
+});
+function gate() {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  return { pending, release };
+}
+function models(ids: string[]) {
+  return Response.json({ data: ids.map((id) => ({ id, context_window_tokens: 1000000 })) });
+}
+function catalog(ids: string[], input: number) {
+  return Response.json({ total: ids.length, models: ids.map((slug) => ({ model: { slug },
+    providers: [{ id: "primary", provider: "test", input_nano_usd_per_million: input, plan_discounts: { pro: 50 } }] })) });
+}
+const credits = () => Response.json({ data: { plan: { tier: "pro" } } });
+
+it("loads before opening the picker, restores prices before the network, then publishes additions and removals", async () => {
+  const details = gate(); const network = gate();
+  let restart = false;
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    requests.push(path);
+    const ids = restart ? ["stay", "published"] : ["stay", "retired"];
+    if (path === "/v1/models") { if (restart) await network.pending; return models(ids); }
+    if (path === "/api/models") { await details.pending; return catalog(ids, restart ? 800000000 : 600000000); }
+    return credits();
+  }));
+  expect((await cache.get(gateway, "login-one")).map(m => m.id)).toEqual(["stay", "retired"]);
+  expect(requests.sort()).toEqual(["/api/models", "/api/v1/credits", "/v1/models"]);
+  details.release();
+  await vi.waitFor(async () => expect((await cache.get(gateway, "login-one"))[0]?.prices?.input).toBe(300000000));
+  await cache.close();
+  const files = await readdir(root);
+  expect(files).toHaveLength(1);
+  expect(await readFile(join(root, files[0]!), "utf8")).not.toContain(gateway.apiKey);
+  restart = true; requests.length = 0; changed.mockClear();
+  cache = new DesktopModelCache(root, changed);
+  const cached = await cache.get(gateway, "login-one");
+  expect(cached.map(m => m.id)).toEqual(["stay", "retired"]);
+  expect(cached[0]).toMatchObject({ promotion: "50% off", prices: { input: 300000000 } });
+  expect(await cache.get(gateway, "login-one")).toEqual(cached);
+  expect(requests.filter(path => path === "/v1/models")).toHaveLength(1);
+  network.release();
+  await vi.waitFor(async () => {
+    const next = await cache.get(gateway, "login-one");
+    expect(next.map(m => m.id)).toEqual(["stay", "published"]);
+    expect(next[0]?.prices?.input).toBe(400000000);
+    expect(changed).toHaveBeenCalled();
+  });
+});
+
+it("isolates logins with the same public prefix and ignores a previous account's delayed response", async () => {
+  const late = gate(); const arrived = gate();
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    const first = new Headers(init?.headers).get("authorization") === "Bearer " + gateway.apiKey;
+    const ids = [first ? "private-one" : "private-two"];
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") {
+      if (first) { arrived.release(); await late.pending; }
+      return models(ids);
+    }
+    return path === "/api/models" ? catalog(ids, 10) : credits();
+  }));
+  const old = cache.get(gateway, "first-login");
+  await arrived.pending;
+  const second = { ...gateway, apiKey: "xpl_fixture_account_two" };
+  expect((await cache.get(second, "second-login")).map(m => m.id)).toEqual(["private-two"]);
+  late.release(); expect(await old).toEqual([]);
+  await vi.waitFor(async () => expect((await cache.get(second, "second-login"))[0]?.promotion).toBe("50% off"));
+  await cache.close();
+  for (const file of await readdir(root)) expect(await readFile(join(root, file), "utf8")).not.toContain("private-one");
+});
+
+it("keeps a saved catalog across a temporary failure and drops it when the gateway refuses the login", async () => {
+  let status = 200; let optionalStatus = 200;
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return status === 200 ? models(["stable"]) : new Response("", { status });
+    if (optionalStatus !== 200) return new Response("", { status: optionalStatus });
+    return path === "/api/models" ? catalog(["stable"], 60) : credits();
+  }));
+  await cache.get(gateway, "login");
+  await vi.waitFor(async () => expect((await cache.get(gateway, "login"))[0]?.prices?.input).toBe(30));
+  await cache.close();
+  optionalStatus = 503;
+  cache = new DesktopModelCache(root, changed);
+  expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off");
+  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThanOrEqual(6));
+  await cache.close();
+  status = 503;
+  cache = new DesktopModelCache(root, changed);
+  const count = changed.mock.calls.length;
+  expect((await cache.get(gateway, "login"))[0]?.id).toBe("stable");
+  await vi.waitFor(() => expect(changed.mock.calls.length).toBeGreaterThan(count));
+  expect((await cache.get(gateway, "login"))[0]?.prices?.input).toBe(30);
+  status = 403;
+  await cache.get(gateway, "login", true);
+  await vi.waitFor(async () => {
+    await expect(cache.get(gateway, "login")).rejects.toThrow("403");
+    expect(await readdir(root)).toEqual([]);
+  });
+});
+
+it("revalidates an open app on the five-minute interval without another picker action", async () => {
+  vi.useFakeTimers();
+  let ids = ["existing"];
+  let listingCalls = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") { listingCalls++; return models(ids); }
+    return path === "/api/models" ? catalog(ids, 60) : credits();
+  }));
+  expect((await cache.get(gateway)).map(m => m.id)).toEqual(ids);
+  await vi.advanceTimersByTimeAsync(1);
+  const notified = changed.mock.calls.length;
+  ids = ["existing", "new"];
+  await vi.advanceTimersByTimeAsync(MODEL_CACHE_TTL_MS);
+  expect(listingCalls).toBe(2);
+  expect(changed.mock.calls.length).toBeGreaterThan(notified);
+  expect((await cache.get(gateway)).map(m => m.id)).toEqual(ids);
+});

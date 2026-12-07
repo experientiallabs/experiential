@@ -53,19 +53,19 @@ computer's appearance. The app remembers your choice after a restart.
 2. Choose **Sign in with Experiential** and approve access in your browser.
 3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
-The **+** beside **Projects** opens the folder picker. Adding a folder starts its first
-conversation. Picking a known folder selects its latest conversation. The **+**
-beside a folder name selects an existing empty conversation in that project. It
-starts a fresh one when every visible conversation already has a message. The
-sidebar highlights the selected conversation and remembers projects across restarts.
-To see files from a run, choose the **Files** tab in the right panel.
+The **+** beside **Projects** opens the folder picker. Picking a folder opens its
+latest conversation or a draft if you haven't started one there. The **+** beside
+a folder name opens that project's draft. Switching away hides the **New conversation**
+row. Click **+** again to resume typing, even after restarting the app. Each project
+keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
+message saves the conversation in the sidebar. Choose the **Files** tab in the right panel to see files from a run.
 
 ### Skills
 
 The right panel opens on **Skills**. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
 in the current conversation with its history, folder, and model. A message in the composer
-goes with the skill. Launching without a selected conversation starts a temporary chat.
+goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
 
 Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
 Choose **This chat** to keep the skill with one conversation or **All chats** to make
@@ -86,15 +86,17 @@ then the app-wide copy, then the built-in. **Manage** lists each copy.
 ### Chats and projects
 
 Click the compose icon beside **Chats**, or send the first message with no conversation
-selected, to work without opening a project. EXP Code creates a private working folder in the system
-temporary directory for each chat. These conversations appear under **Chats**. Their
+selected, to work without opening a project. Sending the first message creates a
+private working folder in the system temporary directory for that chat. These
+conversations appear under **Chats**. Their
 transcripts survive app restarts and system temp cleanup. If the system clears a
 working folder, EXP Code creates an empty one for the next turn. Copy files you
 want to keep to a permanent location. Archiving keeps this folder. Confirming
 deletion removes the chat and its temporary files.
 
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
-then choose **Settings** to restore or delete an archived conversation. Dragging to **Delete** asks for confirmation before permanently
+then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
+Dragging to **Delete** asks for confirmation before permanently
 removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.
@@ -119,6 +121,10 @@ verified against another gateway is not reused. For development, explicit
 gateway and approval service; these are also used with isolated test fixtures.
 
 Open the model picker in the composer to search the models your key can call.
+EXP Code loads the catalog at startup and saves it locally for the current login.
+On later launches your saved list opens immediately. New models, prices, and
+offers appear in place as the gateway responds. The app checks again every five
+minutes while it is open. **Refresh connection** checks immediately.
 Featured promotions and plan discounts appear first. Click **Promotional** to show
 just those models. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest

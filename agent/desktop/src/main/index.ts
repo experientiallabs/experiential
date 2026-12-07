@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import type { AppearancePreference, ProjectChatSelection, SkillDraft, SkillRef, SkillScope } from "../shared.js";
+import type { AppearancePreference, ConversationTarget, SkillDraft, SkillRef, SkillScope } from "../shared.js";
 import { readSkillFile } from "./skills.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
@@ -107,7 +107,6 @@ if (ownsLock) void app.whenReady().then(async () => {
     return preference;
   });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
-  handle("desktop:model-catalog", () => service.modelCatalog());
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:skills", (id: string | null) => service.skills.list(id));
   handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
@@ -117,9 +116,9 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
     return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
   });
-  handle("desktop:send", (id: string, prompt: string, model: string, skill?: SkillRef) => {
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(id, prompt, model, skill);
+    return service.send(target, prompt, model, skill);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
@@ -133,7 +132,6 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });
-  handle("desktop:new-conversation", (project?: string, selection?: ProjectChatSelection) => service.store.newConversation(project, selection));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");

@@ -85,6 +85,11 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     await page.getByRole("button", { name: "New chat in a temporary folder" }).click();
     await expect(page.getByRole("button", { name: "Run Handoff" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run Review changes" })).toHaveCount(0);
+    gateway.script([{ text: "Ready for another handoff." }]);
+    await tiles.getByRole("button", { name: "Run Handoff" }).click();
+    await expect(page.getByText("Ready for another handoff.", { exact: true })).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    expect((await page.evaluate(() => window.desktop.state())).conversations).toHaveLength(2);
     await manage.click();
     await manager.getByRole("button", { name: "Add skill" }).click();
     await editor.getByLabel("Skill name").fill("handoff");

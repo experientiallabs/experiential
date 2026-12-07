@@ -22,10 +22,9 @@ export interface Conversation {
   archived?: boolean;
   temporary?: true;
 }
-export interface ProjectChatSelection {
-  selectedId?: string | null;
-  sendingId?: string | null;
-}
+export interface ChatDraft { project: string | null }
+export type ConversationTarget = string | ChatDraft;
+export interface OpenedProject { workspace: string; latest: Conversation | null }
 export interface Turn {
   id: string;
   index: number;
@@ -49,6 +48,7 @@ export interface DesktopState {
 }
 export type DesktopEvent =
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
+  | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
   | { type: "error"; message: string };
 export interface FilePreview {
@@ -61,11 +61,9 @@ export interface FilePreview {
 export interface DesktopApi {
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
-  modelCatalog(): Promise<DesktopModel[]>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
-  chooseWorkspace(): Promise<Conversation | null>;
-  newConversation(project?: string, selection?: ProjectChatSelection): Promise<Conversation>;
+  chooseWorkspace(): Promise<OpenedProject | null>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
@@ -74,7 +72,7 @@ export interface DesktopApi {
   saveSkill(id: string | null, scope: Exclude<SkillScope, "builtin">, draft: SkillDraft, create: boolean): Promise<void>;
   removeSkill(id: string | null, skill: SkillRef): Promise<void>;
   importSkill(): Promise<SkillDraft | null>;
-  send(id: string, prompt: string, model: string, skill?: SkillRef): Promise<string>;
+  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

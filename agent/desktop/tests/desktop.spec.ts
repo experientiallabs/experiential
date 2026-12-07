@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication, type Locator } from "@playwright/test";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -36,6 +36,11 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await projects.getByRole("button", { name: "Add project", exact: true }).click();
     await expect(projectsToggle).toHaveAttribute("aria-expanded", "true");
     const folderToggle = projects.getByRole("button", { name: "workspace", exact: true });
+    const chatsToggle = page.getByRole("button", { name: "Chats", exact: true });
+    const arrowLeft = (toggle: Locator) => toggle.locator("svg").first().evaluate((icon) => icon.getBoundingClientRect().left);
+    const sectionLeft = await arrowLeft(projectsToggle);
+    expect(await arrowLeft(chatsToggle)).toBe(sectionLeft);
+    expect(await arrowLeft(folderToggle)).toBeGreaterThanOrEqual(sectionLeft + 8);
     const projectChat = projects.getByRole("button", { name: "New conversation", exact: true });
     await expect(projectChat).toHaveAttribute("aria-current", "page");
     await folderToggle.click();

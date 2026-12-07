@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { renameSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -16,7 +16,7 @@ export class DesktopCredentials {
   private async requireEncryption(): Promise<void> {
     if (!await this.encryption.available()) throw new Error("Secure credential storage is unavailable. Unlock your system key store and try again.");
   }
-  async read(): Promise<SavedCredentials | null> {
+  async read(): Promise<(SavedCredentials & { catalogId: string }) | null> {
     let encrypted: Buffer;
     try { encrypted = await readFile(this.path); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw new Error("The saved login cannot be read. Sign in again."); }
@@ -24,7 +24,8 @@ export class DesktopCredentials {
     try {
       const credentials = parseCredentials(JSON.parse(await this.encryption.decrypt(encrypted)));
       if (!credentials) throw new Error("Invalid saved login");
-      return credentials;
+      // An opaque identifier for this encrypted login keeps private model lists apart on disk.
+      return { ...credentials, catalogId: createHash("sha256").update(encrypted).digest("hex") };
     } catch { throw new Error("The saved login cannot be unlocked. Unlock your system key store or sign in again."); }
   }
   async save(credentials: SavedCredentials, signal?: AbortSignal): Promise<string> {

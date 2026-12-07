@@ -22,7 +22,7 @@ async function setup() {
   const events: DesktopEvent[] = [];
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
   const credentials = { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" };
-  service = new DesktopService(new ConversationStore(join(root, "conversations")), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials);
+  service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials);
   await service.initialize();
   const conversation = await service.store.create(root);
   return { service, gateway, events, conversation, env, root, credentials };
@@ -68,6 +68,46 @@ it("launches the selected native skill in the existing session and keeps its sco
   expect(history[1]?.events).toContainEqual(expect.objectContaining({ type: "run_start", prompt: "/skill:handoff Include the milestone" }));
   await expect(service.send(id, "", "fake-model", { scope: "chat", name: "missing" })).rejects.toThrow("no longer exists");
   expect(conversation.runs).toHaveLength(2);
+  await service.store.openProject(conversation.workspace);
+  fake.script([{ text: "A fresh project handoff." }]);
+  const projectChat = await service.send({ project: conversation.workspace }, "", "fake-model", { scope: "app", name });
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  expect(projectChat.workspace).toBe(conversation.workspace);
+  expect(projectChat.id).not.toBe(id);
+  expect(JSON.stringify(fake.completions().at(-1))).toContain("Use the application-wide heading Ship log.");
+  expect(JSON.stringify(fake.completions().at(-1))).not.toContain("The milestone is Tuesday.");
+});
+it("creates a conversation only on its first accepted prompt and rejects overlapping first sends", async () => {
+  const context = await setup();
+  const target = { project: context.conversation.workspace };
+  const baseline = await readdir(context.service.store.root);
+  await expect(context.service.send(target, " ", "fake-model")).rejects.toThrow("Message");
+  await expect(context.service.send(target, "Try this", "unknown-model")).rejects.toThrow("unavailable");
+  await expect(context.service.send({ project: join(context.root, "unknown") }, "Try this", "fake-model")).rejects.toThrow("Open this project");
+  expect(await readdir(context.service.store.root)).toEqual(baseline);
+  expect(context.service.store.savedConversations).toEqual([]);
+  const accepted = context.service.send(target, "My first message", "fake-model");
+  await expect(context.service.send(target, "My first message", "fake-model")).rejects.toThrow("current run");
+  const thread = await accepted;
+  expect(thread.title).toBe("My first message");
+  expect(thread.workspace).toBe(target.project);
+  expect(thread.runs).toHaveLength(1);
+  expect(context.service.store.savedConversations.map((item) => item.id)).toEqual([thread.id]);
+});
+it("cleans up a new chat when its first turn cannot start", async () => {
+  const context = await setup();
+  const original = context.service.store.conversations.map((thread) => thread.id);
+  const baseline = await readdir(context.service.store.root);
+  const workingDirectory = context.service.store.workingDirectory.bind(context.service.store);
+  let scratch: string | undefined;
+  vi.spyOn(context.service.store, "workingDirectory").mockImplementationOnce(async (id) => {
+    scratch = await workingDirectory(id);
+    throw new Error("Unable to start the turn");
+  });
+  await expect(context.service.send({ project: null }, "First message", "fake-model")).rejects.toThrow("Unable to start");
+  expect(context.service.store.conversations.map((thread) => thread.id)).toEqual(original);
+  expect(await readdir(context.service.store.root)).toEqual(baseline);
+  await expect(readdir(scratch!)).rejects.toMatchObject({ code: "ENOENT" });
 });
 it("refuses overlapping sends and cancels a real running tool", async () => {
   const context = await setup();
