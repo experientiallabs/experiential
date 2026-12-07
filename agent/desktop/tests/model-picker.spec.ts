@@ -14,8 +14,8 @@ test("shows the account's promotions and token prices first and sends the select
     { id: "sample-plan", context_window_tokens: 1000000 }
   ];
   gateway.setModels(initialModels);
-  gateway.setRead("/api/v1/credits", { data: { plan: { tier: "pro" } } });
-  gateway.setRead("/api/models", { total: 2, models: ["sample-plan", "sample-coder"].map((slug) => ({
+  gateway.setRead("/api/v1/credits", { data: { plan: null } });
+  gateway.setRead("/api/models", { viewer_plan: "pro", total: 2, models: ["sample-plan", "sample-coder"].map((slug) => ({
     model: { slug }, default_provider_ids: ["primary"], providers: [{ id: "primary", provider: "test",
       input_nano_usd_per_million: 500000000, output_nano_usd_per_million: 3000000000, cached_input_nano_usd_per_million: 50000000,
       plan_discounts: { pro: slug === "sample-plan" ? 50 : 0 } }]

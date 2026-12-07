@@ -46,7 +46,7 @@ it("loads before opening the picker, restores prices before the network, then pu
     return credits();
   }));
   expect((await cache.get(gateway, "login-one")).map(m => m.id)).toEqual(["stay", "retired"]);
-  expect(requests.sort()).toEqual(["/api/models", "/api/v1/credits", "/v1/models"]);
+  expect(requests.sort()).toEqual(["/api/models", "/v1/models"]);
   details.release();
   await vi.waitFor(async () => expect((await cache.get(gateway, "login-one"))[0]?.prices?.input).toBe(300000000));
   await cache.close();
@@ -138,7 +138,7 @@ it("keeps a saved catalog across a temporary failure and drops it when the gatew
   optionalStatus = 503;
   cache = new DesktopModelCache(root, changed);
   expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off");
-  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThanOrEqual(6));
+  await vi.waitFor(() => expect(cache.promotionStatus).toBe("partial"));
   await cache.close();
   status = 503;
   cache = new DesktopModelCache(root, changed);
