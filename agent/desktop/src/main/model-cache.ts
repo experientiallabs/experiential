@@ -25,9 +25,10 @@ async function readSnapshot(path: string): Promise<DesktopModel[] | undefined> {
   try {
     const rows: unknown = JSON.parse(await readFile(path, "utf8"));
     if (!Array.isArray(rows) || !rows.every((row) => row && typeof row.id === "string" && row.id.trim())) return;
-    return rows.map(({ id, contextWindow, promotion, prices, priceIsUpperBound }) => ({
+    return rows.map(({ id, contextWindow, promotion, prices, discountPercent, priceIsUpperBound }) => ({
       id, contextWindow: Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : undefined,
       prices: tokenPrices(prices?.input, prices?.output, prices?.cacheRead, prices?.cacheWrite),
+      discountPercent: Number.isFinite(discountPercent) && discountPercent >= 0 && discountPercent <= 100 ? discountPercent : undefined,
       priceIsUpperBound: priceIsUpperBound === true || undefined,
       promotion: typeof promotion === "string" ? promotion : undefined
     }));
@@ -68,6 +69,10 @@ export class DesktopModelCache {
     }
     await entry.disk;
     if (this.current !== entry) return [];
+    // An explicit retry supersedes a pending read. Its late reply must not replace the new catalog.
+    if (force && entry.pending) {
+      this.current = entry = { gateway, login, path: entry.path, disk: entry.disk, rows: entry.rows, status: entry.status, next: 0 };
+    }
     if (!entry.pending && (force || Date.now() >= entry.next)) {
       if (force) clearModelCache();
       this.refresh(entry);

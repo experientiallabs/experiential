@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type SkillDraft, type SkillRef, type SkillScope } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge, type SkillDraft, type SkillRef, type SkillScope } from "../shared.js";
 import { readSkillFile } from "./skills.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
@@ -38,7 +38,8 @@ function handle<Args extends unknown[]>(channel: string, action: (...args: Args)
   ipcMain.handle(channel, (event, ...args: unknown[]) => { trusted(event); return action(...args as Args); });
 }
 async function openWindow(): Promise<void> {
-  const isolated = session.fromPartition("exp-code-desktop", { cache: false });
+  // The composer saves drafts in localStorage for this desktop profile.
+  const isolated = session.fromPath(join(app.getPath("userData"), "renderer"), { cache: false });
   isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   isolated.setPermissionCheckHandler(() => false);
   const assets: Record<string, [string, string]> = {
@@ -61,6 +62,7 @@ async function openWindow(): Promise<void> {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  window.on("close", () => isolated.flushStorageData());
   nativeTheme.on("updated", () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(windowBackground());
   });
@@ -134,6 +136,8 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });
+  handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
+  handle("desktop:move-conversation", (id: string, targetId: string, edge: DropEdge) => service.store.moveConversation(id, targetId, edge));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");

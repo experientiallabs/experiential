@@ -94,12 +94,30 @@ working folder, EXP Code creates an empty one for the next turn. Copy files you
 want to keep to a permanent location. Archiving keeps this folder. Confirming
 deletion removes the chat and its temporary files.
 
+To continue a conversation in a new session, open its **…** menu and choose **Fork**.
+The app selects the copy directly below the conversation you forked. Forks take the
+next number after the highest existing version in that project or the standalone **Chats** list, such as
+`Notes (1)`, `Notes (2)`, and `Notes (3)`. Each copy inherits the saved conversation
+up to that point. Later messages and deletion affect only the session you choose.
+Project forks share the project folder. Standalone forks start in a fresh, empty
+temporary folder.
+
+Drag a saved project conversation to the top or bottom half of another row to move
+it above or below that conversation. A line marks the drop position. You can also
+focus a row and press Option+↑ or Option+↓ on macOS, or Alt+↑ or Alt+↓ on Linux.
+The project keeps your ordering when you reopen EXP Code.
+
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
 then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
 Dragging to **Delete** asks for confirmation before permanently
 removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.
+
+Drag the divider beside **Conversations** or the **Skills** and **Files** tabs to resize that sidebar.
+Drag it to the outside edge to collapse it, or use the header buttons to hide and reopen
+either sidebar at its previous width. With a divider focused, use the left and right arrow
+keys to resize it or press **Home** to collapse it.
 
 Use **Sign in with Experiential** to approve access in your browser at
 `https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then

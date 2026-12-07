@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
-import type { Conversation, DesktopState, FilePreview, SkillRef, Turn } from "../shared.js";
+import { X } from "lucide-react";
+import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
+import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
 import { ModelPicker } from "./components/ModelPicker.js";
 import { ChatStarters } from "./components/ChatStarters.js";
@@ -33,7 +34,6 @@ export function App() {
   const [signingIn, setSigningIn] = useState(false);
   const [completedRuns, setCompletedRuns] = useState(0);
   const [checking, setChecking] = useState(true);
-  const [panelOpen, setPanelOpen] = useState(true);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -51,7 +51,8 @@ export function App() {
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   const running = state.active?.conversationId === selectedId;
-  const latestFiles = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files");
+  const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
+  const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
   const showWorkspace = state.connected || state.conversations.length > 0 || !!draft;
   const canSend = state.connected && !!model && !state.active && !busy && !signingIn;
@@ -158,9 +159,19 @@ export function App() {
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
-  async function changeConversation(thread: Conversation, action: "archive" | "restore" | "delete") {
+  async function changeConversation(thread: Conversation, action: "fork" | "archive" | "restore" | "delete") {
     setError(null);
     try {
+      if (action === "fork") {
+        const requestedAt = ++navigation.current;
+        const fork = await window.desktop.forkConversation(thread.id);
+        threadRevision.current += 1;
+        setView((current) => ({
+          selection: navigation.current === requestedAt ? fork.id : current.selection,
+          state: { ...current.state, conversations: [fork, ...current.state.conversations.filter((item) => item.id !== fork.id)] },
+        }));
+        return;
+      }
       if (action === "delete") {
         if (!await window.desktop.deleteConversation(thread.id)) return;
         setCache((current) => { const next = { ...current }; delete next[thread.id]; return next; });
@@ -176,6 +187,16 @@ export function App() {
       void refresh().catch(() => {});
     }
   }
+  async function moveConversation(id: string, targetId: string, edge: DropEdge) {
+    setError(null);
+    try {
+      const order = await window.desktop.moveConversation(id, targetId, edge);
+      const positions = new Map(order.map((threadId, index) => [threadId, index]));
+      threadRevision.current += 1;
+      setView((current) => ({ ...current, state: { ...current.state, conversations: current.state.conversations.map((thread) =>
+        positions.has(thread.id) ? { ...thread, sidebarPosition: positions.get(thread.id)! } : thread) } }));
+    } catch (failure) { setError((failure as Error).message); }
+  }
   async function openFile(path: string) {
     if (!selectedId) return;
     const request = ++previewRequest.current;
@@ -183,30 +204,30 @@ export function App() {
     try { const file = await window.desktop.preview(selectedId, path); if (request === previewRequest.current) setPreview(file); }
     catch (failure) { if (request === previewRequest.current) setPreviewError((failure as Error).message); }
   }
-  return <div className="app-layout">
-    <aside className="sidebar">
-      <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
-      <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
-        onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} />
-      {!signingIn && (state.connected || state.account) &&
-        <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
-          onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
-      <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
-        conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
-        onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
-    </aside>
-    <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
-        <span className="shrink-0 text-[13px] text-muted">EXP Code</span>
-        {title && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={title}>{title}</span></>}
-        <button aria-label={panelOpen ? "Hide workspace panel" : "Show workspace panel"} title={panelOpen ? "Hide workspace panel" : "Show workspace panel"} aria-expanded={showWorkspace && panelOpen}
-          aria-controls={showWorkspace && panelOpen ? "workspace-panel" : undefined} className="icon-button ml-auto shrink-0" disabled={!showWorkspace}
-          onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</button>
-      </header>
-      {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
-      {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
-      {!showWorkspace ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+  const sidebarContent = <>
+    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
+    <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
+      onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
+    {!signingIn && (state.connected || state.account) &&
+      <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
+        onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
+    <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
+      conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
+      onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
+  </>;
+  const heading = <>
+    <span className="shrink-0 text-[13px] text-muted">EXP Code</span>
+    {title && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={title}>{title}</span></>}
+  </>;
+  const notices = <>
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
+    {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
+  </>;
+  const workspacePanel = showWorkspace ? <WorkspacePanel id={selectedId} files={files}
+    openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} /> : null;
+  return <>
+    <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
+      {!showWorkspace ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">
@@ -229,13 +250,11 @@ export function App() {
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
-        </div>
-        {panelOpen && <WorkspacePanel id={selectedId} files={files} openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />}
-      </div>}
-    </main>
+      </>}
+    </DesktopLayout>
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>
     </dialog>}
-  </div>;
+  </>;
 }

@@ -113,12 +113,35 @@ it("refuses overlapping sends and cancels a real running tool", async () => {
   const context = await setup();
   context.gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
   const first = context.service.send(context.conversation.id, "Wait", "fake-model");
+  await expect(context.service.changeConversation(context.conversation.id, "fork")).rejects.toThrow("current action");
   await expect(context.service.send(context.conversation.id, "Overlap", "fake-model")).rejects.toThrow("current run");
   await first;
   await expect.poll(() => context.events.some((event) => event.type === "events" && event.events.some((item) => item.type === "tool_start")), { timeout: 15_000 }).toBe(true);
   await context.service.stop();
   await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toBeNull();
   expect((await context.service.store.history(context.conversation.id))[0]?.events.some((event) => event.type === "run_end" && event.status === "aborted")).toBe(true);
+});
+it("continues from the forked model transcript and keeps subsequent turns private to each branch", async () => {
+  const { service, gateway, conversation } = await setup();
+  async function turn(id: string, prompt: string, reply: string) {
+    gateway.script([{ text: reply }]);
+    await service.send(id, prompt, "fake-model");
+    await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+    return JSON.stringify(gateway.completions().at(-1));
+  }
+  await turn(conversation.id, "Remember the cedar notebook", "The notebook is cedar.");
+  const fork = await service.changeConversation(conversation.id, "fork");
+  expect(fork.workspace).toBe(conversation.workspace);
+  expect(await service.store.history(fork.id)).toEqual(await service.store.history(conversation.id));
+  const branched = await turn(fork.id, "Fork-only decision: use blue ink", "Blue ink.");
+  expect(branched).toContain("Remember the cedar notebook");
+  expect(branched).toContain("The notebook is cedar.");
+  const original = await turn(conversation.id, "Original-only decision: green ink", "Green ink.");
+  expect(original).not.toContain("Fork-only decision");
+  await service.changeConversation(conversation.id, "delete");
+  const continued = await turn(fork.id, "Which ink did we choose?", "Blue.");
+  expect(continued).toContain("Fork-only decision");
+  expect(continued).not.toContain("Original-only decision");
 });
 it("passes only the required credential and ordinary environment to the runner", () => {
   expect(runnerEnvironment({ PATH: "/bin", HOME: "/tmp/user", AWS_SECRET_ACCESS_KEY: "private", EXP_API_KEY: "old", NODE_OPTIONS: "--require malicious.js" }, "runtime-key")).toEqual({ PATH: "/bin", HOME: "/tmp/user", ELECTRON_RUN_AS_NODE: "1", AGENT_GATEWAY_KEY: "runtime-key", DO_NOT_TRACK: "1" });

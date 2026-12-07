@@ -21,11 +21,14 @@ export interface Conversation {
   workspace: string;
   updatedAt: number;
   runs: string[];
+  forkedFrom?: { id: string; runCount: number };
+  sidebarPosition?: number;
   archived?: boolean;
   temporary?: true;
 }
 export interface ChatDraft { project: string | null }
 export type ConversationTarget = string | ChatDraft;
+export type DropEdge = "before" | "after";
 export interface OpenedProject { workspace: string; latest: Conversation | null }
 export interface Turn {
   id: string;
@@ -37,6 +40,8 @@ export interface DesktopModel {
   id: string;
   contextWindow?: number;
   prices?: TokenPrices;
+  /** Effective catalog discount applied to the gateway's published token rates. */
+  discountPercent?: number;
   priceIsUpperBound?: boolean;
   promotion?: string;
 }
@@ -79,6 +84,8 @@ export interface DesktopApi {
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;
+  forkConversation(id: string): Promise<Conversation>;
+  moveConversation(id: string, targetId: string, edge: DropEdge): Promise<string[]>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;

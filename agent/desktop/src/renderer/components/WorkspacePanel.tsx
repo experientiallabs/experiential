@@ -19,7 +19,7 @@ export function WorkspacePanel({ id, files, openFile, canRun, launch }: {
     setTab(next);
     bar.current?.querySelector<HTMLButtonElement>(`#workspace-tab-${next}`)?.focus();
   }
-  return <aside id="workspace-panel" aria-label="Workspace" className="workspace-panel">
+  return <>
     <div className="workspace-tabbar">
       <div role="tablist" aria-label="Workspace tools" ref={bar} className="workspace-tabs">
         {tabs.map((value) => <button role="tab" key={value} id={`workspace-tab-${value}`} aria-selected={tab === value} aria-controls={`workspace-${value}`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={navigate}>
@@ -35,5 +35,5 @@ export function WorkspacePanel({ id, files, openFile, canRun, launch }: {
       <div className="files-heading"><h2>Files</h2><span className="text-xs text-muted">{files.length}</span></div>
       {files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="mt-1 text-xs leading-5 text-muted">Files appear here after the agent starts working.</p>}
     </div>
-  </aside>;
+  </>;
 }

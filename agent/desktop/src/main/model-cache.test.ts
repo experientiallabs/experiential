@@ -91,6 +91,39 @@ it("isolates logins with the same public prefix and ignores a previous account's
   for (const file of await readdir(root)) expect(await readFile(join(root, file), "utf8")).not.toContain("private-one");
 });
 
+it("updates fresh listing fields using saved discounts while the catalog is unavailable", async () => {
+  let offline = false;
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/api/v1/credits") return credits();
+    if (path === "/api/models") {
+      if (offline) return new Response("", { status: 503 });
+      return catalog(["sale", "retired"], 600_000_000);
+    }
+    if (!offline) return Response.json({ data: [
+      { id: "plain" }, { id: "sale", context_window_tokens: 1000000, pricing: { output_nano_usd_per_million_tokens: 100_000_000 } }, { id: "retired" }
+    ] });
+    return Response.json({ data: ["plain", "sale", "new"].map((id) => ({
+      id, context_window_tokens: 2000000,
+      pricing: { output_nano_usd_per_million_tokens: 800_000_000, cached_input_nano_usd_per_million_tokens: 0 }
+    })) });
+  }));
+  await cache.get(gateway, "account");
+  await vi.waitFor(() => expect(cache.promotionStatus).toBe("ready"));
+  await cache.close();
+  offline = true;
+  cache = new DesktopModelCache(root, changed);
+  expect((await cache.get(gateway, "account"))[0]).toMatchObject({ id: "sale", contextWindow: 1000000, prices: { input: 300_000_000, output: 50_000_000 } });
+  await vi.waitFor(() => expect(cache.promotionStatus).toBe("partial"));
+  const updated = await cache.get(gateway, "account");
+  expect(updated.map(model => model.id)).toEqual(["sale", "plain", "new"]);
+  expect(updated[0]).toMatchObject({ contextWindow: 2000000, promotion: "50% off", prices: { input: 300_000_000, output: 400_000_000, cacheRead: 0 } });
+  expect(updated[1]).toMatchObject({ contextWindow: 2000000, prices: { output: 800_000_000, cacheRead: 0 } });
+  await cache.close();
+  const [file] = await readdir(root);
+  expect(JSON.parse(await readFile(join(root, file!), "utf8"))).toEqual(JSON.parse(JSON.stringify(updated)));
+});
+
 it("keeps a saved catalog across a temporary failure and drops it when the gateway refuses the login", async () => {
   let status = 200; let optionalStatus = 200;
   vi.stubGlobal("fetch", vi.fn(async (url) => {
@@ -119,6 +152,30 @@ it("keeps a saved catalog across a temporary failure and drops it when the gatew
     await expect(cache.get(gateway, "login")).rejects.toThrow("403");
     expect(await readdir(root)).toEqual([]);
   });
+});
+
+it("lets a manual retry publish promotions before a stalled startup request finishes", async () => {
+  const arrived = gate(), late = gate();
+  let listings = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/api/models") return catalog(["current"], 100);
+    if (path === "/api/v1/credits") return credits();
+    if (++listings !== 1) return models(["current"]);
+    arrived.release();
+    await late.pending;
+    return new Response("", { status: 403 });
+  }));
+  const first = cache.get(gateway, "login");
+  await arrived.pending;
+  expect((await cache.get(gateway, "login", true))[0]?.id).toBe("current");
+  await vi.waitFor(async () => expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off"));
+  late.release();
+  await first;
+  expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off");
+  expect(listings).toBe(2);
+  await cache.close();
+  expect(await readdir(root)).toHaveLength(1);
 });
 
 it("revalidates an open app on the five-minute interval without another picker action", async () => {
