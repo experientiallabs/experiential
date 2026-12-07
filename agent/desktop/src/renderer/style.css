@@ -182,7 +182,6 @@ summary::-webkit-details-marker { display: none; }
 .account-usage-meter progress { display: block; width: calc(100% - 43px); height: 3px; margin: 0 10px 2px 33px; appearance: none; overflow: hidden; border: 0; border-radius: 3px; }
 .account-usage-meter progress::-webkit-progress-bar { background: var(--color-line-strong); }
 .account-usage-meter progress::-webkit-progress-value { background: var(--color-accent); border-radius: inherit; }
-.account-usage-model { margin: 0 10px 4px 33px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .account-usage-more { display: flex; align-items: center; gap: 3px; margin: 7px 10px 0 33px; font-size: 11px; }
 @media (max-width: 1000px) { .account-usage-row { gap: 2px; } }
 .account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }

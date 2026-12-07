@@ -37,6 +37,9 @@ export interface DesktopModel {
   promotion?: string;
 }
 export interface DailyModelAllowance {
+  used: number;
+  limit: number;
+  unit: "tokens" | "credits";
   model?: { slug: string; name: string };
   percent: number;
 }
