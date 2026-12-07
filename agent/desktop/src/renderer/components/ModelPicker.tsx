@@ -80,12 +80,13 @@ export function ModelPicker({ models, value, onChange, disabled }: {
   function close() { setOpen(false); trigger.current?.focus(); }
   function choose(id: string) { onChange(id); close(); }
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || !matches.length) return;
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") {
       event.preventDefault();
+      if (!matches.length) return;
       const picked = index < promoted.length ? promoted[index] : other[index - promoted.length];
       if (picked) choose(picked.id);
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    } else if (matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
       setActive(next);
