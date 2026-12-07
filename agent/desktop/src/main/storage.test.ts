@@ -8,6 +8,99 @@ import { checkedId, ConversationStore, readBytes, workspaceFile } from "./storag
 const temporary: string[] = [];
 afterEach(async () => { await Promise.all(temporary.splice(0).map((path) => rm(path, { recursive: true, force: true }))); });
 async function directory() { const path = await mkdtemp(join(tmpdir(), "exp-desktop-storage-")); temporary.push(path); return path; }
+it("numbers forks across a conversation family within one sidebar group", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const source = await store.create(root);
+  const standalone = await store.create();
+  source.title = standalone.title = "Notes";
+  const [one, two] = await Promise.all([store.forkConversation(source.id), store.forkConversation(source.id)]);
+  expect([one.title, two.title].sort()).toEqual(["Notes (1)", "Notes (2)"]);
+  await store.setArchived(two.id, true);
+  const three = await store.forkConversation(one.id);
+  expect(three).toMatchObject({ title: "Notes (3)", workspace: source.workspace, forkedFrom: { id: one.id, runCount: 0 } });
+  const tempFork = await store.forkConversation(standalone.id);
+  expect(tempFork.title).toBe("Notes (1)");
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect((await reopened.forkConversation(three.id)).title).toBe("Notes (4)");
+  expect((await reopened.forkConversation(tempFork.id)).title).toBe("Notes (2)");
+  const numbered = await reopened.create();
+  numbered.title = "Plan (7)";
+  expect((await reopened.forkConversation(numbered.id)).title).toBe("Plan (8)");
+  const long = await reopened.create(root);
+  long.title = "x".repeat(200);
+  expect((await reopened.forkConversation(long.id)).title).toBe("x".repeat(196) + " (1)");
+  expect((await reopened.forkConversation(long.id)).title).toBe("x".repeat(196) + " (2)");
+});
+
+it("copies the complete saved context and visible logs into an independent temporary chat", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const source = await store.create();
+  const run = randomUUID();
+  source.runs.push(run);
+  const sourceDir = store.directory(source.id);
+  const runDir = store.runDirectory(source.id, run);
+  await mkdir(runDir);
+  const header = { type: "session", version: 3, id: randomUUID(), timestamp: new Date().toISOString(), cwd: source.workspace };
+  const entry = JSON.stringify({ type: "compaction", id: "a", parentId: null, summary: "summary".repeat(25_000) });
+  const session = `${JSON.stringify(header)}\n${entry}\n`;
+  await writeFile(join(sourceDir, "session.jsonl"), session);
+  await writeFile(join(runDir, "events.jsonl"), JSON.stringify({ seq: 1, ts: 1, type: "text", delta: "hello" }) + "\n");
+  await writeFile(join(runDir, "inbox.jsonl"), "source input");
+  await writeFile(join(source.workspace, "notes.txt"), "local artifact");
+  const fork = await store.forkConversation(source.id);
+  expect(fork).toMatchObject({ temporary: true, forkedFrom: { id: source.id, runCount: 1 }, runs: [run] });
+  expect(fork.workspace).not.toBe(source.workspace);
+  expect(await readdir(fork.workspace)).toEqual([]);
+  const forkFile = join(store.directory(fork.id), "session.jsonl");
+  const [first, ...body] = (await readFile(forkFile, "utf8")).split("\n");
+  expect(JSON.parse(first!)).toMatchObject({ id: fork.id, cwd: fork.workspace, version: 3, parentSession: join(sourceDir, "session.jsonl") });
+  expect(body).toEqual([entry, ""]);
+  expect(await readFile(join(sourceDir, "session.jsonl"), "utf8")).toBe(session);
+  expect(await readdir(store.runDirectory(fork.id, run))).toEqual(["events.jsonl"]);
+  expect(await store.history(fork.id)).toEqual(await store.history(source.id));
+  await store.deleteConversation(source.id);
+  expect(await readFile(forkFile, "utf8")).toContain(entry);
+  expect(await readdir(fork.workspace)).toEqual([]);
+});
+
+it("recovers incomplete forks and never publishes a partially copied conversation", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const source = await store.create();
+  source.runs.push(randomUUID());
+  await store.save();
+  await expect(store.forkConversation(source.id)).rejects.toThrow("saved model context is missing");
+  expect((await readdir(store.root)).sort()).toEqual([source.id, "index.json"].sort());
+  const abandoned = randomUUID();
+  await mkdir(store.directory(abandoned));
+  await writeFile(join(store.root, `.forking-${abandoned}`), "");
+  await writeFile(join(store.root, `.forking-${source.id}`), "");
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect((await readdir(store.root)).sort()).toEqual([source.id, "index.json"].sort());
+});
+
+it("forks the visible history of a turn interrupted before a transcript existed", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const source = await store.create();
+  const run = randomUUID();
+  source.runs.push(run);
+  const runDirectory = store.runDirectory(source.id, run);
+  await mkdir(runDirectory);
+  await writeFile(join(runDirectory, "events.jsonl"), JSON.stringify({ seq: 1, ts: 1, type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 }) + "\n");
+  const fork = await store.forkConversation(source.id);
+  expect(await store.history(fork.id)).toEqual(await store.history(source.id));
+  await expect(access(join(store.directory(fork.id), "session.jsonl"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("persists a conversation without putting credentials in its index", async () => {
   const root = await directory();
   const store = new ConversationStore(join(root, "state"));

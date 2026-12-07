@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, SquarePen, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, GitFork, MoreHorizontal, Plus, SquarePen, Trash2 } from "lucide-react";
 import type { ChatDraft, Conversation } from "../../shared.js";
+import { sidebarOrder } from "../selection.js";
 
 export function folderName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
@@ -16,7 +17,7 @@ interface Props {
   onCreate: (project?: string) => void;
   onFocusDraft: () => void;
   onSelect: (conversation: Conversation) => void;
-  onAction: (thread: Conversation, action: "archive" | "restore" | "delete") => Promise<void>;
+  onAction: (thread: Conversation, action: "fork" | "archive" | "restore" | "delete") => Promise<void>;
 }
 
 type SidebarSection = "projects" | "chats";
@@ -37,10 +38,11 @@ function SectionToggle({ section, expanded, onToggle, children }: {
 }
 
 const DRAG_FORMAT = "application/x-exp-code-conversation";
-const threadActions = [
+const dropActions = [
   { action: "archive", label: "Archive", Icon: Archive },
   { action: "delete", label: "Delete", Icon: Trash2 },
 ] as const;
+const threadActions = [{ action: "fork", label: "Fork", Icon: GitFork }, ...dropActions] as const;
 
 function dismissThreadPopover(container: Element | null) {
   container?.querySelector<HTMLElement>(".thread-action-popover:popover-open")?.hidePopover();
@@ -149,7 +151,7 @@ export function ProjectList({ projects, conversations, selectedId, draft, runnin
               </div>
               {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
                 {draft?.project === project && draftRow}
-                {threads.get(project)?.map(threadRow)}
+                {sidebarOrder(threads.get(project) ?? []).map(threadRow)}
               </ul>}
             </section>;
           })}
@@ -165,14 +167,14 @@ export function ProjectList({ projects, conversations, selectedId, draft, runnin
         </div>
         <div id="chats-list" className="sidebar-group-list" hidden={!expanded.chats}>
           {(chats.length > 0 || draft?.project === null) && <ul aria-label="Chats without a project">
-            {draft?.project === null && draftRow}{chats.map(threadRow)}
+            {draft?.project === null && draftRow}{sidebarOrder(chats).map(threadRow)}
           </ul>}
         </div>
       </section>
     </nav>
     {draggedThread && <section className="thread-actions" aria-label={`Conversation actions for ${draggedThread.title}`}>
       <div className="thread-action-heading"><span>{draggedThread.title}</span></div>
-      <div className="thread-action-options">{threadActions.map(({ action, label, Icon }) => (
+      <div className="thread-action-options">{dropActions.map(({ action, label, Icon }) => (
         <button key={action} type="button"
           className={`thread-action ${action} ${hover === action ? "over" : ""}`}
           onDrop={(event) => drop(event, action)} onDragOver={(event) => {

@@ -123,6 +123,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     return service.store.openProject(result.filePaths[0]);
   });
+  handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");

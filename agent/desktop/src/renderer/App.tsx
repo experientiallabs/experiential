@@ -48,7 +48,8 @@ export function App() {
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   const running = state.active?.conversationId === selectedId;
-  const latestFiles = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files");
+  const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
+  const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
 
   const refresh = useCallback(async (refreshConnection = false) => {
@@ -150,9 +151,19 @@ export function App() {
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
-  async function changeConversation(thread: Conversation, action: "archive" | "restore" | "delete") {
+  async function changeConversation(thread: Conversation, action: "fork" | "archive" | "restore" | "delete") {
     setError(null);
     try {
+      if (action === "fork") {
+        const requestedAt = ++navigation.current;
+        const fork = await window.desktop.forkConversation(thread.id);
+        threadRevision.current += 1;
+        setView((current) => ({
+          selection: navigation.current === requestedAt ? fork.id : current.selection,
+          state: { ...current.state, conversations: [fork, ...current.state.conversations.filter((item) => item.id !== fork.id)] },
+        }));
+        return;
+      }
       if (action === "delete") {
         if (!await window.desktop.deleteConversation(thread.id)) return;
         setCache((current) => { const next = { ...current }; delete next[thread.id]; return next; });

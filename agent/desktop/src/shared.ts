@@ -10,6 +10,7 @@ export interface Conversation {
   workspace: string;
   updatedAt: number;
   runs: string[];
+  forkedFrom?: { id: string; runCount: number };
   archived?: boolean;
   temporary?: true;
 }
@@ -55,6 +56,7 @@ export interface DesktopApi {
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;
+  forkConversation(id: string): Promise<Conversation>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
