@@ -9,6 +9,7 @@ import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { Conversation, ConversationTarget, DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
+import { readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -92,6 +93,9 @@ export class DesktopService {
     const gateway = desktopGateway(this.env, await this.credentials());
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
     return gateway;
+  }
+  async accountUsage() {
+    return readAccountUsage(await this.gateway());
   }
   async state(refreshConnection = false): Promise<DesktopState> {
     const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
