@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { Conversation, DesktopState } from "../shared.js";
-import { reconcileSelection, sidebarOrder } from "./selection.js";
+import { sidebarOrder } from "../conversation-order.js";
+import { reconcileSelection } from "./selection.js";
 
 it("places new and nested forks under their visible source and keeps orphans accessible", () => {
   const thread = (id: string, parent?: string): Conversation => ({ id, title: id, workspace: "/notes", runs: [], updatedAt: 0,

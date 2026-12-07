@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { sidebarOrder } from "../conversation-order.js";
 import { checkedId, ConversationStore, readBytes, workspaceFile } from "./storage.js";
 
 const temporary: string[] = [];
@@ -33,6 +34,37 @@ it("numbers forks across a conversation family within one sidebar group", async 
   long.title = "x".repeat(200);
   expect((await reopened.forkConversation(long.id)).title).toBe("x".repeat(196) + " (1)");
   expect((await reopened.forkConversation(long.id)).title).toBe("x".repeat(196) + " (2)");
+});
+
+it("persists both drop directions in one project and inserts new forks below their source", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const draft = await store.create(root);
+  const one = await store.forkConversation(draft.id);
+  const two = await store.forkConversation(draft.id);
+  const hidden = await store.forkConversation(draft.id);
+  const three = await store.forkConversation(draft.id);
+  await store.setArchived(hidden.id, true);
+  const visible = (value: ConversationStore) => sidebarOrder(value.savedConversations.filter((thread) => !thread.archived && thread.workspace === draft.workspace)).map((thread) => thread.id);
+  expect(visible(store)).toEqual([three.id, two.id, one.id]);
+  await store.moveConversation(one.id, three.id, "before");
+  expect(visible(store)).toEqual([one.id, three.id, two.id]);
+  await store.moveConversation(three.id, two.id, "after");
+  expect(visible(store)).toEqual([one.id, two.id, three.id]);
+  const fork = await store.forkConversation(two.id);
+  three.updatedAt = Date.now() + 60_000;
+  await store.save();
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect(visible(reopened)).toEqual([one.id, two.id, fork.id, three.id]);
+  await reopened.setArchived(hidden.id, false);
+  expect(visible(reopened)).toContain(hidden.id);
+  await expect(reopened.moveConversation(one.id, (await reopened.create()).id, "after")).rejects.toThrow("same project");
+  await expect(reopened.moveConversation(one.id, (await reopened.create(await directory())).id, "before")).rejects.toThrow("same project");
+  await reopened.setArchived(hidden.id, true);
+  await expect(reopened.moveConversation(one.id, hidden.id, "after")).rejects.toThrow("visible conversations");
+  expect(visible(reopened)).toEqual([one.id, two.id, fork.id, three.id]);
 });
 
 it("copies the complete saved context and visible logs into an independent temporary chat", async () => {

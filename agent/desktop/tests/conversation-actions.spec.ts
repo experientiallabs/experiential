@@ -20,7 +20,7 @@ async function dragThread(page: Page, source: Locator, action: "Archive" | "Dele
   await page.mouse.up();
 }
 
-test("archives by dragging, restores by keyboard, and deletes only the confirmed conversation", async () => {
+test("forks and reorders project chats, archives by dragging, and deletes only the confirmed conversation", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-archive-"));
   const folder = join(root, "project");
   await mkdir(folder);
@@ -48,6 +48,7 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
+    await expect(page.getByRole("list", { name: "Conversations in project" }).getByRole("button", { name: "New conversation" })).toHaveAttribute("aria-current", "page");
     gateway.script([{ text: "Ready to archive." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Archive this thread");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -62,10 +63,15 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     await more.press("Enter");
     const fork = popover.getByRole("button", { name: "Fork", exact: true });
     await expect(fork).toBeFocused();
-    await expect(fork).toHaveAttribute("title", "Fork");
+    await expect(fork.getByRole("tooltip")).toHaveText("Fork");
     expect(await popover.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")))).toEqual(["Fork", "Archive", "Delete"]);
-    await expect(popover.getByRole("button", { name: "Archive" })).toHaveAttribute("title", "Archive");
-    await expect(popover.getByRole("button", { name: "Delete" })).toHaveAttribute("title", "Delete");
+    for (const label of ["Archive", "Delete", "Fork"]) {
+      const action = popover.getByRole("button", { name: label, exact: true });
+      await action.hover();
+      await expect(action.getByRole("tooltip")).toBeVisible({ timeout: 1000 });
+      expect(await action.getByRole("tooltip").evaluate((tip) => getComputedStyle(tip).transitionDelay)).toBe("0.12s");
+      await expect(popover.getByRole("tooltip")).toHaveCount(1);
+    }
     const rowBounds = (await list.getByRole("listitem").boundingBox())!;
     const popoverBounds = (await popover.boundingBox())!;
     const above = rowBounds.y - (popoverBounds.y + popoverBounds.height);
@@ -86,6 +92,16 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     await list.getByRole("button", { name: "Fork", exact: true }).click();
     await expect(list.getByRole("button", { name: "Archive this thread (2)", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(list.locator(".project-thread")).toHaveText(["Archive this thread", "Archive this thread (1)", "Archive this thread (2)"]);
+    const secondFork = list.getByRole("button", { name: "Archive this thread (2)", exact: true });
+    await firstFork.dragTo(row, { targetPosition: { x: 12, y: 2 } });
+    await expect(list.locator(".project-thread")).toHaveText(["Archive this thread (1)", "Archive this thread", "Archive this thread (2)"]);
+    const lastBounds = (await secondFork.boundingBox())!;
+    await firstFork.dragTo(secondFork, { targetPosition: { x: 12, y: lastBounds.height - 2 } });
+    await expect(list.locator(".project-thread")).toHaveText(["Archive this thread", "Archive this thread (2)", "Archive this thread (1)"]);
+    await expect(secondFork).toHaveAttribute("aria-current", "page");
+    await firstFork.press("Alt+ArrowUp");
+    await expect(list.locator(".project-thread")).toHaveText(["Archive this thread", "Archive this thread (1)", "Archive this thread (2)"]);
+    await expect(firstFork).toBeFocused();
     const directory = join(root, "app", "conversations", id);
     await writeFile(join(directory, "session.jsonl"), "sample saved transcript");
     await dragThread(page, row, "Archive");

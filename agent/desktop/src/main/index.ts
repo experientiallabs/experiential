@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge } from "../shared.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { DesktopService } from "./service.js";
@@ -126,6 +126,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return service.store.openProject(result.filePaths[0]);
   });
   handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
+  handle("desktop:move-conversation", (id: string, targetId: string, edge: DropEdge) => service.store.moveConversation(id, targetId, edge));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");
     return service.changeConversation(id, archived ? "archive" : "restore");

@@ -4,7 +4,8 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writ
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
-import type { Conversation, FilePreview, OpenedProject, Turn } from "../shared.js";
+import { sidebarOrder } from "../conversation-order.js";
+import type { Conversation, DropEdge, FilePreview, OpenedProject, Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
@@ -193,6 +194,7 @@ export class ConversationStore {
         checkedText(item.title, TITLE_LIMIT, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
         if (item.forkedFrom !== undefined) {
           checkedId(item.forkedFrom?.id);
           const count = item.forkedFrom.runCount;
@@ -235,13 +237,42 @@ export class ConversationStore {
       else await this.removeData(staged, id);
     }
   }
-  async save(added?: Conversation): Promise<void> {
-    this.saving = this.saving.catch(() => {}).then(async () => {
+  private commit<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.saving.then(write);
+    this.saving = result.then(() => {}, () => {});
+    return result;
+  }
+  save(added?: Conversation): Promise<void> {
+    return this.commit(async () => {
       if (added?.forkedFrom) added.title = nextForkTitle(this.get(added.forkedFrom.id), this.conversations);
       await writeJson(join(this.root, "index.json"), added ? [added, ...this.conversations] : this.conversations);
       if (added) this.conversations.unshift(added);
     });
-    await this.saving;
+  }
+  moveConversation(id: string, targetId: string, edge: DropEdge): Promise<string[]> {
+    return this.commit(async () => {
+      const source = this.get(id);
+      const target = this.get(targetId);
+      if (source.temporary || target.temporary || source.workspace !== target.workspace || source.archived || target.archived) {
+        throw new Error("Choose two visible conversations in the same project.");
+      }
+      if (edge !== "before" && edge !== "after") throw new Error("Choose a position above or below the conversation.");
+      const project = this.savedConversations.filter((thread) => !thread.temporary && thread.workspace === source.workspace);
+      const all = sidebarOrder(project);
+      const visible = sidebarOrder(project.filter((thread) => !thread.archived)).map((thread) => thread.id);
+      if (!visible.includes(id) || !visible.includes(targetId)) throw new Error("Only saved conversations can be reordered.");
+      if (id === targetId) throw new Error("Choose a different conversation to move beside.");
+      visible.splice(visible.indexOf(id), 1);
+      visible.splice(visible.indexOf(targetId) + (edge === "after" ? 1 : 0), 0, id);
+      // Keep hidden conversations in their slots, including when their parent is archived.
+      let next = 0;
+      const order = all.map((thread) => thread.archived ? thread.id : visible[next++]!);
+      const positions = new Map(order.map((threadId, position) => [threadId, position]));
+      await writeJson(join(this.root, "index.json"), this.conversations.map((thread) =>
+        positions.has(thread.id) ? { ...thread, sidebarPosition: positions.get(thread.id) } : thread));
+      for (const thread of project) thread.sidebarPosition = positions.get(thread.id)!;
+      return order;
+    });
   }
   get(id: string): Conversation {
     const found = this.conversations.find((item) => item.id === checkedId(id));

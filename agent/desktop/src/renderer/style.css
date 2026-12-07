@@ -66,6 +66,10 @@ summary::-webkit-details-marker { display: none; }
 .project-thread[aria-current] { color: var(--color-ink); font-weight: 650; }
 .sidebar-group-list button:focus-visible { outline-color: var(--color-ink-soft); outline-offset: -2px; }
 .thread-row.dragging { opacity: .55; }
+.thread-row[data-drop-edge] { position: relative; }
+.thread-row[data-drop-edge]::after { content: ""; position: absolute; inset-inline: 3px; height: 2px; border-radius: 1px; background: var(--color-accent); pointer-events: none; }
+.thread-row[data-drop-edge="before"]::after { top: 0; }
+.thread-row[data-drop-edge="after"]::after { bottom: 0; }
 .thread-row .project-thread { min-width: 0; flex: 1; }
 .thread-row[draggable="true"] .project-thread { cursor: grab; }
 .thread-more { flex: none; padding: 5px; margin-right: 2px; opacity: 0; }
@@ -102,11 +106,20 @@ summary::-webkit-details-marker { display: none; }
 }
 @container anchored(fallback: flip-block) or anchored(fallback: flip-block flip-inline) {
   .thread-action-pointer { top: -5px; bottom: auto; --pointer-y: -1; }
+  .icon-button .thread-action-label { top: calc(100% + 7px); bottom: auto; }
 }
 @container anchored(fallback: flip-inline) or anchored(fallback: flip-block flip-inline) {
   .thread-action-pointer { right: 4px; left: auto; --pointer-x: -1; }
 }
-.thread-action-popover .icon-button { width: 28px; height: 28px; padding: 0; border-radius: 5px; }
+.thread-action-popover .icon-button { position: relative; width: 28px; height: 28px; padding: 0; border-radius: 5px; }
+.thread-action-label {
+  position: absolute; z-index: 1; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%);
+  padding: 3px 7px; border-radius: 5px; background: var(--color-ink); color: var(--color-on-ink);
+  font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none;
+  visibility: hidden; transition: visibility 0s;
+}
+.thread-action-popover:not([data-input="keyboard"]) .icon-button:hover .thread-action-label { visibility: visible; transition-delay: 120ms; }
+.thread-action-popover:not([data-input="pointer"]) .icon-button:focus-visible .thread-action-label { visibility: visible; transition-delay: 0s; }
 .thread-action-popover .delete { color: var(--color-danger); }
 .thread-action-popover .delete:hover { background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface)); }
 .thread-action-heading span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, PanelRightClose, PanelRightOpen, X } from "lucide-react";
-import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
+import type { Conversation, DesktopState, DropEdge, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
 import { ModelPicker } from "./components/ModelPicker.js";
@@ -184,6 +184,16 @@ export function App() {
       void refresh().catch(() => {});
     }
   }
+  async function moveConversation(id: string, targetId: string, edge: DropEdge) {
+    setError(null);
+    try {
+      const order = await window.desktop.moveConversation(id, targetId, edge);
+      const positions = new Map(order.map((threadId, index) => [threadId, index]));
+      threadRevision.current += 1;
+      setView((current) => ({ ...current, state: { ...current.state, conversations: current.state.conversations.map((thread) =>
+        positions.has(thread.id) ? { ...thread, sidebarPosition: positions.get(thread.id)! } : thread) } }));
+    } catch (failure) { setError((failure as Error).message); }
+  }
   async function openFile(path: string) {
     if (!selectedId) return;
     const request = ++previewRequest.current;
@@ -195,7 +205,7 @@ export function App() {
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
-        onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} />
+        onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
       {!signingIn && (state.connected || state.account) &&
         <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
           onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
