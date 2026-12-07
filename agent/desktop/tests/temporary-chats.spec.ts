@@ -20,6 +20,8 @@ test("starts project-free chats from the composer and the Chats heading in separ
     await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_test_temp_chat", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test", accountEmail: "jordan@example.test" }));
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => { throw new Error("Unexpected folder picker"); }; });
     const page = await app.firstWindow();
+    const storage = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.session.getStoragePath());
+    expect(storage && (await realpath(storage)).startsWith(await realpath(join(root, "app")) + sep)).toBe(true);
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
     return page;
