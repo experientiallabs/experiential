@@ -90,6 +90,10 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
       }).toBe(true);
     };
     await checkBounds();
+    await site.getByRole("link", { name: "No-content navigation" }).click({ noWaitAfter: true });
+    await expect.poll(() => platform.requests.some((r) => r.path === "/no-content")).toBe(true);
+    await checkBounds();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("My next question");
     const expanded = (await local()).bounds.x;
     await site.getByRole("button", { name: "Toggle sidebar" }).click();
     await checkBounds();

@@ -64,7 +64,9 @@ sidebar account menu to revoke the device key and sign out of this installation.
 accounts, sign out, sign in with the other account, and connect Chat again.
 **Account → Sign out of this device** in the application menu also works when the
 site is unavailable. Signing out or changing organizations stops the previous
-account's running task. An organization change requires a new connection.
+account's running task. An organization change requires a new connection. If the
+platform cannot confirm revocation, the app tells you to revoke the EXP Code Desktop
+key in the original organization’s **API Keys**.
 Local conversations are grouped by account and organization. When upgrading from 0.1.0,
 sign in again, choose your folder, and start a conversation. Earlier histories are stored in
 the original `conversations/` directory. New histories use `conversations/by-account/`.

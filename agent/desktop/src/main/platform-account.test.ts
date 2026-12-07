@@ -20,7 +20,7 @@ async function setup() {
   dir = await mkdtemp(join(tmpdir(), "desktop-session-"));
   const store = new DesktopCredentials(join(dir, "test"), { available: async () => true,
     encrypt: async (value) => Buffer.from(value), decrypt: async (value) => value.toString() });
-  const server: { account: PlatformAccount | null; online: boolean } = { account: alice, online: true };
+  const server: { account: PlatformAccount | null; online: boolean; revokeStatus: number } = { account: alice, online: true, revokeStatus: 200 };
   const mutations: string[] = [];
   const request = async (url: string, options: RequestInit) => {
     expect(options.credentials).toBe("include");
@@ -29,6 +29,7 @@ async function setup() {
     if (options.method) mutations.push(options.method + " " + new URL(url).pathname);
     if (options.method === "POST") return Response.json({ secret: "xpl_test_account", apiKey: { id: "key" } });
     if (options.method === "DELETE") {
+      if (url.includes("/api/keys/")) return Response.json({}, { status: server.revokeStatus });
       if (url.endsWith("/session")) server.account = null;
       return Response.json({});
     }
@@ -36,8 +37,9 @@ async function setup() {
   };
   const changed = vi.fn();
   const endBrowserSession = vi.fn(async () => { server.account = null; });
-  const session = new PlatformAccountSession({}, store, request, changed, endBrowserSession);
-  return { session, store, server, mutations, changed, endBrowserSession };
+  const warning = vi.fn();
+  const session = new PlatformAccountSession({}, store, request, changed, endBrowserSession, warning);
+  return { session, store, server, mutations, changed, endBrowserSession, warning };
 }
 
 it("requires fresh account + org consent for an older unbound desktop login", async () => {
@@ -52,7 +54,7 @@ it("requires fresh account + org consent for an older unbound desktop login", as
 });
 
 it("blocks new work offline, retains the previous session on a transient error and forgets a confirmed change", async () => {
-  const { session, store, server, changed } = await setup();
+  const { session, store, server, changed, warning } = await setup();
   await session.authorize(alice);
   server.online = false;
   await expect(session.credentials()).rejects.toThrow("Could not reach");
@@ -63,14 +65,16 @@ it("blocks new work offline, retains the previous session on a transient error a
   expect(await session.credentials()).toBeNull();
   expect(await store.read()).toBeNull();
   expect(changed).toHaveBeenCalledTimes(2);
+  expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("original organization"));
 });
 
 it("discards a credential if the account changes while the gateway verifies it", async () => {
-  const { session, store, server, mutations } = await setup();
+  const { session, store, server, mutations, warning } = await setup();
   vi.mocked(verifyKey).mockImplementationOnce(async () => { server.account = bob; return 1; });
   await expect(session.authorize(alice)).rejects.toThrow("changed during sign-in");
   expect(await store.read()).toBeNull();
-  expect(mutations).toEqual(["POST /api/desktop/session", "DELETE /api/keys/key"]);
+  expect(mutations).toEqual(["POST /api/desktop/session"]);
+  expect(warning).toHaveBeenCalledOnce();
 });
 
 it("requires secure storage before minting and revokes the connected grant on sign-out", async () => {
@@ -100,4 +104,25 @@ it("signs both views out locally when the platform cannot confirm revocation", a
   expect(endBrowserSession).toHaveBeenCalledOnce();
   expect(await store.read()).toBeNull();
   expect(session.current).toBeNull();
+});
+
+it("warns once when an expired session can no longer revoke the desktop key", async () => {
+  const { session, store, server, warning, mutations } = await setup();
+  await session.authorize(alice);
+  server.account = null;
+  expect(await session.logout()).toContain("could not confirm revocation");
+  expect(warning).not.toHaveBeenCalled();
+  expect(await store.read()).toBeNull();
+  expect(mutations).toEqual(["POST /api/desktop/session"]);
+});
+
+it("warns when the previous organization hides a key during a switch", async () => {
+  const { session, store, server, warning } = await setup();
+  await session.authorize(alice);
+  server.account = { ...alice, organization: { id: "new", name: "New" } };
+  server.revokeStatus = 404;
+  await session.refresh();
+  await session.refresh();
+  expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("original organization"));
+  expect(await store.read()).toBeNull();
 });

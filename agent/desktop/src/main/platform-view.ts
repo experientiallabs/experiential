@@ -60,6 +60,14 @@ export class PlatformView {
     });
     site.on("did-navigate", (_event, url) => this.arrived(url));
     site.on("did-navigate-in-page", (_event, url, main) => { if (main) this.arrived(url); });
+    site.on("did-stop-loading", () => {
+      // Downloads, HTTP 204s, and canceled loads can finish without committing a
+      // new document. Remeasure the page Chromium actually kept on screen.
+      if (this.navigating && !site.isLoadingMainFrame()) {
+        this.navigating = false;
+        site.send("platform:measure");
+      }
+    });
     site.on("dom-ready", () => site.send("platform:measure"));
     site.on("did-finish-load", () => this.scheduleCheck());
     site.on("did-fail-load", (_event, code, _message, _url, main) => { if (main && code !== -3) this.failed(); });

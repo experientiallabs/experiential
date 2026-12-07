@@ -105,7 +105,11 @@ if (ownsLock) void app.whenReady().then(async () => {
   accounts = new PlatformAccountSession(process.env, credentials, (url, options) => hosted.fetch(url, options), (identityChanged) => {
     if (identityChanged) service.interruptAccount();
     shellChanged();
-  }, () => hosted.clearStorageData({ origin: accounts.origin }));
+  }, () => hosted.clearStorageData({ origin: accounts.origin }), (message) => {
+    const options = { type: "warning" as const, message };
+    if (window && !window.isDestroyed()) void dialog.showMessageBox(window, options);
+    else void dialog.showMessageBox(options);
+  });
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations", "by-account")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     const id = event.type === "events" ? event.conversationId : event.type === "state" ? event.active?.conversationId : null;
     if (!id || service.store.get(id).owner === accounts.owner) emit(event);

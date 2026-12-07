@@ -62,6 +62,7 @@ export async function startTestPlatform(initial: "alice" | null = "alice") {
       if (action === "studio") change("org", "studio"); else change("member", action);
       res.writeHead(303, { location: action === "studio" ? "/usage" : "/chat" }); res.end(); return;
     }
+    if (path === "/no-content") { res.writeHead(204); res.end(); return; }
     if (path === "/chat" && !user) {
       res.writeHead(307, { location: "/signin?next=%2Fchat" }); res.end(); return;
     }
@@ -75,6 +76,7 @@ export async function startTestPlatform(initial: "alice" | null = "alice") {
     res.end(`<!doctype html><html lang="en"><title>Experiential test platform</title>
       <style>:root{--accent:light-dark(#0070f3,#50e3c2);--danger:#ee0000}*{box-sizing:border-box}body{display:flex;margin:0;height:100vh;font:14px system-ui}aside{width:208px;flex:none;padding:12px}body.collapsed aside{width:96px}nav a,aside button{display:block;margin-bottom:12px}main{flex:1;min-width:0;padding:20px 24px;display:flex;flex-direction:column}[data-exp-code-chat-outlet]{flex:1;min-height:0}[data-exp-code-overlay]{position:absolute;left:58px;top:80px;padding:24px;background:white;border:1px solid gray;z-index:1}</style>
       <aside aria-label="Platform sidebar"><span>Experiential</span><nav aria-label="Platform">${links}</nav>
+        <a href="/no-content">No-content navigation</a>
         <button onclick="document.body.classList.toggle('collapsed')">Toggle sidebar</button>
         <button onclick="document.getElementById('offer').hidden=false">Show credit offer</button>
         <div id="offer" data-exp-code-overlay hidden style="top:auto;bottom:50px;left:80px;width:230px">Credit offer <button onclick="this.parentElement.hidden=true">Dismiss offer</button></div>
