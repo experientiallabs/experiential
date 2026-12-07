@@ -48,10 +48,16 @@ pub(super) fn served_headers(
             admission.route_reason.clone(),
         ),
     ];
-    if let Some(provider) = wire.header_provider() {
-        // Beside the canonical model, where it has always been listed.
-        let at = headers.len() - 3;
-        headers.insert(at, ("x-gateway-provider".to_string(), provider.to_owned()));
+    // The host's lane table (crate::lane_table) presents the served rung.
+    let lane = crate::lane_table::lane_headers(
+        wire.header_provider().map(str::to_owned),
+        &wire.deployment_id,
+        false,
+    );
+    // Beside the canonical model, where it has always been listed.
+    let at = headers.len() - 3;
+    for (offset, header) in lane.into_iter().enumerate() {
+        headers.insert(at + offset, header);
     }
     if let Some(value) = client_request_id {
         headers.push(("x-client-request-id".to_string(), value));

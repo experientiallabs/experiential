@@ -759,17 +759,19 @@ fn served_headers(
             "x-gateway-canonical-model".to_string(),
             admission.exact_model_id.clone(),
         ),
-        ("x-gateway-deployment".to_string(), deployment_id),
+        ("x-gateway-deployment".to_string(), deployment_id.clone()),
         ("x-gateway-route-depth".to_string(), depth.to_string()),
         (
             "x-gateway-route-reason".to_string(),
             admission.route_reason.clone(),
         ),
     ];
-    if let Some(provider) = provider {
-        // Beside the canonical model, where it has always been listed.
-        let at = headers.len() - 3;
-        headers.insert(at, ("x-gateway-provider".to_string(), provider));
+    // The host's lane table (lane_table.rs) presents the served rung.
+    let lane = crate::lane_table::lane_headers(provider, &deployment_id, false);
+    // Beside the canonical model, where it has always been listed.
+    let at = headers.len() - 3;
+    for (offset, header) in lane.into_iter().enumerate() {
+        headers.insert(at + offset, header);
     }
     if let Some(value) = client_request_id {
         headers.push(("x-client-request-id".to_string(), value));
