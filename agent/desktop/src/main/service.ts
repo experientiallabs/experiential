@@ -11,6 +11,9 @@ import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
+import type { ConnectorSelection } from "../shared.js";
+import type { DesktopConnectors } from "./connectors.js";
+import { serveConnectorTools, type ConnectorSession } from "./connector-tools.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -23,6 +26,7 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
   return result;
 }
 interface ActiveRun {
+  connectorAbort: AbortController;
   conversationId: string;
   runId: string;
   index: number;
@@ -47,6 +51,7 @@ export class DesktopService {
     private emit: (event: DesktopEvent) => void,
     private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
+    private connectors?: DesktopConnectors,
   ) {
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }));
   }
@@ -139,12 +144,14 @@ export class DesktopService {
     state.active = this.activeState();
     return state;
   }
-  async send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation> {
+  async send(target: ConversationTarget, prompt: string, model: string, connectors: ConnectorSelection[] = []): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
     this.starting = new Promise((resolve) => { started = resolve; });
     let created: Conversation | undefined;
+    const connectorAbort = new AbortController();
+    let sessions: ConnectorSession[] = [];
     try {
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
@@ -154,6 +161,8 @@ export class DesktopService {
       const gateway = await this.gateway();
       const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
+      if (this.connectors) sessions = await this.connectors.sessions(connectors, connectorAbort.signal);
+      else if (connectors.length) throw new Error("Connectors are unavailable.");
       if (this.closed) throw new Error("The app is closing.");
       let conversation: Conversation;
       if (typeof target === "string") {
@@ -180,7 +189,7 @@ export class DesktopService {
       try {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace, ...(sessions.length ? ["--desktop-connectors"] : [])], {
           cwd: workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
@@ -191,15 +200,19 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { connectorAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      if (sessions.length) serveConnectorTools(child, sessions, connectorAbort.signal);
       this.active = run;
       this.emit({ type: "state", active: this.activeState() });
       child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
+        connectorAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
       });
       return conversation;
     } catch (error) {
+      connectorAbort.abort();
+      await Promise.allSettled(sessions.map(session => session.close()));
       if (created && !created.runs.length) await this.store.deleteConversation(created.id);
       throw error;
     } finally { this.starting = null; started(); }
@@ -241,6 +254,7 @@ export class DesktopService {
   async stop(): Promise<void> {
     const run = this.active;
     if (!run || run.stopTimer) return;
+    run.connectorAbort.abort();
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);

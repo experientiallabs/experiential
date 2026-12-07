@@ -4,7 +4,7 @@ import type { ConversationTarget } from "../shared.js";
 export const chatsDraft = { project: null };
 const prefix = "exp-code:composer:v1:";
 
-function keyFor(target: ConversationTarget): string {
+export function keyFor(target: ConversationTarget): string {
   if (typeof target === "string") return `thread:${target}`;
   return target.project === null ? "chats" : `project:${target.project}`;
 }

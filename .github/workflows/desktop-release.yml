@@ -69,6 +69,8 @@ jobs:
         env:
           PI_TELEMETRY: "0"
           DO_NOT_TRACK: "1"
+          EXP_CODE_GITHUB_CLIENT_ID: ${{ vars.EXP_CODE_GITHUB_CLIENT_ID }}
+          EXP_CODE_SLACK_CLIENT_ID: ${{ vars.EXP_CODE_SLACK_CLIENT_ID }}
         run: |
           npm --prefix .. ci
           npm ci

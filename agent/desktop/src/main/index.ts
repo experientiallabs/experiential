@@ -1,14 +1,18 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge } from "../shared.js";
-import { desktopEnvironment } from "./connection.js";
-import { DesktopCredentials } from "./credentials.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge } from "../shared.js";
+import { desktopEnvironment, desktopGateway } from "./connection.js";
+import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
+import { DesktopConnectors } from "./connectors.js";
+import { ConnectorApprovals } from "./connector-approvals.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
 const ORIGIN = "exp-code://app";
+declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<ConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName("EXP Code");
 if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
@@ -16,6 +20,7 @@ const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
 let service: DesktopService;
+let connectors: DesktopConnectors;
 let loginController: AbortController | null = null;
 let quitting = false;
 let savingAppearance: Promise<void> = Promise.resolve();
@@ -74,17 +79,38 @@ if (ownsLock) void app.whenReady().then(async () => {
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: "EXP Code", iconPath: icon });
-  const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), {
+  const encryption: CredentialEncryption = {
     // Use the verified OS provider in pinned Electron 45. Recheck this adapter before
     // upgrading Electron: its replacement async API does not expose Linux's backend.
     available: async () => safeStorage.isEncryptionAvailable()
       && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())),
     encrypt: async (value) => safeStorage.encryptString(value),
     decrypt: async (value) => safeStorage.decryptString(value),
-  });
-  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
+  };
+  const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), encryption);
+  const emit = (event: DesktopEvent) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
-  }, () => credentials.read());
+  };
+  const approvals = new ConnectorApprovals(() => emit({ type: "connector-review" }));
+  connectors = new DesktopConnectors({
+    directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
+    clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
+    confirm: approvals.confirm, changed: () => emit({ type: "connectors-changed" }),
+    account: async () => {
+      const gateway = desktopGateway(process.env, await credentials.read());
+      return gateway ? createHash("sha256").update(gateway.baseUrl + "\0" + gateway.apiKey).digest("hex") : null;
+    },
+  });
+  handle("desktop:connectors", () => connectors.statuses());
+  handle("desktop:connector-connect", (id: ConnectorId, client?: string) => {
+    if (loginController) throw new Error("Finish signing in to EXP Code first.");
+    return connectors.connect(id, client);
+  });
+  handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
+  handle("desktop:connector-disconnect", (id: ConnectorId) => connectors.disconnect(id));
+  handle("desktop:connector-review", () => approvals.current());
+  handle("desktop:connector-decide", (id: string, approved: boolean) => approvals.decide(id, approved));
+  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, connectors);
   await service.initialize();
   const appearancePath = join(app.getPath("userData"), "appearance.json");
   try {
@@ -111,9 +137,9 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string) => {
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, selected?: ConnectorSelection[]) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model);
+    return service.send(target, prompt, model, selected);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
@@ -148,6 +174,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:login", async () => {
     if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
     if (service.isBusy()) throw new Error("Stop the current run before switching accounts.");
+    connectors.reset();
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
@@ -157,7 +184,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         openBrowser: async (url) => { await shell.openExternal(url); return true; },
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);
-    } finally { loginController = null; }
+    } finally { loginController = null; emit({ type: "connectors-changed" }); }
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ label: "EXP Code", submenu: [{ role: "about" as const }, { role: "quit" as const }] }] : []),
@@ -173,5 +200,6 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   quitting = true;
   loginController?.abort();
+  connectors?.reset();
   void Promise.allSettled([service?.close(), savingAppearance]).then(() => app.quit());
 });

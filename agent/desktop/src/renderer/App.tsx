@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, X } from "lucide-react";
-import type { Conversation, DesktopState, DropEdge, FilePreview, Turn } from "../shared.js";
+import type { ConnectorSelection, Conversation, DesktopState, DropEdge, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -12,7 +12,8 @@ import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
 import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
-import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
+import { chatsDraft, keyFor, useComposerDrafts } from "./composer-drafts.js";
+import { ChatConnectors, useConnectors, WriteReview } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
@@ -23,6 +24,9 @@ export function App() {
   const selectedId = typeof selection === "string" ? selection : null;
   const draft = typeof selection === "object" ? selection : null;
   const target = selection ?? chatsDraft;
+  const connectors = useConnectors();
+  const [chatTools, setChatTools] = useState<Record<string, ConnectorSelection[]>>({});
+  const selectedTools = (chatTools[keyFor(target)] ?? []).filter(choice => connectors.rows.some(row => row.id === choice.id && row.connectionId === choice.connectionId));
   const drafts = useComposerDrafts();
   const prompt = drafts.read(target).text;
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
@@ -134,7 +138,10 @@ export function App() {
     const cleared = drafts.write(target, "", false);
     setBusy(true); setError(null); follows.current = true;
     try {
-      const conversation = await window.desktop.send(target, prompt, model);
+      const conversation = await window.desktop.send(target, prompt, model, selectedTools);
+      if (typeof target !== "string" && selectedTools.length) {
+        setChatTools(current => ({ ...current, [keyFor(target)]: [], [keyFor(conversation.id)]: selectedTools }));
+      }
       const next = drafts.read(target);
       const follow = startedAt === navigation.current;
       if (typeof target !== "string" && follow && next.text) drafts.write(conversation.id, next.text);
@@ -152,7 +159,7 @@ export function App() {
   }
   async function signIn() {
     setSigningIn(true); setError(null);
-    try { await window.desktop.login(); await refresh(true); }
+    try { await window.desktop.login(); setChatTools({}); await refresh(true); }
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
@@ -209,6 +216,7 @@ export function App() {
       <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
         onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
     <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
+      connectors={connectors.rows} connectorProblem={connectors.problem}
       conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
       onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
   </>;
@@ -245,12 +253,18 @@ export function App() {
               setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
             }}>A conversation is running. Open it to stop or follow its progress.</button>}
             <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
-              tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
+              tools={<><ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />
+                <ChatConnectors rows={connectors.rows} value={selectedTools.map(tool => tool.id)} disabled={signingIn || !!state.active || busy}
+                  change={ids => {
+                    const choices = connectors.rows.flatMap(row => ids.includes(row.id) && row.connectionId ? [{ id: row.id, connectionId: row.connectionId }] : []);
+                    setChatTools(current => ({ ...current, [keyFor(target)]: choices }));
+                  }} /></>}
               status={busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
       </>}
     </DesktopLayout>
+    <WriteReview review={connectors.review} />
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>

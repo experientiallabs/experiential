@@ -88,6 +88,7 @@ export interface RunnerOptions {
    * make that acceptable.
    */
   platformTools?: boolean;
+  hostTools?: ToolDefinition[];
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -169,7 +170,7 @@ function runnerTools(spec: RunSpec, options: RunnerOptions, gateway: GatewayConf
       createEditToolDefinition(options.workDir, { operations: sandboxEditOperations(account) }) as ToolDefinition
     );
   }
-  return new Map(tools.map((tool) => [tool.name, tool]));
+  return new Map([...tools, ...(options.hostTools ?? [])].map((tool) => [tool.name, tool]));
 }
 
 /** Run one RunSpec to its end. Resolves with the end status; never throws for agent failures. */
@@ -272,6 +273,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     { projectTrusted: false }
   );
   const runnerExtension: ExtensionFactory = (pi) => {
+    for (const tool of options.hostTools ?? []) pi.registerTool(tool);
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
     // The run's own reasoning parameters: the chosen effort, and for a reasoning model the request

@@ -4,6 +4,24 @@ import type { TokenPrices } from "../../src/gateway/token-prices.js";
 export type { RunEvent };
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
+export const connectorIds = ["github", "slack"] as const;
+export type ConnectorId = typeof connectorIds[number];
+export interface ConnectorSelection { id: ConnectorId; connectionId: string }
+export interface ConnectorStatus {
+  id: ConnectorId;
+  label?: string;
+  connectionId?: string;
+  configured: boolean;
+  pending?: { code?: string };
+  problem?: string;
+}
+export interface ConnectorApproval {
+  id: string;
+  provider: ConnectorId;
+  account: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+}
 export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
@@ -56,6 +74,8 @@ export interface DesktopState {
   problem: string | null;
 }
 export type DesktopEvent =
+  | { type: "connectors-changed" }
+  | { type: "connector-review" }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
@@ -68,6 +88,12 @@ export interface FilePreview {
 }
 /** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
 export interface DesktopApi {
+  connectors(): Promise<ConnectorStatus[]>;
+  connect(id: ConnectorId, clientId?: string): Promise<void>;
+  cancelConnect(id: ConnectorId): Promise<void>;
+  disconnect(id: ConnectorId): Promise<void>;
+  connectorReview(): Promise<ConnectorApproval | null>;
+  decideWrite(id: string, approved: boolean): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
@@ -80,7 +106,7 @@ export interface DesktopApi {
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
-  send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation>;
+  send(target: ConversationTarget, prompt: string, model: string, connectors?: ConnectorSelection[]): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

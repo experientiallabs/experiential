@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Archive, ArchiveRestore, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Folder, LogIn, RefreshCw, Settings, Trash2, UserRound, X } from "lucide-react";
-import type { Conversation, DesktopState } from "../../shared.js";
+import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
+import { ConnectorSettings } from "./Connectors.js";
 import { folderName } from "./ProjectList.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 
 interface Props {
+  connectors: ConnectorStatus[];
+  connectorProblem: string;
   account: DesktopState["account"];
   connected: boolean;
   signingIn: boolean;
@@ -16,9 +19,10 @@ interface Props {
   onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void>;
 }
 
-export function AccountMenu({ account, connected, signingIn, switchDisabled, conversations, onLogin, onCancel, onRefresh, onAction }: Props) {
+export function AccountMenu({ account, connected, signingIn, switchDisabled, conversations, connectors, connectorProblem, onLogin, onCancel, onRefresh, onAction }: Props) {
   const [open, setOpen] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
+  const [tab, setTab] = useState<"general" | "connectors">("general");
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const settingsItem = useRef<HTMLButtonElement>(null);
@@ -89,6 +93,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
       </div>}
     <dialog ref={settings} className="settings-dialog" aria-labelledby="settings-title" onClose={() => {
       setShowArchive(false);
+      setTab("general");
       trigger.current?.focus();
     }}>
       <header>
@@ -96,6 +101,15 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
         <h2 id="settings-title" className="flex-1">{showArchive ? "Archived conversations" : "Settings"}</h2>
         <button className="icon-button" aria-label="Close settings" onClick={() => settings.current?.close()}><X size={18} /></button>
       </header>
+      {!showArchive && <div role="tablist" aria-label="Settings sections" className="settings-tabs" onKeyDown={event => {
+        if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? "general" : event.key === "End" ? "connectors" : tab === "general" ? "connectors" : "general";
+        setTab(next); event.currentTarget.querySelector<HTMLButtonElement>("#settings-tab-" + next)?.focus();
+      }}>
+        {(["general", "connectors"] as const).map(id => <button role="tab" id={"settings-tab-" + id} aria-controls={"settings-panel-" + id}
+          aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} key={id} onClick={() => setTab(id)}>{id === "general" ? "General" : "Connectors"}</button>)}
+      </div>}
       {showArchive ? <section className="settings-section">
         {archived.length === 0 ? <p className="settings-empty" role="status">No archived conversations.</p> :
         <ul className="settings-archive-list" aria-label="Archived conversations" tabIndex={0}>{archived.map((thread) => <li key={thread.id}>
@@ -103,7 +117,9 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
           <button className="restore-button" aria-label={`Restore ${thread.title}`} onClick={() => void onAction(thread, "restore")}><ArchiveRestore size={13} />Restore</button>
           <button className="icon-button settings-delete" aria-label={`Delete ${thread.title}`} title="Delete conversation" onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
         </li>)}</ul>}
-      </section> : <>
+      </section> : tab === "connectors" ? <div role="tabpanel" id="settings-panel-connectors" aria-labelledby="settings-tab-connectors">
+        <ConnectorSettings rows={connectors} signedIn={connected && !signingIn} problem={connectorProblem} />
+      </div> : <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general">
         <section className="settings-section"><h3>Account</h3>
           <dl><div><dt>{account?.kind === "workspace" ? "Workspace" : "Signed in as"}</dt><dd>{account?.label ?? (connected ? "Connected account" : "Signed out")}</dd></div>
             <div><dt>Remote gateway</dt><dd><span className="settings-connection">{connected && <Check size={13} />}{connected ? "Connected" : "Offline"}</span>
@@ -114,7 +130,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
           <Archive size={15} aria-hidden />Archived conversations
           <span id="settings-archive-count" aria-hidden>{archived.length}</span><ChevronRight size={15} aria-hidden />
         </button>
-      </>}
+      </div>}
     </dialog>
   </div>;
 }

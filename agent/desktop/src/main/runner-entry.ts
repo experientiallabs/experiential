@@ -16,5 +16,7 @@ process.once("disconnect", () => {
   timeout.unref();
   process.kill(process.pid, "SIGTERM");
 });
-process.channel?.unref();
+// With connectors, the child waits on the parent's IPC pipe during startup and write reviews.
+if (process.argv.includes("--desktop-connectors")) process.channel?.ref();
+else process.channel?.unref();
 await import(new URL("./runner.mjs", import.meta.url).href);

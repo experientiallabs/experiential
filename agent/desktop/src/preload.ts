@@ -2,6 +2,12 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
+  connectors: () => ipcRenderer.invoke("desktop:connectors"),
+  connect: (id, clientId) => ipcRenderer.invoke("desktop:connector-connect", id, clientId),
+  cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
+  disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
+  connectorReview: () => ipcRenderer.invoke("desktop:connector-review"),
+  decideWrite: (id, approved) => ipcRenderer.invoke("desktop:connector-decide", id, approved),
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
@@ -14,7 +20,7 @@ const api: DesktopApi = {
   setArchived: (id, archived) => ipcRenderer.invoke("desktop:set-archived", id, archived),
   deleteConversation: (id) => ipcRenderer.invoke("desktop:delete-conversation", id),
   history: (id) => ipcRenderer.invoke("desktop:history", id),
-  send: (target, prompt, model) => ipcRenderer.invoke("desktop:send", target, prompt, model),
+  send: (target, prompt, model, connectors) => ipcRenderer.invoke("desktop:send", target, prompt, model, connectors),
   stop: () => ipcRenderer.invoke("desktop:stop"),
   preview: (id, path) => ipcRenderer.invoke("desktop:preview", id, path),
   reveal: (id, path) => ipcRenderer.invoke("desktop:reveal", id, path),

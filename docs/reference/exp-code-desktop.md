@@ -129,6 +129,23 @@ and Enter. A `:free` row sends that exact model ID.
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
 
+## GitHub and Slack connectors
+
+Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize EXP Code in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
+
+In the chat composer, choose **Connectors** and enable the services for that conversation. You can read GitHub issues and pull requests, comment on issues, search public Slack channels, read threads, and send messages. For example, ask EXP Code to read an issue and draft a summary for a Slack channel. Before a post, EXP Code shows the connected account, destination, message, and full request. Choose **Send message** or **Post comment** to publish.
+
+The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
+
+### Registering a connector app
+
+The first connection needs the provider app's **public client ID**. Enter it when prompted in Settings. Maintainers can set `EXP_CODE_GITHUB_CLIENT_ID` and `EXP_CODE_SLACK_CLIENT_ID` when building the desktop app to bundle default IDs for everyone. End users with a configured ID only need to authorize the app.
+
+The release workflow reads both IDs from GitHub Actions variables in the `desktop-release` environment or the repository.
+
+- **GitHub** — Register a GitHub App, enable device flow, and turn off webhooks if you do not use them. Give it repository **Issues** read/write and **Pull requests** read. Install it on the repositories you want to use. Use the client ID shown on the registration page. [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token)
+- **Slack** — Create an app in the pilot workspace. Enable PKCE, register `http://localhost:43829/slack/callback` as a redirect, and add the user scopes `search:read.public`, `channels:history`, `channels:read`, and `chat:write`. Use the client ID under Basic Information. An internal app can use Slack MCP in its own workspace. Slack requires Marketplace approval for distributed apps using its MCP server. [Slack MCP app requirements](https://docs.slack.dev/ai/slack-mcp-server/) · [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/)
+
 ## Local execution and storage
 
 - The Electron main process launches the bundled headless EXP Code runner as a child process.
