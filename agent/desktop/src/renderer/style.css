@@ -83,22 +83,23 @@ summary::-webkit-details-marker { display: none; }
 .model-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .model-trigger svg { flex: none; color: var(--color-muted); }
 .model-trigger:hover, .model-trigger[aria-expanded="true"] { border-color: var(--color-line-strong); background: var(--color-surface-subtle); }
-.model-popover { --price-columns: 3; position: absolute; z-index: 5; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; width: min(478px, calc(100vw - 285px)); max-height: min(465px, calc(100vh - 155px)); overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 12px; background: var(--color-surface); box-shadow: 0 12px 38px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .04); }
-.model-popover.with-cache-write { --price-columns: 4; }
-.model-search { display: flex; align-items: center; gap: 9px; margin: 12px 12px 8px; border: 1px solid var(--color-line-strong); border-radius: 7px; padding: 8px 10px; color: var(--color-muted); background: var(--color-background); }
+.model-popover { position: absolute; z-index: 5; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; width: min(345px, calc(100vw - 285px)); max-height: min(430px, calc(100vh - 155px)); overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 12px; background: var(--color-surface); box-shadow: 0 12px 38px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .04); }
+.model-toolbar { display: flex; align-items: stretch; gap: 7px; margin: 10px 10px 5px; }
+.model-search { display: flex; flex: 1; min-width: 0; align-items: center; gap: 7px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 6px 8px; color: var(--color-muted); background: var(--color-background); }
 .model-search:focus-within { border-color: var(--color-line-focus); }
 .model-search input { flex: 1; min-width: 0; outline: none; color: var(--color-ink); font-size: 13px; }
-.model-price-header { flex: none; padding: 0 15px 7px; border-bottom: 1px solid var(--color-line); color: var(--color-muted); font-size: 11px; }
-.model-price-header > span { display: block; margin-bottom: 5px; text-align: right; }
-.model-metrics { display: grid; grid-template-columns: minmax(64px, 1.1fr) repeat(var(--price-columns), minmax(0, 1fr)); gap: 8px; align-items: baseline; text-align: right; }
-.model-metrics > :first-child { text-align: left; }
+.model-promo-filter { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 0 8px; color: var(--color-ink-soft); font-size: 11px; }
+.model-promo-filter:hover { background: var(--color-surface-subtle); }
+.model-promo-filter[aria-pressed="true"] { color: var(--color-accent); background: var(--color-accent-soft); border-color: transparent; }
 .model-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 6px; }
 .model-section { margin: 9px 9px 4px; color: var(--color-muted); font: 10px var(--font-mono); letter-spacing: .07em; text-transform: uppercase; }
-.model-option { display: grid; width: 100%; gap: 3px; padding: 7px 9px; border-radius: 6px; text-align: left; }
+.model-option { display: grid; width: 100%; gap: 2px; padding: 7px 9px; border-radius: 6px; text-align: left; }
 .model-option.active, .model-option:hover { background: var(--color-surface-subtle); }
 .model-name { display: flex; align-items: baseline; gap: 7px; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
 .model-name small { flex: none; border-radius: 4px; padding: 0 5px; background: var(--color-accent-soft); color: var(--color-accent); font-size: 10px; font-weight: 550; }
-.model-option .model-metrics { color: var(--color-ink-soft); font: 11px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
+.model-details { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; color: var(--color-muted); font-size: 11.5px; }
+.model-details:empty { display: none; }
+.model-rates { white-space: nowrap; color: var(--color-ink-soft); font: 11px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
 .model-empty { color: var(--color-muted); font-size: 12px; }
 .model-empty { padding: 16px; text-align: center; }
 .preview-modal[open] { display: flex; flex-direction: column; }
