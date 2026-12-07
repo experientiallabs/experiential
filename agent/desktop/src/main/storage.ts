@@ -1,15 +1,35 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { parseRunEvent } from "../../../src/runner/protocol.js";
-import type { Conversation, FilePreview, OpenedProject, Turn } from "../shared.js";
+import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
+import { sidebarOrder } from "../conversation-order.js";
+import type { Conversation, DropEdge, FilePreview, OpenedProject, Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
 const HISTORY_EVENTS = 20_000;
 const HISTORY_LIMIT = "Older history exceeds the display limit. Its logs are saved locally.";
+const TITLE_LIMIT = 200;
+const FORK_TITLE = /^(.+) \((\d+)\)$/su;
+
+function nextForkTitle(source: Conversation, conversations: Conversation[]): string {
+  const base = FORK_TITLE.exec(source.title)?.[1] ?? source.title;
+  let highest = 0n;
+  for (const thread of conversations) {
+    if (source.temporary ? !thread.temporary : thread.temporary || thread.workspace !== source.workspace) continue;
+    const match = FORK_TITLE.exec(thread.title);
+    if (!match) continue;
+    const digits = match[2]!;
+    if (match[1] !== base.slice(0, TITLE_LIMIT - digits.length - 3).trimEnd()) continue;
+    const version = BigInt(digits);
+    if (version > highest) highest = version;
+  }
+  const suffix = ` (${highest + 1n})`;
+  return base.slice(0, TITLE_LIMIT - suffix.length).trimEnd() + suffix;
+}
+
 /** A short read is not EOF, including on network and FUSE filesystems. */
 export async function readBytes(file: { read(buffer: Buffer, offset: number, length: number, position: null): Promise<{ bytesRead: number }> }, capacity: number): Promise<Buffer> {
   const buffer = Buffer.alloc(capacity);
@@ -21,6 +41,57 @@ export async function readBytes(file: { read(buffer: Buffer, offset: number, len
   }
   return buffer.subarray(0, length);
 }
+
+/** Replace Pi's session identity while preserving the entry format and its branch graph. */
+async function writeForkHeader(source: FileHandle, size: number, output: FileHandle, path: string, fork: Conversation): Promise<number> {
+  const parts: Buffer[] = [];
+  let offset = 0;
+  while (offset < size) {
+    const buffer = Buffer.allocUnsafe(Math.min(8192, size - offset));
+    const { bytesRead } = await source.read(buffer, 0, buffer.length, offset);
+    if (!bytesRead) break;
+    const chunk = buffer.subarray(0, bytesRead);
+    const newline = chunk.indexOf(10);
+    parts.push(newline < 0 ? chunk : chunk.subarray(0, newline));
+    offset += newline < 0 ? bytesRead : newline + 1;
+    if (newline < 0 && offset < size) continue;
+    const line = Buffer.concat(parts).toString("utf8").trim();
+    parts.length = 0;
+    if (!line) continue;
+    const header: unknown = JSON.parse(line);
+    if (!header || typeof header !== "object" || !("type" in header) || header.type !== "session" || !("id" in header) || typeof header.id !== "string") break;
+    await output.writeFile(`${JSON.stringify({ ...header, id: fork.id, cwd: fork.workspace, timestamp: new Date(fork.updatedAt).toISOString(), parentSession: path })}\n`);
+    return offset;
+  }
+  throw new Error("The saved model context has an invalid session header.");
+}
+
+/** Copy a saved log without following links or buffering a whole conversation. */
+async function copyHistoryFile(sourcePath: string, destinationPath: string, fork?: Conversation): Promise<boolean> {
+  const source = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await source.stat();
+    if (!info.isFile()) throw new Error("This conversation history is not a regular file.");
+    if (fork && info.size === 0) return false;
+    const output = await open(destinationPath, "wx", 0o600);
+    try {
+      let offset = fork ? await writeForkHeader(source, info.size, output, sourcePath, fork) : 0;
+      if (offset < info.size) {
+        for await (const chunk of source.createReadStream({ start: offset, end: info.size - 1 })) {
+          await output.writeFile(chunk);
+          offset += chunk.length;
+        }
+        if (offset !== info.size) throw new Error("The conversation changed while its history was being copied. Try again.");
+      }
+    } finally { await output.close(); }
+    return true;
+  } finally { await source.close(); }
+}
+
+async function checkHistoryDirectory(path: string): Promise<void> {
+  if (!(await lstat(path)).isDirectory()) throw new Error("The conversation's saved history directory is unavailable.");
+}
+
 export function checkedId(value: unknown): string {
   if (typeof value !== "string" || !ID.test(value)) throw new Error("Unknown conversation or turn.");
   return value;
@@ -59,7 +130,7 @@ export class ConversationStore {
     return [...new Set([...this.openedProjects, ...this.conversations.filter((thread) => !thread.temporary).map((thread) => thread.workspace)])];
   }
   get savedConversations(): Conversation[] {
-    return this.conversations.filter((thread) => thread.runs.length > 0 || thread.archived).sort((a, b) => b.updatedAt - a.updatedAt);
+    return this.conversations.filter((thread) => thread.runs.length > 0 || thread.archived || thread.forkedFrom).sort((a, b) => b.updatedAt - a.updatedAt);
   }
   private saving: Promise<void> = Promise.resolve();
   private opening: Promise<unknown> = Promise.resolve();
@@ -120,9 +191,15 @@ export class ConversationStore {
       for (const item of data as Conversation[]) {
         checkedId(item.id);
         checkedText(item.workspace, 4096, "Workspace");
-        checkedText(item.title, 200, "Title");
+        checkedText(item.title, TITLE_LIMIT, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
+        if (item.forkedFrom !== undefined) {
+          checkedId(item.forkedFrom?.id);
+          const count = item.forkedFrom.runCount;
+          if (!Number.isSafeInteger(count) || count < 0 || count > item.runs.length) throw new Error("Invalid fork history.");
+        }
         if (item.temporary !== undefined && item.temporary !== true) throw new Error("Invalid temporary chat state.");
         if (item.temporary) item.workspace = join(scratchRoot ??= await this.temporaryRoot(), item.id);
         if (item.archived !== undefined && typeof item.archived !== "boolean") throw new Error("Invalid archive state.");
@@ -144,6 +221,14 @@ export class ConversationStore {
     this.openedProjects = folders;
     // A staged directory is restored if the app stopped before committing the index.
     for (const name of await readdir(this.root)) {
+      if (name.startsWith(".forking-")) {
+        const id = name.slice(".forking-".length);
+        if (ID.test(id)) {
+          if (!this.conversations.some((item) => item.id === id)) await this.removeData(this.directory(id), id);
+          await rm(join(this.root, name), { force: true });
+        }
+        continue;
+      }
       if (!name.startsWith(".deleting-")) continue;
       const id = name.slice(".deleting-".length);
       if (!ID.test(id)) continue;
@@ -152,9 +237,42 @@ export class ConversationStore {
       else await this.removeData(staged, id);
     }
   }
-  async save(): Promise<void> {
-    this.saving = this.saving.catch(() => {}).then(() => writeJson(join(this.root, "index.json"), this.conversations));
-    await this.saving;
+  private commit<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.saving.then(write);
+    this.saving = result.then(() => {}, () => {});
+    return result;
+  }
+  save(added?: Conversation): Promise<void> {
+    return this.commit(async () => {
+      if (added?.forkedFrom) added.title = nextForkTitle(this.get(added.forkedFrom.id), this.conversations);
+      await writeJson(join(this.root, "index.json"), added ? [added, ...this.conversations] : this.conversations);
+      if (added) this.conversations.unshift(added);
+    });
+  }
+  moveConversation(id: string, targetId: string, edge: DropEdge): Promise<string[]> {
+    return this.commit(async () => {
+      const source = this.get(id);
+      const target = this.get(targetId);
+      if (source.temporary || target.temporary || source.workspace !== target.workspace || source.archived || target.archived) {
+        throw new Error("Choose two visible conversations in the same project.");
+      }
+      if (edge !== "before" && edge !== "after") throw new Error("Choose a position above or below the conversation.");
+      const project = this.savedConversations.filter((thread) => !thread.temporary && thread.workspace === source.workspace);
+      const all = sidebarOrder(project);
+      const visible = sidebarOrder(project.filter((thread) => !thread.archived)).map((thread) => thread.id);
+      if (!visible.includes(id) || !visible.includes(targetId)) throw new Error("Only saved conversations can be reordered.");
+      if (id === targetId) throw new Error("Choose a different conversation to move beside.");
+      visible.splice(visible.indexOf(id), 1);
+      visible.splice(visible.indexOf(targetId) + (edge === "after" ? 1 : 0), 0, id);
+      // Keep hidden conversations in their slots, including when their parent is archived.
+      let next = 0;
+      const order = all.map((thread) => thread.archived ? thread.id : visible[next++]!);
+      const positions = new Map(order.map((threadId, position) => [threadId, position]));
+      await writeJson(join(this.root, "index.json"), this.conversations.map((thread) =>
+        positions.has(thread.id) ? { ...thread, sidebarPosition: positions.get(thread.id) } : thread));
+      for (const thread of project) thread.sidebarPosition = positions.get(thread.id)!;
+      return order;
+    });
   }
   get(id: string): Conversation {
     const found = this.conversations.find((item) => item.id === checkedId(id));
@@ -189,24 +307,63 @@ export class ConversationStore {
   async create(workspace?: string): Promise<Conversation> {
     return this.createInDirectory(workspace === undefined ? undefined : await projectDirectory(workspace));
   }
-  private async createInDirectory(workspace?: string): Promise<Conversation> {
+  async forkConversation(id: string): Promise<Conversation> {
+    const source = this.get(id);
+    if (source.archived) throw new Error("Restore the conversation before forking it.");
+    return this.createInDirectory(source.temporary ? undefined : source.workspace, source);
+  }
+  private async copyForkHistory(source: Conversation, fork: Conversation): Promise<void> {
+    const from = this.directory(source.id);
+    await checkHistoryDirectory(from);
+    let hasTranscript = false;
+    try {
+      hasTranscript = await copyHistoryFile(join(from, SESSION_FILE), join(this.directory(fork.id), SESSION_FILE), fork);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (!hasTranscript && source.runs.length) {
+      // A run can stop before Pi saves its first model response.
+      const interruptedBeforeReply = (await this.history(source.id)).every(({ events }) =>
+        events.some((event) => event.type === "run_end" && event.status !== "complete" && event.turns === 0)
+        && !events.some((event) => event.type === "text" || event.type === "thinking" || event.type === "tool_start"));
+      if (!interruptedBeforeReply) throw new Error("This conversation's saved model context is missing.");
+    }
+    await checkHistoryDirectory(join(from, "runs"));
+    for (const run of fork.runs) {
+      const sourceRun = this.runDirectory(source.id, run);
+      await checkHistoryDirectory(sourceRun);
+      const destinationRun = this.runDirectory(fork.id, run);
+      await mkdir(destinationRun, { mode: 0o700 });
+      await copyHistoryFile(join(sourceRun, "events.jsonl"), join(destinationRun, "events.jsonl"));
+    }
+  }
+  private async createInDirectory(workspace?: string, source?: Conversation): Promise<Conversation> {
     const id = randomUUID();
     const directory = this.directory(id);
+    const pending = source ? join(this.root, `.forking-${id}`) : undefined;
     let path = workspace;
-    await mkdir(join(directory, "runs"), { recursive: true, mode: 0o700 });
+    let allocated = false;
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    if (pending) await writeFile(pending, "", { flag: "wx", mode: 0o600 });
     try {
+      await mkdir(directory, { mode: 0o700 });
+      allocated = true;
+      await mkdir(join(directory, "runs"), { mode: 0o700 });
       if (path === undefined) {
         await writeFile(join(directory, "temporary"), "", { mode: 0o600, flag: "wx" });
         path = await this.temporaryWorkspace(id);
       }
-      const conversation: Conversation = { id, title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [],
+      const conversation: Conversation = { id, title: "New conversation", workspace: path, updatedAt: Date.now(), runs: source ? [...source.runs] : [],
+        ...(source ? { forkedFrom: { id: source.id, runCount: source.runs.length } } : {}),
         ...(workspace === undefined ? { temporary: true } : {}) };
-      this.conversations.unshift(conversation);
-      await this.save();
+      if (source) await this.copyForkHistory(source, conversation);
+      await this.save(conversation);
+      // The index commits the fork. Startup also clears markers left after that point.
+      if (pending) await rm(pending, { force: true }).catch(() => {});
       return conversation;
     } catch (error) {
-      this.conversations = this.conversations.filter((item) => item.id !== id);
-      await this.removeData(directory, id);
+      if (allocated) await this.removeData(directory, id);
+      if (pending) await rm(pending, { force: true });
       throw error;
     }
   }

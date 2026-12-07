@@ -1,6 +1,15 @@
 import { expect, it } from "vitest";
 import type { Conversation, DesktopState } from "../shared.js";
+import { sidebarOrder } from "../conversation-order.js";
 import { reconcileSelection } from "./selection.js";
+
+it("places new and nested forks under their visible source and keeps orphans accessible", () => {
+  const thread = (id: string, parent?: string): Conversation => ({ id, title: id, workspace: "/notes", runs: [], updatedAt: 0,
+    ...(parent ? { forkedFrom: { id: parent, runCount: 0 } } : {}) });
+  const rows = [thread("other"), thread("three", "one"), thread("two", "source"), thread("one", "source"), thread("source")];
+  expect(sidebarOrder(rows).map((item) => item.id)).toEqual(["other", "source", "two", "one", "three"]);
+  expect(sidebarOrder(rows.filter((item) => item.id !== "source")).map((item) => item.id)).toEqual(["other", "two", "one", "three"]);
+});
 
 it("reconciles successive thread changes against the current list, keeping selection in the project", () => {
   const thread = (id: string, workspace: string): Conversation => ({ id, workspace, title: id, runs: [], updatedAt: 0 });

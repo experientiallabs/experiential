@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, PanelRightClose, PanelRightOpen, X } from "lucide-react";
-import type { Conversation, DesktopState, FilePreview, Turn } from "../shared.js";
+import type { Conversation, DesktopState, DropEdge, FilePreview, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { ChatComposer } from "./components/ChatComposer.js";
 import { ModelPicker } from "./components/ModelPicker.js";
@@ -50,7 +50,8 @@ export function App() {
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   const running = state.active?.conversationId === selectedId;
-  const latestFiles = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files");
+  const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
+  const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
 
   const refresh = useCallback(async (refreshConnection = false) => {
@@ -155,9 +156,19 @@ export function App() {
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
-  async function changeConversation(thread: Conversation, action: "archive" | "restore" | "delete") {
+  async function changeConversation(thread: Conversation, action: "fork" | "archive" | "restore" | "delete") {
     setError(null);
     try {
+      if (action === "fork") {
+        const requestedAt = ++navigation.current;
+        const fork = await window.desktop.forkConversation(thread.id);
+        threadRevision.current += 1;
+        setView((current) => ({
+          selection: navigation.current === requestedAt ? fork.id : current.selection,
+          state: { ...current.state, conversations: [fork, ...current.state.conversations.filter((item) => item.id !== fork.id)] },
+        }));
+        return;
+      }
       if (action === "delete") {
         if (!await window.desktop.deleteConversation(thread.id)) return;
         setCache((current) => { const next = { ...current }; delete next[thread.id]; return next; });
@@ -173,6 +184,16 @@ export function App() {
       void refresh().catch(() => {});
     }
   }
+  async function moveConversation(id: string, targetId: string, edge: DropEdge) {
+    setError(null);
+    try {
+      const order = await window.desktop.moveConversation(id, targetId, edge);
+      const positions = new Map(order.map((threadId, index) => [threadId, index]));
+      threadRevision.current += 1;
+      setView((current) => ({ ...current, state: { ...current.state, conversations: current.state.conversations.map((thread) =>
+        positions.has(thread.id) ? { ...thread, sidebarPosition: positions.get(thread.id)! } : thread) } }));
+    } catch (failure) { setError((failure as Error).message); }
+  }
   async function openFile(path: string) {
     if (!selectedId) return;
     const request = ++previewRequest.current;
@@ -184,7 +205,7 @@ export function App() {
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
-        onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} />
+        onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
       {!signingIn && (state.connected || state.account) &&
         <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
           onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}

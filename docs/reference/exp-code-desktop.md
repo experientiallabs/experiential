@@ -70,6 +70,19 @@ working folder, EXP Code creates an empty one for the next turn. Copy files you
 want to keep to a permanent location. Archiving keeps this folder. Confirming
 deletion removes the chat and its temporary files.
 
+To continue a conversation in a new session, open its **…** menu and choose **Fork**.
+The app selects the copy directly below the conversation you forked. Forks take the
+next number after the highest existing version in that project or the standalone **Chats** list, such as
+`Notes (1)`, `Notes (2)`, and `Notes (3)`. Each copy inherits the saved conversation
+up to that point. Later messages and deletion affect only the session you choose.
+Project forks share the project folder. Standalone forks start in a fresh, empty
+temporary folder.
+
+Drag a saved project conversation to the top or bottom half of another row to move
+it above or below that conversation. A line marks the drop position. You can also
+focus a row and press Option+↑ or Option+↓ on macOS, or Alt+↑ or Alt+↓ on Linux.
+The project keeps your ordering when you reopen EXP Code.
+
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
 then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
 Dragging to **Delete** asks for confirmation before permanently

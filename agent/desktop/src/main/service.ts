@@ -72,19 +72,21 @@ export class DesktopService {
   }
   isBusy(): boolean { return this.active !== null || this.starting !== null; }
   private readonly changing = new Set<string>();
-  async changeConversation(id: string, change: "archive" | "restore" | "delete"): Promise<void> {
+  changeConversation(id: string, change: "fork"): Promise<Conversation>;
+  changeConversation(id: string, change: "archive" | "restore" | "delete"): Promise<void>;
+  async changeConversation(id: string, change: "fork" | "archive" | "restore" | "delete"): Promise<Conversation | void> {
     const thread = this.store.get(id);
     if (this.starting || this.active?.conversationId === id || this.changing.has(id)) {
       throw new Error("Wait for the conversation's current action to finish.");
     }
     this.changing.add(id);
     try {
-      if (change === "delete") {
+      if (change === "fork" || change === "delete") {
         for (const run of thread.runs) await waitForPreviousRunner(this.store.runDirectory(id, run), run);
-        await this.store.deleteConversation(id);
-      } else {
-        await this.store.setArchived(id, change === "archive");
       }
+      if (change === "fork") return await this.store.forkConversation(id);
+      if (change === "delete") await this.store.deleteConversation(id);
+      else await this.store.setArchived(id, change === "archive");
     } finally { this.changing.delete(id); }
   }
   private workspaceLookup?: { key: string; origin: string; label?: string };
