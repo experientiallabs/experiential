@@ -113,6 +113,20 @@ it("uses the catalog's account tier and every covered callable model even with a
   ]);
 });
 
+it.each([true, false])("keeps callable free aliases in Promotional when catalog detail is available: %s", async (available) => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return Response.json({ data: [{ id: "base" }, { id: "base:free" }] });
+    if (!available) return new Response("", { status: 503 });
+    return Response.json({ viewer_plan: "pro", models: [row("base")], total: 1, promotions: [
+      { slugs: ["base"], listed_slugs: [], display_order: 0, percent_off: 30 }
+    ] });
+  }));
+  const { models } = await fetchPickerModels(gateway);
+  expect(models.find((model) => model.id === "base:free")).toMatchObject({ promotion: "Free alias", discountPercent: 100 });
+  expect(models.find((model) => model.id === "base")?.promotion).toBe(available ? "30% off" : undefined);
+});
+
 it("lists a covered provider offer without discounting a different default provider", async () => {
   const entry = row("multi");
   entry.providers.push({ ...entry.providers[1]!, id: "alternate", provider: "alternate" });
@@ -123,4 +137,31 @@ it("lists a covered provider offer without discounting a different default provi
     : Response.json({ data: [{ id: "multi" }] })));
   const { models } = await fetchPickerModels(gateway);
   expect(models[0]).toMatchObject({ promotion: "Offer on selected providers", prices: { input: 2000000000 } });
+});
+
+it.each([
+  { eligible: ["offer"], allowed: true }, { eligible: [], allowed: false }, { eligible: null, allowed: false },
+])("applies a payment-gated price only with catalog confirmation (%j)", async ({ eligible, allowed }) => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => new URL(String(url)).pathname === "/v1/models"
+    ? Response.json({ data: [{ id: "gated" }] })
+    : Response.json({ models: [row("gated", 10)], total: 1, viewer_plan: "pro",
+      payment_eligible_promotion_ids: eligible,
+      promotions: [{ id: "offer", slugs: ["gated"], display_order: 0, requires_payment: true, free: true, badge_style: "free" }] })));
+  const { models } = await fetchPickerModels(gateway);
+  expect(models[0]).toMatchObject({ promotion: allowed ? "100% off" : "10% off",
+    prices: { input: allowed ? 0 : 1_800_000_000 } });
+});
+
+it.each([{ status: "disabled", routable: true }, { status: "active", routable: false }])("ignores offers on a non-serving lane (%j)", async (state) => {
+  const entry = row("multi");
+  const alternate = { ...entry.providers[1], ...state, id: "alternate", provider: "alternate", input_nano_usd_per_million: 1 };
+  vi.stubGlobal("fetch", vi.fn(async (url) => new URL(String(url)).pathname === "/v1/models"
+    ? Response.json({ data: [{ id: "multi" }] })
+    : Response.json({ total: 1, viewer_plan: "free", models: [{ ...entry, providers: [alternate, ...entry.providers],
+      default_provider_ids: ["alternate", "primary"] }], promotions: [
+      { slugs: ["multi"], providers: ["alternate"], display_order: 0, percent_off: 80 }
+    ] })));
+  const { models } = await fetchPickerModels(gateway);
+  expect(models[0]?.promotion).toBeUndefined();
+  expect(models[0]?.prices?.input).toBe(2_000_000_000);
 });

@@ -11,6 +11,8 @@ interface Lane {
   id: string;
   provider: string;
   billing_source?: string;
+  status?: string;
+  routable?: boolean | null;
   plan_discounts?: Partial<Record<Tier, number>> | null;
   input_nano_usd_per_million?: number | null;
   output_nano_usd_per_million?: number | null;
@@ -23,6 +25,7 @@ interface Entry {
   default_provider_ids?: string[];
 }
 interface Offer {
+  id?: string;
   slugs: string[];
   listed_slugs?: string[];
   display_order: number;
@@ -31,10 +34,18 @@ interface Offer {
   free_only_via_suffix?: boolean;
   badge_style?: string;
   percent_off?: number;
+  requires_payment_method?: boolean;
+  requires_payment?: boolean;
   providers?: string[];
   chip_label?: string | null;
 }
-interface CatalogPage { models: Entry[]; promotions?: Offer[]; total: number; viewer_plan?: unknown }
+interface CatalogPage {
+  models: Entry[];
+  promotions?: Offer[];
+  total: number;
+  viewer_plan?: unknown;
+  payment_eligible_promotion_ids?: string[] | null;
+}
 interface Catalog { entries: Map<string, Entry>; offers: Offer[]; tier?: Tier }
 
 function accountTier(value: unknown): Tier | undefined {
@@ -51,7 +62,11 @@ async function readCatalog(client: PlatformClient): Promise<Catalog> {
     if (!Array.isArray(page?.models)) throw new Error("Missing model catalog.");
     if (offset === 0) {
       tier = accountTier(page.viewer_plan);
-      offers = (page.promotions ?? []).filter((offer) => !offer.display_only && Array.isArray(offer.slugs))
+      const paymentEligible = new Set(page.payment_eligible_promotion_ids ?? []);
+      offers = (page.promotions ?? [])
+        .filter((offer) => !offer.display_only && Array.isArray(offer.slugs))
+        .filter((offer) => !(offer.requires_payment || offer.requires_payment_method)
+          || (offer.id !== undefined && paymentEligible.has(offer.id)))
         .sort((a, b) => a.display_order - b.display_order);
     }
     for (const entry of page.models) {
@@ -63,8 +78,13 @@ async function readCatalog(client: PlatformClient): Promise<Catalog> {
   }
 }
 
+function servingLane(lane: Lane): boolean {
+  return lane.billing_source !== "customer_managed" && lane.routable !== false
+    && (lane.status === undefined || lane.status === "active");
+}
+
 function leadLane(entry: Entry): Lane | undefined {
-  const lanes = (entry.providers ?? []).filter((lane) => lane.billing_source !== "customer_managed");
+  const lanes = (entry.providers ?? []).filter(servingLane);
   for (const id of entry.default_provider_ids ?? []) {
     const lane = lanes.find((candidate) => candidate.id === id);
     if (lane) return lane;
@@ -112,7 +132,7 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
     const offers = isPublic ? campaigns.get(model.id) ?? [] : [];
     const covers = (offer: Offer, candidate: Lane) => !offer.providers?.length || offer.providers.includes(candidate.provider);
     const eligible = offers.filter((offer) => entry?.providers.some((candidate) =>
-      candidate.billing_source !== "customer_managed" && covers(offer, candidate)));
+      servingLane(candidate) && covers(offer, candidate)));
     const applicable = eligible.filter((offer) => lane && covers(offer, lane));
     const rate = (offer: Offer) => offer.free ? (offer.badge_style === "free" ? 100 : 0) : percent(offer.percent_off);
     const best = applicable.reduce<Offer | undefined>((best, offer) =>
@@ -123,7 +143,7 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
     // Campaign coverage and editorial placement are separate catalog fields.
     // Even a campaign with no featured slugs covers and prices its callable models.
     const band = !freeAlias && plan === 100 ? 0 : position !== undefined ? 1
-      : plan >= FEATURED_PLAN_DISCOUNT ? 2 : eligible.length || plan > 0 ? 3 : 4;
+      : plan >= FEATURED_PLAN_DISCOUNT ? 2 : freeAlias || eligible.length || plan > 0 ? 3 : 4;
     const order = position !== undefined && band === 1 ? position : band === 2 ? -plan : 0;
     const result: DesktopModel = {
       id: model.id, contextWindow: model.contextWindow ?? entry?.model.context_window ?? undefined,
