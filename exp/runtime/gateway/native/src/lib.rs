@@ -34,6 +34,7 @@ mod first_token_bound;
 mod google_account_verdicts;
 mod guardrails;
 mod image_output;
+mod lane_table;
 mod logprobs;
 #[cfg(test)]
 mod logprobs_tests;
@@ -727,6 +728,7 @@ fn exp_gateway_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<RegexDetector>()?;
     module.add_class::<guardrails::input_latch::PyOptionalInputDecision>()?;
     module.add_class::<capture::python::CaptureCollector>()?;
+    module.add_function(wrap_pyfunction!(lane_table::replace_lane_table, module)?)?;
     module.add_class::<capture::python::CaptureResponse>()?;
     // Hosts feature-detect `CaptureCollector.batched(..., facts_output=True)`.
     module.add("CAPTURE_FACTS_VERSION", capture::facts::FACTS_VERSION)?;
