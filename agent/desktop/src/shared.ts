@@ -35,7 +35,6 @@ export interface DesktopState {
   connected: boolean;
   models: { id: string; vision: boolean }[];
   problem: string | null;
-  legacyCount?: number;
 }
 export type DesktopEvent =
   | { type: "shell"; shell: ShellState }
@@ -55,7 +54,6 @@ export interface DesktopApi {
   retryPlatform(): Promise<void>;
   back(): Promise<void>;
   logout(): Promise<string | null>;
-  importConversations(): Promise<void>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   login(expected: PlatformAccount | null): Promise<void>;
   chooseWorkspace(): Promise<Conversation | null>;

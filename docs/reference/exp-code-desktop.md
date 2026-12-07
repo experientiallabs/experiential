@@ -60,9 +60,9 @@ creates a 30-day member key for the remote gateway. Use **Sign out** or **Switch
 in the desktop toolbar to revoke the connected key and end this installation's session.
 Signing out on the website or changing its organization also disconnects Chat and stops
 the previous account's running task. An organization change requires a new connection.
-Local conversations are grouped by account and organization. On upgrading from 0.1.0, sign
-in again and use **Import earlier local chats** to associate existing conversations with
-the intended account.
+Local conversations are grouped by account and organization. When upgrading from 0.1.0,
+sign in again, choose your folder, and start a conversation. Earlier histories are stored in
+the original `conversations/` directory. New histories use `conversations/by-account/`.
 
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to

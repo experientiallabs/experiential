@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
@@ -8,6 +8,10 @@ import { hostedPage, startTestPlatform } from "./platform.js";
 
 test("the same window signs in, switches accounts and organizations, and signs out", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-sign-in-"));
+  const earlierIndex = join(root, "app", "conversations", "index.json");
+  const earlierHistory = JSON.stringify([{ id: "00000000-0000-4000-8000-000000000001", title: "Earlier local chat", workspace: root, runs: [], updatedAt: 1 }]);
+  await mkdir(join(root, "app", "conversations"), { recursive: true });
+  await writeFile(earlierIndex, earlierHistory);
   const gateway = await startFakeGateway();
   const platform = await startTestPlatform(null);
   let application: ElectronApplication | undefined;
@@ -56,6 +60,8 @@ test("the same window signs in, switches accounts and organizations, and signs o
     const ciphertext = await readFile(join(root, "app/login.enc"));
     expect(ciphertext.includes(Buffer.from("xpl_"))).toBe(false);
     expect(decryptTestCredentials(ciphertext).binding?.userId).toBe("alice");
+    expect(await page.evaluate(async () => (await window.desktop.state()).conversations)).toHaveLength(0);
+    expect(await readFile(earlierIndex, "utf8")).toBe(earlierHistory);
 
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
     await page.getByRole("button", { name: "Choose a folder" }).click();
@@ -90,7 +96,7 @@ test("the same window signs in, switches accounts and organizations, and signs o
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("bash", { exact: true })).toBeVisible();
     const run = await page.evaluate(async () => (await window.desktop.state()).active!);
-    const events = join(root, "app", "conversations", run.conversationId, "runs", run.runId, "events.jsonl");
+    const events = join(root, "app", "conversations", "by-account", run.conversationId, "runs", run.runId, "events.jsonl");
     await page.getByRole("button", { name: "Platform", exact: true }).click();
     await site.getByRole("link", { name: "Sign out on website" }).click();
     await expect(site.locator("#account")).toHaveText("Signed out");

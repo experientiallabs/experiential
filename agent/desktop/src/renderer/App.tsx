@@ -119,7 +119,6 @@ export function App({ account }: { account: PlatformAccount | null }) {
       </button>)}</nav>
       <div className="mt-4 border-t border-line pt-4 text-xs text-muted"><div className="mb-3 flex items-center gap-2"><span className={`h-1.5 w-1.5 rounded-full ${state.connected ? "bg-accent" : "bg-line-strong"}`} />{state.connected ? "Remote gateway connected" : "Not connected"}<button aria-label="Refresh connection" className="ml-auto" onClick={() => void refresh(true).catch((failure: Error) => setError(failure.message))}><RefreshCw size={13} /></button></div>
         {!state.connected && <button className="button w-full" disabled={checking || signingIn || busy} onClick={() => void signIn()}><LogIn size={14} />{account ? "Connect Chat" : "Sign in"}</button>}
-        {!!state.legacyCount && state.connected && <button className="button mt-2 w-full" onClick={() => void window.desktop.importConversations().then(() => refresh()).catch((failure: Error) => setError(failure.message))}>Import {state.legacyCount} earlier local {state.legacyCount === 1 ? "chat" : "chats"} into this account</button>}
       </div>
     </aside>
     <main className="flex min-w-0 flex-1 flex-col">

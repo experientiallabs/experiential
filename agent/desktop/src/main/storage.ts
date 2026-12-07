@@ -87,12 +87,6 @@ export class ConversationStore {
     await this.save();
     return conversation;
   }
-  async importLegacy(owner: string): Promise<void> {
-    const legacy = this.conversations.filter((item) => item.owner === undefined);
-    for (const item of legacy) item.owner = owner;
-    try { await this.save(); }
-    catch (error) { for (const item of legacy) delete item.owner; throw error; }
-  }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];
     const turns: Turn[] = [];

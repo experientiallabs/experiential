@@ -7,7 +7,6 @@ const api: DesktopApi = {
   retryPlatform: () => ipcRenderer.invoke("desktop:retry-platform"),
   back: () => ipcRenderer.invoke("desktop:back"),
   logout: () => ipcRenderer.invoke("desktop:logout"),
-  importConversations: () => ipcRenderer.invoke("desktop:import-conversations"),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   login: (expected) => ipcRenderer.invoke("desktop:login", expected),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),

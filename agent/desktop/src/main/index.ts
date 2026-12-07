@@ -91,7 +91,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (identityChanged) service.interruptAccount();
     platform?.accountChanged();
   }, () => hosted.clearStorageData({ origin: accounts.origin }));
-  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
+  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations", "by-account")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     const id = event.type === "events" ? event.conversationId : event.type === "state" ? event.active?.conversationId : null;
     if (!id || service.store.get(id).owner === accounts.owner) emit(event);
   }, () => accounts.credentials());
@@ -103,12 +103,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:state", async (refreshConnection = false) => {
     const state = await service.state(refreshConnection === true);
     return { ...state, conversations: state.conversations.filter((c) => c.owner === accounts.owner),
-      active: state.active && service.store.get(state.active.conversationId).owner === accounts.owner ? state.active : null,
-      legacyCount: accounts.owner ? state.conversations.filter((c) => c.owner === undefined).length : 0 };
-  });
-  handle("desktop:import-conversations", async () => {
-    await accounts.refresh();
-    await service.store.importLegacy(owner());
+      active: state.active && service.store.get(state.active.conversationId).owner === accounts.owner ? state.active : null };
   });
   handle("desktop:history", (id: string) => service.store.history(conversation(id).id));
   handle("desktop:send", async (id: string, prompt: string, model: string) => {
