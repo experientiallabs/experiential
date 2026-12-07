@@ -62,9 +62,9 @@ summary::-webkit-details-marker { display: none; }
 .project-thread { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: inherit; text-align: left; color: var(--color-ink-soft); font-size: 12px; }
 .thread-row { display: flex; align-items: center; min-width: 0; border-radius: 6px; }
 .thread-row:hover, .thread-row:focus-within { background: var(--color-hover); }
-.thread-row.current { background: var(--color-accent-soft); box-shadow: inset 3px 0 var(--color-accent); }
+.thread-row.current { background: var(--color-accent-soft); }
 .project-thread[aria-current] { color: var(--color-ink); font-weight: 650; }
-.sidebar-group-list button:focus-visible { outline-offset: -2px; }
+.sidebar-group-list button:focus-visible { outline-color: var(--color-ink-soft); outline-offset: -2px; }
 .thread-row.dragging { opacity: .55; }
 .thread-row .project-thread { min-width: 0; flex: 1; }
 .thread-row[draggable="true"] .project-thread { cursor: grab; }
