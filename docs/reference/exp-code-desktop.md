@@ -90,6 +90,11 @@ removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.
 
+Drag the divider beside **Conversations** or **Workspace files** to resize that sidebar.
+Drag it to the outside edge to collapse it, or use the header buttons to hide and reopen
+either sidebar at its previous width. With a divider focused, use the left and right arrow
+keys to resize it or press **Home** to collapse it.
+
 Use **Sign in with Experiential** to approve access in your browser at
 `https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
 loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. Click the account in the sidebar to open **Settings** or **Switch account**.
