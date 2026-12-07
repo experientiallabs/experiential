@@ -78,3 +78,55 @@ fn a_bad_push_keeps_the_table_in_force() {
         assert_eq!(kept.mode, Mode::On);
     }
 }
+
+fn names_and_values(headers: &[(String, String)]) -> Vec<(&str, &str)> {
+    headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect()
+}
+
+#[test]
+fn lane_headers_without_a_table_are_the_engines_own() {
+    set_for_test(None);
+    let headers = lane_headers(Some("openrouter".to_string()), "mp-house", false);
+    assert_eq!(
+        names_and_values(&headers),
+        [("x-gateway-provider", "openrouter")]
+    );
+    assert!(lane_headers(None, "mp-house", false).is_empty());
+}
+
+#[test]
+fn lane_headers_in_shadow_add_the_tables_answer_beside_the_engines() {
+    set_for_test(Some(&TABLE_JSON.replace("\"on\"", "\"shadow\"")));
+    let headers = lane_headers(Some("openrouter".to_string()), "mp-house", false);
+    set_for_test(None);
+    assert_eq!(
+        names_and_values(&headers),
+        [
+            ("x-gateway-provider", "openrouter"),
+            ("x-gateway-provider-native", "experiential_cloud"),
+            ("x-gateway-zdr-native", "false"),
+        ]
+    );
+}
+
+#[test]
+fn lane_headers_on_present_the_public_name_then_the_attestation() {
+    set_for_test(Some(TABLE_JSON));
+    let known = lane_headers(Some("openrouter".to_string()), "mp-house", false);
+    let unknown = lane_headers(Some("openrouter".to_string()), "mp-new", false);
+    set_for_test(None);
+    assert_eq!(
+        names_and_values(&known),
+        [
+            ("x-gateway-provider", "experiential_cloud"),
+            ("x-gateway-zdr", "false")
+        ]
+    );
+    assert!(
+        unknown.is_empty(),
+        "an unknown rung drops the dialect, never passes it"
+    );
+}

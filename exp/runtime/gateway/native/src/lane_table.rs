@@ -101,6 +101,49 @@ impl LaneTable {
     }
 }
 
+/// The served rung's lane headers, in the order they sit beside the canonical model.
+///
+/// `engine_provider` is the engine's own provider header (its wire dialect),
+/// or None when it emits none. With no table pushed it is returned as before;
+/// see the module docs for `shadow` and `on`.
+pub(crate) fn lane_headers(
+    engine_provider: Option<String>,
+    deployment_id: &str,
+    zdr_constrained: bool,
+) -> Vec<(String, String)> {
+    let presentation =
+        current().map(|table| (table.mode, table.present(deployment_id, zdr_constrained)));
+    let provider = match &presentation {
+        Some((Mode::On, presented)) => presented.provider.clone(),
+        _ => engine_provider,
+    };
+    let mut lane = Vec::new();
+    if let Some(provider) = provider {
+        lane.push(("x-gateway-provider".to_string(), provider));
+    }
+    match presentation {
+        Some((Mode::On, presented)) => {
+            if let Some(zdr) = presented.zdr {
+                lane.push((ZDR_HEADER.to_string(), zdr.to_string()));
+            }
+        }
+        Some((Mode::Shadow, presented)) => {
+            // Always present in shadow, so the host can tell "drop" (empty)
+            // from "not compared": its own answer is compared with these.
+            lane.push((
+                PROVIDER_NATIVE_HEADER.to_string(),
+                presented.provider.unwrap_or_default(),
+            ));
+            lane.push((
+                ZDR_NATIVE_HEADER.to_string(),
+                presented.zdr.map(|zdr| zdr.to_string()).unwrap_or_default(),
+            ));
+        }
+        None => {}
+    }
+    lane
+}
+
 static TABLE: LazyLock<RwLock<Option<Arc<LaneTable>>>> = LazyLock::new(|| RwLock::new(None));
 
 /// The table in force, or None before any push.

@@ -324,41 +324,16 @@ pub(crate) fn commit_dependent(admission: &Admission, depth: usize) -> Vec<(Stri
     let zdr_constrained = served.is_some_and(|wire| wire.zdr_constrained);
     // A host-pushed lane table (lane_table.rs) presents the served rung; none
     // pushed leaves the engine's own provider header exactly as before.
-    let table = crate::lane_table::current();
-    let presentation = table
-        .as_ref()
-        .filter(|_| served.is_some())
-        .map(|table| (table.mode, table.present(&deployment_id, zdr_constrained)));
-    let provider = match &presentation {
-        Some((crate::lane_table::Mode::On, presented)) => presented.provider.clone(),
-        _ => provider,
+    let lane = if served.is_some() {
+        crate::lane_table::lane_headers(provider, &deployment_id, zdr_constrained)
+    } else {
+        provider
+            .into_iter()
+            .map(|provider| ("x-gateway-provider".to_string(), provider))
+            .collect()
     };
     // Beside the canonical model, where it has always been listed.
     let at = headers.len() - 3;
-    let mut lane = Vec::new();
-    if let Some(provider) = provider {
-        lane.push(("x-gateway-provider".to_string(), provider));
-    }
-    match presentation {
-        Some((crate::lane_table::Mode::On, presented)) => {
-            if let Some(zdr) = presented.zdr {
-                lane.push((crate::lane_table::ZDR_HEADER.to_string(), zdr.to_string()));
-            }
-        }
-        Some((crate::lane_table::Mode::Shadow, presented)) => {
-            // Always present in shadow, so the host can tell "drop" (empty)
-            // from "not compared": its own answer is compared with these.
-            lane.push((
-                crate::lane_table::PROVIDER_NATIVE_HEADER.to_string(),
-                presented.provider.unwrap_or_default(),
-            ));
-            lane.push((
-                crate::lane_table::ZDR_NATIVE_HEADER.to_string(),
-                presented.zdr.map(|zdr| zdr.to_string()).unwrap_or_default(),
-            ));
-        }
-        None => {}
-    }
     for (offset, header) in lane.into_iter().enumerate() {
         headers.insert(at + offset, header);
     }
