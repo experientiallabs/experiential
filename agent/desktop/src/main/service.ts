@@ -6,7 +6,7 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
-import type { DesktopEvent, DesktopState } from "../shared.js";
+import type { Conversation, ConversationTarget, DesktopEvent, DesktopState } from "../shared.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { readAccountUsage } from "./account-usage.js";
@@ -132,27 +132,38 @@ export class DesktopService {
     }
     // Local work may change while the gateway is responding.
     state.projects = [...this.store.projects];
-    state.conversations = [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+    state.conversations = this.store.savedConversations;
     state.active = this.activeState();
     return state;
   }
-  async send(id: string, prompt: string, model: string): Promise<string> {
+  async send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
     this.starting = new Promise((resolve) => { started = resolve; });
+    let created: Conversation | undefined;
     try {
-      const conversation = this.store.get(id);
-      if (conversation.archived || this.changing.has(id)) throw new Error("Restore the conversation and finish any pending action before sending.");
-      for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
-      const workspace = await this.store.workingDirectory(id);
-      if (!(await stat(workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
+      if (typeof target !== "string" && (!target || (target.project !== null && typeof target.project !== "string"))) {
+        throw new Error("Choose a project or start a chat.");
+      }
       const gateway = await this.gateway();
       const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
       if (this.closed) throw new Error("The app is closing.");
+      let conversation: Conversation;
+      if (typeof target === "string") {
+        conversation = this.store.get(target);
+      } else {
+        conversation = await this.store.newConversation(target.project ?? undefined);
+        created = conversation;
+      }
+      const { id } = conversation;
+      if (conversation.archived || this.changing.has(id)) throw new Error("Restore the conversation and finish any pending action before sending.");
+      for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
+      const workspace = await this.store.workingDirectory(id);
+      if (!(await stat(workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -184,7 +195,10 @@ export class DesktopService {
       child.once("close", () => {
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
       });
-      return runId;
+      return conversation;
+    } catch (error) {
+      if (created && !created.runs.length) await this.store.deleteConversation(created.id);
+      throw error;
     } finally { this.starting = null; started(); }
   }
   private poll(run: ActiveRun): Promise<void> {

@@ -39,11 +39,16 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByText("Remote gateway connected")).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
+    gateway.script([{ text: "Ready to archive." }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Archive this thread");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Ready to archive.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     const list = page.getByRole("list", { name: "Conversations in project" });
-    const row = list.getByRole("button", { name: "New conversation", exact: true });
+    const row = list.getByRole("button", { name: "Archive this thread", exact: true });
     await expect(row).toBeVisible();
-    const more = list.getByRole("button", { name: "Actions for New conversation" });
-    const popover = list.getByRole("group", { name: "Actions for New conversation" });
+    const more = list.getByRole("button", { name: "Actions for Archive this thread" });
+    const popover = list.getByRole("group", { name: "Actions for Archive this thread" });
     await more.press("Enter");
     const archive = popover.getByRole("button", { name: "Archive" });
     await expect(archive).toBeFocused();
@@ -75,7 +80,7 @@ test("archives by dragging, restores by keyboard, and deletes only the confirmed
     await settings.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("list", { name: "Archived conversations" })).toBeVisible();
-    await dialog.getByRole("button", { name: "Restore New conversation" }).press("Enter");
+    await dialog.getByRole("button", { name: "Restore Archive this thread" }).press("Enter");
     await expect(dialog.getByText("No archived conversations.")).toBeVisible();
     await dialog.press("Escape");
     await expect(account).toBeFocused();

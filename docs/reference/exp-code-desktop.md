@@ -53,16 +53,18 @@ computer's appearance. The app remembers your choice after a restart.
 2. Choose **Sign in with Experiential** and approve access in your browser.
 3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
-The **+** beside **Projects** opens the folder picker. Adding a folder starts its first
-conversation. Picking a known folder selects its latest conversation. The **+**
-beside a folder name selects an existing empty conversation in that project. It
-starts a fresh one when every visible conversation already has a message. The
-sidebar highlights the selected conversation and remembers projects across restarts.
-To see files from a run, open **Workspace files** in the upper right.
+The **+** beside **Projects** opens the folder picker. Picking a folder opens its
+latest conversation or a draft if you haven't started one there. The **+** beside
+a folder name opens that project's draft. Switching away hides the **New conversation**
+row. Click **+** again to resume typing, even after restarting the app. Each project
+keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
+message saves the conversation in the sidebar. Open **Workspace files** in the upper
+right to see files from a run.
 
 Click the compose icon beside **Chats**, or send the first message with no conversation
-selected, to work without opening a project. EXP Code creates a private working folder in the system
-temporary directory for each chat. These conversations appear under **Chats**. Their
+selected, to work without opening a project. Sending the first message creates a
+private working folder in the system temporary directory for that chat. These
+conversations appear under **Chats**. Their
 transcripts survive app restarts and system temp cleanup. If the system clears a
 working folder, EXP Code creates an empty one for the next turn. Copy files you
 want to keep to a permanent location. Archiving keeps this folder. Confirming
