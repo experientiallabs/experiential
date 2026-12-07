@@ -98,7 +98,9 @@ export class DesktopService {
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
       if (gateway) {
-        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision }) => ({ id, vision: vision === true }));
+        state.models = (await fetchGatewayModels(gateway)).map(({ id, vision, reasoning, contextWindow }) => ({
+          id, vision: vision === true, reasoning, contextWindow
+        }));
         state.connected = true;
         const origin = platformOrigin(gateway);
         if (!state.account && origin) {

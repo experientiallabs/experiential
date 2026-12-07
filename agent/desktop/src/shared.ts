@@ -15,13 +15,19 @@ export interface Turn {
   events: RunEvent[];
   loadError?: string;
 }
+export interface DesktopModel {
+  id: string;
+  vision: boolean;
+  reasoning?: boolean;
+  contextWindow?: number;
+}
 export interface DesktopState {
   projects: string[];
   conversations: Conversation[];
   active: { conversationId: string; runId: string } | null;
   account: { label: string; kind: "member" | "workspace" } | null;
   connected: boolean;
-  models: { id: string; vision: boolean }[];
+  models: DesktopModel[];
   problem: string | null;
 }
 export type DesktopEvent =
