@@ -17,10 +17,28 @@ interface Props {
   onAction: (thread: Conversation, action: "archive" | "restore" | "delete") => Promise<void>;
 }
 
+type SidebarSection = "projects" | "chats";
+
+function SectionToggle({ section, expanded, onToggle, children }: {
+  section: SidebarSection;
+  expanded: boolean;
+  onToggle: (section: SidebarSection) => void;
+  children: string;
+}) {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return <h2 id={`${section}-heading`} className="min-w-0 flex-1">
+    <button type="button" aria-expanded={expanded} aria-controls={`${section}-list`}
+      className="flex min-h-8 w-full items-center gap-1.5 rounded text-left hover:text-ink" onClick={() => onToggle(section)}>
+      <Chevron size={13} aria-hidden="true" />{children}
+    </button>
+  </h2>;
+}
+
 const DRAG_FORMAT = "application/x-exp-code-conversation";
 
 export function ProjectList({ projects, conversations, selectedId, runningId, onOpen, onCreate, onSelect, onAction }: Props) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [expanded, setExpanded] = useState({ projects: true, chats: true });
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
   const [dragId, setDragId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -61,8 +79,12 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
       }}><MoreHorizontal size={14} /></button>
     </li>;
   }
-  function toggle(project: string) {
-    setCollapsed((current) => {
+  function toggleSection(section: SidebarSection) {
+    if (target && section === (target.temporary ? "chats" : "projects")) clearActions();
+    setExpanded((current) => ({ ...current, [section]: !current[section] }));
+  }
+  function toggleProject(project: string) {
+    setCollapsedProjects((current) => {
       const next = new Set(current);
       if (next.has(project)) next.delete(project);
       else next.add(project);
@@ -71,7 +93,9 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
   }
   async function openFolder() {
     const project = await onOpen();
-    if (project) setCollapsed((current) => {
+    if (!project) return;
+    setExpanded((current) => ({ ...current, projects: true }));
+    setCollapsedProjects((current) => {
       if (!current.has(project)) return current;
       const next = new Set(current);
       next.delete(project);
@@ -86,23 +110,23 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
     <nav aria-label="Conversations" className="sidebar-navigation">
       <section className="sidebar-group" aria-labelledby="projects-heading">
         <div className="sidebar-group-heading">
-          <h2 id="projects-heading">Projects</h2>
+          <SectionToggle section="projects" expanded={expanded.projects} onToggle={toggleSection}>Projects</SectionToggle>
           <button type="button" className="icon-button" aria-label="Add project" title="Add project" onClick={() => void openFolder()}><Plus size={16} /></button>
         </div>
-        <div className="sidebar-group-list">
+        <div id="projects-list" className="sidebar-group-list" hidden={!expanded.projects}>
           {projects.map((project, index) => {
             const name = names[index]!;
             const label = names.indexOf(name) === names.lastIndexOf(name) ? name : project;
-            const closed = collapsed.has(project);
+            const closed = collapsedProjects.has(project);
             return <section key={project} aria-label={label} className="project-group">
               <div className="project-heading">
-                <button className="project-toggle" aria-expanded={!closed} title={project} onClick={() => toggle(project)}>
+                <button className="project-toggle" aria-expanded={!closed} title={project} onClick={() => toggleProject(project)}>
                   {closed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                   {closed ? <Folder size={15} /> : <FolderOpen size={15} />}
                   <span className="truncate">{label}</span>
                 </button>
                 <button className="project-add icon-button" aria-label={`New conversation in ${label}`} title="New conversation" onClick={() => {
-                  if (closed) toggle(project);
+                  if (closed) toggleProject(project);
                   onCreate(project);
                 }}><Plus size={15} /></button>
               </div>
@@ -115,10 +139,15 @@ export function ProjectList({ projects, conversations, selectedId, runningId, on
       </section>
       <section className="sidebar-group" aria-labelledby="chats-heading">
         <div className="sidebar-group-heading">
-          <h2 id="chats-heading">Chats</h2>
-          <button type="button" className="icon-button" aria-label="New chat in a temporary folder" title="New chat in a temporary folder" onClick={() => onCreate()}><SquarePen size={15} /></button>
+          <SectionToggle section="chats" expanded={expanded.chats} onToggle={toggleSection}>Chats</SectionToggle>
+          <button type="button" className="icon-button" aria-label="New chat in a temporary folder" title="New chat in a temporary folder" onClick={() => {
+            setExpanded((current) => ({ ...current, chats: true }));
+            onCreate();
+          }}><SquarePen size={15} /></button>
         </div>
-        {chats.length > 0 && <ul className="sidebar-group-list" aria-label="Chats without a project">{chats.map(threadRow)}</ul>}
+        <div id="chats-list" className="sidebar-group-list" hidden={!expanded.chats}>
+          {chats.length > 0 && <ul aria-label="Chats without a project">{chats.map(threadRow)}</ul>}
+        </div>
       </section>
     </nav>
     {target && <section className="thread-actions" aria-label={`Conversation actions for ${target.title}`}
