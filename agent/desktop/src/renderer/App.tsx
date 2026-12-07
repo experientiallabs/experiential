@@ -22,6 +22,7 @@ export function App() {
   const [model, setModel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const sendingId = useRef<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [checking, setChecking] = useState(true);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -111,6 +112,9 @@ export function App() {
       return conversation?.workspace ?? null;
     } catch (failure) { setError((failure as Error).message); return null; }
   }
+  function newConversation(project?: string) {
+    void openConversation(window.desktop.newConversation(project, { selectedId, sendingId: sendingId.current }));
+  }
   async function send() {
     if (!prompt.trim() || !state.connected || !model || state.active || busy || signingIn) return;
     const submittedRevision = promptRevision.current;
@@ -118,11 +122,12 @@ export function App() {
     try {
       const conversation = selected ?? await window.desktop.newConversation();
       if (!selected) addConversation(conversation, true);
+      sendingId.current = conversation.id;
       await window.desktop.send(conversation.id, prompt, model);
       if (promptRevision.current === submittedRevision) updatePrompt("");
       await refresh();
     } catch (failure) { setError((failure as Error).message); }
-    finally { setBusy(false); }
+    finally { sendingId.current = null; setBusy(false); }
   }
   async function signIn() {
     setSigningIn(true); setError(null);
@@ -159,7 +164,7 @@ export function App() {
     <aside className="sidebar">
       <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
       <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} runningId={state.active?.conversationId}
-        onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={(project) => void openConversation(window.desktop.newConversation(project))} onSelect={selectConversation} onAction={changeConversation} />
+        onOpen={() => openConversation(window.desktop.chooseWorkspace())} onCreate={newConversation} onSelect={selectConversation} onAction={changeConversation} />
       <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
         conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
         onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />

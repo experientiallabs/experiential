@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writ
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent } from "../../../src/runner/protocol.js";
-import type { Conversation, FilePreview, Turn } from "../shared.js";
+import type { Conversation, FilePreview, ProjectChatSelection, Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
@@ -45,6 +45,11 @@ export async function workspaceFile(workspace: string, value: unknown): Promise<
   const rel = relative(root, path);
   if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error("Choose a file inside this workspace.");
   if (!(await stat(path)).isFile()) throw new Error("Choose a regular file.");
+  return path;
+}
+async function projectDirectory(workspace: string): Promise<string> {
+  const path = await realpath(workspace);
+  if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
   return path;
 }
 export class ConversationStore {
@@ -153,11 +158,15 @@ export class ConversationStore {
     if (!found) throw new Error("Conversation not found.");
     return found;
   }
+  private queueProject(operation: () => Promise<Conversation>): Promise<Conversation> {
+    const result = this.opening.then(operation);
+    this.opening = result.catch(() => {});
+    return result;
+  }
   /** Opening a folder again selects its latest thread. Only the native picker registers folders. */
   openProject(workspace: string): Promise<Conversation> {
-    const operation = this.opening.then(async () => {
-      const path = await realpath(workspace);
-      if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
+    return this.queueProject(async () => {
+      const path = await projectDirectory(workspace);
       if (this.conversations.some((thread) => thread.temporary && (path === thread.workspace || path.startsWith(thread.workspace + sep)))) {
         throw new Error("Choose a project outside the temporary chat folder.");
       }
@@ -167,25 +176,30 @@ export class ConversationStore {
         this.openedProjects = projects;
       }
       const latest = this.conversations.filter((item) => item.workspace === path && !item.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-      return latest ?? this.create(path);
+      return latest ?? this.createInDirectory(path);
     });
-    this.opening = operation.catch(() => {});
-    return operation;
   }
-  async newConversation(project?: string): Promise<Conversation> {
+  async newConversation(project?: string, selection?: ProjectChatSelection): Promise<Conversation> {
     if (project === undefined) return this.create();
     if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
-    return this.create(project, true);
+    return this.queueProject(async () => {
+      const path = await projectDirectory(project);
+      if (path !== project) throw new Error("This project folder moved. Open it again.");
+      const drafts = this.conversations.filter((thread) =>
+        thread.workspace === path && !thread.temporary && !thread.archived &&
+        thread.runs.length === 0 && thread.id !== selection?.sendingId
+      );
+      const selected = drafts.find((thread) => thread.id === selection?.selectedId);
+      return selected ?? drafts.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? this.createInDirectory(path);
+    });
   }
-  async create(workspace?: string, requireSamePath = false): Promise<Conversation> {
+  async create(workspace?: string): Promise<Conversation> {
+    return this.createInDirectory(workspace === undefined ? undefined : await projectDirectory(workspace));
+  }
+  private async createInDirectory(workspace?: string): Promise<Conversation> {
     const id = randomUUID();
     const directory = this.directory(id);
-    let path: string | undefined;
-    if (workspace !== undefined) {
-      path = await realpath(workspace);
-      if (requireSamePath && path !== workspace) throw new Error("This project folder moved. Open it again.");
-      if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
-    }
+    let path = workspace;
     await mkdir(join(directory, "runs"), { recursive: true, mode: 0o700 });
     try {
       if (path === undefined) {

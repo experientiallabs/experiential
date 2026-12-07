@@ -54,10 +54,11 @@ computer's appearance. The app remembers your choice after a restart.
 3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
 The **+** beside **Projects** opens the folder picker. Adding a folder starts its first
-conversation. Picking a known folder selects its latest conversation. Use the **+**
-beside a folder name to start another conversation there. The sidebar highlights the
-selected conversation and remembers projects across restarts. To see files from a run,
-open **Workspace files** in the upper right.
+conversation. Picking a known folder selects its latest conversation. The **+**
+beside a folder name selects an existing empty conversation in that project. It
+starts a fresh one when every visible conversation already has a message. The
+sidebar highlights the selected conversation and remembers projects across restarts.
+To see files from a run, open **Workspace files** in the upper right.
 
 Click the compose icon beside **Chats**, or send the first message with no conversation
 selected, to work without opening a project. EXP Code creates a private working folder in the system

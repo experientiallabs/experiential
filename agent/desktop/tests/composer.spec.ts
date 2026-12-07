@@ -31,6 +31,16 @@ test("preserves edits and another conversation's draft while sending", async () 
     const conversations = page.getByRole("list", { name: /^Conversations in / }).getByRole("button", { name: "New conversation", exact: true });
     await expect(conversations).toHaveCount(1);
     const composer = page.getByRole("textbox", { name: "Message" });
+    const newProjectChat = page.getByRole("button", { name: /^New conversation in / });
+    await page.getByRole("button", { name: "New chat in a temporary folder" }).click();
+    await expect(conversations).not.toHaveAttribute("aria-current", "page");
+    await newProjectChat.click();
+    await expect(conversations).toHaveCount(1);
+    await expect(conversations).toHaveAttribute("aria-current", "page");
+    await composer.fill("An unsent draft");
+    await newProjectChat.dblclick();
+    await expect(conversations).toHaveCount(1);
+    await expect(composer).toHaveValue("An unsent draft");
     const send = page.getByRole("button", { name: "Send", exact: true });
     const finish = async (fail = false) => {
       await expect.poll(() => application!.evaluate(({ ipcMain }) => ipcMain.listenerCount("test:finish-send"))).toBe(1);
@@ -47,9 +57,9 @@ test("preserves edits and another conversation's draft while sending", async () 
 
     await send.click();
     await expect(page.getByText("Starting...", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /^New conversation in / }).click();
+    await newProjectChat.click();
     await expect(conversations).toHaveCount(2);
-    const folders = await page.evaluate(async () => (await window.desktop.state()).conversations.map((thread) => thread.workspace));
+    const folders = await page.evaluate(async () => (await window.desktop.state()).conversations.filter((thread) => !thread.temporary).map((thread) => thread.workspace));
     expect(new Set(folders).size).toBe(1);
     // Identical text in a different conversation is still a new draft.
     await composer.fill("My next message");
