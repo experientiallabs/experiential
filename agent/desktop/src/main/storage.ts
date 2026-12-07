@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent } from "../../../src/runner/protocol.js";
 import type { Conversation, FilePreview, Turn } from "../shared.js";
@@ -48,7 +48,9 @@ export async function workspaceFile(workspace: string, value: unknown): Promise<
 }
 export class ConversationStore {
   conversations: Conversation[] = [];
+  projects: string[] = [];
   private saving: Promise<void> = Promise.resolve();
+  private opening: Promise<unknown> = Promise.resolve();
   constructor(readonly root: string) {}
   directory(id: string): string { return join(this.root, checkedId(id)); }
   runDirectory(id: string, runId: string): string { return join(this.directory(id), "runs", checkedId(runId)); }
@@ -68,6 +70,18 @@ export class ConversationStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    let folders: string[] = [];
+    try {
+      const saved: unknown = JSON.parse(await readFile(join(this.root, "projects.json"), "utf8"));
+      if (!Array.isArray(saved) || !saved.every((path) => typeof path === "string" && isAbsolute(path))) {
+        throw new Error("Invalid project folder list.");
+      }
+      folders = saved;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    this.projects = [...new Set([...folders, ...this.conversations.map((item) => item.workspace)])];
+    if (this.projects.length !== folders.length) await writeJson(join(this.root, "projects.json"), this.projects);
   }
   async save(): Promise<void> {
     this.saving = this.saving.catch(() => {}).then(() => writeJson(join(this.root, "index.json"), this.conversations));
@@ -78,13 +92,39 @@ export class ConversationStore {
     if (!found) throw new Error("Conversation not found.");
     return found;
   }
-  async create(workspace: string): Promise<Conversation> {
+  /** Opening a folder again selects its latest thread. Only the native picker registers folders. */
+  openProject(workspace: string): Promise<Conversation> {
+    const operation = this.opening.then(async () => {
+      const path = await realpath(workspace);
+      if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
+      if (!this.projects.includes(path)) {
+        const projects = [...this.projects, path];
+        await writeJson(join(this.root, "projects.json"), projects);
+        this.projects = projects;
+      }
+      const latest = this.conversations.filter((item) => item.workspace === path).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      return latest ?? this.create(path);
+    });
+    this.opening = operation.catch(() => {});
+    return operation;
+  }
+  async newConversation(project: string): Promise<Conversation> {
+    if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
+    return this.create(project, true);
+  }
+  async create(workspace: string, requireSamePath = false): Promise<Conversation> {
     const path = await realpath(workspace);
+    if (requireSamePath && path !== workspace) throw new Error("This project folder moved. Open it again.");
     if (!(await stat(path)).isDirectory()) throw new Error("Choose a folder.");
     const conversation = { id: randomUUID(), title: "New conversation", workspace: path, updatedAt: Date.now(), runs: [] };
     await mkdir(join(this.directory(conversation.id), "runs"), { recursive: true, mode: 0o700 });
     this.conversations.unshift(conversation);
-    await this.save();
+    try { await this.save(); }
+    catch (error) {
+      this.conversations = this.conversations.filter((item) => item.id !== conversation.id);
+      await rm(this.directory(conversation.id), { recursive: true, force: true });
+      throw error;
+    }
     return conversation;
   }
   async history(id: string): Promise<Turn[]> {

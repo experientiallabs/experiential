@@ -6,6 +6,7 @@ const api: DesktopApi = {
   login: () => ipcRenderer.invoke("desktop:login"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),
+  newConversation: (project) => ipcRenderer.invoke("desktop:new-conversation", project),
   history: (id) => ipcRenderer.invoke("desktop:history", id),
   send: (id, prompt, model) => ipcRenderer.invoke("desktop:send", id, prompt, model),
   stop: () => ipcRenderer.invoke("desktop:stop"),

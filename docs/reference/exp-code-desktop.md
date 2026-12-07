@@ -49,6 +49,11 @@ encrypted login are stored outside the app bundle. There is no automatic updater
 2. Choose **Sign in with Experiential** and approve access in your browser.
 3. Choose a project folder, select a model, and send your first message.
 
+Use **Open project** in the sidebar to select another folder. Opening a new folder
+starts its first conversation. Opening a known folder selects its latest conversation.
+Use the **+** beside a project to start another conversation in the same folder.
+Each thread has its own history, and the sidebar remembers projects across restarts.
+
 Use **Sign in with Experiential** to approve access in your browser at
 `https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
 loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. **Switch account**

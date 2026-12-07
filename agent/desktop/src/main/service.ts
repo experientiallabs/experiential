@@ -72,7 +72,7 @@ export class DesktopService {
   }
   async state(refreshConnection = false): Promise<DesktopState> {
     if (refreshConnection) clearModelCache();
-    const state: DesktopState = { conversations: [], active: null, connected: false, models: [], problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, connected: false, models: [], problem: this.recoveryProblem };
     try {
       const gateway = desktopGateway(this.env, await this.credentials());
       if (gateway) {
@@ -84,6 +84,7 @@ export class DesktopService {
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
+    state.projects = [...this.store.projects];
     state.conversations = [...this.store.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
     state.active = this.activeState();
     return state;

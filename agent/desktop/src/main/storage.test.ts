@@ -19,6 +19,32 @@ it("persists a conversation without putting credentials in its index", async () 
   expect(await readFile(join(store.root, "index.json"), "utf8")).not.toContain("apiKey");
   expect(() => checkedId("../../secret")).toThrow();
 });
+it("opens a project once, creates sibling threads, and retains project membership across restart", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"));
+  await store.load();
+  await expect(store.newConversation(root)).rejects.toThrow("Open this project");
+  const [first, again] = await Promise.all([store.openProject(root), store.openProject(root)]);
+  expect(again.id).toBe(first.id);
+  const second = await store.newConversation(first.workspace);
+  expect(second.id).not.toBe(first.id);
+  expect((await store.openProject(root)).id).toBe(second.id);
+  const reopened = new ConversationStore(store.root);
+  await reopened.load();
+  expect(reopened.projects).toEqual([first.workspace]);
+  expect(reopened.conversations.map((item) => item.id)).toEqual([second.id, first.id]);
+});
+it("groups existing conversations by their saved folder without modifying their history", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"));
+  await store.load();
+  const first = await store.create(root);
+  const history = await readFile(join(store.root, "index.json"), "utf8");
+  const reopened = new ConversationStore(store.root);
+  await reopened.load();
+  expect(reopened.projects).toEqual([first.workspace]);
+  expect(await readFile(join(store.root, "index.json"), "utf8")).toBe(history);
+});
 it("refuses traversal, absolute paths, directories, and links outside a workspace", async () => {
   const root = await directory(); const outside = await directory();
   await writeFile(join(outside, "secret.txt"), "private");
