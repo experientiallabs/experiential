@@ -41,7 +41,7 @@ test("controls a pre-existing background tab, preserves focus and detaches witho
   const processHandle = spawn(chrome, ["--user-data-dir=" + profile, "--remote-debugging-port=0",
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--use-mock-keychain", "--password-store=basic",
     ...(process.env.GITHUB_ACTIONS === "true" ? [] : ["--headless"]), "about:blank"], { stdio: "ignore" });
-  const exited = once(processHandle, "close");
+  const exited = new Promise<void>((resolve) => processHandle.once("close", () => resolve()));
   try {
     await once(processHandle, "spawn");
     const portFile = join(profile, "DevToolsActivePort");
@@ -100,10 +100,11 @@ test("controls a pre-existing background tab, preserves focus and detaches witho
       } finally { await privateContext.close(); }
     } finally { await fixture.close(); }
   } finally {
-    if (processHandle.pid && processHandle.exitCode === null && processHandle.signalCode === null) processHandle.kill("SIGTERM");
-    await exited.catch(() => {});
-    await rm(profile, { recursive: true, force: true });
     first.server.close();
     second.server.close();
+    if (processHandle.pid && processHandle.exitCode === null && processHandle.signalCode === null) processHandle.kill("SIGTERM");
+    await exited;
+    // Chrome subprocesses can briefly finish writing the disposable profile after the main process exits.
+    await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
   }
 });
