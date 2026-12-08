@@ -3,6 +3,8 @@ import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
+  browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
+  takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
   openCredits: () => ipcRenderer.invoke("desktop:open-credits"),

@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, Check, ChevronLeft, ChevronRight, ChevronsUpDo
 import type { Conversation, DesktopState } from "../../shared.js";
 import { folderName } from "./ProjectList.js";
 import { AppearancePicker } from "./AppearancePicker.js";
+import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
 
 interface Props {
   account: DesktopState["account"];
@@ -110,6 +111,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
             <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={13} /></button></dd></div></dl>
         </section>
         <div className="settings-section"><AppearancePicker /></div>
+        <section className="settings-section"><BrowserAccessSetting /></section>
         <button ref={archiveLink} className="settings-section settings-archive-link" aria-describedby="settings-archive-count" onClick={() => setShowArchive(true)}>
           <Archive size={15} aria-hidden />Archived conversations
           <span id="settings-archive-count" aria-hidden>{archived.length}</span><ChevronRight size={15} aria-hidden />

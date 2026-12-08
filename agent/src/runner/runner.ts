@@ -44,6 +44,7 @@ import { conversationTraceHeaders } from "../gateway/trace.js";
 import { INTERRUPTED_LIMIT_MESSAGE, modelErrorEvent, RESTART_LIMIT_MESSAGE, RUN_LIMIT_MESSAGE } from "./errors.js";
 import { currentRun, EventLog, readEventLog } from "./event-log.js";
 import { listWorkFiles } from "./files.js";
+import { createHostBrowserTool } from "./host-browser.js";
 import { readInbox } from "./inbox.js";
 import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE, type ToolMedia, type ToolProgress } from "./protocol.js";
 import { EventPusher } from "./push.js";
@@ -91,6 +92,8 @@ export interface RunnerOptions {
    * make that acceptable.
    */
   platformTools?: boolean;
+  /** Advertise the approval-gated browser tool when launched by its desktop host. */
+  hostBrowser?: boolean;
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -275,6 +278,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     { projectTrusted: false }
   );
   const runnerExtension: ExtensionFactory = (pi) => {
+    if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
     // The run's own reasoning parameters: the chosen effort, and for a reasoning model the request

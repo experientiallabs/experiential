@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import type { DesktopEvent } from "../shared.js";
 import { DesktopService, runnerEnvironment } from "./service.js";
+import { HostBrowserAccess } from "./host-browser-access.js";
 import { ConversationStore } from "./storage.js";
 import { runEnding, runnerAlive } from "./recovery.js";
 
@@ -16,17 +17,35 @@ let service: DesktopService | undefined;
 let gateway: FakeGateway | undefined;
 let root: string | undefined;
 afterEach(async () => { await service?.close(); await gateway?.close(); if (root) await rm(root, { recursive: true, force: true }); });
-async function setup() {
+async function setup(makeBrowser?: (root: string) => HostBrowserAccess) {
   root = await mkdtemp(join(tmpdir(), "exp-desktop-service-"));
   gateway = await startFakeGateway();
   const events: DesktopEvent[] = [];
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
   const credentials = { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" };
-  service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials);
+  const browser = makeBrowser?.(root);
+  service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials, process.execPath, browser);
   await service.initialize();
   const conversation = await service.store.create(root);
-  return { service, gateway, events, conversation, env, root, credentials };
+  return { service, gateway, events, conversation, env, root, credentials, browser };
 }
+it("routes the bundled agent's browser requests through desktop consent and hides the tool when disabled", async () => {
+  const approve = vi.fn(async () => true);
+  const act = vi.fn(async () => "Fixture page from the shared browser");
+  const context = await setup((dir) => new HostBrowserAccess(join(dir, "browser.json"), approve, async () => ({ act, disconnect: async () => {} }), () => {}));
+  await context.browser!.setting(true);
+  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "list_tabs" } }] }, { text: "Found it." }]);
+  await context.service.send(context.conversation.id, "Find my guide tab", "fake-model");
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(act).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Fixture page from the shared browser");
+  await context.browser!.setting(false);
+  context.gateway.script([{ text: "Done" }]);
+  await context.service.send(context.conversation.id, "Continue", "fake-model");
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  expect(JSON.stringify(context.gateway.completions().at(-1)?.tools)).not.toContain("host_browser");
+});
 it("runs the real bundled agent, writes a local file, and resumes its saved context", async () => {
   const context = await setup();
   context.gateway.script([{ calls: [{ name: "write", arguments: { path: "result.txt", content: "desktop works" } }] }, { text: "Created result.txt" }]);

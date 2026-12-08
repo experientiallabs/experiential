@@ -64,6 +64,7 @@ export interface AccountUsage {
   daily: DailyModelAllowance[] | null;
 }
 export interface DesktopState {
+  browserChats: string[];
   projects: string[];
   conversations: Conversation[];
   active: { conversationId: string; runId: string } | null;
@@ -74,6 +75,7 @@ export interface DesktopState {
   problem: string | null;
 }
 export type DesktopEvent =
+  | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
@@ -87,6 +89,8 @@ export interface FilePreview {
 /** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
 export interface DesktopApi {
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
+  browserAccess(enabled?: boolean): Promise<boolean>;
+  takeBrowserControl(conversationId: string): Promise<void>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
   openCredits(): Promise<void>;
