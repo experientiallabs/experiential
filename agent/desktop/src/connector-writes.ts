@@ -73,5 +73,5 @@ export function describeToolRequest({ provider, account, tool, arguments: args }
   if (Array.isArray(args.files)) {
     summary.push(args.files.map(file => file?.path).filter(Boolean).join("\n"));
   }
-  return { action: githubAction(tool, args), destination: destination.join(" · "), summary: summary.filter(Boolean).join("\n\n") };
+  return { action: githubAction(tool, args), destination: destination.join(" · "), summary: summary.filter(Boolean).join("\n") };
 }

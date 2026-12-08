@@ -155,7 +155,7 @@ it("connects both accounts and takes real runner read and write calls through MC
       action: "Open draft pull request", destination: "test/project · fix/issue-14 → main", summary: "Fix issue 14",
     });
     if (tool === "push_files") expect(describeToolRequest(review)).toEqual({
-      action: "Commit files", destination: "test/project · fix/issue-14", summary: "Fix issue 14\n\napp.ts",
+      action: "Commit files", destination: "test/project · fix/issue-14", summary: "Fix issue 14\napp.ts",
     });
     expect(calls.some(call => call.name === review.tool)).toBe(false);
     approvals.decide(review.id, true);

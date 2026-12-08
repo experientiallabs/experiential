@@ -135,8 +135,8 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
     </div>
     <div className="tool-review-footer">
       <p id="tool-scope">{review.provider === "local" && review.tool === "bash"
-        ? <>Allow includes later shell commands with your user permissions.</>
-        : <>Allow includes later calls to <code>{review.tool}</code> in this chat.</>}</p>
+        ? "Allow lets this chat run other shell commands with your permissions."
+        : <>Allow lets this chat use <code>{review.tool}</code> again.</>}</p>
       <div className="tool-review-actions">
         <button type="button" className="button" disabled={deciding} onClick={() => void decide(false)}>Deny</button>
         <button type="button" className="button primary" disabled={deciding} onClick={() => void decide(true)}>Allow for this chat</button>
