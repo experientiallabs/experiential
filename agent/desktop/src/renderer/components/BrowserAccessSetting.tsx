@@ -15,6 +15,7 @@ export function BrowserAccessSetting() {
   }, []);
 
   async function change(value: boolean) {
+    setEnabled(value);
     setSaving(true);
     setError("");
     try {
