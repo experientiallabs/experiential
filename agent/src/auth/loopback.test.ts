@@ -115,7 +115,7 @@ it("accepts a display email only on the approved desktop callback", async () => 
     expect(login.accountEmail).toBeUndefined();
     const approved = await callback(login, path + "&state=right");
     expect(approved.status).toBe(200);
-    expect(await approved.text()).toContain(optIn ? "Return to the EXP Code app" : "your terminal");
+    expect(await approved.text()).toContain(optIn ? "Return to the exp-code app" : "your terminal");
     expect(login.accountEmail).toBe(expected);
   }
 });

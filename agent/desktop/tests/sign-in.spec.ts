@@ -53,7 +53,9 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
   };
   try {
     let page = await launch();
-    await expect(page.getByRole("heading", { name: "Sign in to EXP Code" })).toBeVisible();
+    await expect(page).toHaveTitle("exp-code");
+    await expect(page.locator("p.mono-label")).toHaveText("exp-code", { useInnerText: true });
+    await expect(page.getByRole("heading", { name: "Sign in to exp-code" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Account usage" })).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
@@ -61,10 +63,13 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(await page.getByRole("img", { name: "Experiential", exact: true }).evaluateAll((images) => images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
     await expect(page.getByText("E", { exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("remote-sign-in.png") });
-    const { appPath, packaged } = await application!.evaluate(({ app }) => ({ appPath: app.getAppPath(), packaged: app.isPackaged }));
+    const { appPath, packaged, profileName } = await application!.evaluate(({ app }) => ({ appPath: app.getAppPath(), packaged: app.isPackaged, profileName: app.getName() }));
+    expect(profileName).toBe("EXP Code");
     expect((await readFile(join(appPath, "dist/branding/experiential.png"))).subarray(1, 4).toString()).toBe("PNG");
     if (packaged && process.platform === "darwin") {
       const plist = await readFile(resolve(appPath, "../../Info.plist"), "utf8");
+      expect(plist).toMatch(/<key>CFBundleDisplayName<\/key>\s*<string>exp-code<\/string>/);
+      expect(plist).toMatch(/<key>CFBundleIdentifier<\/key>\s*<string>ai\.experientiallabs\.exp-code<\/string>/);
       const icon = plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
       expect(icon).toBeTruthy();
       expect(await readFile(resolve(appPath, "..", icon!))).toEqual(await readFile(join(appPath, "dist/branding/experiential.icns")));
@@ -102,7 +107,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(await page.evaluate(async () => JSON.stringify(await window.desktop.state()))).not.toContain("xpl_");
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
     await page.getByRole("button", { name: "Add project", exact: true }).click();
-    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Wait until the account switch finishes");
+    await page.getByPlaceholder("Ask exp-code to work in this folder...", { exact: true }).fill("Wait until the account switch finishes");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
     await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();

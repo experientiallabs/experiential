@@ -28,7 +28,7 @@ export async function writeNotices(metafiles, destination, extraInputs = []) {
       directory = dirname(directory);
     }
   }
-  const sections = ["Third-party dependencies bundled with EXP Code desktop. Electron supplies its own license notices."];
+  const sections = ["Third-party dependencies bundled with exp-code desktop. Electron supplies its own license notices."];
   const missing = [];
   for (const [name, { directory, manifest }] of [...packages].sort(([a], [b]) => a.localeCompare(b))) {
     const files = (await readdir(directory)).filter((file) => /^(licen[cs]e|copying|notice)([.-]|$)|^THIRD_PARTY_NOTICES$/i.test(file)).sort();

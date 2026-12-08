@@ -87,11 +87,11 @@ async function connectToChrome(options: ConnectOverCDPOptions): Promise<Browser>
 
 export async function connectHostBrowser(onDisconnect: () => void, signal: AbortSignal, title: string, connect = connectToChrome): Promise<HostBrowserSession> {
   signal.throwIfAborted();
-  const groupTitle = [...title.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 64).join("") || "EXP Code";
+  const groupTitle = [...title.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 64).join("") || "exp-code";
   const browser = await connect({
     noDefaults: true, timeout: 90_000,
     headers: {
-      "x-playwright-extension-client-name": "EXP Code",
+      "x-playwright-extension-client-name": "exp-code",
       "x-playwright-extension-tab-group-title": groupTitle,
       "x-playwright-extension-background": "true",
     },
