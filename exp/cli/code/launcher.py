@@ -335,9 +335,11 @@ def _run(command: list[str], environment: dict[str, str]) -> int:
     """Run exp-code in the foreground; Ctrl+C belongs to it, not to this process."""
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
-        return subprocess.run(command, env=environment, check=False).returncode
+        status = subprocess.run(command, env=environment, check=False).returncode
     finally:
         signal.signal(signal.SIGINT, previous)
+    # subprocess reports a POSIX signal as -signum; the shell status is 128 + signum.
+    return 128 - status if status < 0 else status
 
 
 def launch(
