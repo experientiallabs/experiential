@@ -17,12 +17,14 @@ from exp.runtime.gateway.lane_saturation import (
     DEFAULT_BOUND_OVERFLOW_FACTORS,
     DEFAULT_LANE_SHARE,
     LANE_SATURATED_RETRY_AFTER_SECONDS,
+    LANE_SHARE_REFUSED_MESSAGE,
     PRIORITY_OVERFLOW_FACTORS,
     default_lane_bound,
     failover_overflow_cap,
     lane_saturated_failure,
     overflow_target,
     priority_overflow_ceiling,
+    shares_refused,
 )
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.rung_admission import RungLoadRegistry, RungShed
@@ -283,3 +285,35 @@ def test_the_registry_counts_forced_failover_passes_apart_and_frees_them() -> No
     assert isinstance(capped, RungShed) and capped.overflow_ceiling
     registry.release_ticket(forced)
     assert isinstance(reserve(failover=True), str)
+
+
+@pytest.mark.parametrize("priority_admission", [0, 1, 2])
+def test_a_share_refusal_names_the_model_and_the_callers_own_concurrency(
+    priority_admission: int,
+) -> None:
+    """Strict lane share refused the caller's own over-share request: say so, no upsell.
+
+    Same throttle class, status and wait as true saturation; the copy names the
+    public model slug and the organization's in-flight requests instead.
+    """
+    route = _route(_deployment("a", None), priority_admission=priority_admission)
+    authorization = route.snapshot.authorization
+    failure = lane_saturated_failure(authorization, share_refused=True)
+    assert failure.failure_class is GatewayFailureClass.THROTTLED
+    assert failure.retry_after_seconds == LANE_SATURATED_RETRY_AFTER_SECONDS
+    assert failure.failover_eligible is False
+    assert failure.safe_message == LANE_SHARE_REFUSED_MESSAGE.format(model=authorization.alias)
+    assert str(authorization.alias) in failure.safe_message
+    assert "Pro" not in failure.safe_message
+    for dash in ("\u2014", "\u2013", "\u2212"):
+        assert dash not in failure.safe_message
+
+
+def test_only_an_all_share_pass_gets_the_share_copy() -> None:
+    """One rung shed for its own bound means the model is busy for everyone: general copy."""
+    share = RungShed("fair_share_shed", overflow_ceiling=True, share_refused=True)
+    bound = RungShed("queue_bound")
+    assert shares_refused([share, share]) is True
+    assert shares_refused([share, bound]) is False
+    assert shares_refused([bound]) is False
+    assert shares_refused([]) is False
