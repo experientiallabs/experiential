@@ -314,22 +314,58 @@ pub(crate) fn commit_dependent(admission: &Admission, depth: usize) -> Vec<(Stri
                 .map(|wire| wire.exact_model_id.clone())
                 .unwrap_or_else(|| admission.exact_model_id.clone()),
         ),
-        ("x-gateway-deployment".to_string(), deployment_id),
+        ("x-gateway-deployment".to_string(), deployment_id.clone()),
         ("x-gateway-route-depth".to_string(), depth.to_string()),
         (
             "x-gateway-route-reason".to_string(),
             admission.route_reason.clone(),
         ),
     ];
+    let zdr_constrained = served.is_some_and(|wire| wire.zdr_constrained);
+    // A host-pushed lane table (lane_table.rs) presents the served rung; none
+    // pushed leaves the engine's own provider header exactly as before.
+    let table = crate::lane_table::current();
+    let presentation = table
+        .as_ref()
+        .filter(|_| served.is_some())
+        .map(|table| (table.mode, table.present(&deployment_id, zdr_constrained)));
+    let provider = match &presentation {
+        Some((crate::lane_table::Mode::On, presented)) => presented.provider.clone(),
+        _ => provider,
+    };
+    // Beside the canonical model, where it has always been listed.
+    let at = headers.len() - 3;
+    let mut lane = Vec::new();
     if let Some(provider) = provider {
-        // Beside the canonical model, where it has always been listed.
-        let at = headers.len() - 3;
-        headers.insert(at, ("x-gateway-provider".to_string(), provider));
+        lane.push(("x-gateway-provider".to_string(), provider));
+    }
+    match presentation {
+        Some((crate::lane_table::Mode::On, presented)) => {
+            if let Some(zdr) = presented.zdr {
+                lane.push((crate::lane_table::ZDR_HEADER.to_string(), zdr.to_string()));
+            }
+        }
+        Some((crate::lane_table::Mode::Shadow, presented)) => {
+            // Always present in shadow, so the host can tell "drop" (empty)
+            // from "not compared": its own answer is compared with these.
+            lane.push((
+                crate::lane_table::PROVIDER_NATIVE_HEADER.to_string(),
+                presented.provider.unwrap_or_default(),
+            ));
+            lane.push((
+                crate::lane_table::ZDR_NATIVE_HEADER.to_string(),
+                presented.zdr.map(|zdr| zdr.to_string()).unwrap_or_default(),
+            ));
+        }
+        None => {}
+    }
+    for (offset, header) in lane.into_iter().enumerate() {
+        headers.insert(at + offset, header);
     }
     // A rung dispatched under OpenRouter's zero-data-retention constraint
     // says so, so the host can attest the answer as ZDR-served; absent on
     // every ordinary rung rather than a literal `false`.
-    if served.is_some_and(|wire| wire.zdr_constrained) {
+    if zdr_constrained {
         headers.push(("x-gateway-zdr-constrained".to_string(), "true".to_string()));
     }
     headers
@@ -509,6 +545,87 @@ pub(crate) async fn apply_output_guardrail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LANE_TABLE: &str = r#"{"mode": "MODE", "lanes": {
+        "DEPLOYMENT": {"public": "experiential_cloud", "byok_public": "openrouter",
+                       "zero_data_retention": false, "zero_data_retention_on_request": true}}}"#;
+
+    fn with_lane_table(mode: &str, deployment: &str) {
+        crate::lane_table::set_for_test(Some(
+            &LANE_TABLE
+                .replace("MODE", mode)
+                .replace("DEPLOYMENT", deployment),
+        ));
+    }
+
+    fn header<'a>(headers: &'a [(String, String)], name: &str) -> Vec<&'a str> {
+        headers
+            .iter()
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn no_lane_table_leaves_the_headers_as_they_were() {
+        crate::lane_table::set_for_test(None);
+        let headers = commit_dependent(&admission(false), 0);
+        assert_eq!(header(&headers, "x-gateway-provider"), ["openrouter"]);
+        assert!(header(&headers, "x-gateway-provider-native").is_empty());
+        assert!(header(&headers, "x-gateway-zdr").is_empty());
+    }
+
+    #[test]
+    fn shadow_adds_the_table_answer_beside_the_unchanged_headers() {
+        let deployment = admission(true).route[0].deployment_id.clone();
+        with_lane_table("shadow", &deployment);
+        let headers = commit_dependent(&admission(true), 0);
+        crate::lane_table::set_for_test(None);
+        assert_eq!(header(&headers, "x-gateway-provider"), ["openrouter"]);
+        assert_eq!(
+            header(&headers, "x-gateway-provider-native"),
+            ["experiential_cloud"]
+        );
+        assert_eq!(header(&headers, "x-gateway-zdr-native"), ["true"]);
+        assert!(header(&headers, "x-gateway-zdr").is_empty());
+    }
+
+    #[test]
+    fn shadow_marks_an_unknown_rung_with_empty_values() {
+        with_lane_table("shadow", "some-other-deployment");
+        let headers = commit_dependent(&admission(false), 0);
+        crate::lane_table::set_for_test(None);
+        assert_eq!(header(&headers, "x-gateway-provider-native"), [""]);
+        assert_eq!(header(&headers, "x-gateway-zdr-native"), [""]);
+    }
+
+    #[test]
+    fn on_presents_the_public_provider_and_the_zdr_attestation() {
+        let deployment = admission(false).route[0].deployment_id.clone();
+        with_lane_table("on", &deployment);
+        let headers = commit_dependent(&admission(false), 0);
+        crate::lane_table::set_for_test(None);
+        assert_eq!(
+            header(&headers, "x-gateway-provider"),
+            ["experiential_cloud"]
+        );
+        assert_eq!(header(&headers, "x-gateway-zdr"), ["false"]);
+        let names: Vec<&str> = headers.iter().map(|(key, _)| key.as_str()).collect();
+        let provider = names
+            .iter()
+            .position(|name| *name == "x-gateway-provider")
+            .unwrap();
+        assert_eq!(names[provider + 1], "x-gateway-zdr");
+    }
+
+    #[test]
+    fn on_drops_the_provider_header_for_an_unknown_rung() {
+        with_lane_table("on", "some-other-deployment");
+        let headers = commit_dependent(&admission(false), 0);
+        crate::lane_table::set_for_test(None);
+        assert!(header(&headers, "x-gateway-provider").is_empty());
+        assert!(header(&headers, "x-gateway-zdr").is_empty());
+    }
 
     fn admission(zdr_constrained: bool) -> Admission {
         let mut value = admission_json();
