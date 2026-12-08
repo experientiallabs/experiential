@@ -149,7 +149,8 @@ def main() -> int:
     per_workflow: Counter[str] = Counter()
     events: list[tuple[dt.datetime, int]] = []
     for run in runs:
-        for job in pages(f"repos/{args.repo}/actions/runs/{run['id']}/jobs?per_page=100", "jobs"):
+        jobs_url = f"repos/{args.repo}/actions/runs/{run['id']}/jobs?filter=all&per_page=100"
+        for job in pages(jobs_url, "jobs"):
             labels = job.get("labels") or []
             if args.label_prefix and not any(
                 label.startswith(args.label_prefix) for label in labels

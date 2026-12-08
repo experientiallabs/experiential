@@ -55,13 +55,15 @@ describe("bundled skills", () => {
     writeFileSync(join(dir, "gh"), [
       "#!/bin/sh",
       'case "$2" in',
-      '  */jobs\\?*) printf "%s\\n" "$TEST_JOBS" ;;',
+      '  */jobs\\?*filter=all*) printf "%s\\n" "$TEST_ALL_ATTEMPTS" ;;',
+      '  */jobs\\?*) printf "%s\\n" "$TEST_LATEST_ATTEMPT" ;;',
       '  *) printf "%s\\n" "$TEST_RUNS" ;;',
       "esac",
     ].join("\n"), { mode: 0o755 });
     const script = join(packageSkillsDir(), "ci-runners-migration", "estimate_ci_savings.py");
     const runs = [{ id: 1, name: "CI" }, { id: 2, name: "CI" }];
     const job = { labels: [], started_at: "2026-01-01T00:00:00Z", completed_at: "2026-01-01T00:01:00Z" };
+    const retry = { labels: [], started_at: "2026-01-01T02:00:00Z", completed_at: "2026-01-01T02:01:00Z" };
     const estimate = (total: number, limit: number) => spawnSync(
       "python3", [script, "--repo", "test/project", "--max-runs", String(limit)], {
         encoding: "utf8",
@@ -69,14 +71,16 @@ describe("bundled skills", () => {
           ...process.env,
           PATH: [dir, process.env.PATH].join(delimiter),
           TEST_RUNS: JSON.stringify({ total_count: total, workflow_runs: runs }),
-          TEST_JOBS: JSON.stringify({ total_count: 1, jobs: [job] }),
+          TEST_ALL_ATTEMPTS: JSON.stringify({ total_count: 2, jobs: [job, retry] }),
+          TEST_LATEST_ATTEMPT: JSON.stringify({ total_count: 1, jobs: [retry] }),
         },
       },
     );
 
     const complete = estimate(2, 2);
     expect(complete.status).toBe(0);
-    expect(complete.stdout).toContain("2 runs, 2 jobs over 7 days");
+    expect(complete.stdout).toContain("2 runs, 4 jobs over 7 days");
+    expect(complete.stdout).toContain("minutes: 8 in the window");
     expect(complete.stdout).toContain("cost per month");
     for (const [total, limit] of [[2, 1], [1001, 3000]] as const) {
       const incomplete = estimate(total, limit);
