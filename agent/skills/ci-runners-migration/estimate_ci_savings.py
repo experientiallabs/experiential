@@ -22,8 +22,10 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Iterator
-from itertools import islice
 from typing import Literal, TypedDict, overload
+
+# GitHub caps workflow-run searches filtered by creation date or status at 1,000.
+RUN_SEARCH_LIMIT = 1000
 
 # Per-minute list prices for 8 vCPU Linux (USD). Verify before quoting.
 PRICES = {
@@ -51,20 +53,25 @@ class WorkflowJob(TypedDict):
     completed_at: str | None
 
 
+class IncompleteRunWindow(Exception):
+    """The requested window contains more runs than the estimate can include."""
+
+
 @overload
-def pages(path: str, key: Literal["workflow_runs"]) -> Iterator[WorkflowRun]: ...
+def pages(path: str, key: Literal["workflow_runs"], *, limit: int) -> Iterator[WorkflowRun]: ...
 
 
 @overload
 def pages(path: str, key: Literal["jobs"]) -> Iterator[WorkflowJob]: ...
 
 
-def pages(path: str, key: str) -> Iterator[WorkflowRun | WorkflowJob]:
+def pages(path: str, key: str, *, limit: int | None = None) -> Iterator[WorkflowRun | WorkflowJob]:
     """Yield records across the pages of a GitHub Actions list endpoint.
 
     Args:
         path: API path with its query string and per-page size.
         key: Array field in each JSON response.
+        limit: Maximum number of matching workflow runs for a complete estimate.
 
     Yields:
         Individual workflow runs or jobs in API order.
@@ -74,9 +81,15 @@ def pages(path: str, key: str) -> Iterator[WorkflowRun | WorkflowJob]:
         result = subprocess.run(
             ["gh", "api", f"{path}&page={page}"], stdout=subprocess.PIPE, text=True, check=True
         )
-        records = json.loads(result.stdout)[key]
+        response = json.loads(result.stdout)
+        total = response["total_count"]
+        if limit is not None and total > limit:
+            raise IncompleteRunWindow(
+                f"{total:,} completed runs match the window, exceeding the {limit:,}-run limit."
+            )
+        records = response[key]
         yield from records
-        if len(records) < 100:
+        if len(records) < 100 or page * 100 >= total:
             return
         page += 1
 
@@ -97,7 +110,7 @@ def main() -> int:
     """Report minutes, peak concurrency and estimated cost per option.
 
     Returns:
-        Zero when the sample contained completed jobs, otherwise one.
+        Zero for a complete window containing matching jobs, otherwise one.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True, help="owner/name")
@@ -108,7 +121,7 @@ def main() -> int:
     parser.add_argument(
         "--boot-minutes", type=float, default=1.0, help="added per job for a fresh machine's boot"
     )
-    parser.add_argument("--max-runs", type=int, default=3000)
+    parser.add_argument("--max-runs", type=int, default=RUN_SEARCH_LIMIT)
     parser.add_argument(
         "--price", action="append", default=[], help="override, for example ec2_spot=0.0025"
     )
@@ -122,7 +135,14 @@ def main() -> int:
     window_seconds = dt.timedelta(days=args.days).total_seconds()
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - window_seconds))
     runs_url = f"repos/{args.repo}/actions/runs?status=completed&created=>={since}&per_page=100"
-    runs = list(islice(pages(runs_url, "workflow_runs"), args.max_runs))
+    try:
+        runs = list(pages(runs_url, "workflow_runs", limit=min(args.max_runs, RUN_SEARCH_LIMIT)))
+    except IncompleteRunWindow as error:
+        sys.stderr.write(
+            f"{error} Use a shorter --days window or increase --max-runs up to "
+            f"{RUN_SEARCH_LIMIT:,}. No estimate was calculated.\n"
+        )
+        return 1
 
     minutes = 0.0
     jobs = 0

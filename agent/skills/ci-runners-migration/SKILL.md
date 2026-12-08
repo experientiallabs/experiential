@@ -20,7 +20,7 @@ Use the estimator next to this file. Resolve the skill directory from the path s
 python3 "<skill directory>/estimate_ci_savings.py" --repo <owner/name> --days 7
 ```
 
-Use `--label-prefix` to isolate the pool being replaced. Check prices for the actual region, runner size, current plan and date. Pass current rates with `--price name=value`. Include billed minutes, peak concurrency, the most expensive workflows, and both spot and on-demand estimates. Call out sampling, cold starts, storage, networking, credits, and any free hosted minutes that apply. If the new pool costs more or nobody can operate it, say so. Identify savings available on the existing pool first, such as redundant jobs or expensive checks running for unrelated paths.
+If the requested window exceeds `--max-runs` or GitHub’s 1,000-run search limit, choose a shorter window before estimating monthly costs. Use `--label-prefix` to isolate the pool being replaced. Check prices for the actual region, runner size, current plan and date. Pass current rates with `--price name=value`. Include billed minutes, peak concurrency, the most expensive workflows, and both spot and on-demand estimates. Call out sampling, cold starts, storage, networking, credits, and any free hosted minutes that apply. If the new pool costs more or nobody can operate it, say so. Identify savings available on the existing pool first, such as redundant jobs or expensive checks running for unrelated paths.
 
 ## Design the runner pool
 

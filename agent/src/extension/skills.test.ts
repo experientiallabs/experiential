@@ -1,7 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { materializeSkills, packageSkillsDir, readSkills, resolveSkillsDir } from "./skills.js";
 
@@ -47,6 +48,41 @@ describe("bundled skills", () => {
     const folder = join(materializeSkills(skills, dir), name);
     for (const file of expected) {
       expect(readFileSync(join(folder, file))).toEqual(readFileSync(join(packageSkillsDir(), name, file)));
+    }
+  });
+
+  it("projects CI costs only when every matching run fits in the sample", () => {
+    writeFileSync(join(dir, "gh"), [
+      "#!/bin/sh",
+      'case "$2" in',
+      '  */jobs\\?*) printf "%s\\n" "$TEST_JOBS" ;;',
+      '  *) printf "%s\\n" "$TEST_RUNS" ;;',
+      "esac",
+    ].join("\n"), { mode: 0o755 });
+    const script = join(packageSkillsDir(), "ci-runners-migration", "estimate_ci_savings.py");
+    const runs = [{ id: 1, name: "CI" }, { id: 2, name: "CI" }];
+    const job = { labels: [], started_at: "2026-01-01T00:00:00Z", completed_at: "2026-01-01T00:01:00Z" };
+    const estimate = (total: number, limit: number) => spawnSync(
+      "python3", [script, "--repo", "test/project", "--max-runs", String(limit)], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: [dir, process.env.PATH].join(delimiter),
+          TEST_RUNS: JSON.stringify({ total_count: total, workflow_runs: runs }),
+          TEST_JOBS: JSON.stringify({ total_count: 1, jobs: [job] }),
+        },
+      },
+    );
+
+    const complete = estimate(2, 2);
+    expect(complete.status).toBe(0);
+    expect(complete.stdout).toContain("2 runs, 2 jobs over 7 days");
+    expect(complete.stdout).toContain("cost per month");
+    for (const [total, limit] of [[2, 1], [1001, 3000]] as const) {
+      const incomplete = estimate(total, limit);
+      expect(incomplete.status).toBe(1);
+      expect(incomplete.stderr).toContain("exceeding the");
+      expect(incomplete.stdout).toBe("");
     }
   });
 
