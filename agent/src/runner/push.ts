@@ -39,6 +39,7 @@ interface Pending {
 
 export class EventPusher {
   private readonly queue: Pending[] = [];
+  private readonly closeSignal = new AbortController();
   private queuedBytes = 0;
   /** A batch that failed and must be resent before anything newer. */
   private retry: RunEvent[] | null = null;
@@ -88,11 +89,12 @@ export class EventPusher {
     if (deadline !== undefined) clearTimeout(deadline);
   }
 
-  /** Stop timers; queued events stay in the file log. */
+  /** Stop timers and the active push; queued events stay in the file log. */
   close(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.stopped = true;
+    this.closeSignal.abort();
     this.notifyIdle();
   }
 
@@ -156,7 +158,7 @@ export class EventPusher {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${this.options.token}`, "user-agent": expCodeUserAgent() },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(PUSH_REQUEST_TIMEOUT_MS)
+        signal: AbortSignal.any([this.closeSignal.signal, AbortSignal.timeout(PUSH_REQUEST_TIMEOUT_MS)])
       });
       // Release the connection; the body carries nothing the runner needs.
       await response.arrayBuffer().catch(() => undefined);
