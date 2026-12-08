@@ -34,8 +34,8 @@ it("routes the bundled agent's browser requests through desktop consent and hide
   const act = vi.fn(async () => "Fixture page from the shared browser");
   const context = await setup((dir) => new HostBrowserAccess(join(dir, "browser.json"), approve, async () => ({ act, disconnect: async () => {} }), () => {}));
   await context.browser!.setting(true);
-  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "list_tabs" } }] }, { text: "Found it." }]);
-  await context.service.send(context.conversation.id, "Find my guide tab", "fake-model");
+  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "new_tab", url: "https://example.org/" } }] }, { text: "Found it." }]);
+  await context.service.send(context.conversation.id, "Open the guide in a new Chrome tab", "fake-model");
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(approve).toHaveBeenCalledTimes(1);
   expect(act).toHaveBeenCalledTimes(1);
