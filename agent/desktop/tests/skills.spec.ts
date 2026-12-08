@@ -17,10 +17,10 @@ test("creates, imports, edits, launches and removes skills in their selected sco
   try {
     const page = await app.firstWindow();
     const tiles = page.getByRole("group", { name: "Run a skill" });
-    const documents = tiles.getByRole("region", { name: "Documents & data" });
+    const documents = tiles.getByRole("region", { name: "Document processing" });
     const coding = tiles.getByRole("region", { name: "Coding" });
     const uncategorized = tiles.getByRole("region", { name: "Uncategorized" });
-    const docsToggle = documents.getByRole("button", { name: "Documents & data", exact: true });
+    const docsToggle = documents.getByRole("button", { name: "Document processing", exact: true });
     const codingToggle = coding.getByRole("button", { name: "Coding", exact: true });
     const pdf = documents.getByRole("button", { name: "Run PDF", exact: true });
     const migration = coding.getByRole("button", { name: "Run CI runner migration", exact: true });
@@ -31,15 +31,16 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     await expect(migration).toBeDisabled();
     await expect(coding.getByRole("button", { name: /^Run / })).toHaveCount(1);
     await expect(uncategorized).toHaveCount(0);
+    await expect(tiles.getByRole("heading")).toHaveText(["Coding", "Document processing"]);
     await expect(tiles.getByRole("button", { name: "Run Charts", exact: true })).toBeVisible();
     await expect(docsToggle).toHaveAttribute("aria-expanded", "true");
     await docsToggle.click();
     await expect(pdf).toBeHidden();
     await expect(migration).toBeVisible();
-    await docsToggle.press("Tab");
-    await expect(codingToggle).toBeFocused();
     await codingToggle.press("Space");
     await expect(tiles.getByRole("button", { name: /^Run / })).toHaveCount(0);
+    await codingToggle.press("Tab");
+    await expect(docsToggle).toBeFocused();
     await codingToggle.press("Enter");
     await expect(migration).toBeVisible();
     await page.reload();
@@ -77,6 +78,7 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     const done = manager.getByRole("button", { name: "Done" });
     await manage.click();
     await manager.getByRole("button", { name: "Add skill" }).click();
+    await expect(editor.getByLabel("Category").getByRole("option")).toHaveText(["Uncategorized", "Coding", "Document processing"]);
     await expect(editor.getByLabel("All chats")).toBeChecked();
     await expect(editor.getByLabel("This chat")).toBeDisabled();
     const file = join(root, "SKILL.md");

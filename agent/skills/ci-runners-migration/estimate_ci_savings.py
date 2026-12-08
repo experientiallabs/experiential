@@ -23,6 +23,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from itertools import islice
+from typing import Literal, TypedDict, overload
 
 # Per-minute list prices for 8 vCPU Linux (USD). Verify before quoting.
 PRICES = {
@@ -35,7 +36,30 @@ PRICES = {
 }
 
 
-def pages(path: str, key: str) -> Iterator[dict]:
+class WorkflowRun(TypedDict):
+    """Fields used to look up and group a workflow run's jobs."""
+
+    id: int
+    name: str
+
+
+class WorkflowJob(TypedDict):
+    """Runner labels and timestamps used to measure a job's runtime."""
+
+    labels: list[str]
+    started_at: str | None
+    completed_at: str | None
+
+
+@overload
+def pages(path: str, key: Literal["workflow_runs"]) -> Iterator[WorkflowRun]: ...
+
+
+@overload
+def pages(path: str, key: Literal["jobs"]) -> Iterator[WorkflowJob]: ...
+
+
+def pages(path: str, key: str) -> Iterator[WorkflowRun | WorkflowJob]:
     """Yield records across the pages of a GitHub Actions list endpoint.
 
     Args:
@@ -111,9 +135,10 @@ def main() -> int:
                 label.startswith(args.label_prefix) for label in labels
             ):
                 continue
-            if not job.get("started_at") or not job.get("completed_at"):
+            started_at, completed_at = job.get("started_at"), job.get("completed_at")
+            if not started_at or not completed_at:
                 continue
-            start, end = parse_time(job["started_at"]), parse_time(job["completed_at"])
+            start, end = parse_time(started_at), parse_time(completed_at)
             length = (end - start).total_seconds() / 60
             if length <= 0:
                 continue

@@ -5,7 +5,7 @@ export type { RunEvent };
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
 export type SkillScope = "chat" | "app" | "builtin";
-export const skillCategories = { "documents-data": "Documents & data", coding: "Coding" } as const;
+export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
 export type SkillCategory = keyof typeof skillCategories;
 export function skillCategory(value: unknown): SkillCategory | undefined {
   return typeof value === "string" && Object.hasOwn(skillCategories, value) ? value as SkillCategory : undefined;

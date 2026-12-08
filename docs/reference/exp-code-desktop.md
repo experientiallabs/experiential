@@ -62,10 +62,10 @@ message saves the conversation in the sidebar. Choose the **Files** tab in the r
 
 ### Skills
 
-The right panel opens on **Skills**, including before sign-in. **Documents & data** contains Charts,
-Data analysis, PDF, Presentations, Spreadsheets, and Word documents. Under **Coding**, Silen Naihin’s
-**CI runner migration** skill estimates GitHub Actions costs and helps plan a move to self-hosted
-AWS runners. [Read the bundled skills](../../agent/skills).
+The right panel opens on **Skills**, including before sign-in. **Coding** appears first. Its
+**CI runner migration** skill by Silen Naihin estimates GitHub Actions costs and helps plan a move
+to self-hosted AWS runners. **Document processing** contains Charts, Data analysis, PDF,
+Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
 
 Click a category heading to collapse or expand its skill buttons. Categories start expanded.
 EXP Code remembers each choice on this device.
@@ -84,7 +84,7 @@ skills can be opened to read their instructions. Deleting a conversation also re
 the skills saved to that chat. If a name is shared, its button runs the chat copy first,
 then the app-wide copy, then the built-in. **Manage** lists each copy.
 
-![The Documents & data and Coding sections on the Skills tab](../../assets/desktop-skills/bundled-skills.png)
+![Coding above Document processing on the Skills tab](../../assets/desktop-skills/bundled-skills.png)
 
 [Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
 [Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
