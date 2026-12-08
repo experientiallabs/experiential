@@ -71,7 +71,7 @@ export class HostBrowserAccess {
     let grant = this.grants.get(chat);
     if (grant?.busy) throw new Error("A browser action is in progress. Wait for its result.");
     if (!grant) {
-      if (action.action !== "list_tabs") throw new Error("Start with list_tabs to request access to existing Chrome tabs.");
+      if (action.action !== "list_tabs" && action.action !== "new_tab") throw new Error("Start with list_tabs or new_tab to request Chrome access.");
       grant = { controller: new AbortController(), turn, busy: false };
       this.grants.set(chat, grant);
     }

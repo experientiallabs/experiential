@@ -178,9 +178,11 @@ Google Chrome profile, enter `chrome://inspect/#remote-debugging` in the address
 
 Ask the chat to use an existing tab, for example, “Find the tab with the installation guide and
 summarize it.” Choose **Allow for this chat** in EXP Code and allow the connection in Chrome.
-The agent can list tab titles and sites, select a tab in the background, read its page, and click
-or fill controls. Navigation uses the selected tab. Titles, sites, and selected page content go
-to the chat's model. Enter passwords directly in Chrome.
+You and the agent share normal tabs in your Chrome window. Ask it to use a tab you opened,
+or to open a link or a blank tab for you. New agent tabs open in the background so you can keep typing
+in the foreground tab. You can switch to a shared tab, make changes, and ask the agent to read
+it again. The agent can read the page, click, and fill controls. Tab titles, sites, and selected
+page content go to the chat's model. Enter passwords directly in Chrome.
 
 Approval covers websites used across messages in that chat. **Take control** disconnects the chat
 and leaves your tabs open. Turning off **Browser access** disconnects all chats. Each new chat

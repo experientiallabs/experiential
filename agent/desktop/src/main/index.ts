@@ -90,7 +90,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showMessageBox(window, {
       type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
       message: "Allow EXP Code to use your browser for this chat?",
-      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can list your existing Chrome tabs and use signed-in websites across tabs. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
+      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can use signed-in sites and open tabs in your Chrome window. You can use the same tabs while the chat works. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
     });
     return result.response === 1;
   }, connectHostBrowser, () => {

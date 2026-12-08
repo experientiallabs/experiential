@@ -56,7 +56,7 @@ checkout or separate Node.js or Python installation is needed to launch it. Tool
 uses may need their own installation. Files and commands run on your computer; model requests use the remote
 Experiential gateway.
 
-To let a chat work with tabs already open in Chrome, enable **Browser access** in Settings.
+Enable **Browser access** in Settings to work alongside a chat in your regular Chrome window. Either of you can open a tab.
 [Use your Chrome tabs from chat](./docs/reference/exp-code-desktop.md#use-a-browser-from-chat)
 
 Prefer a terminal? See [the EXP Code CLI](#coding-agent).
