@@ -38,6 +38,7 @@ test("shows the account's promotions and token prices first and sends the select
     const trigger = page.getByRole("button", { name: /^Choose model/ });
     const search = page.getByRole("combobox", { name: "Search models" });
     const draft = page.getByRole("textbox", { name: "Message" });
+    await expect(draft).toHaveAttribute("placeholder", "Ask EXP Code to work in this folder...");
     await draft.fill("Keep this draft while choosing a model");
     await trigger.click();
     await expect(search).toBeFocused();
