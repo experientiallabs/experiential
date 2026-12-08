@@ -2,6 +2,8 @@
 name: xlsx
 description: Create or edit Excel workbooks (.xlsx) with openpyxl, including live formulas. Use when the user asks for a spreadsheet, an Excel file, a financial model, a table they will open in Excel, or totals and calculations that must stay live.
 compatibility: Requires python3 with openpyxl (pip install openpyxl). pandas is optional for loading data.
+metadata:
+  category: documents-data
 ---
 
 # Excel workbooks

@@ -2,6 +2,8 @@
 name: pptx
 description: Create PowerPoint presentations (.pptx) with python-pptx. Use when the user asks for slides, a deck, or a presentation.
 compatibility: Requires python3 with python-pptx (pip install python-pptx).
+metadata:
+  category: documents-data
 ---
 
 # PowerPoint presentations

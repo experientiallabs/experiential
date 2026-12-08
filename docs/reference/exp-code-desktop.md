@@ -58,8 +58,42 @@ latest conversation or a draft if you haven't started one there. The **+** besid
 a folder name opens that project's draft. Switching away hides the **New conversation**
 row. Click **+** again to resume typing, even after restarting the app. Each project
 keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
-message saves the conversation in the sidebar. Open **Workspace files** in the upper
-right to see files from a run.
+message saves the conversation in the sidebar. Choose the **Files** tab in the right panel to see files from a run.
+
+### Skills
+
+The right panel opens on **Skills**, including before sign-in. **Coding** appears first. Its
+**CI runner migration** skill by Silen Naihin estimates GitHub Actions costs and helps plan a move
+to self-hosted AWS runners. **Document processing** contains Charts, Data analysis, PDF,
+Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
+
+Click a category heading to collapse or expand its skill buttons. Categories start expanded.
+EXP Code remembers each choice on this device.
+
+Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
+keyboard to read its description. Click the button or press Enter to run the skill
+in the current conversation with its history, folder, and model. A message in the composer
+goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
+
+Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
+Set **Category** when adding or editing a skill. Skills without a category appear under **Uncategorized**.
+Choose **This chat** to keep the skill with one conversation or **All chats** to make
+it available across this desktop installation. Import copies the name, description, Markdown
+instructions and any recognized category. In **Manage**, open a saved skill by name to edit or delete it. Built-in
+skills can be opened to read their instructions. Deleting a conversation also removes
+the skills saved to that chat. If a name is shared, its button runs the chat copy first,
+then the app-wide copy, then the built-in. **Manage** lists each copy.
+
+![Coding above Document processing on the Skills tab](../../assets/desktop-skills/bundled-skills.png)
+
+[Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
+[Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
+[Collapsed category](../../assets/desktop-skills/skills-tiles.png) ·
+[Hover description](../../assets/desktop-skills/skills-tiles-hover.png) ·
+[Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
+[Files tab](../../assets/desktop-skills/04-workspace-files.png)
+
+### Chats and projects
 
 Click the compose icon beside **Chats**, or send the first message with no conversation
 selected, to work without opening a project. Sending the first message creates a
@@ -90,7 +124,7 @@ removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.
 
-Drag the divider beside **Conversations** or **Workspace files** to resize that sidebar.
+Drag the divider beside **Conversations** or the **Skills** and **Files** tabs to resize that sidebar.
 Drag it to the outside edge to collapse it, or use the header buttons to hide and reopen
 either sidebar at its previous width. With a divider focused, use the left and right arrow
 keys to resize it or press **Home** to collapse it.

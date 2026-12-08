@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, X } from "lucide-react";
-import type { Conversation, DesktopState, DropEdge, FilePreview, Turn } from "../shared.js";
+import { X } from "lucide-react";
+import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -14,6 +14,7 @@ import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
 import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
+import { WorkspacePanel } from "./components/WorkspacePanel.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
 const empty: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
@@ -53,6 +54,8 @@ export function App() {
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
+  const showChat = state.connected || state.conversations.length > 0 || !!draft;
+  const canSend = state.connected && !!model && !state.active && !busy && !signingIn;
 
   const refresh = useCallback(async (refreshConnection = false) => {
     const request = ++refreshRequest.current;
@@ -127,15 +130,15 @@ export function App() {
     setView((current) => ({ ...current, selection: { project: project ?? null } }));
     setError(null);
   }
-  async function send() {
-    if (!prompt.trim() || !state.connected || !model || state.active || sending.current || signingIn) return;
+  async function send(skill?: SkillRef) {
+    if ((!prompt.trim() && !skill) || !canSend || sending.current) return;
     sending.current = true;
     const startedAt = navigation.current;
     // Keep the submitted draft on disk until the host accepts it.
     const cleared = drafts.write(target, "", false);
     setBusy(true); setError(null); follows.current = true;
     try {
-      const conversation = await window.desktop.send(target, prompt, model);
+      const conversation = await window.desktop.send(target, prompt, model, skill);
       const next = drafts.read(target);
       const follow = startedAt === navigation.current;
       if (typeof target !== "string" && follow && next.text) drafts.write(conversation.id, next.text);
@@ -225,13 +228,11 @@ export function App() {
     {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
-  const filesPanel = selected ? <>
-    <div className="mb-5 flex items-center gap-2 text-xs font-medium"><FolderOpen size={15} />Workspace files<span className="ml-auto text-muted">{files.length}</span></div>
-    {files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => void openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="text-xs leading-6 text-muted">Files appear here after the agent starts working.</p>}
-  </> : null;
+  const workspacePanel = <WorkspacePanel id={selectedId} files={files}
+    openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />;
   return <>
-    <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} files={filesPanel}>
-      {!state.connected && !state.conversations.length && !draft ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
+    <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
+      {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">

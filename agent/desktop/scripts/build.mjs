@@ -12,6 +12,7 @@ const dist = join(root, "dist");
 await rm(dist, { recursive: true, force: true });
 await mkdir(join(dist, "renderer"), { recursive: true });
 await mkdir(join(dist, "runtime"), { recursive: true });
+await cp(join(root, "../skills"), join(dist, "runtime/skills"), { recursive: true });
 await buildBranding(root, dist);
 await mkdir(join(dist, "renderer/fonts"), { recursive: true });
 const fonts = ["geist", "geist-mono"].map((name) => join(root, `node_modules/@fontsource-variable/${name}/files/${name}-latin-wght-normal.woff2`));

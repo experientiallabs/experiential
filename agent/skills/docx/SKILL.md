@@ -2,6 +2,8 @@
 name: docx
 description: Create or edit Word documents (.docx) with python-docx. Use when the user asks for a Word document, a .docx report, memo, letter, or any formatted document they will open in Word.
 compatibility: Requires python3 with python-docx (pip install python-docx).
+metadata:
+  category: documents-data
 ---
 
 # Word documents

@@ -2,6 +2,8 @@
 name: data-analysis
 description: Analyze tabular data (CSV, Excel, JSON) with pandas and report findings. Use when the user gives you a dataset to explore, clean, summarize, join, or answer questions about.
 compatibility: Requires python3 with pandas (pip install pandas); reading .xlsx also needs openpyxl.
+metadata:
+  category: documents-data
 ---
 
 # Data analysis

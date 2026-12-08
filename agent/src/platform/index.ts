@@ -59,7 +59,7 @@ export function createPlatformTools(gateway: GatewayConfig, options: PlatformToo
  * platform tools, so it is offered only where they are registered).
  */
 export function tracesSkillDir(root: string = tmpdir()): string {
-  return materializeSkills({ [TRACES_SKILL_NAME]: TRACES_SKILL }, root);
+  return materializeSkills({ [TRACES_SKILL_NAME]: { "SKILL.md": TRACES_SKILL } }, root);
 }
 
 export { PlatformClient, PlatformError, platformOrigin } from "./client.js";
