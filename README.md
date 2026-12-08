@@ -9,7 +9,7 @@ Experiential is an open source gateway and router for agent workflows:
 3. Turn production traffic into a custom router or model optimized for quality, speed, and cost.
 
 <p align="center">
-  <a href="#exp-code-desktop">Desktop app</a> |
+  <a href="#exp-code-cli">EXP Code CLI</a> |
   🌐 <a href="https://platform.experientiallabs.ai">Platform</a> |
   📚 <a href="https://platform.experientiallabs.ai/docs">Docs</a> |
   <a href="https://discord.gg/B6sM8xTVwU"><img src="https://cdn.simpleicons.org/discord/5865F2" alt="" width="16" height="16"> Discord</a>
@@ -38,28 +38,25 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   -d '{"model":"opus-5","messages":[{"role":"user","content":"Help me"}]}'
 ```
 
-### EXP Code desktop
+### EXP Code CLI
 
-Work with the open-source EXP Code agent in a desktop app. Choose a folder, ask it to read
-files, write code, or create documents, and follow its work in chat.
+Run `exp code` in your project folder to start Experiential's open-source coding and cowork agent
+in your terminal. It requires Node.js 22.19 or newer. Use your running local gateway or sign in
+to the hosted gateway with `exp login`.
 
-**[Desktop downloads](https://github.com/experientiallabs/experiential/releases?q=EXP+Code+desktop&expanded=true)** · **[Installation guide](./docs/reference/exp-code-desktop.md#download-and-install)**
+```bash
+exp code                       # interactive terminal UI
+exp code -p "Summarize sales.csv into report.docx"
+```
 
-| Platform | Installer |
-| --- | --- |
-| macOS, Apple Silicon | `.dmg` (recommended) or `.zip` |
-| Linux, x64 | `.deb` for Debian/Ubuntu or `.AppImage` |
+EXP Code is built on [Pi](https://github.com/earendil-works/pi). For print, JSON, and RPC modes,
+see the [CLI guide](./agent/README.md).
 
-Install the app, open **EXP Code**, and choose **Sign in with Experiential**. Then choose a
-folder, select a model, and start a conversation. The app includes its runtime; no source
-checkout or separate Node.js or Python installation is needed to launch it. Tools your project
-uses may need their own installation. Files and commands run on your computer; model requests use the remote
-Experiential gateway.
+The desktop app is in beta for Apple Silicon Macs and x64 Linux.
+[Desktop guide and downloads](./docs/reference/exp-code-desktop.md#download-and-install)
 
 Enable **Browser access** in Settings to work alongside a chat in your regular Chrome window. Either of you can open a tab.
 [Use your Chrome tabs from chat](./docs/reference/exp-code-desktop.md#use-a-browser-from-chat)
-
-Prefer a terminal? See [the EXP Code CLI](#coding-agent).
 
 ## Setup / get started with the hosted gateway
 
@@ -90,19 +87,6 @@ with exp.load_router("my-project") as client:
         messages=[{"role": "user", "content": "hello"}],
     )
 ```
-
-## Coding Agent
-
-`exp code` runs [exp-code](./agent/README.md), Experiential's open-source coding and cowork
-agent built on [Pi](https://github.com/earendil-works/pi). It needs Node.js 22.19 or newer and
-uses your running local gateway, or the hosted gateway after `exp login`:
-
-```bash
-exp code                       # interactive terminal UI
-exp code -p "Summarize sales.csv into report.docx"
-```
-
-Every argument goes to exp-code, so its print, JSON, and RPC modes work through `exp code` too.
 
 ## Capture Traffic
 

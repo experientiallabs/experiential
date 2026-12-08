@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { build } from "esbuild";
 import { promisify } from "node:util";
+import { PLATFORM_TOOL_NAMES, TRACES_SKILL_NAME } from "../../../src/platform/index.js";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import type { DesktopEvent } from "../shared.js";
 import { DesktopService, runnerEnvironment } from "./service.js";
@@ -21,7 +22,7 @@ async function setup(makeBrowser?: (root: string) => HostBrowserAccess) {
   root = await mkdtemp(join(tmpdir(), "exp-desktop-service-"));
   gateway = await startFakeGateway();
   const events: DesktopEvent[] = [];
-  const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
   const credentials = { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" };
   const browser = makeBrowser?.(root);
   service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials, process.execPath, browser);
@@ -33,6 +34,47 @@ async function pendingTool(service: DesktopService, name: string) {
   await expect.poll(() => service.approvals.current()?.tool, { timeout: 12_000 }).toBe(name);
   return service.approvals.current()!;
 }
+function advertisedPlatformTools(completion: Record<string, unknown>) {
+  const tools = completion.tools as { function: { name: string } }[];
+  return tools.map((tool) => tool.function.name).filter((name) => name.startsWith("experiential_")).sort();
+}
+it("offers the CLI's platform tools and waits for approval before reading with the signed-in account", async () => {
+  const { service, gateway, conversation, credentials } = await setup();
+  const detail = "/api/orgs/first/usage/requests/req-1";
+  gateway.setRead("/api/whoami", { org_id: "first" });
+  gateway.setRead(detail, { request_id: "req-1", model: "fake-model", status: "failed", error_message: "fixture timeout", body: null });
+  gateway.setRead(`${detail}/attempts`, { attempts: [] });
+  gateway.setRead("/api/orgs/first/telemetry-settings", { capture_prompt_content: false });
+  gateway.script([{ calls: [{ name: "experiential_get_request", arguments: { request_id: "req-1" } }] }, { text: "The request timed out." }]);
+  await service.send(conversation.id, "Why did req-1 fail?", "fake-model");
+  const review = await pendingTool(service, "experiential_get_request");
+  expect(review.provider).toBe("local");
+  expect(gateway.requests.some((request) => request.path === detail)).toBe(false);
+  service.approvals.decide(review.id, "allow-once");
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+
+  const [first, reply] = gateway.completions();
+  expect(advertisedPlatformTools(first!)).toEqual([...PLATFORM_TOOL_NAMES].sort());
+  expect(JSON.stringify(first?.messages)).toContain(TRACES_SKILL_NAME);
+  expect(gateway.requests.find((request) => request.path === detail)).toMatchObject({
+    method: "GET", headers: { authorization: `Bearer ${credentials.hostedKey}` },
+  });
+  const messages = JSON.stringify(reply?.messages);
+  expect(messages).toContain("fixture timeout");
+  expect(messages).toContain("prompt capture is off");
+  expect(messages).not.toContain(credentials.hostedKey);
+});
+it("omits the platform tools and traces skill when desktop starts with the CLI opt-out", async () => {
+  const { service, gateway, conversation, env } = await setup();
+  env.EXP_CODE_PLATFORM_TOOLS = "0";
+  gateway.script([{ text: "Hello." }]);
+  await service.send(conversation.id, "Hello", "fake-model");
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  const [first] = gateway.completions();
+  expect(advertisedPlatformTools(first!)).toEqual([]);
+  expect(JSON.stringify(first?.messages)).not.toContain(TRACES_SKILL_NAME);
+  expect(gateway.requests.filter((request) => request.path.startsWith("/api/"))).toEqual([]);
+});
 it("routes the bundled agent's browser requests through desktop consent and hides the tool when disabled", async () => {
   const approve = vi.fn(async () => true);
   const act = vi.fn(async () => "Fixture page from the shared browser");
