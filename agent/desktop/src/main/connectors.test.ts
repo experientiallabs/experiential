@@ -40,6 +40,8 @@ async function fixture() {
   let account = "first";
   const readAccount = vi.fn(async () => account);
   let challenge: string | null = null;
+  let slackRefreshes = 0;
+  let slackAccessToken = "fixture-slack-token";
   const calls: { id: ConnectorId; name: string; args: unknown }[] = [];
   const secrets = new Map<string, string>();
   const approvals = new ToolApprovals(() => {});
@@ -53,13 +55,19 @@ async function fixture() {
     if (url.href === "https://slack.com/api/oauth.v2.user.access") {
       const body = new URLSearchParams(await request.text());
       expect(body.has("client_secret")).toBe(false);
+      if (body.get("grant_type") === "refresh_token") {
+        expect(body.get("refresh_token")).toBe("fixture-refresh-" + slackRefreshes);
+        slackRefreshes++;
+        slackAccessToken = "fixture-renewed-" + slackRefreshes;
+        return json({ access_token: slackAccessToken, refresh_token: "fixture-refresh-" + slackRefreshes, expires_in: 3600 });
+      }
       const verifier = body.get("code_verifier")!;
       expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
       expect(body.get("code")).toBe("fixture-code");
-      return json({ access_token: "fixture-slack-token" });
+      return json({ access_token: slackAccessToken, refresh_token: "fixture-refresh-" + slackRefreshes, expires_in: 3600 });
     }
     const id = url.hostname.includes("slack") ? "slack" : "github";
-    expect(request.headers.get("Authorization")).toBe("Bearer fixture-" + id + "-token");
+    expect(request.headers.get("Authorization")).toBe("Bearer " + (id === "slack" ? slackAccessToken : "fixture-github-token"));
     if (url.href === "https://api.github.com/user") return json({ login: "octo" });
     if (url.href === "https://slack.com/api/auth.test") return json({ ok: true, team: "Studio", user: "test" });
     expect([ "https://mcp.slack.com/mcp", "https://api.githubcopilot.com/mcp/" ]).toContain(url.href);
@@ -102,8 +110,39 @@ async function fixture() {
       expect((await fetch(callback)).ok).toBe(true);
     },
   });
-  return { connectors, approvals, confirm, calls, readAccount, switchAccount: async () => { await connectors.reset(); account = "second"; } };
+  return { connectors, approvals, confirm, calls, readAccount, slackRefreshCount: () => slackRefreshes,
+    switchAccount: async () => { await connectors.reset(); account = "second"; } };
 }
+
+it("refreshes after approval and shares rotated tokens across open MCP sessions", async () => {
+  const { connectors, approvals, confirm, calls, slackRefreshCount } = await fixture();
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const signal = new AbortController().signal;
+  const [first] = await connectors.sessions(selected, signal);
+  const [second] = await connectors.sessions(selected, signal);
+  const args = { channel_id: "C_TEST", content: "Approved message" };
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now");
+  try {
+    const waiting = first!.call("slack_send_message", args, signal, confirm);
+    expect(slackRefreshCount()).toBe(0);
+    expect(calls).toHaveLength(0);
+    clock.mockReturnValue(start + 61 * 60_000);
+    approvals.decide(approvals.current()!.id, "allow-chat");
+    await expect(waiting).resolves.toContain("Receipt");
+    await expect(second!.call("slack_send_message", args, signal, confirm)).resolves.toContain("Receipt");
+    expect(slackRefreshCount()).toBe(1);
+
+    clock.mockReturnValue(start + 122 * 60_000);
+    await Promise.all([first!, second!].map(session => session.call("slack_send_message", args, signal, confirm)));
+    expect(slackRefreshCount()).toBe(2);
+    expect(calls).toHaveLength(4);
+  } finally {
+    clock.mockRestore();
+    await Promise.all([first!.close(), second!.close()]);
+  }
+});
 
 async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway) {
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "home"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };

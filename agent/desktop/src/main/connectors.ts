@@ -21,6 +21,9 @@ export function checkedConnector(id: unknown): ConnectorId {
 }
 interface Pending { controller: AbortController; code?: string }
 type Connection = Grant & { connectionId: string };
+function expiresSoon(grant: Grant): boolean {
+  return grant.expiresAt !== undefined && grant.expiresAt < Date.now() + 60_000;
+}
 
 export class DesktopConnectors {
   private pending = new Map<ConnectorId, Pending>();
@@ -71,7 +74,7 @@ export class DesktopConnectors {
       if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before connecting.");
       const grant = await authorizeConnector(id, clientId, this.options.open, code => { entry.code = code; this.options.changed(); }, signal, this.options.fetch);
       const connection = { ...grant, connectionId: randomUUID() };
-      const session = await openConnectorSession(id, connection, signal, this.options.fetch);
+      const session = await openConnectorSession(id, connection, async () => connection.accessToken, signal, this.options.fetch);
       try {
         if (await this.options.account() !== account) throw new Error("Your EXP Code account changed. Connect again.");
         await saveEncrypted(this.path(account, id), this.options.encryption, connection, signal);
@@ -109,6 +112,21 @@ export class DesktopConnectors {
     this.disconnecting.set(id, removal);
     return removal;
   }
+  private refresh(account: string, id: ConnectorId, connectionId: string, signal: AbortSignal): Promise<Connection> {
+    const pending = this.refreshing.get(connectionId);
+    if (pending) return pending;
+    // Another session may already have rotated the refresh token saved on disk.
+    const renewal = this.read(account, id).then(async saved => {
+      signal.throwIfAborted();
+      if (!saved || saved.connectionId !== connectionId) throw new Error("This connection changed. Select it again in the chat.");
+      if (!expiresSoon(saved)) return saved;
+      const renewed = { ...await refreshGrant(id, saved, signal, this.options.fetch), connectionId };
+      await saveEncrypted(this.path(account, id), this.options.encryption, renewed, signal);
+      return renewed;
+    }).finally(() => this.refreshing.delete(connectionId));
+    this.refreshing.set(connectionId, renewal);
+    return renewal;
+  }
   async sessions(selected: unknown, signal: AbortSignal): Promise<ConnectorSession[]> {
     if (!Array.isArray(selected) || selected.length > connectorIds.length) throw new Error("Invalid chat connector selection.");
     const choices: ConnectorSelection[] = selected.map(choice => {
@@ -131,24 +149,17 @@ export class DesktopConnectors {
       for (const { id, connectionId, lifetime } of lifetimes) {
         const active = AbortSignal.any([signal, lifetime.signal]);
         active.throwIfAborted();
-        let grant = await this.read(account, id);
+        const grant = await this.read(account, id);
         if (!grant) throw new Error("Connect " + (id === "github" ? "GitHub" : "Slack") + " in Settings first.");
         if (grant.connectionId !== connectionId) throw new Error("This connection changed. Select it again in the chat.");
-        if (grant.expiresAt !== undefined && grant.expiresAt < Date.now() + 60_000) {
-          const path = this.path(account, id);
-          let task = this.refreshing.get(connectionId);
-          if (!task) {
-            task = refreshGrant(id, grant, lifetime.signal, this.options.fetch).then(async tokens => {
-              const renewed = { ...tokens, connectionId };
-              await saveEncrypted(path, this.options.encryption, renewed, lifetime.signal);
-              return renewed;
-            }).finally(() => this.refreshing.delete(connectionId));
-            this.refreshing.set(connectionId, task);
-          }
-          grant = await task;
-        }
-        active.throwIfAborted();
-        opened.push(await openConnectorSession(id, grant, active, this.options.fetch));
+        let current = grant;
+        const token = async () => {
+          active.throwIfAborted();
+          if (expiresSoon(current)) current = await this.refresh(account, id, connectionId, lifetime.signal);
+          active.throwIfAborted();
+          return current.accessToken;
+        };
+        opened.push(await openConnectorSession(id, grant, token, active, this.options.fetch));
       }
       signal.throwIfAborted();
       return opened;

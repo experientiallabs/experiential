@@ -22,12 +22,11 @@ export interface ConnectorSession {
   call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
   close(): Promise<void>;
 }
-export async function openConnectorSession(id: ConnectorId, grant: { accessToken: string; label: string; connectionId: string }, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ConnectorSession> {
+export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
-  const headers: Record<string, string> = { Authorization: "Bearer " + grant.accessToken };
-  if (id === "github") headers["X-MCP-Toolsets"] = "repos,issues,pull_requests";
-  const transport = new StreamableHttpTransport({ url: provider.url, headers,
+  const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
+    headers: id === "github" ? { "X-MCP-Toolsets": "repos,issues,pull_requests" } : undefined,
     fetch: (url, init) => {
       // The transport uses DELETE with its own short timeout to close a cancelled session.
       const signals = [AbortSignal.timeout(30_000)];
