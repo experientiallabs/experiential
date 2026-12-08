@@ -6,6 +6,7 @@ export interface HostTool { name: string; description: string; schema: Record<st
 export type HostRequest =
   | { kind: "tools-list"; id: string }
   | { kind: "tools-call"; id: string; name: string; args: Record<string, unknown> }
+  | { kind: "local-tool-review"; id: string; name: string; args: Record<string, unknown> }
   | { kind: "tools-cancel"; id: string };
 
 /** The desktop host supplies only descriptors and results over its private parent IPC pipe. */
@@ -22,7 +23,7 @@ function requestHost(payload: HostRequest, signal?: AbortSignal): Promise<unknow
     const abort = () => {
       cleanup();
       if (process.connected) process.send?.({ kind: "tools-cancel", id: payload.id }, () => {});
-      reject(new Error("The connector request was cancelled."));
+      reject(new Error("The tool request was cancelled."));
     };
     function receive(message: unknown) {
       const reply = message as { kind?: string; id?: string; error?: string; result?: unknown } | null;
@@ -37,6 +38,11 @@ function requestHost(payload: HostRequest, signal?: AbortSignal): Promise<unknow
     stop.addEventListener("abort", abort, { once: true });
     process.send(payload, error => { if (error) disconnected(); });
   });
+}
+
+export async function confirmLocalTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+  const approved = await requestHost({ kind: "local-tool-review", id: randomUUID(), name, args }, signal);
+  if (approved !== true) throw new Error("The user declined this tool request.");
 }
 
 export async function loadHostTools(): Promise<ToolDefinition[]> {

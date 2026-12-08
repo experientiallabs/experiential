@@ -1,4 +1,4 @@
-import type { ConnectorApproval } from "./shared.js";
+import type { ToolRequest } from "./shared.js";
 
 // The host and approval dialog use the same set of GitHub writes.
 export const githubWriteActions: Readonly<Record<string, string>> = {
@@ -30,13 +30,15 @@ function githubAction(tool: string, args: Record<string, unknown>): string {
     if (args.method === "submit_pending" || args.event === "COMMENT") return "Submit review";
     if (args.method === "create") return "Create review";
   }
-  return githubWriteActions[tool] ?? "Apply GitHub change";
+  return githubWriteActions[tool] ?? tool.replaceAll("_", " ");
 }
 
-export function describeConnectorWrite({ provider, tool, arguments: args }: ConnectorApproval) {
+export function describeToolRequest({ provider, account, tool, arguments: args }: ToolRequest) {
+  if (provider === "local") return { action: tool, destination: account, summary: args.command ?? args.path ?? args.url };
   if (provider === "slack") {
     const where = [args.channel_id ?? args.channel ?? "Slack", args.thread_ts && `thread ${args.thread_ts}`];
-    return { action: "Send message", destination: where.filter(Boolean).join(" · "), summary: args.content ?? args.message ?? args.text };
+    const action = tool === "slack_send_message" ? "Send message" : tool.replace(/^slack_/, "").replaceAll("_", " ");
+    return { action, destination: where.filter(Boolean).join(" · "), summary: args.content ?? args.message ?? args.text ?? args.query };
   }
 
   const number = args.pullNumber ?? args.issue_number;

@@ -13,7 +13,7 @@ import { AccountMenu } from "./components/AccountMenu.js";
 import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
 import { chatsDraft, keyFor, useComposerDrafts } from "./composer-drafts.js";
-import { ChatConnectors, useConnectors, WriteReview } from "./components/Connectors.js";
+import { ChatConnectors, useConnectors, ToolReview } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
@@ -264,7 +264,7 @@ export function App() {
           </div>
       </>}
     </DesktopLayout>
-    <WriteReview review={connectors.review} />
+    <ToolReview review={connectors.review} />
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>

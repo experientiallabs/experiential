@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Plug } from "lucide-react";
-import { describeConnectorWrite } from "../../connector-writes.js";
-import { connectorIds, type ConnectorApproval, type ConnectorId, type ConnectorStatus } from "../../shared.js";
+import { describeToolRequest } from "../../connector-writes.js";
+import { connectorIds, type ToolApproval, type ConnectorId, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
 
@@ -14,7 +14,7 @@ const defaults: ConnectorStatus[] = connectorIds.map(id => ({ id, configured: fa
 export function useConnectors() {
   const [rows, setRows] = useState<ConnectorStatus[]>(defaults);
   const [problem, setProblem] = useState("");
-  const [review, setReview] = useState<ConnectorApproval | null>(null);
+  const [review, setReview] = useState<ToolApproval | null>(null);
   useEffect(() => {
     let statusVersion = 0, reviewVersion = 0;
     function readStatus() {
@@ -24,12 +24,12 @@ export function useConnectors() {
     }
     function readReview() {
       const v = ++reviewVersion;
-      void window.desktop.connectorReview().then(result => { if (v === reviewVersion) setReview(result); },
+      void window.desktop.toolReview().then(result => { if (v === reviewVersion) setReview(result); },
         (error: Error) => { if (v === reviewVersion) setProblem(error.message); });
     }
     const stop = window.desktop.onEvent(event => {
       if (event.type === "connectors-changed") readStatus();
-      if (event.type === "connector-review") readReview();
+      if (event.type === "tool-review") readReview();
     });
     readStatus(); readReview();
     return () => { statusVersion++; reviewVersion++; stop(); };
@@ -76,7 +76,7 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
 
 export function ConnectorSettings({ rows, signedIn, problem }: { rows: ConnectorStatus[]; signedIn: boolean; problem: string }) {
   return <section className="connector-panel" aria-label="Available connectors">
-    <p>{signedIn ? "Choose which connections to use in each chat. You review writes before they’re sent." : "Sign in to EXP Code to connect your accounts."}</p>
+    <p>{signedIn ? "Choose which connections to use in each chat. The first time a chat uses a tool, it asks for your approval." : "Sign in to EXP Code to connect your accounts."}</p>
     {problem && <p role="alert">{problem}</p>}
     <ul aria-label="Connectors" tabIndex={0}>{rows.map(row => <ConnectorRow key={row.id} row={row} signedIn={signedIn} />)}</ul>
   </section>;
@@ -98,7 +98,7 @@ export function ChatConnectors({ rows, value, change, disabled }: { rows: Connec
   </details>;
 }
 
-export function WriteReview({ review }: { review: ConnectorApproval | null }) {
+export function ToolReview({ review }: { review: ToolApproval | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState("");
@@ -108,15 +108,18 @@ export function WriteReview({ review }: { review: ConnectorApproval | null }) {
     else dialog.current?.close();
   }, [review?.id]);
   if (!review) return null;
-  const { action, destination, summary } = describeConnectorWrite(review);
-  const decide = (yes: boolean) => void window.desktop.decideWrite(review.id, yes).catch((e: Error) => setProblem(e.message));
-  return <dialog ref={dialog} aria-labelledby="write-title" className="settings-dialog connector-review" onCancel={event => { event.preventDefault(); decide(false); }}>
-    <header><h2 id="write-title">{action}?</h2></header>
-    <div className="review-body"><p>{review.account}</p><strong>{destination}</strong>
+  const { action, destination, summary } = describeToolRequest(review);
+  const provider = review.provider === "local" ? "This computer" : providers[review.provider].name;
+  const decide = (yes: boolean) => void window.desktop.decideTool(review.id, yes).catch((e: Error) => setProblem(e.message));
+  return <dialog ref={dialog} aria-labelledby="tool-title" aria-describedby="tool-scope" className="settings-dialog connector-review" onCancel={event => { event.preventDefault(); decide(false); }}>
+    <header><h2 id="tool-title">Allow <code>{review.tool}</code> in this chat?</h2></header>
+    <div className="review-body"><p id="tool-scope">“{review.conversationTitle}” can use this tool again with different arguments until you quit EXP Code.</p>
+      {review.provider === "local" && review.tool === "bash" && <p>This includes other shell commands with your local user permissions.</p>}
+      <p>{provider}{review.provider !== "local" && ` · ${review.account}`}</p><strong>{action} · {destination}</strong>
       {typeof summary === "string" && summary.length > 0 && <pre dir="auto">{summary}</pre>}
-      <details open={!summary}><summary>Full request</summary><pre>{JSON.stringify(review.arguments, null, 2)}</pre></details>
+      <details key={review.id} open={!summary}><summary>Full request</summary><pre>{JSON.stringify(review.arguments, null, 2)}</pre></details>
       {problem && <p role="alert">{problem}</p>}
     </div>
-    <footer><button ref={cancel} className="button" onClick={() => decide(false)}>Cancel</button><button className="button primary" onClick={() => decide(true)}>{action}</button></footer>
+    <footer><button ref={cancel} className="button" onClick={() => decide(false)}>Deny</button><button className="button primary" onClick={() => decide(true)}>Allow for this chat</button></footer>
   </dialog>;
 }

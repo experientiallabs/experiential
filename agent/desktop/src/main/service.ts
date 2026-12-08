@@ -13,7 +13,8 @@ import { readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { ConnectorSelection } from "../shared.js";
 import type { DesktopConnectors } from "./connectors.js";
-import { serveConnectorTools, type ConnectorSession } from "./connector-tools.js";
+import { serveDesktopTools, type ConnectorSession } from "./connector-tools.js";
+import { ToolApprovals } from "./tool-approvals.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -44,6 +45,7 @@ export class DesktopService {
   private closed = false;
   private recoveryProblem: string | null = null;
   private readonly catalog: DesktopModelCache;
+  readonly approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }));
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -90,8 +92,10 @@ export class DesktopService {
         for (const run of thread.runs) await waitForPreviousRunner(this.store.runDirectory(id, run), run);
       }
       if (change === "fork") return await this.store.forkConversation(id);
-      if (change === "delete") await this.store.deleteConversation(id);
-      else await this.store.setArchived(id, change === "archive");
+      if (change === "delete") {
+        await this.store.deleteConversation(id);
+        this.approvals.clear(id);
+      } else await this.store.setArchived(id, change === "archive");
     } finally { this.changing.delete(id); }
   }
   private workspaceLookup?: { key: string; origin: string; label?: string };
@@ -189,7 +193,7 @@ export class DesktopService {
       try {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace, ...(sessions.length ? ["--desktop-connectors"] : [])], {
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
           cwd: workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
@@ -201,7 +205,7 @@ export class DesktopService {
       }
       let done!: () => void;
       const run: ActiveRun = { connectorAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
-      if (sessions.length) serveConnectorTools(child, sessions, connectorAbort.signal);
+      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), connectorAbort.signal);
       this.active = run;
       this.emit({ type: "state", active: this.activeState() });
       child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
@@ -267,6 +271,7 @@ export class DesktopService {
   }
   async close(): Promise<void> {
     this.closed = true;
+    this.approvals.clear();
     await Promise.all([this.catalog.close(), this.starting]);
     const run = this.active;
     if (!run) return;

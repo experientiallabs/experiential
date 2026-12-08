@@ -60,6 +60,12 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] }, { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)\n\n[Example](https://example.invalid/guide)" }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Create a notes file in this folder");
     await page.getByRole("button", { name: "Send", exact: true }).click();
+    const review = page.getByRole("dialog", { name: "Allow write in this chat?" });
+    await expect(review.getByRole("button", { name: "Deny" })).toBeFocused();
+    await expect(review).toContainText("Create a notes file in this folder");
+    await expect(review).toContainText("notes.md");
+    await expect(readFile(join(workspace, "notes.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     expect(await readFile(join(workspace, "notes.md"), "utf8")).toContain("desktop agent");
@@ -95,6 +101,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Wait for a while");
     await page.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByRole("dialog", { name: "Allow bash in this chat?" }).getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });

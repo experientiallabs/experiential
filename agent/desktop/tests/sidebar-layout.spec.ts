@@ -52,6 +52,7 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Field notes\n" } }] }, { text: "Created notes.md in your project." }]);
     await draft.fill("Start a field notes document");
     await draft.press("Enter");
+    await page.getByRole("dialog", { name: "Allow write in this chat?" }).getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Created notes.md in your project.", { exact: true })).toBeVisible();
     await expect(files).toBeHidden();
     await page.getByRole("button", { name: "Show workspace files" }).click();
