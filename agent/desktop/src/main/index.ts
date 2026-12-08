@@ -6,7 +6,7 @@ import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarge
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { HostBrowserAccess } from "./host-browser-access.js";
-import { launchHostBrowser } from "./host-browser-driver.js";
+import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
@@ -89,15 +89,15 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showMessageBox(window, {
       type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
       message: "Allow EXP Code to use your browser for this chat?",
-      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nEXP Code can visit sites, read pages, click, and fill forms in a separate browser window. Page content is shared with this chat’s model. Choose Take control in the chat to end sharing.`,
+      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can list your existing Chrome tabs and use signed-in websites across tabs. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
     });
     return result.response === 1;
-  }, launchHostBrowser, () => {
+  }, connectHostBrowser, () => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", { type: "browser-chats", chats: browser.activeChats });
   });
   await browser.initialize();
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
-  handle("desktop:take-browser-control", (id: string) => browser.end(id, true));
+  handle("desktop:take-browser-control", (id: string) => browser.end(id));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   }, () => credentials.read(), process.execPath, browser);

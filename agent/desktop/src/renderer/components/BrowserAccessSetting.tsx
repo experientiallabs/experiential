@@ -35,7 +35,8 @@ export function BrowserAccessSetting() {
         className="browser-access-switch" checked={enabled === true} disabled={enabled === null || saving}
         onChange={(event) => void change(event.target.checked)} />
     </label>
-    <p id="browser-access-description" className="mt-1 text-xs text-muted">Let EXP Code ask once per chat to use a separate browser window.</p>
+    <p id="browser-access-description" className="mt-1 text-xs text-muted">Let a chat ask to read and use your existing Chrome tabs.</p>
+    {enabled && <p className="mt-2 select-text text-xs text-muted">In Chrome, open <code>chrome://inspect/#remote-debugging</code> and enable <strong>Allow remote debugging for this browser instance</strong>. Chrome asks for permission when a chat connects.</p>}
     {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
   </>;
 }

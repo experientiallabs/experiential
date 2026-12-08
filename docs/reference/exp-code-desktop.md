@@ -108,19 +108,6 @@ over the meter for the amount used and the limit. Plans with individual model
 limits only show **No shared daily limit**. If the gateway omits the counter, **View on Credits** opens the website.
 The picker and sidebar share the same credits response. Click through for model limits and reset times.
 
-### Use a browser from chat
-
-Open your account menu and enable **Settings → Browser access**. In a chat, ask EXP Code to
-use your browser. The first request opens an **Allow for this chat** prompt. Approval opens a
-visible window of Chrome, Chromium, Edge, or Brave installed on your computer, using a temporary
-profile. The agent can then navigate across websites and tabs, read pages, click, and fill forms
-across messages in that chat. Page content goes to the selected model. Enter passwords directly
-in the browser.
-
-Choose **Take control** in the chat to keep the window for yourself. Closing the browser or
-turning off **Browser access** also ends sharing. A different chat or an app restart requires
-fresh approval. Browser access starts off on a new installation.
-
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
 `login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
@@ -148,6 +135,23 @@ and Enter. A `:free` row sends that exact model ID.
 
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
+
+### Use a browser from chat
+
+In EXP Code, open the account menu and turn on **Settings → Browser access**. In your regular
+Google Chrome profile, enter `chrome://inspect/#remote-debugging` in the address bar and enable
+**Allow remote debugging for this browser instance**. Leave Chrome running.
+
+Ask the chat to use an existing tab, for example, “Find the tab with the installation guide and
+summarize it.” Choose **Allow for this chat** in EXP Code and allow the connection in Chrome.
+The agent can list tab titles and sites, select a tab in the background, read its page, and click
+or fill controls. Navigation uses the selected tab. Titles, sites, and selected page content go
+to the chat's model. Enter passwords directly in Chrome.
+
+Approval covers websites used across messages in that chat. **Take control** disconnects the chat
+and leaves your tabs open. Turning off **Browser access** disconnects all chats. Each new chat
+or app restart requires fresh approval. Browser access starts off. See
+[Chrome's guide to connecting a running browser](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
 
 ## Local execution and storage
 

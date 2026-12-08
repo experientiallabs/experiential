@@ -32,10 +32,10 @@ async function setup(makeBrowser?: (root: string) => HostBrowserAccess) {
 it("routes the bundled agent's browser requests through desktop consent and hides the tool when disabled", async () => {
   const approve = vi.fn(async () => true);
   const act = vi.fn(async () => "Fixture page from the shared browser");
-  const context = await setup((dir) => new HostBrowserAccess(join(dir, "browser.json"), approve, async () => ({ act, close: async () => {} }), () => {}));
+  const context = await setup((dir) => new HostBrowserAccess(join(dir, "browser.json"), approve, async () => ({ act, disconnect: async () => {} }), () => {}));
   await context.browser!.setting(true);
-  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "open", url: "https://example.org" } }] }, { text: "Found it." }]);
-  await context.service.send(context.conversation.id, "Open the browser", "fake-model");
+  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "list_tabs" } }] }, { text: "Found it." }]);
+  await context.service.send(context.conversation.id, "Find my guide tab", "fake-model");
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(approve).toHaveBeenCalledTimes(1);
   expect(act).toHaveBeenCalledTimes(1);

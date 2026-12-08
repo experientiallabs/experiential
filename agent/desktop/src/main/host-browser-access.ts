@@ -1,28 +1,27 @@
 import { readFile } from "node:fs/promises";
 import { browserAction } from "../../../src/runner/host-browser-protocol.js";
-import { BrowserNotice, type HostBrowserWindow } from "./host-browser-driver.js";
+import { BrowserNotice, type HostBrowserSession } from "./host-browser-driver.js";
 import { writeJson } from "./storage.js";
 
 type Approval = (chatTitle: string, signal: AbortSignal) => Promise<boolean>;
-type Launch = (onClose: () => void, signal: AbortSignal) => Promise<HostBrowserWindow>;
+type Connect = (onClose: () => void, signal: AbortSignal) => Promise<HostBrowserSession>;
 interface Grant {
   controller: AbortController;
   turn: AbortSignal;
-  browser?: HostBrowserWindow;
+  browser?: HostBrowserSession;
   busy: boolean;
 }
 
 export class HostBrowserAccess {
   enabled = false;
   private readonly grants = new Map<string, Grant>();
-  private readonly handedBack = new Set<HostBrowserWindow>();
   private readonly denied = new WeakSet<AbortSignal>();
   private readonly pending = new Set<Promise<unknown>>();
   private saving: Promise<void> = Promise.resolve();
   private settingRevision = 0;
   private closed = false;
 
-  constructor(private path: string, private approve: Approval, private launch: Launch, private changed: () => void) {}
+  constructor(private path: string, private approve: Approval, private connect: Connect, private changed: () => void) {}
 
   async initialize(): Promise<void> {
     try { this.enabled = JSON.parse(await readFile(this.path, "utf8")) === true; }
@@ -50,16 +49,13 @@ export class HostBrowserAccess {
     void promise.then(() => this.pending.delete(promise), () => this.pending.delete(promise));
     return promise;
   }
-  end(chat: string, handBack = false): void {
+  end(chat: string): void {
     const grant = this.grants.get(chat);
     if (!grant) return;
     this.grants.delete(chat);
     this.denied.add(grant.turn);
     grant.controller.abort();
-    if (grant.browser) {
-      if (handBack) this.handedBack.add(grant.browser);
-      else void this.track(grant.browser.close().catch(() => {}));
-    }
+    if (grant.browser) void this.track(grant.browser.disconnect().catch(() => {}));
     this.changed();
   }
   endAll(): void { for (const chat of this.grants.keys()) this.end(chat); }
@@ -75,7 +71,7 @@ export class HostBrowserAccess {
     let grant = this.grants.get(chat);
     if (grant?.busy) throw new Error("A browser action is in progress. Wait for its result.");
     if (!grant) {
-      if (action.action !== "open") throw new Error("Start with open and a web address to request browser access.");
+      if (action.action !== "list_tabs") throw new Error("Start with list_tabs to request access to existing Chrome tabs.");
       grant = { controller: new AbortController(), turn, busy: false };
       this.grants.set(chat, grant);
     }
@@ -88,12 +84,10 @@ export class HostBrowserAccess {
         const allowed = await this.approve(title, signal);
         signal.throwIfAborted();
         if (!allowed) throw new BrowserNotice("The user declined browser access for this chat.");
-        let opened: HostBrowserWindow | undefined;
-        opened = await this.launch(() => {
-          if (opened) this.handedBack.delete(opened);
+        const opened = await this.connect(() => {
           if (this.grants.get(chat) === lease) this.end(chat);
         }, signal);
-        if (signal.aborted) { await opened.close(); signal.throwIfAborted(); }
+        if (signal.aborted) { await opened.disconnect(); signal.throwIfAborted(); }
         lease.browser = opened;
         this.changed();
       }
@@ -104,7 +98,7 @@ export class HostBrowserAccess {
       if (signal.aborted) throw new Error("Browser action stopped.");
       if (error instanceof BrowserNotice) throw error;
       // Driver errors can echo form inputs, navigation URLs, and matching DOM elements.
-      throw new Error(lease.browser ? "The browser action could not finish. Read the page again." : "Could not open the installed browser.");
+      throw new Error(lease.browser ? "The browser action could not finish. Read the page again." : "Could not connect to Chrome. Check Browser access in Settings.");
     } finally {
       lease.busy = false;
       if (!lease.browser && this.grants.get(chat) === lease) this.end(chat);
@@ -113,8 +107,6 @@ export class HostBrowserAccess {
   async close(): Promise<void> {
     this.closed = true;
     this.endAll();
-    const manual = [...this.handedBack];
-    this.handedBack.clear();
-    await Promise.allSettled([this.saving, ...this.pending, ...manual.map((browser) => browser.close())]);
+    await Promise.allSettled([this.saving, ...this.pending]);
   }
 }

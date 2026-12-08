@@ -1,6 +1,7 @@
 /** Requests sent over the desktop runner's existing parent IPC channel. */
 export type HostBrowserAction =
-  | { action: "open"; url: string }
+  | { action: "list_tabs"; offset?: number }
+  | { action: "navigate"; url: string }
   | { action: "read" | "back" }
   | { action: "click"; ref: string }
   | { action: "fill"; ref: string; text: string }
@@ -11,13 +12,17 @@ export function browserAction(value: unknown): HostBrowserAction {
   if (!value || typeof value !== "object") throw new Error("Invalid browser action.");
   const args = value as Record<string, unknown>;
   switch (args.action) {
-    case "open": {
+    case "list_tabs":
+      if (args.offset === undefined) return { action: "list_tabs" };
+      if (typeof args.offset === "number" && Number.isSafeInteger(args.offset) && args.offset >= 0) return { action: "list_tabs", offset: args.offset };
+      throw new Error("Choose a tab list offset of zero or greater.");
+    case "navigate": {
       if (typeof args.url !== "string" || args.url.length > 8192 || !/^https?:\/\//i.test(args.url) || /[\s\\]/.test(args.url)) {
         throw new Error("Choose an HTTP or HTTPS web address.");
       }
       const url = new URL(args.url);
       if (!url.hostname || url.username || url.password) throw new Error("Choose a web address without embedded credentials.");
-      return { action: "open", url: url.href };
+      return { action: "navigate", url: url.href };
     }
     case "read":
     case "back": return { action: args.action };

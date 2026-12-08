@@ -177,7 +177,7 @@ export class DesktopService {
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false,
-        instructions: "Use only the host_browser tool to open or control a browser on the user's computer. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
+        instructions: "Use only the host_browser tool to list or use the user's existing Chrome tabs. Start with list_tabs and select the tab relevant to the request. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
       };
       await writeJson(join(directory, "run.json"), spec);
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };

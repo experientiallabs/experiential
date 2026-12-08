@@ -1,31 +1,17 @@
-import { constants } from "node:fs";
-import { access } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import type { Browser, Locator, Page } from "playwright-core";
+import type { Browser, ConnectOverCDPOptions, Locator, Page } from "playwright-core";
 import type { HostBrowserAction } from "../../../src/runner/host-browser-protocol.js";
 
-export interface HostBrowserWindow {
+export interface HostBrowserSession {
   act(action: HostBrowserAction, signal: AbortSignal): Promise<string>;
-  close(): Promise<void>;
+  disconnect(): Promise<void>;
 }
 /** Browser messages that are safe to include in a local transcript and model request. */
 export class BrowserNotice extends Error {}
 
-async function installedBrowser(): Promise<string> {
-  const apps = ["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser"];
-  const candidates = process.platform === "darwin"
-    ? ["/Applications", join(homedir(), "Applications")].flatMap((root) =>
-      apps.map((name) => join(root, name + ".app", "Contents", "MacOS", name)))
-    : ["/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
-      "/usr/bin/microsoft-edge", "/usr/bin/brave-browser", "/snap/bin/chromium"];
-  for (const path of candidates) {
-    try { await access(path, constants.X_OK); return path; } catch { /* Try the next installed browser. */ }
-  }
-  throw new BrowserNotice("Install Chrome, Chromium, Edge, or Brave to use browser access.");
+function webAddress(address: string): URL | undefined {
+  const url = URL.parse(address);
+  if (url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password) return url;
 }
-
-function webPage(page: Page): boolean { return /^https?:\/\//i.test(page.url()); }
 
 // An accessibility snapshot includes the current value of password fields and other editors.
 // Keep control names and refs for interaction, and share only non-editable page text.
@@ -60,106 +46,147 @@ function pageOutline(tree: unknown): string {
   return lines.join("\n");
 }
 
-function tabAddress(page: Page): string {
-  if (!webPage(page)) return "Browser page";
-  const url = new URL(page.url());
-  return (url.origin + url.pathname).slice(0, 512);
+/** Follow ordinary new-window links inside the selected tab. Preserve the user's front tab. */
+async function linkDestination(target: Locator, signal: AbortSignal): Promise<string | undefined> {
+  const link = await target.evaluate((element) => {
+    const anchor = element.closest("a[href], area[href]");
+    if (!anchor) return null;
+    const name = anchor.getAttribute("target") || anchor.ownerDocument.querySelector("base[target]")?.getAttribute("target") || "_self";
+    return { url: new URL(anchor.getAttribute("href")!, anchor.baseURI).href, target: name.toLowerCase(), download: anchor.hasAttribute("download") };
+  }, undefined, { timeout: 7000, signal });
+  if (!link) return;
+  if (!webAddress(link.url) || link.download) throw new BrowserNotice("Choose an HTTP or HTTPS page link.");
+  if (!["_self", "_top", "_parent"].includes(link.target)) return link.url;
 }
 
-async function checkLink(target: Locator): Promise<void> {
-  const webLink = await target.evaluate((element) => {
-    const link = element.closest("a[href], area[href]");
-    if (!link) return true;
-    const url = new URL(link.getAttribute("href")!, link.baseURI);
-    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
-  });
-  if (!webLink) throw new BrowserNotice("Choose an HTTP or HTTPS link.");
-}
-
-/** Own only the pages of this fresh browser context. No personal profile or debugging port is shared. */
-export async function createBrowserWindow(browser: Browser, onClose: () => void): Promise<HostBrowserWindow> {
-  const context = await browser.newContext({ viewport: null, acceptDownloads: false, serviceWorkers: "block" });
-  context.setDefaultTimeout(7000);
-  context.setDefaultNavigationTimeout(20_000);
-  const tabs = new Map<number, Page>();
-  let current: Page | undefined;
-  let next = 1;
-  browser.once("disconnected", onClose);
-  context.on("page", (page) => {
-    const tab = next++;
-    tabs.set(tab, page);
-    current = page;
-    page.on("close", () => {
-      tabs.delete(tab);
-      if (current === page) current = [...tabs.values()].at(-1);
-      if (!current) void browser.close().catch(() => {});
-    });
-  });
-  await context.newPage();
-
-  return {
-    close: () => browser.close(),
-    async act(action, signal) {
-      signal.throwIfAborted();
-      if (action.action === "switch_tab") {
-        const selected = tabs.get(action.tab);
-        if (!selected) throw new BrowserNotice("That browser tab has closed.");
-        current = selected;
-        await selected.bringToFront();
-        signal.throwIfAborted();
-      }
-      const page = current;
-      if (!page || page.isClosed()) throw new BrowserNotice("The browser window is closed.");
-      if (action.action === "open") {
-        await page.goto(action.url, { waitUntil: "domcontentloaded", signal });
-      } else if (!webPage(page)) {
-        throw new BrowserNotice("Open an HTTP or HTTPS page to use the browser.");
-      } else if (action.action === "back") {
-        await page.goBack({ waitUntil: "domcontentloaded", signal });
-      } else if (action.action === "click") {
-        const target = page.getByRef(action.ref);
-        await checkLink(target);
-        await target.click({ signal });
-      } else if (action.action === "fill") {
-        const target = page.getByRef(action.ref);
-        if (await target.evaluate((element) => element.matches('input[type="password"],input[type="file"],[autocomplete~="one-time-code"],[autocomplete^="cc-"]'))) {
-          throw new BrowserNotice("Ask the user to enter this field directly in the browser.");
-        }
-        await target.fill(action.text, { signal });
-      } else if (action.action === "press") {
-        const target = page.getByRef(action.ref);
-        if (action.key === "Enter" || action.key === "Space") await checkLink(target);
-        await target.press(action.key, { signal });
-      }
-      signal.throwIfAborted();
-      const visible = current;
-      if (!visible || !webPage(visible)) return "Open an HTTP or HTTPS page to read it.";
-      const listing = [...tabs].slice(0, 30).map(([number, tab]) =>
-        `Tab ${number}${tab === visible ? " (active)" : ""}: ${tabAddress(tab)}`);
-      const snapshot = await visible.ariaSnapshotJSON({ mode: "ai", depth: 24, signal });
-      signal.throwIfAborted();
-      if (!webPage(visible)) throw new BrowserNotice("The browser page changed. Read it again.");
-      return listing.join("\n") + "\n\n" + pageOutline(snapshot);
-    },
-  };
-}
-
-export async function launchHostBrowser(onClose: () => void, signal: AbortSignal): Promise<HostBrowserWindow> {
-  const executablePath = await installedBrowser();
-  const { chromium } = await import("playwright-core");
-  signal.throwIfAborted();
-  const env: Record<string, string> = {};
-  for (const name of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY",
-    "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS"]) {
-    if (process.env[name] !== undefined) env[name] = process.env[name];
+async function clickTabElement(page: Page, target: Locator, signal: AbortSignal): Promise<void> {
+  const options = { timeout: 7000, signal };
+  if (!await page.evaluate(() => document.hidden)) {
+    await target.click(options);
+    return;
   }
-  const browser = await chromium.launch({ executablePath, env, headless: false, chromiumSandbox: true, timeout: 20_000,
-    handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  // Hidden tabs suspend animation frames. Address the named element without waiting for a paint or activating the tab.
+  if (!await target.isVisible() || !await target.isEnabled()) throw new BrowserNotice("That control is unavailable. Read the tab again.");
+  signal.throwIfAborted();
+  await target.evaluate((element) => {
+    if (element instanceof HTMLElement) element.click();
+    else element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true }));
+  }, undefined, options);
+}
+
+async function connectToChrome(options: ConnectOverCDPOptions): Promise<Browser> {
+  const { chromium } = await import("playwright-core");
+  return chromium.connectOverCDP("chrome", options);
+}
+
+export async function connectHostBrowser(onDisconnect: () => void, signal: AbortSignal, connect = connectToChrome): Promise<HostBrowserSession> {
+  signal.throwIfAborted();
+  const browser = await connect({ noDefaults: true, timeout: 45_000 }).catch(() => {
+    throw new BrowserNotice("Could not connect. Keep Chrome running, enable remote debugging as shown in Browser access settings, and allow Chrome's connection prompt.");
+  });
   try {
     signal.throwIfAborted();
-    return await createBrowserWindow(browser, onClose);
+    const context = browser.contexts()[0];
+    if (!context) throw new BrowserNotice("Chrome did not expose its regular profile.");
+    // Playwright otherwise answers page dialogs automatically, including unsaved-changes prompts.
+    context.on("dialog", () => {});
+    const metadata = await browser.newBrowserCDPSession();
+    const { defaultBrowserContextId } = await metadata.send("Target.getBrowserContexts");
+    if (!defaultBrowserContextId) throw new BrowserNotice("Chrome could not identify the regular profile. Update Chrome and reconnect.");
+    const ids = new Map<string, number>();
+    let next = 1;
+    let current: Page | undefined;
+    let currentId: number | undefined;
+    browser.once("disconnected", onDisconnect);
+
+    async function existingTabs() {
+      const { targetInfos } = await metadata.send("Target.getTargets");
+      const eligible = targetInfos.filter((t) => t.type === "page" && !t.subtype && t.browserContextId === defaultBrowserContextId && webAddress(t.url));
+      const present = new Set(eligible.map((t) => t.targetId));
+      for (const id of ids.keys()) if (!present.has(id)) ids.delete(id);
+      return eligible.map((target) => {
+        let id = ids.get(target.targetId);
+        if (id === undefined) { id = next++; ids.set(target.targetId, id); }
+        return { id, target };
+      });
+    }
+
+    const selectTab = async (id: number, signal: AbortSignal): Promise<Page> => {
+      const match = (await existingTabs()).find((tab) => tab.id === id);
+      if (match) {
+        // Multiple tabs can have the same URL. Match Chrome's target identity before acting.
+        for (const page of context.pages().filter((p) => p.url() === match.target.url)) {
+          signal.throwIfAborted();
+          const session = await context.newCDPSession(page);
+          try {
+            const { targetInfo } = await session.send("Target.getTargetInfo");
+            if (targetInfo.targetId === match.target.targetId && targetInfo.browserContextId === defaultBrowserContextId) return page;
+          } finally { await session.detach().catch(() => {}); }
+        }
+      }
+      throw new BrowserNotice("That tab is no longer available. List the tabs again.");
+    };
+
+    signal.throwIfAborted();
+    return {
+      // Playwright disconnects a connected Browser. This client never creates browser contexts.
+      disconnect: () => browser.close(),
+      async act(action, signal) {
+        signal.throwIfAborted();
+        if (action.action === "list_tabs") {
+          const tabs = await existingTabs();
+          signal.throwIfAborted();
+          if (!tabs.length) return "No shareable web tabs are open in this Chrome profile.";
+          const offset = action.offset ?? 0;
+          const lines = tabs.slice(offset, offset + 30).map(({ id, target }) => {
+            const address = new URL(target.url);
+            const title = target.title.trim();
+            const displayTitle = title === target.url || title === target.url.slice(address.protocol.length + 2)
+              ? "" : title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 160);
+            return "Tab " + id + (currentId === id ? " (selected)" : "") + ": " + address.origin + (displayTitle ? " | " + displayTitle : "");
+          });
+          if (offset + 30 < tabs.length) lines.push("More tabs are available. Call list_tabs with offset " + (offset + 30) + ".");
+          return lines.join("\n") || "End of the tab list.";
+        }
+        if (action.action === "switch_tab") {
+          const selected = await selectTab(action.tab, signal);
+          signal.throwIfAborted();
+          current = selected;
+          currentId = action.tab;
+        }
+        const page = current;
+        if (!page || page.isClosed() || !webAddress(page.url())) throw new BrowserNotice("Choose an existing web tab using list_tabs and switch_tab.");
+        const navigation = { waitUntil: "domcontentloaded" as const, timeout: 20_000, signal };
+        const input = { timeout: 7000, signal };
+        if (action.action === "navigate") {
+          await page.goto(action.url, navigation);
+        } else if (action.action === "back") {
+          // History can restore a live document from Chrome’s back-forward cache without firing DOMContentLoaded.
+          await page.goBack({ ...navigation, waitUntil: "commit" });
+        } else if (action.action === "click" || action.action === "press") {
+          const target = page.getByRef(action.ref);
+          const link = action.action === "click" || action.key === "Enter" ? await linkDestination(target, signal) : undefined;
+          signal.throwIfAborted();
+          if (link) await page.goto(link, navigation);
+          else if (action.action === "click") await clickTabElement(page, target, signal);
+          else await target.press(action.key, input);
+        } else if (action.action === "fill") {
+          const target = page.getByRef(action.ref);
+          if (await target.evaluate((element) => element.matches('input[type="password"],input[type="file"],[autocomplete~="one-time-code"],[autocomplete~="current-password"],[autocomplete~="new-password"],[autocomplete*="cc-"]'), undefined, input)) {
+            throw new BrowserNotice("Ask the user to enter this field directly in the browser.");
+          }
+          await target.fill(action.text, input);
+        }
+        signal.throwIfAborted();
+        if (!webAddress(page.url())) throw new BrowserNotice("This tab no longer shows a shareable web page.");
+        const snapshot = await page.ariaSnapshotJSON({ mode: "ai", depth: 24, timeout: 7000, signal });
+        signal.throwIfAborted();
+        if (!webAddress(page.url())) throw new BrowserNotice("The tab changed. Select a web tab again.");
+        return "Tab " + currentId + ": " + new URL(page.url()).origin + "\n\n" + pageOutline(snapshot);
+      },
+    };
   } catch (error) {
-    await browser.close();
+    await browser.close().catch(() => {});
     throw error;
   }
 }
