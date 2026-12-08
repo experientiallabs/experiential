@@ -14,7 +14,7 @@ async function setup() {
   root = await mkdtemp(join(tmpdir(), "exp-browser-grants-"));
   const approve = vi.fn(async (_title: string, _signal: AbortSignal) => true);
   const session = { act: vi.fn(async () => "page outline"), disconnect: vi.fn(async () => {}) };
-  const connect = vi.fn(async (_closed: () => void, _signal: AbortSignal) => session);
+  const connect = vi.fn(async (_closed: () => void, _signal: AbortSignal, _title: string) => session);
   const path = join(root, "browser-access.json");
   access = new HostBrowserAccess(path, approve, connect, () => {});
   await access.initialize();
@@ -41,6 +41,7 @@ it("gates tab discovery, retains grants across sites and turns, and isolates cha
   await access.request("b", "Chat B", { action: "new_tab", url: "https://two.example/" }, turn());
   await access.request("b", "Chat B", list, turn());
   expect(approve).toHaveBeenCalledTimes(2);
+  expect(connect.mock.calls.map(([, , title]) => title)).toEqual(["Chat A", "Chat B"]);
   expect(access.activeChats).toEqual(["a", "b"]);
   await access.close();
   expect(session.disconnect).toHaveBeenCalledTimes(2);

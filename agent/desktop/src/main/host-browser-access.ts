@@ -4,7 +4,7 @@ import { BrowserNotice, type HostBrowserSession } from "./host-browser-driver.js
 import { writeJson } from "./storage.js";
 
 type Approval = (chatTitle: string, signal: AbortSignal) => Promise<boolean>;
-type Connect = (onClose: () => void, signal: AbortSignal) => Promise<HostBrowserSession>;
+type Connect = (onClose: () => void, signal: AbortSignal, title: string) => Promise<HostBrowserSession>;
 interface Grant {
   controller: AbortController;
   turn: AbortSignal;
@@ -86,7 +86,7 @@ export class HostBrowserAccess {
         if (!allowed) throw new BrowserNotice("The user declined browser access for this chat.");
         const opened = await this.connect(() => {
           if (this.grants.get(chat) === lease) this.end(chat);
-        }, signal);
+        }, signal, title);
         if (signal.aborted) { await opened.disconnect(); signal.throwIfAborted(); }
         lease.browser = opened;
         this.changed();

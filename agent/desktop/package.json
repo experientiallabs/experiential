@@ -16,7 +16,9 @@
     "dev": "npm run build && npm start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && node --test scripts/*.test.mjs",
+    "pretest:e2e": "playwright install --no-shell chromium",
     "test:e2e": "playwright test",
+    "pretest:installers": "playwright install --no-shell chromium",
     "test:installers": "node scripts/smoke-installers.mjs",
     "package": "npm run build && node scripts/package.mjs",
     "make": "npm run build && node scripts/package.mjs --installers"
@@ -26,7 +28,7 @@
     "@fontsource-variable/geist-mono": "5.3.0",
     "clsx": "2.1.1",
     "lucide-react": "1.85.0",
-    "playwright-core": "1.65.1",
+    "playwright-core": "1.66.0-alpha-2026-12-06",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
