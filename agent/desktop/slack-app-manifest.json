@@ -1,0 +1,23 @@
+{
+  "display_information": {
+    "name": "EXP Code",
+    "description": "Connect your Slack account to EXP Code desktop to find conversations, read threads, and send messages as yourself."
+  },
+  "oauth_config": {
+    "pkce_enabled": true,
+    "redirect_urls": ["http://localhost:43829/slack/callback"],
+    "scopes": {
+      "user": [
+        "search:read.public", "channels:read", "channels:history", "chat:write",
+        "search:read.private", "groups:read", "groups:history",
+        "search:read.im", "im:read", "im:history",
+        "search:read.mpim", "mpim:read", "mpim:history"
+      ],
+      "user_optional": [
+        "search:read.private", "groups:read", "groups:history",
+        "search:read.im", "im:read", "im:history",
+        "search:read.mpim", "mpim:read", "mpim:history"
+      ]
+    }
+  }
+}

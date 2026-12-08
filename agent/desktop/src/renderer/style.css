@@ -260,7 +260,9 @@ summary::-webkit-details-marker { display: none; }
 .connector-copy { flex: 1; min-width: 0; }
 .connector-copy strong { font-size: 14px; font-weight: 600; }
 .connector-copy small { display: flex; align-items: center; gap: 4px; color: var(--color-accent); font-size: 11px; overflow-wrap: anywhere; }
-.connector-custom-app { margin-top: 4px; font-size: 12px; color: var(--color-muted); text-decoration: underline; text-underline-offset: 2px; }
+.connector-options { margin-top: 4px; font-size: 12px; color: var(--color-muted); }
+.connector-options summary { cursor: pointer; }
+.connector-options button { text-decoration: underline; text-underline-offset: 2px; }
 .connector-note, .connector-setup { margin-top: 10px; }
 .connector-code { font-family: var(--font-mono); color: var(--color-ink); user-select: all; }
 .connector-setup label, .connector-setup input { display: block; width: 100%; font-size: 12px; }

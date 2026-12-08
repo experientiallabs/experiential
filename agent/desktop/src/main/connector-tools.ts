@@ -2,6 +2,7 @@ import { McpClient, McpHttpError, StreamableHttpTransport, toLlmContent } from "
 import type { ChildProcess } from "node:child_process";
 import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
 import { githubWriteActions } from "../connector-writes.js";
+import { slackPrivateSearchScopes } from "./connector-auth.js";
 import type { ConnectorId } from "../shared.js";
 import type { ConfirmTool } from "./tool-approvals.js";
 
@@ -14,7 +15,7 @@ const providers = {
     ],
     writes: Object.keys(githubWriteActions),
   },
-  slack: { url: "https://mcp.slack.com/mcp", reads: ["slack_search_public", "slack_read_channel", "slack_read_thread", "slack_list_user_channels"], writes: ["slack_send_message"] },
+  slack: { url: "https://mcp.slack.com/mcp", reads: ["slack_search_public", "slack_search_public_and_private", "slack_read_channel", "slack_read_thread", "slack_list_user_channels"], writes: ["slack_send_message"] },
 };
 const githubWriteAccessHelp = "Check your write access to this repository and have the installation owner approve Contents, Issues, and Pull requests read and write permissions.";
 export interface ConnectorSession {
@@ -22,7 +23,7 @@ export interface ConnectorSession {
   call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
   close(): Promise<void>;
 }
-export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ConnectorSession> {
+export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
   const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
@@ -41,6 +42,7 @@ export async function openConnectorSession(id: ConnectorId, grant: { label: stri
     const listed = await client.listTools({ signal });
     const tools: HostTool[] = [];
     for (const tool of listed) {
+      if (id === "slack" && tool.name === "slack_search_public_and_private" && !grant.scopes?.some(scope => slackPrivateSearchScopes.includes(scope))) continue;
       const readOnly = provider.reads.includes(tool.name);
       if (!readOnly && !provider.writes.includes(tool.name)) continue;
       const name = id === "github" ? "github_" + tool.name : tool.name;

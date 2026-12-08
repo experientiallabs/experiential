@@ -1,9 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { OAuthCallbackServer, startAuthorization } from "@earendil-works/pi-mcp/oauth";
+import slackApp from "../../slack-app-manifest.json";
 import type { ConnectorId } from "../shared.js";
 
-export const slackScopes = ["search:read.public", "channels:history", "channels:read", "chat:write"];
+const slackScopes = slackApp.oauth_config.scopes;
+const slackRequiredScopes = slackScopes.user.filter(scope => !slackScopes.user_optional.includes(scope));
+export const slackPrivateSearchScopes = slackScopes.user_optional.filter(scope => scope.startsWith("search:read."));
+const slackRedirect = new URL(slackApp.oauth_config.redirect_urls[0]!);
 const slackAuthorize = "https://slack.com/oauth/v2_user/authorize";
 const slackToken = "https://slack.com/api/oauth.v2.user.access";
 const githubToken = "https://github.com/login/oauth/access_token";
@@ -14,6 +18,7 @@ export interface Grant {
   refreshToken?: string;
   expiresAt?: number;
   label: string;
+  scopes?: string[];
 }
 type Fields = Record<string, unknown>;
 export type OpenSignIn = (url: string) => Promise<void>;
@@ -31,6 +36,7 @@ function readGrant(fields: Fields, clientId: string, label: string): Grant {
     throw new Error("The provider declined authorization. Check the app settings and reconnect.");
   }
   return { clientId, label, accessToken: fields.access_token,
+    ...(typeof fields.scope === "string" ? { scopes: fields.scope.split(/[\s,]+/).filter(Boolean) } : {}),
     ...(typeof fields.refresh_token === "string" ? { refreshToken: fields.refresh_token } : {}),
     ...(typeof fields.expires_in === "number" ? { expiresAt: Date.now() + fields.expires_in * 1000 } : {}) };
 }
@@ -53,7 +59,7 @@ async function githubLogin(clientId: string, open: OpenSignIn, showCode: (code: 
   throw new Error("The GitHub device code expired. Connect again for a new code.");
 }
 async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSignal, fetcher: typeof fetch) {
-  const callback = await OAuthCallbackServer.listen({ host: "127.0.0.1", redirectHost: "localhost", port: 43829, path: "/slack/callback", timeoutMs: 300_000 });
+  const callback = await OAuthCallbackServer.listen({ host: "127.0.0.1", redirectHost: slackRedirect.hostname, port: Number(slackRedirect.port), path: slackRedirect.pathname, timeoutMs: 300_000 });
   const state = randomBytes(32).toString("base64url");
   const close = () => { void callback.close().catch(() => {}); };
   signal.addEventListener("abort", close, { once: true });
@@ -61,20 +67,21 @@ async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSigna
     signal.throwIfAborted();
     const auth = await startAuthorization("https://slack.com", {
       metadata: { issuer: "https://slack.com", authorization_endpoint: slackAuthorize, token_endpoint: slackToken, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"] },
-      clientInformation: { client_id: clientId }, redirectUrl: callback.redirectUrl, scope: slackScopes.join(" "), state
+      clientInformation: { client_id: clientId }, redirectUrl: callback.redirectUrl, scope: slackScopes.user.join(","), state
     });
-    const pending = callback.waitForCallback(state, "/slack/callback");
+    const pending = callback.waitForCallback(state, slackRedirect.pathname);
     void pending.catch(() => {});
     signal.throwIfAborted();
     await open(auth.authorizationUrl.href);
     const { code } = await pending;
     const fields = await post(slackToken, { client_id: clientId, code, grant_type: "authorization_code", code_verifier: auth.codeVerifier, redirect_uri: callback.redirectUrl }, signal, fetcher);
-    if (typeof fields.scope === "string") {
-      const approved = new Set(fields.scope.split(/[\s,]+/));
-      const missing = slackScopes.filter(scope => !approved.has(scope));
+    const grant = readGrant(fields, clientId, "Slack");
+    if (grant.scopes) {
+      const approved = new Set(grant.scopes);
+      const missing = slackRequiredScopes.filter(scope => !approved.has(scope));
       if (missing.length) throw new Error("Slack did not grant these user scopes: " + missing.join(", ") + ".");
     }
-    return readGrant(fields, clientId, "Slack");
+    return grant;
   } finally {
     signal.removeEventListener("abort", close);
     await callback.close().catch(() => {});
@@ -94,5 +101,5 @@ export async function refreshGrant(id: ConnectorId, grant: Grant, signal: AbortS
   if (!grant.refreshToken) throw new Error("Your connector session expired. Reconnect in Settings.");
   const fields = await post(id === "github" ? githubToken : slackToken, { client_id: grant.clientId, grant_type: "refresh_token", refresh_token: grant.refreshToken }, signal, fetcher);
   const renewed = readGrant(fields, grant.clientId, grant.label);
-  return { ...renewed, refreshToken: renewed.refreshToken ?? grant.refreshToken };
+  return { ...renewed, scopes: renewed.scopes ?? grant.scopes, refreshToken: renewed.refreshToken ?? grant.refreshToken };
 }

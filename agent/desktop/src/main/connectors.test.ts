@@ -11,13 +11,14 @@ import { refreshGrant } from "./connector-auth.js";
 import { DesktopConnectors } from "./connectors.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore } from "./storage.js";
+import slackApp from "../../slack-app-manifest.json";
 
 const tools = {
   github: [
     "issue_read", "get_file_contents", "pull_request_read", "add_issue_comment", "create_branch", "push_files",
     "create_pull_request", "update_pull_request", "pull_request_review_write", "merge_pull_request", "delete_repository",
   ],
-  slack: ["slack_read_thread", "slack_send_message", "slack_create_channel"],
+  slack: ["slack_search_public", "slack_search_public_and_private", "slack_read_thread", "slack_send_message", "slack_create_channel"],
 };
 it.each(["github", "slack"] as const)("refreshes the %s public client without a secret and preserves the refresh token if none is replaced", async id => {
   const grant = { label: "demo", clientId: "public-id", accessToken: "expired", refreshToken: "test-refresh" };
@@ -35,7 +36,7 @@ afterEach(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
-async function fixture() {
+async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
   root = await mkdtemp(join(tmpdir(), "exp-connector-test-"));
   let account = "first";
   const readAccount = vi.fn(async () => account);
@@ -64,7 +65,7 @@ async function fixture() {
       const verifier = body.get("code_verifier")!;
       expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
       expect(body.get("code")).toBe("fixture-code");
-      return json({ access_token: slackAccessToken, refresh_token: "fixture-refresh-" + slackRefreshes, expires_in: 3600 });
+      return json({ access_token: slackAccessToken, refresh_token: "fixture-refresh-" + slackRefreshes, expires_in: 3600, scope: grantedSlackScopes.join(",") });
     }
     const id = url.hostname.includes("slack") ? "slack" : "github";
     expect(request.headers.get("Authorization")).toBe("Bearer " + (id === "slack" ? slackAccessToken : "fixture-github-token"));
@@ -82,7 +83,8 @@ async function fixture() {
       pullNumber: { type: "integer" }, method: { type: "string" }, event: { type: "string" }, branch: { type: "string" },
       path: { type: "string" }, head: { type: "string" }, base: { type: "string" }, title: { type: "string" }, draft: { type: "boolean" },
       message: { type: "string" }, files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } } },
-      channel_id: { type: "string" }, content: { type: "string" }, ts: { type: "string" } } } })) };
+      channel_id: { type: "string" }, content: { type: "string" }, ts: { type: "string" },
+      keywords: { type: "array", items: { type: "string" } }, channel_types: { type: "string" } } } })) };
     else if (rpc.method === "tools/call") {
       calls.push({ id, name: rpc.params.name, args: rpc.params.arguments });
       const receipt = "Receipt from " + rpc.params.name;
@@ -100,6 +102,7 @@ async function fixture() {
       const url = new URL(href);
       if (url.href === "https://github.com/login/device") return;
       expect(url.origin + url.pathname).toBe("https://slack.com/oauth/v2_user/authorize");
+      expect(url.searchParams.get("scope")?.split(",")).toEqual(slackApp.oauth_config.scopes.user);
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
       challenge = url.searchParams.get("code_challenge");
       const callback = new URL(url.searchParams.get("redirect_uri")!);
@@ -164,11 +167,12 @@ it("connects both accounts and takes real runner read and write calls through MC
   const issue = { ...repo, issue_number: 14 };
   const branch = { ...repo, branch: "fix/issue-14" };
   const pr = { ...repo, pullNumber: 15 };
-  const slack = { channel_id: "C_TEST", content: "Approved Slack message" };
+  const slack = { channel_id: "D_TEST", content: "Approved Slack message" };
   const reads = [
     ["github", "issue_read", { ...issue, method: "get" }],
     ["github", "get_file_contents", { ...repo, path: "app.ts" }],
-    ["slack", "slack_read_thread", { channel_id: "C_TEST", ts: "123.1" }],
+    ["slack", "slack_search_public_and_private", { keywords: ["release", "decision"], channel_types: "private_channel,im,mpim" }],
+    ["slack", "slack_read_thread", { channel_id: "G_GROUP_DM", ts: "123.1" }],
   ] as const;
   const writes = [
     ["github", "create_branch", branch],
@@ -201,7 +205,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     approvals.decide(review.id, "allow-chat");
   }
   await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toBeNull();
-  expect(calls.map(call => call.name).sort()).toEqual(["issue_read", "get_file_contents", "pull_request_read", "slack_read_thread", ...writes.map(write => write[1])].sort());
+  expect(calls.map(call => call.name).sort()).toEqual(requests.map(request => request[1]).sort());
   const completions = JSON.stringify(gateway.completions());
   for (const { name } of calls) expect(completions).toContain("Receipt from " + name);
   for (const hidden of ["fixture-slack-token", "fixture-github-token", "delete_repository", "slack_create_channel"]) expect(completions).not.toContain(hidden);
@@ -299,7 +303,7 @@ it("refuses unlisted actions, declined, stopped or disconnected writes and keeps
   const controller = new AbortController();
   const selected = (await connectors.statuses()).filter(row => row.id === "slack");
   const [session] = await connectors.sessions(selected, controller.signal);
-  expect(session!.tools.map(t => t.name)).toEqual(["slack_read_thread", "slack_send_message"]);
+  expect(session!.tools.map(t => t.name)).toEqual(["slack_search_public", "slack_search_public_and_private", "slack_read_thread", "slack_send_message"]);
   await expect(session!.call("slack_create_channel", {}, controller.signal, confirm)).rejects.toThrow("unavailable");
   const args = { channel_id: "C_TEST", content: "Do not send" };
   const first = session!.call("slack_send_message", args, controller.signal, confirm);
@@ -322,6 +326,19 @@ it("refuses unlisted actions, declined, stopped or disconnected writes and keeps
   await switchAccount();
   expect((await connectors.statuses()).every(row => !row.label)).toBe(true);
   await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+});
+
+it("supports a Slack user who grants public access and declines all private permissions", async () => {
+  const { connectors, confirm, calls } = await fixture(["search:read.public", "channels:read", "channels:history", "chat:write"]);
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const signal = new AbortController().signal;
+  const [session] = await connectors.sessions(selected, signal);
+  try {
+    expect(session!.tools.map(tool => tool.name)).toEqual(["slack_search_public", "slack_read_thread", "slack_send_message"]);
+    await expect(session!.call("slack_search_public_and_private", { keywords: ["release"] }, signal, confirm)).rejects.toThrow("unavailable");
+    expect(calls).toEqual([]);
+  } finally { await session!.close(); }
 });
 
 it("requires fresh approval after the same Slack user reconnects to the same chat", async () => {

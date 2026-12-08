@@ -23,7 +23,7 @@ const toolActions: Readonly<Record<string, string>> = {
   speak: "Generate speech", transcribe: "Transcribe audio",
   get_file_contents: "Read file", get_commit: "Read commit", issue_read: "Read issue", pull_request_read: "Read pull request",
   slack_send_message: "Send message", slack_read_channel: "Read channel", slack_read_thread: "Read thread",
-  slack_search_public: "Search public channels", slack_list_user_channels: "List your channels",
+  slack_search_public: "Search public channels", slack_search_public_and_private: "Search Slack conversations", slack_list_user_channels: "List your conversations",
 };
 
 export function toolDisplayName(tool: string): string {

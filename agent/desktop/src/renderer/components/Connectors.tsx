@@ -8,7 +8,7 @@ import { BrandMark } from "./BrandMark.js";
 
 const providers = {
   github: { name: "GitHub", icon: githubMark, description: "Work on issues, commit code to branches, and open and review pull requests." },
-  slack: { name: "Slack", icon: slackMark, description: "Search public channels, read threads, and send messages." },
+  slack: { name: "Slack", icon: slackMark, description: "Read channels and DMs you authorize. Send messages as yourself." },
 };
 const defaults: ConnectorStatus[] = connectorIds.map(id => ({ id, configured: false }));
 
@@ -60,9 +60,9 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
       <div className="connector-copy"><strong>{name}</strong><p>{description}</p>
         {row.label && <small><Check size={12} />{row.label}</small>}
         {row.id === "slack" && row.configured && !row.label && !row.pending && signedIn && !setup &&
-          <button type="button" className="connector-custom-app" disabled={working} onClick={() => { setProblem(""); setSetup(true); }}>
-            Use your workspace’s Slack app
-          </button>}
+          <details className="connector-options"><summary>Advanced</summary>
+            <button type="button" disabled={working} onClick={() => { setProblem(""); setSetup(true); }}>Use a different Slack client ID</button>
+          </details>}
       </div>
       {row.pending ? <button type="button" className="button" onClick={() => void window.desktop.cancelConnect(row.id).catch((e: Error) => setProblem(e.message))}>Cancel</button> :
         row.label || row.problem ? <details className="connector-manage"><summary className="button">Manage</summary>
