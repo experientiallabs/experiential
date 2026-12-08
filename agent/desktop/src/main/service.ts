@@ -4,6 +4,7 @@ import { appendFile, mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
+import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
 import type { Conversation, ConversationTarget, DesktopEvent, DesktopState, SkillRef } from "../shared.js";
@@ -196,7 +197,10 @@ export class DesktopService {
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace, ...skills.flatMap((path) => ["--skill", path])], {
+        const args = [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace];
+        if (platformToolsEnabled(this.env)) args.push("--platform-tools");
+        for (const path of skills) args.push("--skill", path);
+        child = spawn(this.executable, args, {
           cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
