@@ -195,7 +195,7 @@ Each new chat or app restart requires fresh approval. Browser access starts off.
 
 Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize EXP Code in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
 
-New chats and forks automatically use the accounts connected in Settings. Existing chats keep their tool list for prompt caching. To add a newly connected account to an existing chat, open the **…** beside its name in the sidebar and choose **Refresh connectors**. Disconnecting an account removes access immediately.
+New chats and forks automatically use the accounts connected in Settings. Adding a connector keeps existing chats’ tool lists stable for prompt caching. To add it to an existing chat, open the **…** beside its name in the sidebar and choose **Refresh connectors**. Disconnecting an account removes access immediately. If a service is unavailable, the chat continues with the other tools and retries the connection on the next turn.
 
 For example, ask EXP Code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
 

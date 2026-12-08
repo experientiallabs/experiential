@@ -368,6 +368,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       thinkingLevel: "off",
       excludeTools: spec.webSearch ? [] : ["web_search"]
     }));
+    // A resumed transcript can remember a tool disappearing during a connector outage.
+    // Restore tools the desktop host made available again for this turn.
+    if (remoteTools.size) {
+      const active = session.getActiveToolNames();
+      if ([...remoteTools].some(name => !active.includes(name))) session.setActiveToolsByName([...active, ...remoteTools]);
+    }
   } catch (error) {
     emit({ type: "error", message: `The agent could not start: ${(error as Error).message}` });
     return finish("error");

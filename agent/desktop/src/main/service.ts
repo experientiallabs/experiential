@@ -181,7 +181,11 @@ export class DesktopService {
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
       if (typeof target === "string" && this.changing.has(target)) throw new Error("Wait for the conversation's current action to finish.");
       const connectors = typeof target === "string" ? this.store.get(target).connectors ?? [] : await this.connectors?.connectedAccounts() ?? [];
-      if (this.connectors) sessions = await this.connectors.sessions(connectors, toolsAbort.signal);
+      if (this.connectors) {
+        const unavailable: string[] = [];
+        sessions = await this.connectors.sessions(connectors, toolsAbort.signal, id => unavailable.push(id === "github" ? "GitHub" : "Slack"));
+        if (unavailable.length) this.emit({ type: "error", message: `Continuing without ${unavailable.sort().join(" and ")} for this turn. Check Settings → Connectors.` });
+      }
       if (this.closed) throw new Error("The app is closing.");
       let conversation: Conversation;
       if (typeof target === "string") {

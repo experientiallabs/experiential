@@ -130,31 +130,29 @@ export class DesktopConnectors {
     this.refreshing.set(connectionId, renewal);
     return renewal;
   }
-  async sessions(selected: unknown, signal: AbortSignal): Promise<ConnectorSession[]> {
+  async sessions(selected: unknown, signal: AbortSignal, unavailable?: (id: ConnectorId) => void): Promise<ConnectorSession[]> {
     if (!Array.isArray(selected) || selected.length > connectorIds.length) throw new Error("Invalid chat connector selection.");
     const choices: ConnectorSelection[] = selected.map(choice => {
       if (!choice || typeof choice.connectionId !== "string") throw new Error("Refresh connectors in the conversation menu.");
       return { id: checkedConnector(choice.id), connectionId: choice.connectionId };
     });
     if (new Set(choices.map(c => c.id)).size !== choices.length) throw new Error("Duplicate chat connector selection.");
-    if (!choices.length) return [];
     // Capture the lifetime before looking up the account so disconnect and account switches can cancel a starting run.
-    const lifetimes = choices.map(({ id, connectionId }) => {
-      this.requireAvailable(id);
+    const lifetimes = choices.filter(({ id }) => !this.disconnecting.has(id)).map(({ id, connectionId }) => {
       const lifetime = this.lifetimes.get(id) ?? new AbortController();
       this.lifetimes.set(id, lifetime);
       return { id, connectionId, lifetime };
     });
+    if (!lifetimes.length) return [];
     const account = await this.options.account();
     if (!account) throw new Error("Sign in to EXP Code first.");
-    const opened: ConnectorSession[] = [];
-    try {
-      for (const { id, connectionId, lifetime } of lifetimes) {
-        const active = AbortSignal.any([signal, lifetime.signal]);
+    const sessions = await Promise.all(lifetimes.map(async ({ id, connectionId, lifetime }) => {
+      const active = AbortSignal.any([signal, lifetime.signal]);
+      try {
         active.throwIfAborted();
         const grant = await this.read(account, id);
         // Disconnected or replaced accounts immediately lose access to this chat.
-        if (!grant || grant.connectionId !== connectionId) continue;
+        if (!grant || grant.connectionId !== connectionId) return null;
         let current = grant;
         const token = async () => {
           active.throwIfAborted();
@@ -162,10 +160,17 @@ export class DesktopConnectors {
           active.throwIfAborted();
           return current.accessToken;
         };
-        opened.push(await openConnectorSession(id, grant, token, active, this.options.fetch));
+        return await openConnectorSession(id, grant, token, active, this.options.fetch);
+      } catch {
+        if (!active.aborted) unavailable?.(id);
+        return null;
       }
+    }));
+    const opened = sessions.filter(session => session !== null);
+    if (signal.aborted) {
+      await Promise.allSettled(opened.map(session => session.close()));
       signal.throwIfAborted();
-      return opened;
-    } catch (error) { await Promise.allSettled(opened.map(s => s.close())); throw error; }
+    }
+    return opened;
   }
 }
