@@ -37,7 +37,11 @@ from exp.runtime.gateway.failover_pass import (
 )
 from exp.runtime.gateway.guardrails.session import discard_guardrails
 from exp.runtime.gateway.health import DeploymentHealthRegistry
-from exp.runtime.gateway.lane_saturation import lane_saturated_failure, overflow_target
+from exp.runtime.gateway.lane_saturation import (
+    lane_saturated_failure,
+    overflow_target,
+    shares_refused,
+)
 from exp.runtime.gateway.ledger import AttemptRejectedError
 from exp.runtime.gateway.model_chain_authority import require_bound_model_chain_authority
 from exp.runtime.gateway.native_accounting_errors import (
@@ -509,7 +513,9 @@ class NativeAttemptAccounting:
                     )
                     forced_overflow = candidate is not None
                     if candidate is None:
-                        last_failure = lane_saturated_failure(entry.authorization)
+                        last_failure = lane_saturated_failure(
+                            entry.authorization, share_refused=shares_refused(shed_records.values())
+                        )
                         capacity_refused = True
                         with self._lock:
                             self._rung_saturation_refusals += 1
@@ -591,7 +597,9 @@ class NativeAttemptAccounting:
                     and overflow_target(route, [(candidate, ticket.reason)], {candidate: ticket})
                     is None
                 ):
-                    last_failure = lane_saturated_failure(entry.authorization)
+                    last_failure = lane_saturated_failure(
+                        entry.authorization, share_refused=shares_refused(shed_records.values())
+                    )
                     capacity_refused = True
                     with self._lock:
                         self._rung_saturation_refusals += 1
