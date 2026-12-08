@@ -136,6 +136,23 @@ and Enter. A `:free` row sends that exact model ID.
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
 
+### Use a browser from chat
+
+In EXP Code, open the account menu and turn on **Settings → Browser access**. In your regular
+Google Chrome profile, enter `chrome://inspect/#remote-debugging` in the address bar and enable
+**Allow remote debugging for this browser instance**. Leave Chrome running.
+
+Ask the chat to use an existing tab, for example, “Find the tab with the installation guide and
+summarize it.” Choose **Allow for this chat** in EXP Code and allow the connection in Chrome.
+The agent can list tab titles and sites, select a tab in the background, read its page, and click
+or fill controls. Navigation uses the selected tab. Titles, sites, and selected page content go
+to the chat's model. Enter passwords directly in Chrome.
+
+Approval covers websites used across messages in that chat. **Take control** disconnects the chat
+and leaves your tabs open. Turning off **Browser access** disconnects all chats. Each new chat
+or app restart requires fresh approval. Browser access starts off. See
+[Chrome's guide to connecting a running browser](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
+
 ## Local execution and storage
 
 - The Electron main process launches the bundled headless EXP Code runner as a child process.
@@ -162,7 +179,7 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
   A small preload bridge exposes conversation actions and bounded previews. Preview paths
   must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
   remote images or execute scripts. Clicked HTTP(S) links copy their URL for the user to
-  open in a browser; model output cannot ask the app to launch an external URL.
+  open in a browser. The optional browser tool asks for approval through the desktop app.
 
 ## Run from a checkout
 

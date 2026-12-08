@@ -5,6 +5,8 @@ import { login } from "../../../src/auth/login.js";
 import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge } from "../shared.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
+import { HostBrowserAccess } from "./host-browser-access.js";
+import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
@@ -82,9 +84,23 @@ if (ownsLock) void app.whenReady().then(async () => {
     encrypt: async (value) => safeStorage.encryptString(value),
     decrypt: async (value) => safeStorage.decryptString(value),
   });
+  const browser = new HostBrowserAccess(join(app.getPath("userData"), "browser-access.json"), async (title, signal) => {
+    if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
+    const result = await dialog.showMessageBox(window, {
+      type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
+      message: "Allow EXP Code to use your browser for this chat?",
+      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can list your existing Chrome tabs and use signed-in websites across tabs. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
+    });
+    return result.response === 1;
+  }, connectHostBrowser, () => {
+    if (window && !window.isDestroyed()) window.webContents.send("desktop:event", { type: "browser-chats", chats: browser.activeChats });
+  });
+  await browser.initialize();
+  handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
+  handle("desktop:take-browser-control", (id: string) => browser.end(id));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
-  }, () => credentials.read());
+  }, () => credentials.read(), process.execPath, browser);
   await service.initialize();
   const appearancePath = join(app.getPath("userData"), "appearance.json");
   try {
@@ -148,6 +164,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:login", async () => {
     if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
     if (service.isBusy()) throw new Error("Stop the current run before switching accounts.");
+    browser.endAll();
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {

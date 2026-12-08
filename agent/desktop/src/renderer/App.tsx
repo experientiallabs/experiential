@@ -16,7 +16,7 @@ import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
-const empty: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
+const empty: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 
 export function App() {
   const [{ state, selection }, setView] = useState<View>({ state: empty, selection: null });
@@ -70,6 +70,7 @@ export function App() {
   }, []);
   useEffect(() => {
     const unsubscribe = window.desktop.onEvent((event) => {
+      if (event.type === "browser-chats") setView((current) => ({ ...current, state: { ...current.state, browserChats: event.chats } }));
       if (event.type === "connection-changed") void refresh().catch((failure: Error) => setError(failure.message));
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {
@@ -217,6 +218,10 @@ export function App() {
     {title && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={title}>{title}</span></>}
   </>;
   const notices = <>
+    {selectedId && state.browserChats.includes(selectedId) && <div className="mx-6 mt-3 flex items-center gap-3 text-sm">
+      <span role="status" className="text-muted">Browser shared with this chat</span>
+      <button className="button" onClick={() => void window.desktop.takeBrowserControl(selectedId).catch((failure: Error) => setError(failure.message))}>Take control</button>
+    </div>}
     {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;

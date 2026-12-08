@@ -52,6 +52,8 @@ export async function main(): Promise<void> {
   }
   const apiKey = process.env.AGENT_GATEWAY_KEY ?? "";
   const callbackToken = process.env.AGENT_CALLBACK_TOKEN;
+  const hostBrowser = process.connected === true && process.env.EXP_CODE_DESKTOP_BROWSER === "1";
+  delete process.env.EXP_CODE_DESKTOP_BROWSER;
   delete process.env.AGENT_GATEWAY_KEY;
   delete process.env.AGENT_CALLBACK_TOKEN;
   // A missing key still runs: the gateway's refusal becomes the run's error event and the log
@@ -72,7 +74,7 @@ export async function main(): Promise<void> {
   // The model's tools run as the account and cannot read the private session directory, so the
   // skills live in a root-owned, world-readable place.
   const skillsRoot = account ? SHARED_SKILLS_ROOT : undefined;
-  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, platformTools: parsed.platformTools });
+  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, platformTools: parsed.platformTools, hostBrowser });
   process.exit(status === "error" ? 1 : 0);
 }
 
