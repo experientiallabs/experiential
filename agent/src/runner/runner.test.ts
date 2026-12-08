@@ -45,9 +45,9 @@ function events(): RunEvent[] {
   return readEventLog(join(runDir(), "events.jsonl"));
 }
 
-function run(turns: FakeTurn[], extra: { callbackToken?: string; platformTools?: boolean } = {}) {
+function run(turns: FakeTurn[], extra: { callbackToken?: string; platformTools?: boolean; now?: () => number } = {}) {
   gateway.script(turns);
-  return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: extra.callbackToken ?? "cb", platformTools: extra.platformTools });
+  return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: extra.callbackToken ?? "cb", platformTools: extra.platformTools, now: extra.now });
 }
 
 async function waitFor(predicate: (log: RunEvent[]) => boolean): Promise<void> {
@@ -400,15 +400,21 @@ describe("runner", () => {
     expect(all.map((event) => event.seq)).toEqual(all.map((_, index) => index + 1));
   });
 
-  it("does not ask the model again when a crash came after the final answer", async () => {
+  it("preserves run timing and the final answer when resuming after a crash", async () => {
+    const startedAt = Date.now() - 30_000;
+    const restartedAt = startedAt + 30_000;
     writeSpec();
-    await run([{ text: "All done." }]);
+    await run([{ text: "All done." }], { now: () => startedAt });
     const log = readFileSync(join(runDir(), "events.jsonl"), "utf8").split("\n").filter((line) => line !== "" && !line.includes('"run_end"'));
     writeFileSync(join(runDir(), "events.jsonl"), `${log.join("\n")}\n`);
     saveState(join(runDir(), "runner.json"), { ...freshState(runId), promptDelivered: true });
-    expect(await run([{ text: "should not be asked" }])).toBe("complete");
+    expect(await run([{ text: "should not be asked" }], { now: () => restartedAt })).toBe("complete");
     expect(gateway.completions()).toHaveLength(1);
-    expect(events().filter((event) => event.type === "run_end")).toHaveLength(1);
+    expect(events().filter((event) => event.type === "run_end")).toEqual([
+      expect.objectContaining({ durationMs: 30_000 })
+    ]);
+    const final = JSON.parse(readFileSync(join(runDir(), "status.json"), "utf8")) as RunStatus;
+    expect(final).toMatchObject({ startedAt, endedAt: restartedAt, heartbeatAt: restartedAt });
   });
 
   it("counts a model call interrupted by a crash as a retry and gives up past the cap", async () => {
