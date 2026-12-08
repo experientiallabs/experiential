@@ -150,3 +150,36 @@ def test_load_otel_genai_file_requires_an_existing_file(tmp_path: Path) -> None:
     """A missing export path fails loudly."""
     with pytest.raises(VendorTraceFormatError):
         load_otel_genai_file(tmp_path / "missing.json")
+
+
+@pytest.mark.parametrize("encoding", ["native", "json-string"])
+def test_load_otel_genai_file_reads_the_text_parts_of_the_initial_user_message(
+    tmp_path: Path, encoding: str
+) -> None:
+    """Documented GenAI message parts supply the task in both supported encodings."""
+    spans = _spans()
+    attributes = spans[0]["attributes"]
+    assert isinstance(attributes, dict)
+    messages = [
+        {"role": "system", "parts": [{"type": "text", "content": "You handle reservations."}]},
+        {
+            "role": "user",
+            "parts": [
+                {"type": "text", "content": " Find reservation R-17. "},
+                {"type": "image", "content": "attachment-content"},
+                {"type": "text", "content": "And show me the date."},
+            ],
+        },
+        {"role": "user", "parts": [{"type": "text", "content": "This is a follow-up."}]},
+    ]
+    declared = messages if encoding == "native" else json.dumps(messages)
+    spans[0]["attributes"] = {**attributes, "gen_ai.input.messages": declared}
+    path = tmp_path / "otel.jsonl"
+    path.write_text("\n".join(json.dumps(span) for span in spans), encoding="utf-8")
+
+    result = load_otel_genai_file(path)
+
+    assert result.issues == ()
+    trace = result.traces[0]
+    assert trace.task == "Find reservation R-17.\nAnd show me the date."
+    assert trace.input_messages(trace.spans[0]) == declared
