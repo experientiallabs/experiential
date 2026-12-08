@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { skillCategories, type SkillRef, type SkillSummary } from "../../shared.js";
 import { SkillEditor } from "./SkillEditor.js";
 
@@ -38,6 +39,31 @@ function catalog(skills: SkillSummary[]) {
     key, title, skills: tiles.filter((item) => (item.category ?? "uncategorized") === key),
   })).filter((category) => category.skills.length > 0);
   return { categories, all: all.sort(byTitle), copies };
+}
+
+function SkillCategory({ category, title, children }: { category: string; title: string; children: ReactNode }) {
+  const id = useId();
+  const storageKey = `exp-code.skills.collapsed.${category}`;
+  const [expanded, setExpanded] = useState(() => {
+    try { return localStorage.getItem(storageKey) !== "true"; } catch { return true; }
+  });
+
+  function toggle() {
+    setExpanded(!expanded);
+    try {
+      if (expanded) localStorage.setItem(storageKey, "true");
+      else localStorage.removeItem(storageKey);
+    } catch { /* The category still toggles when local storage is unavailable. */ }
+  }
+
+  return <section aria-labelledby={`${id}-heading`}>
+    <h3 id={`${id}-heading`}>
+      <button type="button" className="skill-category-toggle" aria-expanded={expanded} aria-controls={`${id}-tiles`} onClick={toggle}>
+        <ChevronRight size={13} aria-hidden="true" />{title}
+      </button>
+    </h3>
+    <div id={`${id}-tiles`} className="skill-tiles" hidden={!expanded}>{children}</div>
+  </section>;
 }
 
 function SkillManager({ id, items, copies, changed, close }: {
@@ -93,9 +119,8 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
   return <>
     {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="underline" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
     <div className="skill-categories" role="group" aria-label="Run a skill">
-      {categories.map(({ key, title, skills }) => <section key={key} aria-labelledby={`${prefix}-category-${key}`}>
-        <h3 id={`${prefix}-category-${key}`}>{title}</h3>
-        <div className="skill-tiles">{skills.map((skill) => {
+      {categories.map(({ key, title, skills }) => <SkillCategory key={key} category={key} title={title}>
+        {skills.map((skill) => {
           const tipId = `${prefix}-${skill.name}`;
           const open = tip === skill.name && !managing;
           const dismiss = () => setTip((current) => current === skill.name ? null : current);
@@ -108,8 +133,8 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
             </button>
             <span id={tipId} role="tooltip" className="skill-tooltip" hidden={!open}><span>{skill.description}</span></span>
           </span>;
-        })}</div>
-      </section>)}
+        })}
+      </SkillCategory>)}
     </div>
     {managing && <SkillManager id={id} items={all} copies={copies} close={closeManager} changed={() => setRevision((value) => value + 1)} />}
   </>;

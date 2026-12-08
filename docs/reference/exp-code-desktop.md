@@ -67,6 +67,9 @@ Data analysis, PDF, Presentations, Spreadsheets, and Word documents. Under **Cod
 **CI runner migration** skill estimates GitHub Actions costs and helps plan a move to self-hosted
 AWS runners. [Read the bundled skills](../../agent/skills).
 
+Click a category heading to collapse or expand its skill buttons. Categories start expanded.
+EXP Code remembers each choice on this device.
+
 Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
 in the current conversation with its history, folder, and model. A message in the composer
@@ -85,7 +88,7 @@ then the app-wide copy, then the built-in. **Manage** lists each copy.
 
 [Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
 [Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
-[Skill buttons](../../assets/desktop-skills/skills-tiles.png) ·
+[Collapsed category](../../assets/desktop-skills/skills-tiles.png) ·
 [Hover description](../../assets/desktop-skills/skills-tiles-hover.png) ·
 [Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
 [Files tab](../../assets/desktop-skills/04-workspace-files.png)
