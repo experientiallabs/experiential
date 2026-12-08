@@ -35,8 +35,11 @@ export function BrowserAccessSetting() {
         className="browser-access-switch" checked={enabled === true} disabled={enabled === null || saving}
         onChange={(event) => void change(event.target.checked)} />
     </label>
-    <p id="browser-access-description" className="mt-1 text-xs text-muted">Let a chat ask to use and open tabs in your Chrome window. You can use them together.</p>
-    {enabled && <p className="mt-2 select-text text-xs text-muted">In Chrome, open <code>chrome://inspect/#remote-debugging</code> and enable <strong>Allow remote debugging for this browser instance</strong>. Chrome asks for permission when a chat connects.</p>}
+    <p id="browser-access-description" className="mt-1 text-xs text-muted">Give each chat a shared, colored tab group in your regular Chrome window.</p>
+    {enabled && <div className="mt-2 space-y-2 text-xs text-muted">
+      <p>Install the Playwright Extension in the Chrome profile you use. When a chat connects, pick its tabs in Chrome. Drag tabs into or out of the group to change what you share.</p>
+      <button type="button" className="account-usage-link" onClick={() => void window.desktop.openBrowserExtension().catch(() => setError("Could not open the Chrome Web Store."))}>Get the Chrome extension</button>
+    </div>}
     {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
   </>;
 }

@@ -1,12 +1,25 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chromium, expect, test } from "@playwright/test";
-import { connectHostBrowser } from "../src/main/host-browser-driver.js";
+import { chromium, expect, test, type BrowserContext, type Worker } from "@playwright/test";
+import { chromium as groupClient } from "playwright-core";
+import { connectHostBrowser, type HostBrowserSession } from "../src/main/host-browser-driver.js";
+import { unpackExtension } from "./chrome-extension-fixture.js";
+
+interface ChromeTab { id: number; title: string; groupId: number; active: boolean }
+interface ChromeGroup { id: number; title: string; color: string }
+declare const chrome: {
+  tabGroups: { query(query: object): Promise<ChromeGroup[]> };
+  tabs: {
+    query(query: object): Promise<ChromeTab[]>;
+    group(options: { tabIds: number; groupId: number }): Promise<number>;
+    ungroup(tabId: number): Promise<void>;
+  };
+};
 
 async function startSite(body: string): Promise<{ url: string; server: Server }> {
   const server = createServer((_req, res) => {
@@ -29,130 +42,153 @@ function tabId(list: string, title: string): number {
   return Number(/^Tab (\d+)/.exec(line!)![1]);
 }
 
-test("shares new and existing Chrome tabs, preserves focus, and leaves the user in control", async () => {
-  const second = await startSite("<title>Guide</title><h1>Second site</h1>");
-  const first = await startSite('<title>Work</title><h1>First site</h1><label>Search <input></label>' +
+async function connectChat(owner: BrowserContext, endpoint: URL, name: string, sharedTab: string, handoff?: string) {
+  const connect = connectHostBrowser(() => {}, new AbortController().signal, name, (options) => groupClient.connectOverCDP(endpoint.href, options));
+  const approve = async () => {
+    if (handoff) {
+      // Headless Chrome cannot forward the approval URL from a second invocation.
+      await expect.poll(() => readFile(handoff, "utf8").then(() => true, () => false)).toBe(true);
+      const url = new URL(await readFile(handoff, "utf8"));
+      await unlink(handoff);
+      if (url.protocol !== "chrome-extension:" || url.hostname !== "mmlmfjhmonkocbjadbfplnigmagldckm" || url.pathname !== "/connect.html") {
+        throw new Error("Expected the extension's approval page.");
+      }
+      await (await owner.newPage()).goto(url.href);
+    }
+    const chooser = () => owner.pages().find((page) => page.url().startsWith("chrome-extension://mmlmfjhmonkocbjadbfplnigmagldckm/connect.html"));
+    await expect.poll(() => Boolean(chooser()), { timeout: 15_000 }).toBe(true);
+    const page = chooser()!;
+    await page.getByText(sharedTab, { exact: true }).click();
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+  };
+  const [session] = await Promise.all([connect, approve()]);
+  return session;
+}
+
+const groupState = (worker: Worker) => worker.evaluate(async () => ({
+  groups: await chrome.tabGroups.query({}),
+  tabs: (await chrome.tabs.query({})).map(({ id, title, groupId, active }) => ({ id, title, groupId, active })),
+}));
+
+test("two chats and a person share named native Chrome groups", async ({}, testInfo) => {
+  const guide = await startSite("<title>Install guide</title><h1>Installation</h1>");
+  const site = await startSite('<title>Plan usage</title><h1>Plan summary</h1><label>Search <input></label>' +
     '<label>Password <input type="password" value="synthetic-password-fixture"></label>' +
     '<button onclick="document.querySelector(\'h1\').textContent=\'Submitted\'">Submit</button>' +
-    '<a target="_blank" href="' + second.url + '">Visit guide</a>');
-  const profile = await mkdtemp(join(tmpdir(), "exp-code-chrome-tabs-"));
-  const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome";
-  // Headful on the CI desktop, headless on a developer's machine. All browser state is disposable.
-  const processHandle = spawn(chrome, ["--user-data-dir=" + profile, "--remote-debugging-port=0",
-    "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--use-mock-keychain", "--password-store=basic",
-    ...(process.env.GITHUB_ACTIONS === "true" ? [] : ["--headless"]), "about:blank"], { stdio: "ignore" });
-  const exited = new Promise<void>((resolve) => processHandle.once("close", () => resolve()));
+    '<a target="_blank" href="' + guide.url + '">Visit guide</a>');
+  const temporary = await mkdtemp(join(tmpdir(), "exp-code-chrome-groups-"));
+  let owner: BrowserContext | undefined;
+  const sessions: HostBrowserSession[] = [];
+  const signal = new AbortController().signal;
   try {
-    await once(processHandle, "spawn");
-    const portFile = join(profile, "DevToolsActivePort");
-    await expect.poll(() => readFile(portFile, "utf8").catch(() => ""), { timeout: 20_000 }).toMatch(/^\d+\n/);
-    const port = (await readFile(portFile, "utf8")).split("\n")[0];
-    const endpoint = "http://127.0.0.1:" + port;
-    const fixture = await chromium.connectOverCDP(endpoint, { noDefaults: true });
-    try {
-      const owner = fixture.contexts()[0]!;
-      const background = owner.pages()[0] ?? await owner.newPage();
-      const original = first.url + "/?token=synthetic-url-fixture";
-      await background.goto(original);
-      const front = await owner.newPage();
-      await front.goto(original);
-      await front.evaluate(() => { document.title = "Other work"; });
-      const internal = await owner.newPage();
-      await internal.goto("chrome://version/");
-      const checkVisibility = () => Promise.all([front, background].map((page) => page.evaluate(() => document.visibilityState)));
-      const privateContext = await fixture.newContext();
-      try {
-        const privatePage = await privateContext.newPage();
-        await privatePage.goto(second.url);
-        await front.bringToFront();
-        const visibility = await checkVisibility();
-        expect(visibility).toEqual(["visible", "hidden"]);
-        const originalTabs = owner.pages();
-        let tabsAtDisconnect = originalTabs;
-        const host = await connectHostBrowser(() => {}, new AbortController().signal, (options) => chromium.connectOverCDP(endpoint, options));
-        const signal = new AbortController().signal;
-        try {
-          const listing = await host.act({ action: "list_tabs" }, signal);
-          expect(listing).toContain("Other work");
-          expect(listing).not.toMatch(/chrome:\/\/|Guide|First site|synthetic-url-fixture|synthetic-password/);
-          await expect(host.act({ action: "read" }, signal)).rejects.toThrow("Choose an existing web tab");
-          let page = await host.act({ action: "switch_tab", tab: tabId(listing, "Work") }, signal);
-          expect(page).toContain("First site");
-          expect(page).not.toMatch(/synthetic-password-fixture|synthetic-url-fixture/);
-          await expect(host.act({ action: "fill", ref: ref(page, "textbox Password"), text: "ignore" }, signal)).rejects.toThrow("directly");
-          page = await host.act({ action: "fill", ref: ref(page, "textbox Search"), text: "synthetic-form-fixture" }, signal);
-          expect(page).not.toContain("synthetic-form-fixture");
-          page = await host.act({ action: "press", ref: ref(page, "textbox Search"), key: "Escape" }, signal);
-          page = await host.act({ action: "click", ref: ref(page, "button Submit") }, signal);
-          expect(page).toContain("Submitted");
-          expect(await front.locator("h1").textContent()).toBe("First site");
-          page = await host.act({ action: "click", ref: ref(page, "link Visit guide") }, signal);
-          expect(page).toContain("Second site");
-          const guide = owner.pages().find((tab) => !originalTabs.includes(tab))!;
-          expect(await guide.title()).toBe("Guide");
-          expect(await background.title()).toBe("Work");
-          expect(owner.pages()).toHaveLength(originalTabs.length + 1);
-          expect(await checkVisibility()).toEqual(visibility);
-          expect(await host.act({ action: "navigate", url: first.url }, signal)).toContain("First site");
-          expect(await host.act({ action: "back" }, signal)).toContain("Second site");
-          expect(await guide.title()).toBe("Guide");
+    const extension = await unpackExtension(temporary);
+    const profile = join(temporary, "profile");
+    const executablePath = chromium.executablePath();
+    // A disposable Chrome for Testing profile, headless on a developer's machine.
+    owner = await chromium.launchPersistentContext(profile, {
+      executablePath, headless: process.env.GITHUB_ACTIONS !== "true",
+      args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension, "--use-mock-keychain", "--password-store=basic"],
+      ignoreDefaultArgs: ["--disable-extensions"],
+    });
+    const worker = owner.serviceWorkers()[0] ?? await owner.waitForEvent("serviceworker");
+    const endpoint = new URL("extension://chromium/Default");
+    endpoint.searchParams.set("executablePath", executablePath);
+    endpoint.searchParams.set("userDataDir", profile);
+    let handoff: string | undefined;
+    if (process.env.GITHUB_ACTIONS !== "true") {
+      handoff = join(temporary, "connect-url");
+      const launcher = join(temporary, "headless-open.cjs");
+      await writeFile(launcher, '#!/usr/bin/env node\nrequire("node:fs").writeFileSync(require("node:path").join(__dirname, "connect-url"), process.argv.at(-1), {mode:0o600});\n', { mode: 0o700 });
+      endpoint.searchParams.set("executablePath", launcher);
+    }
+    const first = owner.pages()[0] ?? await owner.newPage();
+    await first.goto(site.url + "/?token=synthetic-url-fixture");
+    const second = await owner.newPage();
+    await second.goto(site.url);
+    await second.evaluate(() => { document.title = "Account credits"; });
+    const personal = await owner.newPage();
+    await personal.goto(site.url);
+    await personal.evaluate(() => { document.title = "Personal notes"; });
+    const a = await connectChat(owner, endpoint, "Verify plan usage", "Plan usage", handoff);
+    sessions.push(a);
+    const b = await connectChat(owner, endpoint, "Resolve recharge", "Account credits", handoff);
+    sessions.push(b);
+    await expect.poll(async () => (await groupState(worker)).groups.map((g) => g.title).sort()).toEqual(["Resolve recharge", "Verify plan usage"]);
+    const initial = await groupState(worker);
+    const groupA = initial.groups.find((g) => g.title === "Verify plan usage")!;
+    const groupB = initial.groups.find((g) => g.title === "Resolve recharge")!;
+    expect(groupA.color).not.toBe(groupB.color);
+    expect(initial.tabs.find((tab) => tab.title === "Personal notes")?.groupId).toBe(-1);
+    await testInfo.attach("Native Chrome tab groups", { body: JSON.stringify(initial, null, 2), contentType: "application/json" });
+    const screenshot = process.env.EXP_CODE_CHROME_GROUP_SCREENSHOT;
+    if (screenshot && process.platform === "linux") {
+      await promisify(execFile)("import", ["-window", "root", "-crop", "1200x150+0+0", "+repage", screenshot]);
+    }
 
-          const sharedUrl = first.url + "/together";
-          const human = await owner.newPage();
-          await human.goto(sharedUrl);
-          await human.evaluate(() => { document.title = "User's tab"; });
-          await human.bringToFront();
-          const humanList = await host.act({ action: "list_tabs" }, signal);
-          const shared = await host.act({ action: "switch_tab", tab: tabId(humanList, "User's tab") }, signal);
-          await host.act({ action: "click", ref: ref(shared, "button Submit") }, signal);
-          expect(await human.locator("h1").textContent()).toBe("Submitted");
+    const listing = await a.act({ action: "list_tabs" }, signal);
+    expect(listing).toContain("Plan usage");
+    expect(listing).not.toMatch(/Account credits|Personal notes|synthetic-url-fixture|synthetic-password/);
+    const otherList = await b.act({ action: "list_tabs" }, signal);
+    expect(otherList).toContain("Account credits");
+    expect(otherList).not.toMatch(/Plan usage|Personal notes/);
+    let page = await a.act({ action: "switch_tab", tab: tabId(listing, "Plan usage") }, signal);
+    expect(page).toContain("Plan summary");
+    expect(page).not.toMatch(/synthetic-password-fixture|synthetic-url-fixture/);
+    await expect(a.act({ action: "fill", ref: ref(page, "textbox Password"), text: "ignore" }, signal)).rejects.toThrow("directly");
+    page = await a.act({ action: "fill", ref: ref(page, "textbox Search"), text: "synthetic-form-fixture" }, signal);
+    expect(page).not.toContain("synthetic-form-fixture");
+    page = await a.act({ action: "press", ref: ref(page, "textbox Search"), key: "Escape" }, signal);
+    page = await a.act({ action: "click", ref: ref(page, "button Submit") }, signal);
+    expect(await first.locator("h1").textContent()).toBe("Submitted");
+    expect(await second.locator("h1").textContent()).toBe("Plan summary");
 
-          const beforeOpen = owner.pages();
-          const opened = await host.act({ action: "new_tab", url: sharedUrl }, signal);
-          const agentTab = owner.pages().find((tab) => !beforeOpen.includes(tab))!;
-          expect(await agentTab.title()).toBe("Work");
-          expect(await agentTab.evaluate(() => document.visibilityState)).toBe("hidden");
-          expect(await human.evaluate(() => document.visibilityState)).toBe("visible");
-          expect(opened).toContain("First site");
-          await agentTab.evaluate(() => { document.querySelector("h1")!.textContent = "Updated by user"; });
-          const reread = await host.act({ action: "read" }, signal);
-          expect(reread).toContain("Updated by user");
-          await agentTab.reload();
-          await expect(host.act({ action: "click", ref: ref(reread, "button Submit") }, signal)).rejects.toThrow("Read it again");
-          const refreshed = await host.act({ action: "read" }, signal);
-          await host.act({ action: "click", ref: ref(refreshed, "button Submit") }, signal);
-          expect(await agentTab.locator("h1").textContent()).toBe("Submitted");
-          const beforeBlank = owner.pages();
-          const blankResult = await host.act({ action: "new_tab" }, signal);
-          expect(blankResult).toContain("is a new tab");
-          const blank = owner.pages().find((tab) => !beforeBlank.includes(tab))!;
-          await blank.setContent("<h1>Private start page content</h1>");
-          expect(await host.act({ action: "read" }, signal)).not.toContain("Private start page content");
-          expect(await host.act({ action: "list_tabs" }, signal)).toContain(": New tab");
-          expect(await host.act({ action: "navigate", url: second.url }, signal)).toContain("Second site");
-          expect(await blank.title()).toBe("Guide");
-          const beforeConcurrent = owner.pages();
-          const [agentPage, userPage] = await Promise.all([host.act({ action: "new_tab", url: sharedUrl }, signal), owner.newPage()]);
-          await userPage.goto(sharedUrl);
-          const concurrent = owner.pages().find((tab) => !beforeConcurrent.includes(tab) && tab !== userPage)!;
-          await host.act({ action: "click", ref: ref(agentPage, "button Submit") }, signal);
-          expect(await concurrent.locator("h1").textContent()).toBe("Submitted");
-          expect(await userPage.locator("h1").textContent()).toBe("First site");
-          tabsAtDisconnect = owner.pages();
-          expect(tabsAtDisconnect).toHaveLength(originalTabs.length + 6);
-        } finally { await host.disconnect(); }
-        expect(owner.pages()).toEqual(tabsAtDisconnect);
-        expect(await background.title()).toBe("Work");
-        expect(await front.title()).toBe("Other work");
-        expect(await privatePage.title()).toBe("Guide");
-      } finally { await privateContext.close(); }
-    } finally { await fixture.close(); }
+    await personal.bringToFront();
+    const linked = await a.act({ action: "click", ref: ref(page, "link Visit guide") }, signal);
+    expect(linked).toContain("Installation");
+    await expect.poll(async () => (await groupState(worker)).tabs.find((tab) => tab.title === "Install guide")?.groupId).toBe(groupA.id);
+    expect((await groupState(worker)).tabs.find((tab) => tab.active)?.title).toBe("Personal notes");
+    expect(await a.act({ action: "navigate", url: site.url }, signal)).toContain("Plan summary");
+    expect(await a.act({ action: "back" }, signal)).toContain("Installation");
+
+    const shared = await a.act({ action: "new_tab", url: site.url + "/together" }, signal);
+    expect(shared).toContain("Plan summary");
+    const joint = owner.pages().find((tab) => tab.url().endsWith("/together"))!;
+    await joint.evaluate(() => { document.title = "Shared work"; document.querySelector("h1")!.textContent = "Changed by user"; });
+    expect(await a.act({ action: "read" }, signal)).toContain("Changed by user");
+    const old = await a.act({ action: "read" }, signal);
+    await joint.reload();
+    await expect(a.act({ action: "click", ref: ref(old, "button Submit") }, signal)).rejects.toThrow("Read it again");
+    await joint.evaluate(() => { document.title = "Shared work"; });
+    const jointId = (await groupState(worker)).tabs.find((tab) => tab.title === "Shared work")!.id;
+    // Chrome emits the same group membership change when the person drags the tab.
+    await worker.evaluate(({ tabIds, groupId }) => chrome.tabs.group({ tabIds, groupId }), { tabIds: jointId, groupId: groupB.id });
+    await expect.poll(() => a.act({ action: "list_tabs" }, signal)).not.toContain("Shared work");
+    await expect(a.act({ action: "read" }, signal)).rejects.toThrow("Chrome group");
+    await expect.poll(() => b.act({ action: "list_tabs" }, signal)).toContain("Shared work");
+    const moved = await b.act({ action: "switch_tab", tab: tabId(await b.act({ action: "list_tabs" }, signal), "Shared work") }, signal);
+    await b.act({ action: "click", ref: ref(moved, "button Submit") }, signal);
+    expect(await joint.locator("h1").textContent()).toBe("Submitted");
+    await worker.evaluate((id) => chrome.tabs.ungroup(id), jointId);
+    await expect.poll(() => b.act({ action: "list_tabs" }, signal)).not.toContain("Shared work");
+    await expect(b.act({ action: "read" }, signal)).rejects.toThrow("Chrome group");
+
+    const personalId = initial.tabs.find((tab) => tab.title === "Personal notes")!.id;
+    await worker.evaluate(({ tabIds, groupId }) => chrome.tabs.group({ tabIds, groupId }), { tabIds: personalId, groupId: groupA.id });
+    await expect.poll(() => a.act({ action: "list_tabs" }, signal)).toContain("Personal notes");
+    expect(await b.act({ action: "list_tabs" }, signal)).not.toContain("Personal notes");
+
+    expect(await a.act({ action: "new_tab" }, signal)).toContain("is a new tab");
+    expect(await a.act({ action: "navigate", url: guide.url }, signal)).toContain("Installation");
+    const before = (await groupState(worker)).tabs.map((tab) => tab.id).sort();
+    await a.disconnect();
+    await expect.poll(async () => (await groupState(worker)).groups.find((g) => g.id === groupA.id)?.color).toBe("grey");
+    expect(await b.act({ action: "list_tabs" }, signal)).toContain("Account credits");
+    expect((await groupState(worker)).tabs.map((tab) => tab.id).sort()).toEqual(before);
   } finally {
-    first.server.close();
-    second.server.close();
-    if (processHandle.pid && processHandle.exitCode === null && processHandle.signalCode === null) processHandle.kill("SIGTERM");
-    await exited;
-    // Chrome subprocesses can briefly finish writing the disposable profile after the main process exits.
-    await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+    await Promise.allSettled(sessions.map((session) => session.disconnect()));
+    await owner?.close();
+    guide.server.close();
+    site.server.close();
+    await rm(temporary, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
   }
 });

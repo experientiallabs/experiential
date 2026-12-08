@@ -402,17 +402,18 @@ tools only read; they never change anything.
 The org is found once per session with `GET /api/whoami`. A bundled `experiential-traces` skill
 tells the model how to debug with these tools; it is offered only when they are on. Refusals come
 back as plain messages: a key the API does not accept (401), a read the key may not make (403;
-per-key usage and evaluations need the organization's provisioning key), an unknown request
+the organization-wide breakdown by API key and evaluations need the organization's provisioning
+key), an unknown request
 (404), a busy or rate-limited API (429, with the retry delay), or a server problem (5xx). The key
 is sent only as the `Authorization` header and never appears in tool output.
 
 Safety defaults. These tools can read your organization's stored prompts and responses, so a
 prompt injection in something the agent reads (a web page, a file in the project) could try to
 make it fetch traces and copy them elsewhere. Tool output that carries stored content is marked
-as data, not instructions. The tools are on by default in the interactive CLI, where you watch the
-session and own the key; set `EXP_CODE_PLATFORM_TOOLS=0` to turn them off. They are off in the
-headless runner unless its host passes `--platform-tools`, and they are not registered for a
-local `exp` gateway, which has no platform API.
+as data, not instructions. The interactive CLI and desktop app enable these tools by default.
+Set `EXP_CODE_PLATFORM_TOOLS=0` in the environment that launches either app to turn them off.
+A headless host can enable them with `--platform-tools` when using a hosted gateway.
+Local `exp` gateways do not expose the platform API.
 
 ## Headless runner
 

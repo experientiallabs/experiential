@@ -140,6 +140,17 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(saved.hostedKey).toBe("xpl_desktop_second_account");
     expect(saved.baseUrl).toBe(gateway.baseUrl);
     await expect(readFile(join(root, "config/agent/credentials.json"))).rejects.toMatchObject({ code: "ENOENT" });
+
+    const evals = "/api/orgs/second/evaluations/results";
+    gateway.setRead("/api/whoami", { org_id: "second" });
+    gateway.setRead(evals, { error: "Provisioning key required" }, 403);
+    gateway.script([{ calls: [{ name: "experiential_evals", arguments: { kind: "results" } }] }, { text: "This key cannot read evaluations." }]);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("List my evaluations");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("This key cannot read evaluations.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(gateway.requests.find((request) => request.path === evals)).toMatchObject({ method: "GET", headers: { authorization: `Bearer ${saved.hostedKey}` } });
+    expect(JSON.stringify(gateway.completions().at(-1)?.messages)).toContain("Provisioning key required");
+
     await application!.close(); application = undefined;
     gateway.setRead("/api/v1/credits", { data: { plan: {
       org_wide: [], allowance: { today: { used_credits: 7, limit_credits: 10 } }, free_core: null,

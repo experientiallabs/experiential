@@ -1,4 +1,5 @@
 import type { Browser, ConnectOverCDPOptions, Frame, Locator, Page } from "playwright-core";
+import { chromeProfileEndpoint } from "./chrome-profile.js";
 import type { HostBrowserAction } from "../../../src/runner/host-browser-protocol.js";
 
 export interface HostBrowserSession {
@@ -81,134 +82,105 @@ async function clickTabElement(page: Page, target: Locator, signal: AbortSignal)
 
 async function connectToChrome(options: ConnectOverCDPOptions): Promise<Browser> {
   const { chromium } = await import("playwright-core");
-  return chromium.connectOverCDP("chrome", options);
+  return chromium.connectOverCDP(await chromeProfileEndpoint(), options);
 }
 
-export async function connectHostBrowser(onDisconnect: () => void, signal: AbortSignal, connect = connectToChrome): Promise<HostBrowserSession> {
+export async function connectHostBrowser(onDisconnect: () => void, signal: AbortSignal, title: string, connect = connectToChrome): Promise<HostBrowserSession> {
   signal.throwIfAborted();
-  const browser = await connect({ noDefaults: true, timeout: 45_000 }).catch(() => {
-    throw new BrowserNotice("Could not connect. Keep Chrome running, enable remote debugging as shown in Browser access settings, and allow Chrome's connection prompt.");
+  const groupTitle = [...title.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 64).join("") || "exp-code";
+  const browser = await connect({
+    noDefaults: true, timeout: 90_000,
+    headers: {
+      "x-playwright-extension-client-name": "exp-code",
+      "x-playwright-extension-tab-group-title": groupTitle,
+      "x-playwright-extension-background": "true",
+    },
+  }).catch(() => {
+    throw new BrowserNotice("Could not connect. Open the Chrome profile with the Playwright Extension installed, then allow the connection in Chrome.");
   });
   try {
     signal.throwIfAborted();
-    const context = browser.contexts()[0];
-    if (!context) throw new BrowserNotice("Chrome did not expose its regular profile.");
-    // Playwright otherwise answers page dialogs automatically, including unsaved-changes prompts.
+    const [groupContext] = browser.contexts();
+    if (!groupContext) throw new BrowserNotice("Chrome did not share a tab group.");
+    const context = groupContext;
+    // A person decides how to answer dialogs on shared pages, including unsaved-changes prompts.
     context.on("dialog", () => {});
-    const metadata = await browser.newBrowserCDPSession();
-    const { defaultBrowserContextId } = await metadata.send("Target.getBrowserContexts");
-    if (!defaultBrowserContextId) throw new BrowserNotice("Chrome could not identify the regular profile. Update Chrome and reconnect.");
-    const ids = new Map<string, number>();
+    browser.once("disconnected", onDisconnect);
+    const ids = new WeakMap<Page, number>();
     let next = 1;
     let current: Page | undefined;
-    let currentId: number | undefined;
     let documentRevision = 0;
     let lastReadRevision = -1;
-    browser.once("disconnected", onDisconnect);
 
     const navigated = (frame: Frame) => {
       if (frame === current?.mainFrame()) documentRevision++;
     };
-    function useTab(page: Page, id: number) {
+    function useTab(page: Page) {
       current?.off("framenavigated", navigated);
       current = page;
-      currentId = id;
       documentRevision++;
       page.on("framenavigated", navigated);
     }
-    function tabNumber(targetId: string): number {
-      const known = ids.get(targetId);
-      if (known !== undefined) return known;
-      const id = next++;
-      ids.set(targetId, id);
+    function tabNumber(page: Page): number {
+      const id = ids.get(page) ?? next++;
+      ids.set(page, id);
       return id;
     }
-
-    async function existingTabs() {
-      const { targetInfos } = await metadata.send("Target.getTargets");
-      const eligible = targetInfos.filter((t) => t.type === "page" && !t.subtype && t.browserContextId === defaultBrowserContextId && (webAddress(t.url) || isNewTab(t.url)));
-      const present = new Set(eligible.map((t) => t.targetId));
-      for (const id of ids.keys()) if (!present.has(id)) ids.delete(id);
-      return eligible.map((target) => ({ id: tabNumber(target.targetId), target }));
+    // The extension attaches and detaches pages as the user moves tabs between Chrome groups.
+    function sharedPages(): Page[] {
+      return context.pages().filter((page) => !page.isClosed() && (webAddress(page.url()) || isNewTab(page.url())));
+    }
+    function isShared(page: Page): boolean {
+      return !page.isClosed() && context.pages().includes(page);
+    }
+    async function listTabs(offset: number, signal: AbortSignal): Promise<string> {
+      const pages = sharedPages();
+      if (!pages.length) return "This chat's Chrome group is empty. The user can drag a tab into it, or you can use new_tab.";
+      const lines = await Promise.all(pages.slice(offset, offset + 30).map(async (page) => {
+        const url = page.url();
+        const label = "Tab " + tabNumber(page) + (current === page ? " (selected)" : "");
+        if (isNewTab(url)) return label + ": New tab";
+        const address = new URL(url);
+        const title = (await page.title().catch(() => "")).trim();
+        if (!isShared(page) || page.url() !== url) return;
+        const displayTitle = title === url || title === url.slice(address.protocol.length + 2)
+          ? "" : title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 160);
+        return label + ": " + address.origin + (displayTitle ? " | " + displayTitle : "");
+      }));
+      signal.throwIfAborted();
+      if (offset + 30 < pages.length) lines.push("More shared tabs are available. Call list_tabs with offset " + (offset + 30) + ".");
+      return lines.filter(Boolean).join("\n") || "End of the shared tab list.";
+    }
+    async function openTab(url: string | undefined, signal: AbortSignal): Promise<Page> {
+      signal.throwIfAborted();
+      const page = await context.newPage();
+      signal.throwIfAborted();
+      useTab(page);
+      if (url) {
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000, signal }).catch(() => {
+          throw new BrowserNotice("Chrome opened a tab in this chat's group. List the group's tabs before trying again.");
+        });
+      }
+      return page;
     }
 
-    const matchesTarget = async (page: Page, targetId: string): Promise<boolean> => {
-      // The user can close another candidate, including a same-URL tab, while Chrome identifies it.
-      const session = await context.newCDPSession(page).catch(() => undefined);
-      if (!session) return false;
-      try {
-        const info = await session.send("Target.getTargetInfo").catch(() => undefined);
-        return info?.targetInfo.targetId === targetId && info.targetInfo.browserContextId === defaultBrowserContextId;
-      } finally { await session.detach().catch(() => {}); }
-    };
-    const selectTab = async (id: number, signal: AbortSignal): Promise<Page> => {
-      const match = (await existingTabs()).find((tab) => tab.id === id);
-      if (match) {
-        // Multiple tabs can have the same URL. Match Chrome's target identity before acting.
-        for (const page of context.pages().filter((p) => p.url() === match.target.url)) {
-          signal.throwIfAborted();
-          if (await matchesTarget(page, match.target.targetId)) return page;
-        }
-      }
-      throw new BrowserNotice("That tab is no longer available. List the tabs again.");
-    };
-
-    const openTab = async (url: string | undefined, signal: AbortSignal): Promise<Page> => {
-      signal.throwIfAborted();
-      const waiting = new AbortController();
-      // A user can open another tab during creation, including one at the same URL.
-      const created = metadata.send("Target.createTarget", { url: url ?? "about:blank", background: true, browserContextId: defaultBrowserContextId });
-      try {
-        const [{ targetId }, page] = await Promise.all([created, context.waitForEvent("page", {
-          predicate: async (candidate) => matchesTarget(candidate, (await created).targetId),
-          signal: AbortSignal.any([signal, waiting.signal]), timeout: 15_000,
-        })]);
-        signal.throwIfAborted();
-        useTab(page, tabNumber(targetId));
-        if (url) await page.waitForURL((address) => !!webAddress(address.href), { waitUntil: "domcontentloaded", signal, timeout: 20_000 });
-        return page;
-      } catch (error) {
-        signal.throwIfAborted();
-        if (await created.catch(() => undefined)) throw new BrowserNotice("Chrome opened the tab. Use list_tabs to find it before trying again.");
-        throw error;
-      } finally { waiting.abort(); }
-    };
-
-    signal.throwIfAborted();
     return {
-      // Playwright disconnects a connected Browser. This client never creates browser contexts.
       disconnect: () => browser.close(),
       async act(action, signal) {
         signal.throwIfAborted();
-        if (action.action === "list_tabs") {
-          const tabs = await existingTabs();
-          signal.throwIfAborted();
-          if (!tabs.length) return "No shareable web tabs are open in this Chrome profile.";
-          const offset = action.offset ?? 0;
-          const lines = tabs.slice(offset, offset + 30).map(({ id, target }) => {
-            const label = "Tab " + id + (currentId === id ? " (selected)" : "");
-            if (isNewTab(target.url)) return label + ": New tab";
-            const address = new URL(target.url);
-            const title = target.title.trim();
-            const displayTitle = title === target.url || title === target.url.slice(address.protocol.length + 2)
-              ? "" : title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 160);
-            return label + ": " + address.origin + (displayTitle ? " | " + displayTitle : "");
-          });
-          if (offset + 30 < tabs.length) lines.push("More tabs are available. Call list_tabs with offset " + (offset + 30) + ".");
-          return lines.join("\n") || "End of the tab list.";
-        }
+        if (action.action === "list_tabs") return listTabs(action.offset ?? 0, signal);
         if (action.action === "switch_tab") {
-          const selected = await selectTab(action.tab, signal);
-          signal.throwIfAborted();
-          useTab(selected, action.tab);
+          const selected = sharedPages().find((page) => ids.get(page) === action.tab);
+          if (!selected) throw new BrowserNotice("That tab is no longer shared with this chat. List the group again.");
+          useTab(selected);
         } else if (action.action === "new_tab") {
           await openTab(action.url, signal);
         }
         let page = current;
-        if (!page || page.isClosed()) throw new BrowserNotice("Choose an existing web tab using list_tabs and switch_tab.");
+        if (!page || !isShared(page)) throw new BrowserNotice("Choose a tab in this chat's Chrome group using list_tabs and switch_tab.");
         if (isNewTab(page.url())) {
           if (action.action === "read" || action.action === "switch_tab" || action.action === "new_tab") {
-            return "Tab " + currentId + " is a new tab. You or the user can navigate it to a web page.";
+            return "Tab " + tabNumber(page) + " is a new tab. You or the user can navigate it to a web page.";
           }
           if (action.action !== "navigate") throw new BrowserNotice("Navigate this new tab to a web page first.");
         } else if (!webAddress(page.url())) {
@@ -243,9 +215,9 @@ export async function connectHostBrowser(onDisconnect: () => void, signal: Abort
         const revision = documentRevision;
         const snapshot = await page.ariaSnapshotJSON({ mode: "ai", depth: 24, timeout: 7000, signal });
         signal.throwIfAborted();
-        if (revision !== documentRevision || !webAddress(page.url())) throw new BrowserNotice("The shared tab changed. Read it again.");
+        if (!isShared(page) || revision !== documentRevision || !webAddress(page.url())) throw new BrowserNotice("The shared tab changed. Read it again.");
         lastReadRevision = revision;
-        return "Tab " + currentId + ": " + new URL(page.url()).origin + "\n\n" + pageOutline(snapshot);
+        return "Tab " + tabNumber(page) + ": " + new URL(page.url()).origin + "\n\n" + pageOutline(snapshot);
       },
     };
   } catch (error) {

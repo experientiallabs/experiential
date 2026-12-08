@@ -2,6 +2,7 @@ import type { RunEvent } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
 
 export type { RunEvent };
+export const PLAYWRIGHT_EXTENSION_URL = "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
 export type SkillScope = "chat" | "app" | "builtin";
@@ -93,6 +94,7 @@ export interface DesktopApi {
   takeBrowserControl(conversationId: string): Promise<void>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
+  openBrowserExtension(): Promise<void>;
   openCredits(): Promise<void>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;

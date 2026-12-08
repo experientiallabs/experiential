@@ -138,6 +138,13 @@ New browser approvals can display the approving member’s email. Older logins u
 name when the gateway supplies it. Switching accounts replaces the desktop login after successful approval and verification. Sending is disabled
 while switching accounts. Cancelling verification leaves the previous login intact.
 
+In chat, ask “Why did this request fail?” or “Which model cost the most this week?”
+exp-code enables the CLI’s read-only Experiential tools by default. They use your signed-in
+key to look up gateway requests, usage, and model pricing on demand. Request details can
+include your organization’s retained prompts and responses. Eval results and blind A/B runs
+require a provisioning key with Evals access. To turn these tools off, launch the app with
+`EXP_CODE_PLATFORM_TOOLS=0`.
+
 The sidebar shows the workspace’s daily plan usage. It uses the shared token
 allowance or the daily credit allowance shown on the platform Credits page. Hover
 over the meter for the amount used and the limit. Plans with individual model
@@ -174,22 +181,17 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
 
 ### Use a browser from chat
 
-In exp-code, open the account menu and turn on **Settings → Browser access**. In your regular
-Google Chrome profile, enter `chrome://inspect/#remote-debugging` in the address bar and enable
-**Allow remote debugging for this browser instance**. Leave Chrome running.
+Open the account menu in exp-code, turn on **Settings → Browser access**, and choose **Get the Chrome extension**.
+Install Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+in the Chrome profile you want to share. If you use several profiles, use that profile most recently before connecting.
 
-Ask the chat to use an existing tab, for example, “Find the tab with the installation guide and
-summarize it.” Choose **Allow for this chat** in exp-code and allow the connection in Chrome.
-You and the agent share normal tabs in your Chrome window. Ask it to use a tab you opened,
-or to open a link or a blank tab for you. New agent tabs open in the background so you can keep typing
-in the foreground tab. You can switch to a shared tab, make changes, and ask the agent to read
-it again. The agent can read the page, click, and fill controls. Tab titles, sites, and selected
-page content go to the chat's model. Enter passwords directly in Chrome.
+Ask a chat to use Chrome. Choose **Allow for this chat** in exp-code, then pick tabs on the extension's approval page in Chrome and click **Allow**.
+You can also start with an empty selection. Chrome creates a colored group named for the chat. A second chat gets its own group.
 
-Approval covers websites used across messages in that chat. **Take control** disconnects the chat
-and leaves your tabs open. Turning off **Browser access** disconnects all chats. Each new chat
-or app restart requires fresh approval. Browser access starts off. See
-[Chrome's guide to connecting a running browser](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
+Drag an existing tab into the chat's group to share it, or drag it out to withdraw it. The agent can open background tabs in its group.
+You can type, click, navigate, or sign in directly on those same pages. The selected model receives shared tab titles, sites, and page content the agent reads.
+Use **Take control** in the chat to disconnect and keep your tabs open. Turning off **Browser access** disconnects every chat.
+Each new chat or app restart requires fresh approval. Browser access starts off.
 
 ## Local execution and storage
 

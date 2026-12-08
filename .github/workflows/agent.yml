@@ -100,7 +100,17 @@ jobs:
         run: npm run test:e2e
       - name: Exercise the desktop app on Linux
         if: runner.os == 'Linux'
+        env:
+          EXP_CODE_CHROME_GROUP_SCREENSHOT: ${{ runner.temp }}/exp-code-chrome-groups.png
         run: xvfb-run --auto-servernum npm run test:e2e
+      - name: Share the native Chrome tab group preview
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-chrome-tab-groups
+          path: ${{ runner.temp }}/exp-code-chrome-groups.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Build unsigned installers without publishing
         run: node scripts/package.mjs --installers
       - name: Exercise installed DMG and ZIP contents on Apple Silicon
