@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Plug } from "lucide-react";
+import { Check, ChevronDown, Plug } from "lucide-react";
 import { describeToolRequest } from "../../connector-writes.js";
 import { connectorIds, type ToolApproval, type ConnectorId, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
+import { BrandMark } from "./BrandMark.js";
 
 const providers = {
   github: { name: "GitHub", icon: githubMark, description: "Work on issues, commit code to branches, and open and review pull requests." },
@@ -98,28 +99,48 @@ export function ChatConnectors({ rows, value, change, disabled }: { rows: Connec
   </details>;
 }
 
-export function ToolReview({ review }: { review: ToolApproval | null }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
+export function ToolReview({ review, focusComposer }: { review: ToolApproval; focusComposer: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
-  useEffect(() => {
-    setProblem("");
-    if (review) { if (!dialog.current?.open) dialog.current?.showModal(); cancel.current?.focus(); }
-    else dialog.current?.close();
-  }, [review?.id]);
-  if (!review) return null;
   const { action, destination, summary } = describeToolRequest(review);
-  const provider = review.provider === "local" ? "This computer" : providers[review.provider].name;
-  const decide = (yes: boolean) => void window.desktop.decideTool(review.id, yes).catch((e: Error) => setProblem(e.message));
-  return <dialog ref={dialog} aria-labelledby="tool-title" aria-describedby="tool-scope" className="settings-dialog connector-review" onCancel={event => { event.preventDefault(); decide(false); }}>
-    <header><h2 id="tool-title">Allow <code>{review.tool}</code> in this chat?</h2></header>
-    <div className="review-body"><p id="tool-scope">“{review.conversationTitle}” can use this tool again with different arguments until you quit EXP Code.</p>
-      {review.provider === "local" && review.tool === "bash" && <p>This includes other shell commands with your local user permissions.</p>}
-      <p>{provider}{review.provider !== "local" && ` · ${review.account}`}</p><strong>{action} · {destination}</strong>
-      {typeof summary === "string" && summary.length > 0 && <pre dir="auto">{summary}</pre>}
-      <details key={review.id} open={!summary}><summary>Full request</summary><pre>{JSON.stringify(review.arguments, null, 2)}</pre></details>
+  const provider = review.provider === "local" ? null : providers[review.provider];
+  async function decide(approved: boolean) {
+    if (deciding) return;
+    setDeciding(true);
+    setProblem("");
+    focusComposer();
+    try { await window.desktop.decideTool(review.id, approved); }
+    catch (error) { setProblem((error as Error).message); setDeciding(false); }
+  }
+  return <section className="tool-review" aria-label="Tool approval" aria-describedby="tool-scope"
+    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void decide(false); } }}>
+    <div className="tool-review-scroll">
+      <div className="tool-review-heading">
+        <span className="tool-review-mark" aria-hidden="true">{provider
+          ? <img className={review.provider} src={provider.icon} alt="" /> : <BrandMark />}</span>
+        <div className="tool-review-title"><p>{provider ? <>{provider.name}<span> · </span>{review.account}</> : "EXP Code"}</p>
+          <h2>{action}?</h2>
+        </div>
+        <button type="button" className="tool-review-details" aria-expanded={expanded} aria-controls="tool-request-arguments" onClick={() => setExpanded(!expanded)}>
+          Details <ChevronDown aria-hidden size={13} />
+        </button>
+      </div>
+      {destination && <p className="tool-review-destination" dir="auto">{destination}</p>}
+      {typeof summary === "string" && summary && <p className="tool-review-excerpt" dir="auto">{summary}</p>}
+      <div id="tool-request-arguments" hidden={!expanded}>
+        {expanded && <><code>{review.tool}</code><pre>{JSON.stringify(review.arguments, null, 2)}</pre></>}
+      </div>
       {problem && <p role="alert">{problem}</p>}
     </div>
-    <footer><button ref={cancel} className="button" onClick={() => decide(false)}>Deny</button><button className="button primary" onClick={() => decide(true)}>Allow for this chat</button></footer>
-  </dialog>;
+    <div className="tool-review-footer">
+      <p id="tool-scope">{review.provider === "local" && review.tool === "bash"
+        ? <>Allow includes later shell commands with your user permissions.</>
+        : <>Allow includes later calls to <code>{review.tool}</code> in this chat.</>}</p>
+      <div className="tool-review-actions">
+        <button type="button" className="button" disabled={deciding} onClick={() => void decide(false)}>Deny</button>
+        <button type="button" className="button primary" disabled={deciding} onClick={() => void decide(true)}>Allow for this chat</button>
+      </div>
+    </div>
+  </section>;
 }

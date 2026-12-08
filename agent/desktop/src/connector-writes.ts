@@ -1,6 +1,6 @@
 import type { ToolRequest } from "./shared.js";
 
-// The host and approval dialog use the same set of GitHub writes.
+// The host and the approval panel use the same set of GitHub writes.
 export const githubWriteActions: Readonly<Record<string, string>> = {
   issue_write: "Save issue",
   add_issue_comment: "Post comment",
@@ -17,6 +17,19 @@ export const githubWriteActions: Readonly<Record<string, string>> = {
   merge_pull_request: "Merge pull request",
 };
 
+const toolActions: Readonly<Record<string, string>> = {
+  read: "Read file", write: "Write file", edit: "Edit file", bash: "Run a shell command",
+  todo_write: "Update task list", ask_user: "Ask a question", web_fetch: "Fetch web page", web_search: "Search the web",
+  speak: "Generate speech", transcribe: "Transcribe audio",
+  get_file_contents: "Read file", get_commit: "Read commit", issue_read: "Read issue", pull_request_read: "Read pull request",
+  slack_send_message: "Send message", slack_read_channel: "Read channel", slack_read_thread: "Read thread",
+  slack_search_public: "Search public channels", slack_list_user_channels: "List your channels",
+};
+
+function actionLabel(tool: string) {
+  return toolActions[tool] ?? (tool.charAt(0).toUpperCase() + tool.slice(1)).replaceAll("_", " ");
+}
+
 function githubAction(tool: string, args: Record<string, unknown>): string {
   if (tool === "create_pull_request" && args.draft === true) return "Open draft pull request";
   if (tool === "update_pull_request" && args.state === "closed") return "Close pull request";
@@ -30,15 +43,18 @@ function githubAction(tool: string, args: Record<string, unknown>): string {
     if (args.method === "submit_pending" || args.event === "COMMENT") return "Submit review";
     if (args.method === "create") return "Create review";
   }
-  return githubWriteActions[tool] ?? tool.replaceAll("_", " ");
+  return githubWriteActions[tool] ?? actionLabel(tool);
 }
 
 export function describeToolRequest({ provider, account, tool, arguments: args }: ToolRequest) {
-  if (provider === "local") return { action: tool, destination: account, summary: args.command ?? args.path ?? args.url };
+  if (provider === "local") {
+    const summary = args.command ?? args.path ?? args.url ?? args.query ?? args.question ?? args.prompt ?? args.text ?? args.file;
+    return { action: actionLabel(tool), destination: account, summary };
+  }
   if (provider === "slack") {
-    const where = [args.channel_id ?? args.channel ?? "Slack", args.thread_ts && `thread ${args.thread_ts}`];
-    const action = tool === "slack_send_message" ? "Send message" : tool.replace(/^slack_/, "").replaceAll("_", " ");
-    return { action, destination: where.filter(Boolean).join(" · "), summary: args.content ?? args.message ?? args.text ?? args.query };
+    const thread = args.thread_ts ?? args.ts;
+    const where = [args.channel_id ?? args.channel, thread && `thread ${thread}`];
+    return { action: actionLabel(tool), destination: where.filter(Boolean).join(" · "), summary: args.content ?? args.message ?? args.text ?? args.query };
   }
 
   const number = args.pullNumber ?? args.issue_number;
@@ -53,7 +69,7 @@ export function describeToolRequest({ provider, account, tool, arguments: args }
   if (args.branch) destination.push(args.from_branch ? `${args.from_branch} → ${args.branch}` : String(args.branch));
   if (args.path) destination.push(args.line ? `${args.path}:${args.line}` : String(args.path));
 
-  const summary = [args.title, args.body, args.message, args.commit_title, args.commit_message];
+  const summary = [args.title, args.body, args.message, args.commit_title, args.commit_message, args.query ?? args.q];
   if (Array.isArray(args.files)) {
     summary.push(args.files.map(file => file?.path).filter(Boolean).join("\n"));
   }

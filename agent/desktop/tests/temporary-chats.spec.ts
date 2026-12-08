@@ -34,7 +34,7 @@ test("starts project-free chats from the composer and the Chats heading in separ
     gateway.script([{ calls: [{ name: "write", arguments: { path: "note.txt", content: "hello from a temporary chat" } }] }, { text: "Saved the note." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Write a note");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await page.getByRole("dialog", { name: "Allow write in this chat?" }).getByRole("button", { name: "Allow for this chat" }).click();
+    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Saved the note.", { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
     const first = await page.evaluate(async () => (await window.desktop.state()).conversations[0]!);

@@ -216,7 +216,7 @@ summary::-webkit-details-marker { display: none; }
 .connector-code { font-family: var(--font-mono); color: var(--color-ink); user-select: all; }
 .connector-setup label, .connector-setup input { display: block; width: 100%; font-size: 12px; }
 .connector-setup input { margin: 5px 0 8px; padding: 7px; border: 1px solid var(--color-line-strong); border-radius: 5px; }
-.connector-setup > div, .connector-review footer { display: flex; gap: 8px; justify-content: end; }
+.connector-setup > div { display: flex; gap: 8px; justify-content: end; }
 .connector-manage { text-align: end; }
 .connector-manage[open] > button { display: block; font-size: 12px; margin: 6px 0 0 auto; }
 .chat-connectors { position: relative; }
@@ -224,11 +224,29 @@ summary::-webkit-details-marker { display: none; }
 .chat-connectors fieldset { position: absolute; z-index: 5; bottom: calc(100% + 8px); min-width: 155px; padding: 10px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 8px; box-shadow: 0 4px 18px rgb(0 0 0 / .1); }
 .chat-connectors legend { float: left; width: 100%; margin-bottom: 6px; font-size: 11px; color: var(--color-muted); }
 .chat-connectors label { display: flex; align-items: center; gap: 7px; clear: both; padding: 4px; font-size: 12px; }
-.connector-review .review-body { max-height: 52vh; overflow: auto; padding: 16px 20px; }
-.review-body p, .review-body summary { font-size: 12px; color: var(--color-muted); }
-.review-body strong { font-size: 14px; overflow-wrap: anywhere; }
-.review-body pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; padding: 10px; margin: 8px 0; font-size: 12px; background: var(--color-surface-subtle); border-radius: 6px; }
-.connector-review footer { padding: 12px 20px; border-top: 1px solid var(--color-line); }
+.tool-review { margin-bottom: 7px; border: 1px solid var(--color-line-strong); border-radius: 14px; background: var(--color-surface-subtle); font-size: 12px; overflow-wrap: anywhere; }
+.tool-review-scroll { max-height: min(30vh, 240px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 10px; }
+.tool-review-heading { display: flex; align-items: flex-start; gap: 10px; }
+.tool-review-mark { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--color-line); background: var(--color-surface); }
+.tool-review-mark img { width: 18px; height: 18px; }
+@media (prefers-color-scheme: dark) { .tool-review-mark .github { filter: invert(1); } }
+.tool-review-title { flex: 1; min-width: 0; }
+.tool-review-title p { color: var(--color-muted); font-size: 11px; line-height: 14px; }
+.tool-review-title h2 { font-weight: 600; font-size: 15px; line-height: 20px; }
+.tool-review-details { display: flex; flex: none; align-items: center; gap: 3px; padding: 4px; color: var(--color-muted); font-size: 11px; }
+.tool-review-details:hover { color: var(--color-ink); }
+.tool-review-details[aria-expanded="true"] svg { transform: rotate(180deg); }
+.tool-review-destination, .tool-review-excerpt { margin-left: 42px; line-height: 17px; }
+.tool-review-destination { margin-top: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--color-muted); }
+.tool-review-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; margin-top: 3px; }
+#tool-request-arguments { margin-top: 10px; padding: 10px; border-radius: 6px; background: var(--color-surface); font: 11px/1.5 var(--font-mono); }
+#tool-request-arguments code { color: var(--color-muted); }
+#tool-request-arguments pre { margin-top: 4px; white-space: pre-wrap; user-select: text; }
+.tool-review-scroll [role="alert"] { margin-top: 8px; color: var(--color-danger); }
+.tool-review-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; border-top: 1px solid var(--color-line); }
+.tool-review-footer p { flex: 1 1 165px; min-width: 0; color: var(--color-muted); font-size: 11px; line-height: 15px; }
+.tool-review-actions { display: flex; gap: 6px; margin-left: auto; }
+.tool-review-actions .button { padding: 5px 10px; font-size: 12px; font-weight: 500; }
 .settings-dialog header, .settings-dialog dl > div, .settings-dialog dd, .settings-dialog li { display: flex; align-items: center; gap: 8px; }
 .settings-dialog header { justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--color-line); }
 .settings-dialog h2 { font-size: 17px; font-weight: 600; letter-spacing: -.03em; }

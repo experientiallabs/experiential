@@ -6,7 +6,6 @@ export type ConfirmTool = (request: ScopedRequest, signal: AbortSignal) => Promi
 
 interface Pending {
   review: ToolApproval;
-  chatId: string;
   key: string;
   finish(approved: boolean): void;
 }
@@ -23,7 +22,7 @@ export class ToolApprovals {
     if (signal.aborted) return Promise.resolve(false);
     if (this.grants.get(chat.id)?.has(key)) return Promise.resolve(true);
     const id = randomUUID();
-    const review: ToolApproval = { ...request, id, conversationTitle: chat.title };
+    const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title };
     return new Promise(resolve => {
       const finish = (approved: boolean) => {
         signal.removeEventListener("abort", cancel);
@@ -31,7 +30,7 @@ export class ToolApprovals {
         resolve(approved && !signal.aborted);
       };
       const cancel = () => { finish(false); this.changed(); };
-      this.pending.set(id, { review, chatId: chat.id, key, finish });
+      this.pending.set(id, { review, key, finish });
       signal.addEventListener("abort", cancel, { once: true });
       if (this.pending.size === 1) this.changed();
     });
@@ -40,14 +39,15 @@ export class ToolApprovals {
   decide(id: string, approved: boolean): void {
     const first = this.pending.values().next().value;
     if (!first || first.review.id !== id || typeof approved !== "boolean") throw new Error("This review is no longer active.");
+    const chatId = first.review.conversationId;
     if (approved) {
-      const grants = this.grants.get(first.chatId) ?? new Set<string>();
+      const grants = this.grants.get(chatId) ?? new Set<string>();
       grants.add(first.key);
-      this.grants.set(first.chatId, grants);
+      this.grants.set(chatId, grants);
     }
     // Parallel calls to the same tool share the decision, even if their arguments differ.
     for (const entry of this.pending.values()) {
-      if (entry.chatId === first.chatId && entry.key === first.key) entry.finish(approved);
+      if (entry.review.conversationId === chatId && entry.key === first.key) entry.finish(approved);
     }
     this.changed();
   }
@@ -57,7 +57,7 @@ export class ToolApprovals {
     else this.grants.delete(chatId);
     const visible = this.current();
     for (const entry of this.pending.values()) {
-      if (chatId === undefined || entry.chatId === chatId) entry.finish(false);
+      if (chatId === undefined || entry.review.conversationId === chatId) entry.finish(false);
     }
     if (visible !== this.current()) this.changed();
   }

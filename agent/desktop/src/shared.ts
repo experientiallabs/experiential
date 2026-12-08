@@ -23,6 +23,7 @@ export interface ToolRequest {
 }
 export interface ToolApproval extends ToolRequest {
   id: string;
+  conversationId: string;
   conversationTitle: string;
 }
 export type PromotionStatus = "loading" | "partial" | "ready";
