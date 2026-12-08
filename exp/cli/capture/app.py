@@ -26,7 +26,7 @@ VERBOSE_OPTION = typer.Option(
     help="Show TLS and request events, upload counters, and setup details.",
 )
 capture_app = typer.Typer(
-    help="Capture supported OpenAI and Anthropic traffic from all apps to Experiential.",
+    help="Capture supported OpenAI, Anthropic, and Gemini traffic from all apps to Experiential.",
     invoke_without_command=True,
     no_args_is_help=False,
     subcommand_metavar="",
