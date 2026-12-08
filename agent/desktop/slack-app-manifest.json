@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "EXP Code",
-    "description": "Connect your Slack account to EXP Code desktop to find conversations, read threads, and send messages as yourself."
+    "description": "Connect your Slack account to exp-code desktop to find conversations, read threads, and send messages as yourself."
   },
   "oauth_config": {
     "pkce_enabled": true,

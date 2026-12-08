@@ -21,6 +21,7 @@ try {
   await cp(join(root, "dist"), join(stage, "dist"), { recursive: true });
   await cp(join(root, "../LICENSE"), join(stage, "LICENSE"));
   await writeFile(join(stage, "package.json"), JSON.stringify({
+    // Electron reads this profile name before main loads. The builder sets the displayed name.
     name: "exp-code-desktop", productName: "EXP Code", version: manifest.version,
     desktopName: "ai.experientiallabs.exp-code.desktop",
     main: manifest.main, license: manifest.license, description: manifest.description,

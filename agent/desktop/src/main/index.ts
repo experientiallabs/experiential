@@ -15,6 +15,7 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<ConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+// Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
 if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
 const ownsLock = app.requestSingleInstanceLock();
@@ -61,7 +62,7 @@ async function openWindow(): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: "EXP Code", show: false, icon: join(__dirname, "branding", "experiential.png"),
+  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: "exp-code", show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -75,11 +76,11 @@ async function openWindow(): Promise<void> {
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 if (ownsLock) void app.whenReady().then(async () => {
-  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("EXP Code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
-  if (!["darwin", "linux"].includes(process.platform)) throw new Error("EXP Code desktop supports macOS and Linux. Use a supported operating system to run the app.");
+  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("exp-code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
+  if (!["darwin", "linux"].includes(process.platform)) throw new Error("exp-code desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
-  app.setAboutPanelOptions({ applicationName: "EXP Code", iconPath: icon });
+  app.setAboutPanelOptions({ applicationName: "exp-code", iconPath: icon });
   const encryption: CredentialEncryption = {
     // Use the verified OS provider in pinned Electron 45. Recheck this adapter before
     // upgrading Electron: its replacement async API does not expose Linux's backend.
@@ -103,12 +104,12 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:connectors", () => connectors.statuses());
   handle("desktop:connector-connect", (id: ConnectorId, client?: string) => {
-    if (loginController) throw new Error("Finish signing in to EXP Code first.");
+    if (loginController) throw new Error("Finish signing in to exp-code first.");
     return connectors.connect(id, client);
   });
   handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
   handle("desktop:connector-disconnect", (id: ConnectorId) => {
-    if (loginController) throw new Error("Finish signing in to EXP Code first.");
+    if (loginController) throw new Error("Finish signing in to exp-code first.");
     return connectors.disconnect(id);
   });
   handle("desktop:tool-review", () => service.approvals.current());
@@ -117,7 +118,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
     const result = await dialog.showMessageBox(window, {
       type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
-      message: "Allow EXP Code to use your browser for this chat?",
+      message: "Allow exp-code to use your browser for this chat?",
       detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nIn Chrome, choose tabs to share with this chat. The Playwright Extension puts them in a colored group named for the chat. You can use the same pages and drag tabs into or out of the group. Shared tab titles, sites, and the pages the chat reads go to the selected model. Choose Take control to disconnect.`,
     });
     return result.response === 1;
@@ -215,12 +216,12 @@ if (ownsLock) void app.whenReady().then(async () => {
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === "darwin" ? [{ label: "EXP Code", submenu: [{ role: "about" as const }, { role: "quit" as const }] }] : []),
+    ...(process.platform === "darwin" ? [{ label: "exp-code", submenu: [{ role: "about" as const, label: "About exp-code" }, { role: "quit" as const, label: "Quit exp-code" }] }] : []),
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   await openWindow();
-}).catch((error: Error) => { dialog.showErrorBox("EXP Code could not open", error.message); app.quit(); });
+}).catch((error: Error) => { dialog.showErrorBox("exp-code could not open", error.message); app.quit(); });
 app.on("second-instance", () => { window?.show(); window?.focus(); });
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", (event) => {

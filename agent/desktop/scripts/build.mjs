@@ -37,4 +37,4 @@ execFileSync(process.execPath, [join(root, "node_modules/@tailwindcss/cli/dist/i
 await cp(join(root, "src/renderer/index.html"), join(dist, "renderer/index.html"));
 await cp(join(root, "../dist/runner.mjs"), join(dist, "runtime/runner.mjs"));
 await writeNotices([bundleMetadata, main.metafile, renderer.metafile], join(dist, "THIRD_PARTY_NOTICES.txt"), fonts);
-console.log("Built EXP Code desktop.");
+console.log("Built exp-code desktop.");

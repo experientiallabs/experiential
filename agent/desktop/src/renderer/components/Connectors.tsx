@@ -81,7 +81,7 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
 
 export function ConnectorSettings({ rows, signedIn, problem }: { rows: ConnectorStatus[]; signedIn: boolean; problem: string }) {
   return <section className="connector-panel" aria-label="Available connectors">
-    <p>{signedIn ? "Choose which connections to use in each chat. The first time a chat uses a tool, it asks for your approval." : "Sign in to EXP Code to connect your accounts."}</p>
+    <p>{signedIn ? "Choose which connections to use in each chat. The first time a chat uses a tool, it asks for your approval." : "Sign in to exp-code to connect your accounts."}</p>
     {problem && <p role="alert">{problem}</p>}
     <ul aria-label="Connectors" tabIndex={0}>{rows.map(row => <ConnectorRow key={row.id} row={row} signedIn={signedIn} />)}</ul>
   </section>;
@@ -186,7 +186,7 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
     </div>
     <div id="tool-request-arguments" hidden={!expanded}>
       {expanded && <>
-        <p>{provider?.name ?? "EXP Code"} · {review.account} · <code>{review.tool}</code></p>
+        <p>{provider?.name ?? "exp-code"} · {review.account} · <code>{review.tool}</code></p>
         {review.provider === "local" && review.tool === "bash" && <p>Shell commands run with your user permissions.</p>}
         <pre>{JSON.stringify(review.arguments, null, 2)}</pre>
       </>}

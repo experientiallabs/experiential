@@ -215,7 +215,7 @@ export function App() {
     catch (failure) { if (request === previewRequest.current) setPreviewError((failure as Error).message); }
   }
   const sidebarContent = <>
-    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
+    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span></div>
     <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
       onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
     {!signingIn && (state.connected || state.account) &&
@@ -227,7 +227,7 @@ export function App() {
       onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
   </>;
   const heading = <>
-    <span className="shrink-0 text-[13px] text-muted">EXP Code</span>
+    <span className="shrink-0 text-[13px] text-muted">exp-code</span>
     {title && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={title}>{title}</span></>}
   </>;
   const notices = <>
@@ -247,7 +247,7 @@ export function App() {
             <div className="mx-auto max-w-[760px] space-y-10 py-8">
               {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">
                 <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
-                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "EXP Code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
+                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "exp-code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
                 {(selected || draft) && <ChatStarters starters={STARTERS} onPick={updatePrompt} />}
                 {(selected || draft) && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. Commands can access files outside the working directory. Model requests use the remote Experiential gateway.</p>}
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} answer={updatePrompt} />)}
@@ -260,7 +260,7 @@ export function App() {
               navigation.current += 1;
               setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
             }}>{review?.conversationId === state.active.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
-            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
+            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
               above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
               tools={<><ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />
                 <ChatConnectors rows={connectors.rows} value={selectedTools.map(tool => tool.id)} disabled={signingIn || !!state.active || busy}

@@ -229,7 +229,7 @@ export class DesktopService {
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
       child.once("disconnect", () => run.toolsAbort.abort());
       this.emit({ type: "state", active: this.activeState() });
-      child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
+      child.once("error", () => this.emit({ type: "error", message: "exp-code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
         toolsAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);

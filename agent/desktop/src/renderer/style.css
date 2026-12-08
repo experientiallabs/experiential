@@ -38,7 +38,7 @@ summary::-webkit-details-marker { display: none; }
 .sidebar-divider:is(:hover, :active)::after { background: var(--color-line-focus); }
 .sidebar-divider:focus-visible::after { background: var(--color-accent); }
 .app-layout:has(.sidebar-divider:active) { cursor: col-resize; user-select: none; }
-.mono-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--color-muted); }
+.mono-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; color: var(--color-muted); }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 8px 12px; background: var(--color-surface); font-size: 12px; }
 .button:hover { background: var(--color-hover); }
 .button.primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); padding: 11px 16px; font-size: 13px; }

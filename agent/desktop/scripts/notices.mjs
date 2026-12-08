@@ -28,7 +28,7 @@ export async function writeNotices(metafiles, destination, extraInputs = []) {
       directory = dirname(directory);
     }
   }
-  const sections = ["Third-party dependencies bundled with EXP Code desktop. Electron supplies its own license notices."];
+  const sections = ["Third-party dependencies bundled with exp-code desktop. Electron supplies its own license notices."];
   const octiconsLicense = await readFile(join(dirname(fileURLToPath(import.meta.url)), "octicons-license.txt"), "utf8");
   sections.push("GitHub mark, Primer Octicons\n" + octiconsLicense, "Slack logo is a trademark of Slack Technologies.");
   const missing = [];

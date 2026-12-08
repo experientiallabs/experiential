@@ -1,6 +1,6 @@
-# EXP Code desktop
+# exp-code desktop
 
-EXP Code desktop is a local Electron interface for the open-source EXP Code agent. Start a chat in a
+The exp-code desktop app runs the open-source coding agent locally. Start a chat in a
 temporary folder or open a project, select a model, and ask the agent to read files, edit code, run commands, or create
 documents. The app streams responses and tool activity, previews workspace files, and saves
 conversations for continuation after restarting.
@@ -10,15 +10,15 @@ conversation at a time and includes the agent and its Node runtime.
 
 ## Download and install
 
-**[Browse desktop releases](https://github.com/experientiallabs/experiential/releases?q=EXP+Code+desktop&expanded=true)**
+**[Browse desktop releases](https://github.com/experientiallabs/experiential/releases?q=desktop&expanded=true)**
 
 Choose a desktop release and use its platform download table:
 
 | Platform | Recommended download | Alternative |
 | --- | --- | --- |
-| macOS, Apple Silicon | `EXP-Code-<version>-macos-arm64.dmg` | `.zip` |
-| Linux, Debian/Ubuntu x64 | `EXP-Code-<version>-linux-x64.deb` | `.AppImage` |
-| Other Linux x64 desktops | `EXP-Code-<version>-linux-x64.AppImage` | See the requirements below. |
+| macOS, Apple Silicon | Disk image (`.dmg`) | `.zip` |
+| Linux, Debian/Ubuntu x64 | Debian package (`.deb`) | `.AppImage` |
+| Other Linux x64 desktops | `.AppImage` | See the requirements below. |
 
 You do not need to clone the repository or install Node.js or Python to launch the app.
 Download the installer and its matching `.sha256` file. Desktop releases are tagged
@@ -26,7 +26,7 @@ Download the installer and its matching `.sha256` file. Desktop releases are tag
 From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on macOS or
 `sha256sum -c <file>.sha256` on Linux.
 
-- On Apple Silicon macOS, open the DMG and drag **EXP Code** into Applications. The ZIP
+- On Apple Silicon macOS, open the DMG and drag **exp-code** into Applications. The ZIP
   contains the same app for users who prefer an archive.
 - On Debian or Ubuntu x64, install the `.deb` with `sudo apt install ./<file>.deb`.
   This installs the desktop launcher and resolves declared system dependencies. CI tests
@@ -41,7 +41,9 @@ From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on 
   remain the user's responsibility on either OS.
 
 Updates are manual: quit the app and install the newer release. The application data and
-encrypted login are stored outside the app bundle. There is no automatic updater yet.
+encrypted login are stored outside the app bundle. On macOS, if Applications contains both
+`EXP Code.app` and `exp-code.app` after an update, keep `exp-code.app` and move the older
+bundle to the Trash. Both use the same conversations and settings.
 
 ## Sign in and start working
 
@@ -49,7 +51,7 @@ Open **Settings** from your account menu, or use the settings icon when signed o
 Under **Appearance**, choose **System**, **Light**, or **Dark**. System follows your
 computer's appearance. The app remembers your choice after a restart.
 
-1. Open **EXP Code** from Applications on macOS or your application launcher on Linux.
+1. Open **exp-code** from Applications on macOS or your application launcher on Linux.
 2. Choose **Sign in with Experiential** and approve access in your browser.
 3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
@@ -68,7 +70,7 @@ to self-hosted AWS runners. **Document processing** contains Charts, Data analys
 Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
 
 Click a category heading to collapse or expand its skill buttons. Categories start expanded.
-EXP Code remembers each choice on this device.
+exp-code remembers each choice on this device.
 
 Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
@@ -100,7 +102,7 @@ selected, to work without opening a project. Sending the first message creates a
 private working folder in the system temporary directory for that chat. These
 conversations appear under **Chats**. Their
 transcripts survive app restarts and system temp cleanup. If the system clears a
-working folder, EXP Code creates an empty one for the next turn. Copy files you
+working folder, exp-code creates an empty one for the next turn. Copy files you
 want to keep to a permanent location. Archiving keeps this folder. Confirming
 deletion removes the chat and its temporary files.
 
@@ -115,7 +117,7 @@ temporary folder.
 Drag a saved project conversation to the top or bottom half of another row to move
 it above or below that conversation. A line marks the drop position. You can also
 focus a row and press Option+↑ or Option+↓ on macOS, or Alt+↑ or Alt+↓ on Linux.
-The project keeps your ordering when you reopen EXP Code.
+The project keeps your ordering when you reopen exp-code.
 
 Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
 then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
@@ -137,7 +139,7 @@ name when the gateway supplies it. Switching accounts replaces the desktop login
 while switching accounts. Cancelling verification leaves the previous login intact.
 
 In chat, ask “Why did this request fail?” or “Which model cost the most this week?”
-EXP Code enables the CLI’s read-only Experiential tools by default. They use your signed-in
+exp-code enables the CLI’s read-only Experiential tools by default. They use your signed-in
 key to look up gateway requests, usage, and model pricing on demand. Request details can
 include your organization’s retained prompts and responses. Eval results and blind A/B runs
 require a provisioning key with Evals access. To turn these tools off, launch the app with
@@ -162,7 +164,7 @@ verified against another gateway is not reused. For development, explicit
 gateway and approval service; these are also used with isolated test fixtures.
 
 Open the model picker in the composer to search the models your key can call.
-EXP Code loads the catalog at startup and saves it locally for the current login.
+exp-code loads the catalog at startup and saves it locally for the current login.
 On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
@@ -179,11 +181,11 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
 
 ### Use a browser from chat
 
-Open the account menu in EXP Code, turn on **Settings → Browser access**, and choose **Get the Chrome extension**.
+Open the account menu in exp-code, turn on **Settings → Browser access**, and choose **Get the Chrome extension**.
 Install Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
 in the Chrome profile you want to share. If you use several profiles, use that profile most recently before connecting.
 
-Ask a chat to use Chrome. Choose **Allow for this chat** in EXP Code, then pick tabs on the extension's approval page in Chrome and click **Allow**.
+Ask a chat to use Chrome. Choose **Allow for this chat** in exp-code, then pick tabs on the extension's approval page in Chrome and click **Allow**.
 You can also start with an empty selection. Chrome creates a colored group named for the chat. A second chat gets its own group.
 
 Drag an existing tab into the chat's group to share it, or drag it out to withdraw it. The agent can open background tabs in its group.
@@ -193,11 +195,11 @@ Each new chat or app restart requires fresh approval. Browser access starts off.
 
 ## GitHub and Slack connectors
 
-Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize EXP Code in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
+Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize the EXP Code integration in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
 
-In the chat composer, choose **Connectors** and enable the services for that conversation. For example, ask EXP Code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
+In the chat composer, choose **Connectors** and enable the services for that conversation. For example, ask exp-code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
 
-Slack connects your own workspace identity to EXP Code. From the desktop chat, you can search and read public channels, private channels, direct messages, and group DMs that your Slack account can access and you have authorized. You can send messages to those conversations as yourself. For example, ask “Find the decision in my group DM about the release and draft a reply here.” Slack may also ask you to enable private search within Slack. Your workspace’s app policy applies. [Slack user consent for private search](https://docs.slack.dev/apis/web-api/real-time-search-api/)
+Slack connects your own workspace identity to exp-code. From the desktop chat, you can search and read public channels, private channels, direct messages, and group DMs that your Slack account can access and you have authorized. You can send messages to those conversations as yourself. For example, ask “Find the decision in my group DM about the release and draft a reply here.” Slack may also ask you to enable private search within Slack. Your workspace’s app policy applies. [Slack user consent for private search](https://docs.slack.dev/apis/web-api/real-time-search-api/)
 
 Each chat asks before its first use of each tool, including reads. For example, reading a GitHub issue and opening a pull request require separate approvals. The strip above the message box names the action and highlights the tool you are approving, such as **Create pull request**. Open **Details** to inspect its identifier (`create_pull_request`), the account, and the full arguments, including the destination. You can keep typing, scroll the conversation, or switch chats while the agent waits.
 
@@ -205,7 +207,7 @@ Each chat asks before its first use of each tool, including reads. For example, 
 - To approve just the displayed call, open the arrow next to **Allow for this chat** and choose **Allow once**. The next call to that tool asks again, even if it is already waiting.
 - **Deny** skips the pending calls to that tool in this chat. A later request can ask again.
 
-Each new or forked chat asks again, including when you start a new project. Restarting EXP Code also starts a fresh approval session, even when you reopen a saved chat. Switching your EXP Code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
+Each new or forked chat asks again, including when you start a new project. Restarting exp-code also starts a fresh approval session, even when you reopen a saved chat. Switching your exp-code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
 
 The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
 
@@ -215,13 +217,13 @@ The first connection uses the provider app's **public client ID**. When a build 
 
 Official releases include the public client ID for [EXP Code by Experiential Labs](https://github.com/apps/exp-code-by-experiential-labs). Install the GitHub App on the repositories you want to use, then connect it in Settings. The release workflow accepts public IDs for either provider from GitHub Actions variables in the `desktop-release` environment or the repository.
 
-- For **GitHub**, register a GitHub App, enable **Device Flow**, and disable webhooks. Under **Repository permissions**, set **Contents**, **Issues**, and **Pull requests** to **Read and write**. Set **Checks** and **Commit statuses** to **Read-only** so the agent can inspect CI results. To distribute the app, choose **Any account**. Each installation can select its own repositories. If you update an existing registration, the installation owner must accept the additional permissions. Enter the app's Client ID in EXP Code. [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) · [Changing GitHub App permissions](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#changing-the-permissions-of-a-github-app)
-- For **Slack**, the person maintaining the integration registers the OAuth client. Use the [EXP Code Slack app manifest](../../agent/desktop/slack-app-manifest.json) in Slack’s **App Manifest** settings. It enables PKCE, registers the desktop callback, and requests user permissions for public conversation access and sending. The individual can grant optional private-channel, DM, and group-DM permissions. Copy the public **Client ID** from **Basic Information → App Credentials**. Users then sign in from EXP Code and keep working in their desktop chat. An internal registration works in its own workspace. Using a single registration across independent workspaces requires Slack Marketplace approval. [Slack’s desktop agent guide](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/) · [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/)
+- For **GitHub**, register a GitHub App, enable **Device Flow**, and disable webhooks. Under **Repository permissions**, set **Contents**, **Issues**, and **Pull requests** to **Read and write**. Set **Checks** and **Commit statuses** to **Read-only** so the agent can inspect CI results. To distribute the app, choose **Any account**. Each installation can select its own repositories. If you update an existing registration, the installation owner must accept the additional permissions. Enter the app's Client ID in exp-code. [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) · [Changing GitHub App permissions](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#changing-the-permissions-of-a-github-app)
+- For **Slack**, the person maintaining the integration registers the OAuth client. Use the [exp-code Slack app manifest](../../agent/desktop/slack-app-manifest.json) in Slack’s **App Manifest** settings. It enables PKCE, registers the desktop callback, and requests user permissions for public conversation access and sending. The individual can grant optional private-channel, DM, and group-DM permissions. Copy the public **Client ID** from **Basic Information → App Credentials**. Users then sign in from exp-code and keep working in their desktop chat. An internal registration works in its own workspace. Using a single registration across independent workspaces requires Slack Marketplace approval. [Slack’s desktop agent guide](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/) · [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/)
 
 ## Local execution and storage
 
-- The Electron main process launches the bundled headless EXP Code runner as a child process.
-  A packaged app includes its Node runtime; users do not need a separate Node or EXP Code install.
+- The Electron main process launches the bundled headless exp-code runner as a child process.
+  A packaged app includes its Node runtime; users do not need a separate Node or exp-code install.
 - The selected folder is the runner's working directory. Local tools such as `read`, `write`,
   and `bash` each require first-use approval, including in chats with no connectors enabled.
   For `bash`, **Allow once** runs the displayed command. **Allow for this chat** also permits
@@ -266,7 +268,7 @@ npm --prefix agent/desktop run package
 ```
 
 Build natively on Apple Silicon macOS or Linux x64. The unpacked application is written to
-`agent/desktop/out/mac-arm64/EXP Code.app` or `agent/desktop/out/linux-unpacked/`.
+`agent/desktop/out/mac-arm64/exp-code.app` or `agent/desktop/out/linux-unpacked/`.
 Only the built app, runner, and license notices are staged. No source checkout, environment
 files, credentials, or development dependencies are packaged. This command makes an unsigned
 preview without consulting signing identities in the developer's Keychain.
@@ -279,8 +281,8 @@ npm --prefix agent/desktop run test:installers
 ```
 
 The output directory is replaced on each package build. macOS produces
-`EXP-Code-<version>-macos-arm64.dmg` and `.zip`; Linux produces
-`EXP-Code-<version>-linux-x64.AppImage` and `.deb`. Each has an adjacent `.sha256` file.
+`exp-code-<version>-macos-arm64.dmg` and `.zip`; Linux produces
+`exp-code-<version>-linux-x64.AppImage` and `.deb`. Each has an adjacent `.sha256` file.
 Linux installer tests need a display: use `xvfb-run --auto-servernum npm --prefix
 agent/desktop run test:installers`. They extract both formats into temporary directories and
 run the complete desktop tests from each copy, including the bundled local runner. Tests

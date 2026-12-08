@@ -111,17 +111,18 @@ jobs:
       - name: Verify installed Linux behavior
         if: matrix.platform == 'linux'
         run: xvfb-run --auto-servernum npm run test:installers
+      # Older desktop tags build installers with a capitalized filename.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-release-${{ matrix.platform }}
           if-no-files-found: error
           retention-days: 7
           path: |
-            agent/desktop/out/EXP-Code-*.dmg
-            agent/desktop/out/EXP-Code-*.zip
-            agent/desktop/out/EXP-Code-*.AppImage
-            agent/desktop/out/EXP-Code-*.deb
-            agent/desktop/out/EXP-Code-*.sha256
+            agent/desktop/out/[Ee][Xx][Pp]-[Cc]ode-*.dmg
+            agent/desktop/out/[Ee][Xx][Pp]-[Cc]ode-*.zip
+            agent/desktop/out/[Ee][Xx][Pp]-[Cc]ode-*.AppImage
+            agent/desktop/out/[Ee][Xx][Pp]-[Cc]ode-*.deb
+            agent/desktop/out/[Ee][Xx][Pp]-[Cc]ode-*.sha256
 
   draft:
     needs: [source, installers]

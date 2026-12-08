@@ -67,7 +67,7 @@ export class DesktopConnectors {
     try {
       const account = await this.options.account();
       signal.throwIfAborted();
-      if (!account) throw new Error("Sign in to EXP Code first.");
+      if (!account) throw new Error("Sign in to exp-code first.");
       const previous = await this.read(account, id);
       const clientId = override ?? previous?.clientId ?? this.options.clientIds[id];
       if (typeof clientId !== "string" || !/^[a-zA-Z0-9._-]{3,110}$/.test(clientId)) throw new Error("Enter the public app client ID.");
@@ -76,7 +76,7 @@ export class DesktopConnectors {
       const connection = { ...grant, connectionId: randomUUID() };
       const session = await openConnectorSession(id, connection, async () => connection.accessToken, signal, this.options.fetch);
       try {
-        if (await this.options.account() !== account) throw new Error("Your EXP Code account changed. Connect again.");
+        if (await this.options.account() !== account) throw new Error("Your exp-code account changed. Connect again.");
         await saveEncrypted(this.path(account, id), this.options.encryption, connection, signal);
         this.invalidate(id);
       } finally { await session.close().catch(() => {}); }
@@ -143,7 +143,7 @@ export class DesktopConnectors {
       return { id, connectionId, lifetime };
     });
     const account = await this.options.account();
-    if (!account) throw new Error("Sign in to EXP Code first.");
+    if (!account) throw new Error("Sign in to exp-code first.");
     const opened: ConnectorSession[] = [];
     try {
       for (const { id, connectionId, lifetime } of lifetimes) {

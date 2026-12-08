@@ -76,7 +76,7 @@ function successPage(platform: string, desktop: boolean): string {
 <html><head><meta http-equiv="refresh" content="1;url=${href}"></head>
 <body style="font-family: system-ui; padding: 48px; color: #171717;">
 <h1 style="font-size: 18px;">exp-code is logged in</h1>
-<p>${desktop ? "Return to the EXP Code app to finish signing in." : "The key was handed to your terminal."} You can close this tab or return to
+<p>${desktop ? "Return to the exp-code app to finish signing in." : "The key was handed to your terminal."} You can close this tab or return to
 <a href="${href}">the Experiential platform</a>.</p>
 </body></html>`;
 }

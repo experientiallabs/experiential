@@ -65,7 +65,7 @@ export function SkillEditor({ id, existing, close, changed }: {
             {(["chat", "app"] as const).map((value) => <label key={value}><input type="radio" name="skill-scope" checked={scope === value} disabled={value === "chat" && !id} onChange={() => setScope(value)} />
               <span>{value === "chat" ? <MessageSquare size={14} /> : <Globe2 size={14} />}{value === "chat" ? "This chat" : "All chats"}</span></label>)}
           </div></fieldset>}
-          <label>Instructions<textarea required readOnly={builtin} disabled={busy} maxLength={20_000} rows={7} value={draft.instructions} placeholder="Write the steps EXP Code should follow…" onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} /></label>
+          <label>Instructions<textarea required readOnly={builtin} disabled={busy} maxLength={20_000} rows={7} value={draft.instructions} placeholder="Write the steps exp-code should follow…" onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} /></label>
         </>}
       </div>
       <footer className="skill-dialog-footer">

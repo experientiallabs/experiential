@@ -20,17 +20,17 @@ try {
     let launcher;
     let resources;
     if (process.platform === "darwin") {
-      const app = join(extracted, "EXP Code.app");
+      const app = join(extracted, "exp-code.app");
       if (name.endsWith(".dmg")) {
         const mount = join(temporary, "mount");
         await mkdir(mount);
         run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, asset]);
-        try { run("ditto", [join(mount, "EXP Code.app"), app]); }
+        try { run("ditto", [join(mount, "exp-code.app"), app]); }
         finally { run("hdiutil", ["detach", mount]); }
       } else {
         run("ditto", ["-x", "-k", asset, extracted]);
       }
-      executable = join(app, "Contents/MacOS/EXP Code");
+      executable = join(app, "Contents/MacOS/exp-code");
       resources = join(app, "Contents/Resources/app");
       if (process.env.EXP_DESKTOP_VERIFY_SIGNATURE === "1") {
         run("codesign", ["--verify", "--deep", "--strict", app]);
@@ -44,11 +44,12 @@ try {
         launcher = join(extracted, "squashfs-root/AppRun");
       } else {
         run("dpkg-deb", ["--extract", asset, extracted]);
-        executable = join(extracted, "opt/EXP Code/exp-code-desktop");
+        executable = join(extracted, "opt/exp-code/exp-code-desktop");
       }
       resources = join(dirname(executable), "resources/app");
       const desktopFile = join(extracted, name.endsWith(".AppImage") ? "squashfs-root" : "usr/share/applications", "ai.experientiallabs.exp-code.desktop");
       const entry = await readFile(desktopFile, "utf8");
+      assert.match(entry, /^Name=exp-code$/m);
       assert.match(entry, /^StartupWMClass=ai\.experientiallabs\.exp-code$/m);
       assert.match(entry, /^Icon=exp-code-desktop$/m);
       assert.ok(!entry.includes("--no-sandbox"));
