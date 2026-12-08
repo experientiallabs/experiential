@@ -376,7 +376,7 @@ uv run pytest -q
     - Ink (text/titles): `#0a0a0a` · Grid/hairlines: `#ececec` · Background: white
     - Accents, in order of use: `#0070f3` (primary blue), `#7928ca` purple, `#f5a623` amber,
       `#ee0000` red, `#50e3c2` teal
-    - EXP Code Desktop follows the Experiential website. Use green (`#168a49`) on light
+    - exp-code desktop follows the Experiential website. Use green (`#168a49`) on light
       surfaces and mint (`#b6f7c8`) on charcoal in dark mode. Error text uses `#dc3c3c`
       in light mode and `#f87171` in dark mode. Keep these theme tokens in
       `agent/desktop/src/renderer/style.css`.
@@ -431,9 +431,9 @@ uv run pytest -q
     | Local identifiers in paths | `exp/common/project/paths.py` | `validate_local_id` |
     | Atomic file writes | `exp/common/core/files.py` | `write_text_atomic` |
     | Launching exp-code | `exp/cli/code/launcher.py` | `launch`; the agent itself lives in `agent/` |
-    | Local EXP Code desktop | `agent/desktop/src/main/service.ts`, `agent/desktop/src/main/storage.ts`, `agent/desktop/src/main/host-browser-access.ts` | `DesktopService` owns runner lifecycle; `ConversationStore` owns local history and bounded file previews. `HostBrowserAccess` owns per-chat grants for tabs in the user's Chrome browser. The sandboxed renderer uses the narrow preload API. |
-    | EXP Code desktop skills | `agent/desktop/src/main/skills.ts` | `DesktopSkills` owns the built-in and user-authored skill catalog, chat and application scopes, and selection of native skills for each local run. |
-    | EXP Code desktop installers and release drafts | `agent/desktop/scripts/package.mjs`, `agent/desktop/scripts/release.mjs` | Stage only built public assets; package Apple Silicon macOS and Linux x64. The manual desktop-release workflow verifies a main-reachable version tag and creates a draft only. Publication requires explicit human approval. |
+    | Local exp-code desktop | `agent/desktop/src/main/service.ts`, `agent/desktop/src/main/storage.ts`, `agent/desktop/src/main/host-browser-access.ts` | `DesktopService` owns runner lifecycle; `ConversationStore` owns local history and bounded file previews. `HostBrowserAccess` owns per-chat grants for tabs in the user's Chrome browser. The sandboxed renderer uses the narrow preload API. |
+    | exp-code desktop skills | `agent/desktop/src/main/skills.ts` | `DesktopSkills` owns the built-in and user-authored skill catalog, chat and application scopes, and selection of native skills for each local run. |
+    | exp-code desktop installers and release drafts | `agent/desktop/scripts/package.mjs`, `agent/desktop/scripts/release.mjs` | Stage only built public assets; package Apple Silicon macOS and Linux x64. The manual desktop-release workflow verifies a main-reachable version tag and creates a draft only. Publication requires explicit human approval. |
     | Reusable SQLite connections and lock contention | `exp/common/sqlite/connection.py`, `exp/common/project/database.py` | `persistent_connection` keeps one connection per thread, path and configuration, forgets inherited handles after fork and reopens a replaced file; project state goes through `project_connection`, which validates once per connection and schema change and retries only uncommitted lock refusals with bounded jittered backoff before `ProjectDatabaseBusyError` |
     | Cross-process locks, leases and the single-host assumption | `exp/common/core/locks.py`, `exp/common/core/host_scope.py` | `CoordinationLock` or `file_write_lock`, never a bare filelock lock; each checks `require_host_scope` (the directory's owning machine, network filesystems refused unless `EXP_SINGLE_WRITER=1`; the machine is `EXP_MACHINE_ID=<id>` when set, else the platform machine-id, else an EXP-generated id created once at the account home's `.local/state/exp/machine-id`, so a container whose project outlives it pins `EXP_MACHINE_ID=<id>`); a lease records `current_host` and is judged stale only on that machine (`require_same_host`) |
 | Local process containment | `exp/runtime/environments/containment/host.py` | `host_containment` selects the host backend; its `ContainmentReport` (`exp/common/rollouts/containment.py`) is enforced per session or refused, and sandbox bindings record its `ContainmentLevel` |

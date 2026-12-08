@@ -12,8 +12,8 @@ export function validateVersion(version) {
 
 export function assetNames(version, platform) {
   validateVersion(version);
-  if (platform === "darwin") return ["dmg", "zip"].map((ext) => `EXP-Code-${version}-macos-arm64.${ext}`);
-  if (platform === "linux") return ["AppImage", "deb"].map((ext) => `EXP-Code-${version}-linux-x64.${ext}`);
+  if (platform === "darwin") return ["dmg", "zip"].map((ext) => `exp-code-${version}-macos-arm64.${ext}`);
+  if (platform === "linux") return ["AppImage", "deb"].map((ext) => `exp-code-${version}-linux-x64.${ext}`);
   throw new Error("Installers support Apple Silicon macOS and Linux x64.");
 }
 
@@ -30,7 +30,7 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
   return {
     extends: null,
     appId: "ai.experientiallabs.exp-code",
-    productName: "EXP Code",
+    productName: "exp-code",
     electronVersion: manifest.devDependencies.electron,
     directories: { app: join(root, "out/stage"), output: join(root, "out"), buildResources: join(root, "dist/branding") },
     files: ["dist/**/*", "LICENSE", "package.json", "!node_modules/**/*"],
@@ -41,7 +41,7 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
     forceCodeSigning: release && platform === "darwin",
     mac: {
       target: installers ? [{ target: "dmg", arch: ["arm64"] }, { target: "zip", arch: ["arm64"] }] : ["dir"],
-      artifactName: "EXP-Code-${version}-macos-${arch}.${ext}",
+      artifactName: "exp-code-${version}-macos-${arch}.${ext}",
       icon: join(root, "dist/branding/experiential.icns"),
       category: "public.app-category.developer-tools",
       type: "distribution",
@@ -55,11 +55,11 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
     linux: {
       executableName: "exp-code-desktop",
       target: installers ? [{ target: "AppImage", arch: ["x64"] }, { target: "deb", arch: ["x64"] }] : ["dir"],
-      artifactName: "EXP-Code-${version}-linux-x64.${ext}",
+      artifactName: "exp-code-${version}-linux-x64.${ext}",
       icon: join(root, "dist/branding/experiential.png"),
       category: "Development",
       syncDesktopName: true,
-      desktop: { entry: { Name: "EXP Code", Comment: "Work locally with EXP Code" } },
+      desktop: { entry: { Name: "exp-code", Comment: "Work locally with exp-code" } },
     },
     deb: { depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libasound2 | libasound2t64", "bash"] },
   };

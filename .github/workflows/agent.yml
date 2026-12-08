@@ -116,8 +116,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           path: |
-            agent/desktop/out/EXP-Code-*.dmg
-            agent/desktop/out/EXP-Code-*.zip
-            agent/desktop/out/EXP-Code-*.AppImage
-            agent/desktop/out/EXP-Code-*.deb
-            agent/desktop/out/EXP-Code-*.sha256
+            agent/desktop/out/exp-code-*.dmg
+            agent/desktop/out/exp-code-*.zip
+            agent/desktop/out/exp-code-*.AppImage
+            agent/desktop/out/exp-code-*.deb
+            agent/desktop/out/exp-code-*.sha256

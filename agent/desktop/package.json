@@ -2,7 +2,7 @@
   "name": "@experiential-labs/exp-code-desktop",
   "version": "0.1.5",
   "private": true,
-  "description": "A local desktop interface for EXP Code.",
+  "description": "A local desktop interface for exp-code.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "dist/main.cjs",

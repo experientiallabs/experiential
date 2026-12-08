@@ -388,7 +388,7 @@ export class ConversationStore {
       throw error;
     }
     try { await this.removeData(staged, id); }
-    catch { throw new Error("Conversation removed from the list. Reopen EXP Code to finish deleting its local files."); }
+    catch { throw new Error("Conversation removed from the list. Reopen exp-code to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];
