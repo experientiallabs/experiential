@@ -107,8 +107,12 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
     console.log(`exp-code ${EXP_CODE_VERSION}`);
     return;
   }
-  if (parsed.help) process.stdout.write(`${HELP_PREFACE}\n`);
-  if (parsed.apiKey !== undefined && !parsed.help) {
+  if (parsed.help) {
+    process.stdout.write(`${HELP_PREFACE}\n`);
+    await main(args);
+    return;
+  }
+  if (parsed.apiKey !== undefined) {
     // Pi's --api-key would key the model calls but not the gateway's listing, and a key on the
     // command line is visible to every local user through the process list.
     console.error(`exp-code: ${API_KEY_FLAG_HELP}`);
@@ -122,10 +126,10 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   let resolution: GatewayResolution = resolveGateway(env, reading.credentials);
   // A saved login that exists but cannot be used (unreadable, damaged) would read as "no key".
   if (resolution.missingKey === true && reading.problem !== undefined) resolution = { ...resolution, problem: `${reading.problem} ${resolution.problem}` };
-  if (resolution.missingKey === true && reading.problem !== undefined && !parsed.help && isInteractiveStart(parsed)) console.error(`exp-code: ${reading.problem}`);
+  if (resolution.missingKey === true && reading.problem !== undefined && isInteractiveStart(parsed)) console.error(`exp-code: ${reading.problem}`);
   // An interactive start with no key anywhere offers to log in rather than starting keyless.
-  if (resolution.missingKey === true && !parsed.help && isInteractiveStart(parsed)) earlyInput?.release();
-  if (resolution.missingKey === true && !parsed.help && isInteractiveStart(parsed) && (await confirmLogin())) {
+  if (resolution.missingKey === true && isInteractiveStart(parsed)) earlyInput?.release();
+  if (resolution.missingKey === true && isInteractiveStart(parsed) && (await confirmLogin())) {
     const code = await runLoginInTerminal(env, false);
     if (code !== 0) {
       process.exitCode = code;
@@ -146,7 +150,7 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   const gateway = resolution.config;
   // One-line notes about the start model and the gateway: on stderr, or in the terminal UI, which
   // would cover a line printed before it starts. Each distinct note is shown once.
-  const interactive = !parsed.help && isInteractiveStart(parsed);
+  const interactive = isInteractiveStart(parsed);
   const startNotes: string[] = [];
   const noted = new Set<string>();
   const note = (line: string): void => {
@@ -190,7 +194,7 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   }
 
   if (gateway === null) {
-    if (!parsed.help) console.error(`exp-code: ${resolution.problem}`);
+    console.error(`exp-code: ${resolution.problem}`);
   } else if (wantsDefaultModel(finalArgs, parsed)) {
     // The listing is shared with the gateway provider's registration (cached in memory and on
     // disk), so checking the saved model against it costs no extra request.
