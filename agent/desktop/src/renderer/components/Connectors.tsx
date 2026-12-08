@@ -52,13 +52,17 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
   }
   function connect() {
     if (!row.configured && !setup) { setSetup(true); return; }
-    void act(() => window.desktop.connect(row.id, clientId.trim() || undefined));
+    void act(() => window.desktop.connect(row.id, setup ? clientId.trim() : undefined));
   }
   return <li>
     <div className="connector-row">
       <span className="connector-logo"><img src={icon} alt="" /></span>
       <div className="connector-copy"><strong>{name}</strong><p>{description}</p>
         {row.label && <small><Check size={12} />{row.label}</small>}
+        {row.id === "slack" && row.configured && !row.label && !row.pending && signedIn && !setup &&
+          <button type="button" className="connector-custom-app" disabled={working} onClick={() => { setProblem(""); setSetup(true); }}>
+            Use your workspace’s Slack app
+          </button>}
       </div>
       {row.pending ? <button type="button" className="button" onClick={() => void window.desktop.cancelConnect(row.id).catch((e: Error) => setProblem(e.message))}>Cancel</button> :
         row.label || row.problem ? <details className="connector-manage"><summary className="button">Manage</summary>
@@ -69,7 +73,7 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
     {row.pending && <div className="connector-note" role="status">{row.pending.code ? <>Enter <strong className="connector-code">{row.pending.code}</strong> on GitHub.</> : "Finish connecting in your browser."}</div>}
     {setup && !row.pending && !row.label && <form className="connector-setup" onSubmit={event => { event.preventDefault(); connect(); }}>
       <label>{name} app client ID<input autoFocus required value={clientId} onChange={event => setClientId(event.target.value)} autoComplete="off" spellCheck={false} /></label>
-      <div><button className="button" type="button" onClick={() => setSetup(false)}>Cancel</button><button className="button" type="submit" disabled={!clientId.trim() || working}>Continue in browser</button></div>
+      <div><button className="button" type="button" onClick={() => { setClientId(""); setSetup(false); }}>Cancel</button><button className="button" type="submit" disabled={!signedIn || !clientId.trim() || working}>Continue in browser</button></div>
     </form>}
     {(problem || row.problem) && <p role="alert" className="connector-note">{problem || row.problem}</p>}
   </li>;

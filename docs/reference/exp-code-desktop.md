@@ -207,7 +207,7 @@ The desktop host stores credentials using the operating system's secure storage 
 
 ### Registering a connector app
 
-The first connection needs the provider app's **public client ID**. Enter it when prompted in Settings. Maintainers can set `EXP_CODE_GITHUB_CLIENT_ID` and `EXP_CODE_SLACK_CLIENT_ID` when building the desktop app to bundle default IDs for everyone. End users with a configured ID only need to authorize the app.
+The first connection uses the provider app's **public client ID**. When a build includes one, **Connect** opens the provider's authorization page. Otherwise, enter the ID when prompted in Settings. For Slack, teams using their own registration can select **Use your workspace’s Slack app** and enter its client ID. Maintainers can set `EXP_CODE_GITHUB_CLIENT_ID` and `EXP_CODE_SLACK_CLIENT_ID` at build time.
 
 Official releases include the public client ID for [EXP Code by Experiential Labs](https://github.com/apps/exp-code-by-experiential-labs). Install the GitHub App on the repositories you want to use, then connect it in Settings. The release workflow accepts public IDs for either provider from GitHub Actions variables in the `desktop-release` environment or the repository.
 
