@@ -13,6 +13,7 @@ const api: DesktopApi = {
   takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
+  openBrowserExtension: () => ipcRenderer.invoke("desktop:open-browser-extension"),
   openCredits: () => ipcRenderer.invoke("desktop:open-credits"),
   login: () => ipcRenderer.invoke("desktop:login"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
