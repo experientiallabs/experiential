@@ -2,11 +2,10 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
-import { ConnectorApprovals } from "./connector-approvals.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
@@ -90,11 +89,10 @@ if (ownsLock) void app.whenReady().then(async () => {
   const emit = (event: DesktopEvent) => {
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   };
-  const approvals = new ConnectorApprovals(() => emit({ type: "connector-review" }));
   connectors = new DesktopConnectors({
     directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
     clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
-    confirm: approvals.confirm, changed: () => emit({ type: "connectors-changed" }),
+    changed: () => emit({ type: "connectors-changed" }),
     account: async () => {
       const saved = await credentials.read();
       return saved && desktopGateway(process.env, saved) ? saved.catalogId : null;
@@ -110,8 +108,8 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (loginController) throw new Error("Finish signing in to EXP Code first.");
     return connectors.disconnect(id);
   });
-  handle("desktop:connector-review", () => approvals.current());
-  handle("desktop:connector-decide", (id: string, approved: boolean) => approvals.decide(id, approved));
+  handle("desktop:tool-review", () => service.approvals.current());
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, connectors);
   await service.initialize();
   const appearancePath = join(app.getPath("userData"), "appearance.json");
@@ -179,6 +177,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
+      service.approvals.clear();
       await connectors.reset();
       const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
         requestAccountLabel: true,

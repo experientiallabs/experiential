@@ -15,13 +15,18 @@ export interface ConnectorStatus {
   pending?: { code?: string };
   problem?: string;
 }
-export interface ConnectorApproval {
-  id: string;
-  provider: ConnectorId;
+export interface ToolRequest {
+  provider: ConnectorId | "local";
   account: string;
   tool: string;
   arguments: Record<string, unknown>;
 }
+export interface ToolApproval extends ToolRequest {
+  id: string;
+  conversationId: string;
+  conversationTitle: string;
+}
+export type ToolDecision = "allow-chat" | "allow-once" | "deny";
 export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
@@ -75,7 +80,7 @@ export interface DesktopState {
 }
 export type DesktopEvent =
   | { type: "connectors-changed" }
-  | { type: "connector-review" }
+  | { type: "tool-review" }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
@@ -92,8 +97,8 @@ export interface DesktopApi {
   connect(id: ConnectorId, clientId?: string): Promise<void>;
   cancelConnect(id: ConnectorId): Promise<void>;
   disconnect(id: ConnectorId): Promise<void>;
-  connectorReview(): Promise<ConnectorApproval | null>;
-  decideWrite(id: string, approved: boolean): Promise<void>;
+  toolReview(): Promise<ToolApproval | null>;
+  decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;

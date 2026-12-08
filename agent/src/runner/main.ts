@@ -13,7 +13,7 @@
 
 import { applyCliEnvironment } from "../cli/environment.js";
 import { SESSION_DIR, WORK_DIR } from "./protocol.js";
-import { loadHostTools } from "./host-tools.js";
+import { confirmLocalTool, loadHostTools } from "./host-tools.js";
 
 /** Where a root runner writes the bundled skills: root-owned and readable by the model's account. */
 const SHARED_SKILLS_ROOT = "/usr/local/share/exp-code";
@@ -25,7 +25,7 @@ interface RunnerArgs {
   workDir: string;
   user: string;
   platformTools: boolean;
-  desktopConnectors?: true;
+  desktopTools?: true;
 }
 
 /** Parse the runner's arguments, or return a usage error. */
@@ -38,7 +38,7 @@ export function parseRunnerArgs(argv: string[]): RunnerArgs | string {
     else if (arg === "--work-dir" && value !== undefined) ((args.workDir = value), (index += 1));
     else if (arg === "--user" && value !== undefined) ((args.user = value), (index += 1));
     else if (arg === "--platform-tools") args.platformTools = true;
-    else if (arg === "--desktop-connectors" && process.send) args.desktopConnectors = true;
+    else if (arg === "--desktop-tools" && process.send) args.desktopTools = true;
     else if (args.runId === "" && !arg.startsWith("-")) args.runId = arg;
     else return `unexpected argument: ${arg}`;
   }
@@ -75,8 +75,8 @@ export async function main(): Promise<void> {
   // The model's tools run as the account and cannot read the private session directory, so the
   // skills live in a root-owned, world-readable place.
   const skillsRoot = account ? SHARED_SKILLS_ROOT : undefined;
-  const hostTools = parsed.desktopConnectors ? await loadHostTools() : undefined;
-  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, platformTools: parsed.platformTools, hostTools });
+  const desktop = parsed.desktopTools ? { hostTools: await loadHostTools(), confirmLocalTool } : {};
+  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, platformTools: parsed.platformTools, ...desktop });
   process.exit(status === "error" ? 1 : 0);
 }
 

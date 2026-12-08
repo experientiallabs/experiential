@@ -65,6 +65,7 @@ export interface RepairOptions {
   /** Most replays of one call before it is reported as interrupted instead. */
   replayLimit: number;
   now: () => number;
+  beforeReplay?: (name: string, args: Record<string, unknown>) => Promise<void>;
 }
 
 /** Record a result for every dangling tool call. Returns the ids replayed and interrupted. */
@@ -79,6 +80,7 @@ export async function repairDanglingToolCalls(options: RepairOptions): Promise<{
     if (definition !== undefined && isReplaySafe(call.name, definition) && attempts < options.replayLimit) {
       options.state.replays[call.id] = attempts + 1;
       try {
+        await options.beforeReplay?.(call.name, call.args);
         // Replay-safe tools take everything they need from their own options, not the session context.
         const result = await definition.execute(call.id, call.args as never, undefined, undefined, undefined as never);
         content = result.content.map((part) => (part.type === "text" ? part : { type: "text", text: `[${part.type}]` }));

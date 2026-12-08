@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { connectorIds, type ConnectorId, type ConnectorSelection, type ConnectorStatus } from "../shared.js";
 import { authorizeConnector, refreshGrant, type Grant, type OpenSignIn } from "./connector-auth.js";
-import { openConnectorSession, type ConfirmWrite, type ConnectorSession } from "./connector-tools.js";
+import { openConnectorSession, type ConnectorSession } from "./connector-tools.js";
 import { saveEncrypted, type CredentialEncryption } from "./credentials.js";
 
 interface Options {
@@ -12,7 +12,6 @@ interface Options {
   account: () => Promise<string | null>;
   clientIds: Partial<Record<ConnectorId, string>>;
   open: OpenSignIn;
-  confirm: ConfirmWrite;
   changed: () => void;
   fetch?: typeof fetch;
 }
@@ -71,10 +70,11 @@ export class DesktopConnectors {
       if (typeof clientId !== "string" || !/^[a-zA-Z0-9._-]{3,110}$/.test(clientId)) throw new Error("Enter the public app client ID.");
       if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before connecting.");
       const grant = await authorizeConnector(id, clientId, this.options.open, code => { entry.code = code; this.options.changed(); }, signal, this.options.fetch);
-      const session = await openConnectorSession(id, grant.accessToken, grant.label, this.options.confirm, signal, this.options.fetch);
+      const connection = { ...grant, connectionId: randomUUID() };
+      const session = await openConnectorSession(id, connection, signal, this.options.fetch);
       try {
         if (await this.options.account() !== account) throw new Error("Your EXP Code account changed. Connect again.");
-        await saveEncrypted(this.path(account, id), this.options.encryption, { ...grant, connectionId: randomUUID() }, signal);
+        await saveEncrypted(this.path(account, id), this.options.encryption, connection, signal);
         this.invalidate(id);
       } finally { await session.close().catch(() => {}); }
     } catch (error) {
@@ -148,7 +148,7 @@ export class DesktopConnectors {
           grant = await task;
         }
         active.throwIfAborted();
-        opened.push(await openConnectorSession(id, grant.accessToken, grant.label, this.options.confirm, active, this.options.fetch));
+        opened.push(await openConnectorSession(id, grant, active, this.options.fetch));
       }
       signal.throwIfAborted();
       return opened;

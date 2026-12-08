@@ -1,6 +1,6 @@
-import type { ConnectorApproval } from "./shared.js";
+import type { ToolRequest } from "./shared.js";
 
-// The host and approval dialog use the same set of GitHub writes.
+// The host and the approval panel use the same set of GitHub writes.
 export const githubWriteActions: Readonly<Record<string, string>> = {
   issue_write: "Save issue",
   add_issue_comment: "Post comment",
@@ -17,8 +17,26 @@ export const githubWriteActions: Readonly<Record<string, string>> = {
   merge_pull_request: "Merge pull request",
 };
 
-function githubAction(tool: string, args: Record<string, unknown>): string {
-  if (tool === "create_pull_request" && args.draft === true) return "Open draft pull request";
+const toolActions: Readonly<Record<string, string>> = {
+  read: "Read file", write: "Write file", edit: "Edit file", bash: "Run a shell command",
+  todo_write: "Update task list", ask_user: "Ask a question", web_fetch: "Fetch web page", web_search: "Search the web",
+  speak: "Generate speech", transcribe: "Transcribe audio",
+  get_file_contents: "Read file", get_commit: "Read commit", issue_read: "Read issue", pull_request_read: "Read pull request",
+  slack_send_message: "Send message", slack_read_channel: "Read channel", slack_read_thread: "Read thread",
+  slack_search_public: "Search public channels", slack_list_user_channels: "List your channels",
+};
+
+export function toolDisplayName(tool: string): string {
+  return (tool.charAt(0).toUpperCase() + tool.slice(1)).replaceAll("_", " ");
+}
+
+function actionLabel(tool: string) {
+  return toolActions[tool] ?? toolDisplayName(tool);
+}
+
+export function toolRequestAction({ provider, tool, arguments: args }: ToolRequest): string {
+  if (provider !== "github") return actionLabel(tool);
+  if (tool === "create_pull_request" && args.draft === true) return "Open draft request";
   if (tool === "update_pull_request" && args.state === "closed") return "Close pull request";
   if (tool === "issue_write" && args.method === "create") return "Create issue";
   if (tool === "pull_request_review_write") {
@@ -30,30 +48,5 @@ function githubAction(tool: string, args: Record<string, unknown>): string {
     if (args.method === "submit_pending" || args.event === "COMMENT") return "Submit review";
     if (args.method === "create") return "Create review";
   }
-  return githubWriteActions[tool] ?? "Apply GitHub change";
-}
-
-export function describeConnectorWrite({ provider, tool, arguments: args }: ConnectorApproval) {
-  if (provider === "slack") {
-    const where = [args.channel_id ?? args.channel ?? "Slack", args.thread_ts && `thread ${args.thread_ts}`];
-    return { action: "Send message", destination: where.filter(Boolean).join(" · "), summary: args.content ?? args.message ?? args.text };
-  }
-
-  const number = args.pullNumber ?? args.issue_number;
-  const repo = [args.owner, args.repo].filter(Boolean).join("/") || "GitHub";
-  const destination = [number == null ? repo : `${repo} #${number}`];
-  if (tool === "pull_request_review_write" && (args.method === "resolve_thread" || args.method === "unresolve_thread")) {
-    return { action: githubAction(tool, args), destination: `Review thread ${args.threadId}`, summary: "" };
-  }
-  if (args.commentId) destination.push(`comment ${args.commentId}`);
-  if (args.head && args.base) destination.push(`${args.head} → ${args.base}`);
-  else if (args.base) destination.push(`base ${args.base}`);
-  if (args.branch) destination.push(args.from_branch ? `${args.from_branch} → ${args.branch}` : String(args.branch));
-  if (args.path) destination.push(args.line ? `${args.path}:${args.line}` : String(args.path));
-
-  const summary = [args.title, args.body, args.message, args.commit_title, args.commit_message];
-  if (Array.isArray(args.files)) {
-    summary.push(args.files.map(file => file?.path).filter(Boolean).join("\n"));
-  }
-  return { action: githubAction(tool, args), destination: destination.join(" · "), summary: summary.filter(Boolean).join("\n\n") };
+  return githubWriteActions[tool] ?? actionLabel(tool);
 }

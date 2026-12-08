@@ -135,7 +135,13 @@ Open your account menu and choose **Settings → Connectors**. Choose **Connect*
 
 In the chat composer, choose **Connectors** and enable the services for that conversation. For example, ask EXP Code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
 
-The Slack connector can search public channels, read threads, and send messages. Before each GitHub or Slack write, the desktop app shows the action, account, destination, and full request for your approval. When opening a pull request, for example, you see the source branch, target branch, title, and description before choosing **Open pull request**.
+The Slack connector can search public channels, read threads, and send messages. Each chat asks before its first use of each tool, including reads. For example, reading a GitHub issue and opening a pull request require separate approvals. The strip above the message box names the action and highlights the tool you are approving, such as **Create pull request**. Open **Details** to inspect its identifier (`create_pull_request`), the account, and the full arguments, including the destination. You can keep typing, scroll the conversation, or switch chats while the agent waits.
+
+- **Allow for this chat** lets the agent reuse that tool across turns with the same connection, even when its arguments change.
+- To approve just the displayed call, open the arrow next to **Allow for this chat** and choose **Allow once**. The next call to that tool asks again, even if it is already waiting.
+- **Deny** skips the pending calls to that tool in this chat. A later request can ask again.
+
+Each new or forked chat asks again, including when you start a new project. Restarting EXP Code also starts a fresh approval session, even when you reopen a saved chat. Switching your EXP Code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
 
 The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
 
@@ -152,9 +158,11 @@ The release workflow reads both IDs from GitHub Actions variables in the `deskto
 
 - The Electron main process launches the bundled headless EXP Code runner as a child process.
   A packaged app includes its Node runtime; users do not need a separate Node or EXP Code install.
-- The selected folder is the runner's working directory. Commands execute with the user's
-  permissions, without an OS sandbox or per-command approval dialog. They can access files
-  outside that folder and use the network. Choose a trusted workspace and review changes.
+- The selected folder is the runner's working directory. Local tools such as `read`, `write`,
+  and `bash` each require first-use approval, including in chats with no connectors enabled.
+  For `bash`, **Allow once** runs the displayed command. **Allow for this chat** also permits
+  subsequent shell commands in that chat. Commands run with your user permissions and can
+  access files outside the selected folder and use the network.
 - Each send is limited to 60 agent turns and 30 minutes. **Stop** requests cancellation, with
   process termination as a fallback. Closing the app stops its active run. Loss of the host's
   IPC connection also interrupts the runner after a crash or force-quit. Recovery waits for

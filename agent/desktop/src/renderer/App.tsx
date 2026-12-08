@@ -13,7 +13,7 @@ import { AccountMenu } from "./components/AccountMenu.js";
 import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
 import { chatsDraft, keyFor, useComposerDrafts } from "./composer-drafts.js";
-import { ChatConnectors, useConnectors, WriteReview } from "./components/Connectors.js";
+import { ChatConnectors, useConnectors, ToolReview } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
@@ -54,6 +54,8 @@ export function App() {
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   const running = state.active?.conversationId === selectedId;
+  const review = connectors.review;
+  const chatReview = review?.conversationId === selectedId ? review : null;
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
@@ -251,20 +253,20 @@ export function App() {
             {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => {
               navigation.current += 1;
               setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
-            }}>A conversation is running. Open it to stop or follow its progress.</button>}
+            }}>{review?.conversationId === state.active.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
             <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
+              above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
               tools={<><ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />
                 <ChatConnectors rows={connectors.rows} value={selectedTools.map(tool => tool.id)} disabled={signingIn || !!state.active || busy}
                   change={ids => {
                     const choices = connectors.rows.flatMap(row => ids.includes(row.id) && row.connectionId ? [{ id: row.id, connectionId: row.connectionId }] : []);
                     setChatTools(current => ({ ...current, [keyFor(target)]: choices }));
                   }} /></>}
-              status={busy ? "Starting..." : running ? "Working locally" : ""} />
+              status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
       </>}
     </DesktopLayout>
-    <WriteReview review={connectors.review} />
     {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>
