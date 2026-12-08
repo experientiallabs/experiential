@@ -232,7 +232,7 @@ summary::-webkit-details-marker { display: none; }
 .tool-review-mark img { width: 16px; height: 16px; }
 @media (prefers-color-scheme: dark) { .tool-review-mark .github { filter: invert(1); } }
 #tool-scope { font-size: 11px; line-height: 15px; color: var(--color-muted); }
-#tool-scope code { color: light-dark(#663a9a, #d5b6fa); font-family: var(--font-mono); font-weight: 550; }
+#tool-scope code { color: color-mix(in srgb, var(--color-accent) 88%, var(--color-ink)); font-family: var(--font-mono); font-weight: 550; }
 .tool-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
 .tool-review-actions .button { padding: 4px 8px; font-size: 12px; font-weight: 500; }
 .tool-allow-split { display: inline-flex; }
