@@ -107,7 +107,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(await page.evaluate(async () => JSON.stringify(await window.desktop.state()))).not.toContain("xpl_");
     await application!.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, root);
     await page.getByRole("button", { name: "Add project", exact: true }).click();
-    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Wait until the account switch finishes");
+    await page.getByPlaceholder("Ask exp-code to work in this folder...", { exact: true }).fill("Wait until the account switch finishes");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
     await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();
