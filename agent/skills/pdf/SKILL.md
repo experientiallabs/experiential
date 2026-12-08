@@ -2,6 +2,8 @@
 name: pdf
 description: Create PDF documents with reportlab, or read text from existing PDFs. Use when the user asks for a PDF report, invoice, certificate, or printable document, or needs the contents of a PDF.
 compatibility: Requires python3 with reportlab (pip install reportlab); reading uses pypdf (pip install pypdf).
+metadata:
+  category: documents-data
 ---
 
 # PDF documents

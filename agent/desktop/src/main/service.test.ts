@@ -34,8 +34,8 @@ it("routes the bundled agent's browser requests through desktop consent and hide
   const act = vi.fn(async () => "Fixture page from the shared browser");
   const context = await setup((dir) => new HostBrowserAccess(join(dir, "browser.json"), approve, async () => ({ act, disconnect: async () => {} }), () => {}));
   await context.browser!.setting(true);
-  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "list_tabs" } }] }, { text: "Found it." }]);
-  await context.service.send(context.conversation.id, "Find my guide tab", "fake-model");
+  context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "new_tab", url: "https://example.org/" } }] }, { text: "Found it." }]);
+  await context.service.send(context.conversation.id, "Open the guide in a new Chrome tab", "fake-model");
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(approve).toHaveBeenCalledTimes(1);
   expect(act).toHaveBeenCalledTimes(1);
@@ -63,6 +63,38 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   service = new DesktopService(new ConversationStore(context.service.store.root), resolve("dist/runtime/desktop-runner.mjs"), context.env, () => {}, async () => context.credentials);
   await service.initialize();
   expect((await service.store.history(context.conversation.id)).length).toBe(2);
+});
+it("launches the selected native skill in the existing session and keeps its scope", async () => {
+  const { service, conversation, gateway: fake } = await setup();
+  const id = conversation.id;
+  const name = "handoff";
+  const draft = { name, description: "Summarize the conversation.", instructions: "Use the chat-specific heading Daybook." };
+  await service.skills.save(id, "chat", draft, true);
+  await service.skills.save(id, "app", { ...draft, instructions: "Use the application-wide heading Ship log." }, true);
+  fake.script([{ text: "The agreed milestone is Tuesday." }]);
+  await service.send(id, "The milestone is Tuesday.", "fake-model");
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  fake.script([{ text: "Ship log for Tuesday." }]);
+  await service.send(id, "Include the milestone", "fake-model", { scope: "app", name });
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  const sent = JSON.stringify(fake.completions().at(-1));
+  expect(sent).toContain("The milestone is Tuesday.");
+  expect(sent).toContain("Use the application-wide heading Ship log.");
+  expect(sent).toContain("Include the milestone");
+  expect(sent).not.toContain("Use the chat-specific heading Daybook.");
+  const history = await service.store.history(id);
+  expect(history).toHaveLength(2);
+  expect(history[1]?.events).toContainEqual(expect.objectContaining({ type: "run_start", prompt: "/skill:handoff Include the milestone" }));
+  await expect(service.send(id, "", "fake-model", { scope: "chat", name: "missing" })).rejects.toThrow("no longer exists");
+  expect(conversation.runs).toHaveLength(2);
+  await service.store.openProject(conversation.workspace);
+  fake.script([{ text: "A fresh project handoff." }]);
+  const projectChat = await service.send({ project: conversation.workspace }, "", "fake-model", { scope: "app", name });
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  expect(projectChat.workspace).toBe(conversation.workspace);
+  expect(projectChat.id).not.toBe(id);
+  expect(JSON.stringify(fake.completions().at(-1))).toContain("Use the application-wide heading Ship log.");
+  expect(JSON.stringify(fake.completions().at(-1))).not.toContain("The milestone is Tuesday.");
 });
 it("creates a conversation only on its first accepted prompt and rejects overlapping first sends", async () => {
   const context = await setup();
@@ -188,8 +220,8 @@ it("stops the runner and its shell tools after its host is forcibly killed", asy
         await service.send(config.id, "Wait for a while", "fake-model");
       } catch (error) { process.send({ type: "error", message: error.message }); }
     });
-  ` }, bundle: true, platform: "node", format: "esm", write: false });
-  const fixture = join(context.root, "host.mjs"); await writeFile(fixture, compiled.outputFiles[0]!.text);
+  ` }, bundle: true, platform: "node", format: "cjs", write: false });
+  const fixture = join(context.root, "host.cjs"); await writeFile(fixture, compiled.outputFiles[0]!.text);
   const host = spawn(process.execPath, [fixture], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
   const messages: DesktopEvent[] = []; host.on("message", (message) => messages.push(message as DesktopEvent));
   const stopped = new Promise<void>((resolve) => host.once("exit", () => resolve()));

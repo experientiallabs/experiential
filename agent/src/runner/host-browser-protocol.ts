@@ -1,6 +1,7 @@
 /** Requests sent over the desktop runner's existing parent IPC channel. */
 export type HostBrowserAction =
   | { action: "list_tabs"; offset?: number }
+  | { action: "new_tab"; url?: string }
   | { action: "navigate"; url: string }
   | { action: "read" | "back" }
   | { action: "click"; ref: string }
@@ -16,13 +17,15 @@ export function browserAction(value: unknown): HostBrowserAction {
       if (args.offset === undefined) return { action: "list_tabs" };
       if (typeof args.offset === "number" && Number.isSafeInteger(args.offset) && args.offset >= 0) return { action: "list_tabs", offset: args.offset };
       throw new Error("Choose a tab list offset of zero or greater.");
+    case "new_tab":
     case "navigate": {
+      if (args.action === "new_tab" && args.url === undefined) return { action: "new_tab" };
       if (typeof args.url !== "string" || args.url.length > 8192 || !/^https?:\/\//i.test(args.url) || /[\s\\]/.test(args.url)) {
         throw new Error("Choose an HTTP or HTTPS web address.");
       }
       const url = new URL(args.url);
       if (!url.hostname || url.username || url.password) throw new Error("Choose a web address without embedded credentials.");
-      return { action: "navigate", url: url.href };
+      return { action: args.action, url: url.href };
     }
     case "read":
     case "back": return { action: args.action };

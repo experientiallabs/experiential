@@ -4,6 +4,21 @@ import type { TokenPrices } from "../../src/gateway/token-prices.js";
 export type { RunEvent };
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
+export type SkillScope = "chat" | "app" | "builtin";
+export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
+export type SkillCategory = keyof typeof skillCategories;
+export function skillCategory(value: unknown): SkillCategory | undefined {
+  return typeof value === "string" && Object.hasOwn(skillCategories, value) ? value as SkillCategory : undefined;
+}
+export interface SkillRef { scope: SkillScope; name: string }
+export interface SkillSummary extends SkillRef { description: string; category?: SkillCategory }
+export interface SkillDraft {
+  name: string;
+  description: string;
+  instructions: string;
+  category?: SkillCategory;
+  manualOnly?: true;
+}
 export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
@@ -87,7 +102,12 @@ export interface DesktopApi {
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
-  send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation>;
+  skills(id: string | null): Promise<SkillSummary[]>;
+  readSkill(id: string | null, skill: SkillRef): Promise<SkillDraft>;
+  saveSkill(id: string | null, scope: Exclude<SkillScope, "builtin">, draft: SkillDraft, create: boolean): Promise<void>;
+  removeSkill(id: string | null, skill: SkillRef): Promise<void>;
+  importSkill(): Promise<SkillDraft | null>;
+  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

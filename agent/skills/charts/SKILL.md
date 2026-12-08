@@ -2,6 +2,8 @@
 name: charts
 description: Make clear, publication-quality charts as PNG files with matplotlib. Use when the user asks for a chart, graph, plot, or visualization, or when a document or deck needs a figure.
 compatibility: Requires python3 with matplotlib (pip install matplotlib).
+metadata:
+  category: documents-data
 ---
 
 # Charts

@@ -6,7 +6,8 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
-import type { Conversation, ConversationTarget, DesktopEvent, DesktopState } from "../shared.js";
+import type { Conversation, ConversationTarget, DesktopEvent, DesktopState, SkillRef } from "../shared.js";
+import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
@@ -37,6 +38,7 @@ interface ActiveRun {
   done: Promise<void>;
 }
 export class DesktopService {
+  readonly skills: DesktopSkills;
   private active: ActiveRun | null = null;
   private starting: Promise<void> | null = null;
   private closed = false;
@@ -52,6 +54,7 @@ export class DesktopService {
     private executable = process.execPath,
     private browser?: HostBrowserAccess,
   ) {
+    this.skills = new DesktopSkills(store, join(dirname(runner), "skills"));
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
   }
   async initialize(): Promise<void> {
@@ -145,13 +148,15 @@ export class DesktopService {
     state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
-  async send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation> {
+  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
     this.starting = new Promise((resolve) => { started = resolve; });
     let created: Conversation | undefined;
     try {
+      if (typeof message !== "string") throw new Error("Invalid message.");
+      const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
       if (typeof target !== "string" && (!target || (target.project !== null && typeof target.project !== "string"))) {
@@ -177,20 +182,21 @@ export class DesktopService {
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false,
-        instructions: "Use only the host_browser tool to list or use the user's existing Chrome tabs. Start with list_tabs and select the tab relevant to the request. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
+        instructions: "Use only the host_browser tool to work in the user's running Chrome. List and select a relevant existing tab or use new_tab when a separate tab is requested. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
       };
-      await writeJson(join(directory, "run.json"), spec);
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
-      conversation.runs.push(runId);
-      if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
-      conversation.updatedAt = Date.now();
       let child: ChildProcess;
       try {
+        const skills = await this.skills.forRun(id, directory, skill);
+        await writeJson(join(directory, "run.json"), spec);
+        conversation.runs.push(runId);
+        if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
+        conversation.updatedAt = Date.now();
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace, ...skills.flatMap((path) => ["--skill", path])], {
           cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {

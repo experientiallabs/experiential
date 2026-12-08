@@ -23,6 +23,7 @@ import {
   createWriteToolDefinition,
   DefaultResourceLoader,
   type ExtensionFactory,
+  loadSkills,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -81,6 +82,8 @@ export interface RunnerOptions {
    * as (the private session directory is not); defaults to the session's agent directory.
    */
   skillsRoot?: string;
+  /** Explicit skill files chosen by the local host, in priority order. */
+  skillPaths?: string[];
   /**
    * Give the model the read-only Experiential platform tools (the organization's request log,
    * usage, models and evals) for the run's key. Off by default: a run reads untrusted pages and
@@ -289,6 +292,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
   };
+  const hostSkills = options.skillPaths?.length
+    ? loadSkills({ cwd: options.workDir, agentDir, skillPaths: options.skillPaths, includeDefaults: false })
+    : undefined;
+  const hostNames = new Set(hostSkills?.skills.map((skill) => skill.name));
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.workDir,
     agentDir,
@@ -297,6 +304,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,
+    // An explicit host selection wins collisions while normal discovery stays available.
+    skillsOverride: hostSkills ? (discovered) => ({
+      skills: [...hostSkills.skills, ...discovered.skills.filter((skill) => !hostNames.has(skill.name))],
+      diagnostics: [...hostSkills.diagnostics, ...discovered.diagnostics],
+    }) : undefined,
     additionalSkillPaths: [
       resolveSkillsDir(options.skillsRoot ?? agentDir),
       // The traces skill describes the platform tools, so it ships only with them.

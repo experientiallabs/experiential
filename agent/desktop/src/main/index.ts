@@ -2,7 +2,8 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge, type SkillDraft, type SkillRef, type SkillScope } from "../shared.js";
+import { readSkillFile } from "./skills.js";
 import { desktopEnvironment } from "./connection.js";
 import { DesktopCredentials } from "./credentials.js";
 import { HostBrowserAccess } from "./host-browser-access.js";
@@ -89,7 +90,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showMessageBox(window, {
       type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
       message: "Allow EXP Code to use your browser for this chat?",
-      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can list your existing Chrome tabs and use signed-in websites across tabs. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
+      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can use signed-in sites and open tabs in your Chrome window. You can use the same tabs while the chat works. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
     });
     return result.response === 1;
   }, connectHostBrowser, () => {
@@ -127,9 +128,17 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string) => {
+  handle("desktop:skills", (id: string | null) => service.skills.list(id));
+  handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
+  handle("desktop:save-skill", (id: string | null, scope: SkillScope, draft: SkillDraft, create: boolean) => service.skills.save(id, scope, draft, create));
+  handle("desktop:remove-skill", (id: string | null, skill: SkillRef) => service.skills.remove(id, skill));
+  handle("desktop:import-skill", async () => {
+    const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
+    return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
+  });
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model);
+    return service.send(target, prompt, model, skill);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));

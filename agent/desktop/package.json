@@ -1,6 +1,6 @@
 {
   "name": "@experiential-labs/exp-code-desktop",
-  "version": "0.1.3",
+  "version": "0.1.5",
   "private": true,
   "description": "A local desktop interface for EXP Code.",
   "license": "Apache-2.0",
@@ -30,7 +30,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

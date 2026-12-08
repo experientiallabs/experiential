@@ -53,7 +53,9 @@ EXP Code is built on [Pi](https://github.com/earendil-works/pi). For print, JSON
 see the [CLI guide](./agent/README.md).
 
 The desktop app is in beta for Apple Silicon Macs and x64 Linux.
-[Desktop guide and downloads](./docs/reference/exp-code-desktop.md#download-and-install) ·
+[Desktop guide and downloads](./docs/reference/exp-code-desktop.md#download-and-install)
+
+Enable **Browser access** in Settings to work alongside a chat in your regular Chrome window. Either of you can open a tab.
 [Use your Chrome tabs from chat](./docs/reference/exp-code-desktop.md#use-a-browser-from-chat)
 
 ## Setup / get started with the hosted gateway

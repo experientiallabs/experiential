@@ -28,6 +28,7 @@ it("gates tab discovery, retains grants across sites and turns, and isolates cha
   await access.setting(true);
   for (const url of ["file:///tmp/local", "javascript:alert(1)", "https://user:password@example.org/"]) {
     await expect(access.request("a", "Chat A", navigate(url), turn())).rejects.toThrow();
+    await expect(access.request("a", "Chat A", { action: "new_tab", url }, turn())).rejects.toThrow();
   }
   await expect(access.request("a", "Chat A", { action: "list_tabs", offset: -1 }, turn())).rejects.toThrow("offset");
   await expect(access.request("a", "Chat A", navigate("https://example.org"), turn())).rejects.toThrow("list_tabs");
@@ -37,6 +38,7 @@ it("gates tab discovery, retains grants across sites and turns, and isolates cha
   await access.request("a", "Chat A", { action: "read" }, turn());
   expect(approve).toHaveBeenCalledTimes(1);
   expect(connect).toHaveBeenCalledTimes(1);
+  await access.request("b", "Chat B", { action: "new_tab", url: "https://two.example/" }, turn());
   await access.request("b", "Chat B", list, turn());
   expect(approve).toHaveBeenCalledTimes(2);
   expect(access.activeChats).toEqual(["a", "b"]);
