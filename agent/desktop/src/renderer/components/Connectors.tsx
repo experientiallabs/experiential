@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Plug } from "lucide-react";
-import { describeToolRequest } from "../../connector-writes.js";
+import { toolDisplayName, toolRequestAction } from "../../connector-writes.js";
 import { connectorIds, type ToolApproval, type ConnectorId, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
@@ -103,7 +103,6 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
   const [expanded, setExpanded] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
-  const { action, destination, summary } = describeToolRequest(review);
   const provider = review.provider === "local" ? null : providers[review.provider];
   async function decide(approved: boolean) {
     if (deciding) return;
@@ -115,32 +114,30 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
   }
   return <section className="tool-review" aria-label="Tool approval" aria-describedby="tool-scope"
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void decide(false); } }}>
-    <div className="tool-review-scroll">
+    <div className="tool-review-bar">
       <div className="tool-review-heading">
-        <span className="tool-review-mark" aria-hidden="true">{provider
-          ? <img className={review.provider} src={provider.icon} alt="" /> : <BrandMark />}</span>
-        <div className="tool-review-title"><p>{provider ? <>{provider.name}<span> · </span>{review.account}</> : "EXP Code"}</p>
-          <h2>{action}?</h2>
+        <span className="tool-review-mark">{provider
+          ? <img className={review.provider} src={provider.icon} alt={provider.name} /> : <BrandMark />}</span>
+        <div>
+          <h2>{toolRequestAction(review)}</h2>
+          <p id="tool-scope">Allow this chat to use the <code title={review.tool}>{toolDisplayName(review.tool)}</code> tool again.</p>
         </div>
+      </div>
+      <div className="tool-review-actions">
         <button type="button" className="tool-review-details" aria-expanded={expanded} aria-controls="tool-request-arguments" onClick={() => setExpanded(!expanded)}>
           Details <ChevronDown aria-hidden size={13} />
         </button>
-      </div>
-      {destination && <p className="tool-review-destination" dir="auto">{destination}</p>}
-      {typeof summary === "string" && summary && <p className="tool-review-excerpt" dir="auto">{summary}</p>}
-      <div id="tool-request-arguments" hidden={!expanded}>
-        {expanded && <><code>{review.tool}</code><pre>{JSON.stringify(review.arguments, null, 2)}</pre></>}
-      </div>
-      {problem && <p role="alert">{problem}</p>}
-    </div>
-    <div className="tool-review-footer">
-      <p id="tool-scope">{review.provider === "local" && review.tool === "bash"
-        ? "Allow lets this chat run other shell commands with your permissions."
-        : <>Allow lets this chat use <code>{review.tool}</code> again.</>}</p>
-      <div className="tool-review-actions">
         <button type="button" className="button" disabled={deciding} onClick={() => void decide(false)}>Deny</button>
         <button type="button" className="button primary" disabled={deciding} onClick={() => void decide(true)}>Allow for this chat</button>
       </div>
     </div>
+    <div id="tool-request-arguments" hidden={!expanded}>
+      {expanded && <>
+        <p>{provider?.name ?? "EXP Code"} · {review.account} · <code>{review.tool}</code></p>
+        {review.provider === "local" && review.tool === "bash" && <p>Shell commands run with your user permissions.</p>}
+        <pre>{JSON.stringify(review.arguments, null, 2)}</pre>
+      </>}
+    </div>
+    {problem && <p role="alert">{problem}</p>}
   </section>;
 }

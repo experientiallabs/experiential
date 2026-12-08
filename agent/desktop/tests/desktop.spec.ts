@@ -62,7 +62,10 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await input.fill("Create a notes file in this folder");
     await input.press("Enter");
     const review = page.getByTestId("conversation-composer").getByRole("region", { name: "Tool approval" });
-    await expect(review.getByRole("heading", { name: "Write file?" })).toBeVisible();
+    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
+    await expect(review.locator("code")).toHaveText("Write");
+    await expect(review.locator("code")).toHaveAttribute("title", "write");
+    await expect(review).not.toContainText("notes.md");
     await expect(input).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await input.fill("A draft for later");
@@ -74,7 +77,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(review).toHaveCount(0);
     await page.getByRole("button", { name: "Review a tool request in “Create a notes file in this folder”" }).click();
     await expect(input).toHaveValue("A draft for later");
-    await expect(review).toContainText("notes.md");
+    await expect(review.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     await expect(readFile(join(workspace, "notes.md"))).rejects.toMatchObject({ code: "ENOENT" });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
@@ -113,7 +116,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await page.getByRole("textbox", { name: "Message" }).fill("Wait for a while");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const shellReview = page.getByRole("region", { name: "Tool approval" });
-    await expect(shellReview.getByRole("heading", { name: "Run a shell command?" })).toBeVisible();
+    await expect(shellReview.getByRole("heading", { name: "Run a shell command", exact: true })).toBeVisible();
     await shellReview.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByTestId("turn").last().getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Stop", exact: true }).click();

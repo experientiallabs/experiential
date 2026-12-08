@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
-import { describeToolRequest } from "../connector-writes.js";
-import type { ConnectorId } from "../shared.js";
+import { toolRequestAction } from "../connector-writes.js";
+import type { ConnectorId, ConversationTarget } from "../shared.js";
 import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
 import { refreshGrant } from "./connector-auth.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -105,16 +105,21 @@ async function fixture() {
   return { connectors, approvals, confirm, calls, readAccount, switchAccount: async () => { await connectors.reset(); account = "second"; } };
 }
 
+async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway) {
+  const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "home"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
+  const credentials = { hostedKey: "xpl_test_only", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" };
+  const desktop = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, connectors);
+  await desktop.initialize();
+  return desktop;
+}
+
 it("connects both accounts and takes real runner read and write calls through MCP and human review", async () => {
   const { connectors, calls } = await fixture();
   await Promise.all([connectors.connect("github"), connectors.connect("slack")]);
   expect((await connectors.statuses()).map(row => row.label)).toEqual(["@octo", "Studio · test"]);
   expect(await readFile(join(root, "first", "slack.enc"), "utf8")).not.toContain("fixture-slack-token");
   gateway = await startFakeGateway();
-  const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "home"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
-  const credentials = { hostedKey: "xpl_test_only", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" };
-  service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, connectors);
-  await service.initialize();
+  service = await openDesktop(connectors, gateway);
   const { approvals } = service;
   const repo = { owner: "test", repo: "project" };
   const issue = { ...repo, issue_number: 14 };
@@ -151,12 +156,8 @@ it("connects both accounts and takes real runner read and write calls through MC
     const review = approvals.current()!;
     expect(review.provider).toBe(provider);
     expect(review.arguments).toEqual(args);
-    if (tool === "create_pull_request") expect(describeToolRequest(review)).toEqual({
-      action: "Open draft pull request", destination: "test/project · fix/issue-14 → main", summary: "Fix issue 14",
-    });
-    if (tool === "push_files") expect(describeToolRequest(review)).toEqual({
-      action: "Commit files", destination: "test/project · fix/issue-14", summary: "Fix issue 14\napp.ts",
-    });
+    if (tool === "create_pull_request") expect(toolRequestAction(review)).toBe("Open draft request");
+    if (tool === "push_files") expect(toolRequestAction(review)).toBe("Commit files");
     expect(calls.some(call => call.name === review.tool)).toBe(false);
     approvals.decide(review.id, true);
   }
@@ -175,6 +176,41 @@ it("connects both accounts and takes real runner read and write calls through MC
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
 
+it("asks for the GitHub PR tool again in a new chat, project, or desktop session", async () => {
+  const { connectors, calls } = await fixture();
+  await connectors.connect("github");
+  const selected = (await connectors.statuses()).filter(row => row.id === "github").map(row => ({ id: row.id, connectionId: row.connectionId! }));
+  gateway = await startFakeGateway();
+  const server = gateway;
+  service = await openDesktop(connectors, server);
+  const projectA = await service.store.openProject(await mkdtemp(join(root, "project-a-")));
+  const projectB = await service.store.openProject(await mkdtemp(join(root, "project-b-")));
+  const args = { owner: "octo", repo: "project", head: "docs", base: "main", title: "Update docs", draft: true };
+
+  async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: "allow" | "deny" | "reuse") {
+    const before = calls.length;
+    server.script([{ calls: [{ name: "github_create_pull_request", arguments: args }] }, { text: "Done" }]);
+    const chat = await desktop.send(target, "Open a draft request", "fake-model", selected);
+    if (decision !== "reuse") {
+      await expect.poll(() => desktop.approvals.current(), { timeout: 10_000 }).toMatchObject({
+        provider: "github", conversationId: chat.id, tool: "create_pull_request", arguments: args,
+      });
+      expect(calls).toHaveLength(before);
+      desktop.approvals.decide(desktop.approvals.current()!.id, decision === "allow");
+    }
+    await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
+    expect(calls).toHaveLength(decision === "deny" ? before : before + 1);
+    return chat.id;
+  }
+  const original = await requestPR(service, { project: projectA.workspace }, "allow");
+  await requestPR(service, original, "reuse");
+  await requestPR(service, { project: projectA.workspace }, "deny");
+  await requestPR(service, { project: projectB.workspace }, "deny");
+  await service.close();
+  service = await openDesktop(connectors, server);
+  await requestPR(service, original, "deny");
+}, 35_000);
+
 it("requires approval to merge and surfaces a GitHub installation permission denial", async () => {
   const { connectors, approvals, confirm, calls } = await fixture();
   await connectors.connect("github");
@@ -186,7 +222,8 @@ it("requires approval to merge and surfaces a GitHub installation permission den
     for (const approve of [false, true]) {
       const pending = session!.call("github_merge_pull_request", args, signal, confirm);
       const review = approvals.current()!;
-      expect(describeToolRequest(review)).toMatchObject({ action: "Merge pull request", destination: "octo/project #42" });
+      expect(toolRequestAction(review)).toBe("Merge pull request");
+      expect(review.arguments).toEqual(args);
       expect(calls).toHaveLength(0);
       approvals.decide(review.id, approve);
       await expect(pending).rejects.toThrow(approve ? /403.*\n.*installation owner/ : /declined/);

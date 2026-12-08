@@ -26,12 +26,17 @@ const toolActions: Readonly<Record<string, string>> = {
   slack_search_public: "Search public channels", slack_list_user_channels: "List your channels",
 };
 
-function actionLabel(tool: string) {
-  return toolActions[tool] ?? (tool.charAt(0).toUpperCase() + tool.slice(1)).replaceAll("_", " ");
+export function toolDisplayName(tool: string): string {
+  return (tool.charAt(0).toUpperCase() + tool.slice(1)).replaceAll("_", " ");
 }
 
-function githubAction(tool: string, args: Record<string, unknown>): string {
-  if (tool === "create_pull_request" && args.draft === true) return "Open draft pull request";
+function actionLabel(tool: string) {
+  return toolActions[tool] ?? toolDisplayName(tool);
+}
+
+export function toolRequestAction({ provider, tool, arguments: args }: ToolRequest): string {
+  if (provider !== "github") return actionLabel(tool);
+  if (tool === "create_pull_request" && args.draft === true) return "Open draft request";
   if (tool === "update_pull_request" && args.state === "closed") return "Close pull request";
   if (tool === "issue_write" && args.method === "create") return "Create issue";
   if (tool === "pull_request_review_write") {
@@ -44,34 +49,4 @@ function githubAction(tool: string, args: Record<string, unknown>): string {
     if (args.method === "create") return "Create review";
   }
   return githubWriteActions[tool] ?? actionLabel(tool);
-}
-
-export function describeToolRequest({ provider, account, tool, arguments: args }: ToolRequest) {
-  if (provider === "local") {
-    const summary = args.command ?? args.path ?? args.url ?? args.query ?? args.question ?? args.prompt ?? args.text ?? args.file;
-    return { action: actionLabel(tool), destination: account, summary };
-  }
-  if (provider === "slack") {
-    const thread = args.thread_ts ?? args.ts;
-    const where = [args.channel_id ?? args.channel, thread && `thread ${thread}`];
-    return { action: actionLabel(tool), destination: where.filter(Boolean).join(" · "), summary: args.content ?? args.message ?? args.text ?? args.query };
-  }
-
-  const number = args.pullNumber ?? args.issue_number;
-  const repo = [args.owner, args.repo].filter(Boolean).join("/") || "GitHub";
-  const destination = [number == null ? repo : `${repo} #${number}`];
-  if (tool === "pull_request_review_write" && (args.method === "resolve_thread" || args.method === "unresolve_thread")) {
-    return { action: githubAction(tool, args), destination: `Review thread ${args.threadId}`, summary: "" };
-  }
-  if (args.commentId) destination.push(`comment ${args.commentId}`);
-  if (args.head && args.base) destination.push(`${args.head} → ${args.base}`);
-  else if (args.base) destination.push(`base ${args.base}`);
-  if (args.branch) destination.push(args.from_branch ? `${args.from_branch} → ${args.branch}` : String(args.branch));
-  if (args.path) destination.push(args.line ? `${args.path}:${args.line}` : String(args.path));
-
-  const summary = [args.title, args.body, args.message, args.commit_title, args.commit_message, args.query ?? args.q];
-  if (Array.isArray(args.files)) {
-    summary.push(args.files.map(file => file?.path).filter(Boolean).join("\n"));
-  }
-  return { action: githubAction(tool, args), destination: destination.join(" · "), summary: summary.filter(Boolean).join("\n") };
 }
