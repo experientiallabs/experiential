@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -109,7 +109,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return connectors.disconnect(id);
   });
   handle("desktop:tool-review", () => service.approvals.current());
-  handle("desktop:tool-decide", (id: string, approved: boolean) => service.approvals.decide(id, approved));
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, connectors);
   await service.initialize();
   const appearancePath = join(app.getPath("userData"), "appearance.json");

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ConnectorId, Conversation, ToolApproval, ToolRequest } from "../shared.js";
+import type { ConnectorId, Conversation, ToolApproval, ToolDecision, ToolRequest } from "../shared.js";
 
 type ScopedRequest = ToolRequest & ({ provider: "local"; connectionId?: never } | { provider: ConnectorId; connectionId: string });
 export type ConfirmTool = (request: ScopedRequest, signal: AbortSignal) => Promise<boolean>;
@@ -36,16 +36,23 @@ export class ToolApprovals {
     });
   }
 
-  decide(id: string, approved: boolean): void {
+  decide(id: string, decision: ToolDecision): void {
     const first = this.pending.values().next().value;
-    if (!first || first.review.id !== id || typeof approved !== "boolean") throw new Error("This review is no longer active.");
+    if (!first || first.review.id !== id) throw new Error("This review is no longer active.");
+    if (decision === "allow-once") {
+      first.finish(true);
+      this.changed();
+      return;
+    }
+    if (decision !== "allow-chat" && decision !== "deny") throw new Error("Unknown tool approval decision.");
+    const approved = decision === "allow-chat";
     const chatId = first.review.conversationId;
     if (approved) {
       const grants = this.grants.get(chatId) ?? new Set<string>();
       grants.add(first.key);
       this.grants.set(chatId, grants);
     }
-    // Parallel calls to the same tool share the decision, even if their arguments differ.
+    // A chat grant or denial also resolves matching requests already waiting in this chat.
     for (const entry of this.pending.values()) {
       if (entry.review.conversationId === chatId && entry.key === first.key) entry.finish(approved);
     }

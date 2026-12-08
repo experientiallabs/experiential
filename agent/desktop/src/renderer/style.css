@@ -235,6 +235,14 @@ summary::-webkit-details-marker { display: none; }
 #tool-scope code { color: light-dark(#663a9a, #d5b6fa); font-family: var(--font-mono); font-weight: 550; }
 .tool-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
 .tool-review-actions .button { padding: 4px 8px; font-size: 12px; font-weight: 500; }
+.tool-allow-split { display: inline-flex; }
+.tool-allow-split > .button:first-child { border-radius: 6px 0 0 6px; }
+.tool-allow-split > .tool-allow-toggle { min-width: 26px; padding-inline: 5px; border-radius: 0 6px 6px 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent)); }
+.tool-allow-split:has(:popover-open) .tool-allow-toggle svg { transform: rotate(180deg); }
+.tool-allow-menu { position: fixed; inset: auto; position-area: top span-left; justify-self: end; position-try-fallbacks: flip-block; width: max-content; margin: 5px 0; padding: 3px; border: 1px solid var(--color-line-strong); border-radius: 7px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 3px 12px rgb(0 0 0 / .16); }
+.tool-allow-menu button { display: block; width: 100%; border-radius: 4px; padding: 5px 8px; font-size: 12px; text-align: start; }
+.tool-allow-menu button:hover, .tool-allow-menu button:focus-visible { background: var(--color-hover); }
+.tool-allow-menu button:focus-visible { outline-offset: -2px; }
 .tool-review-details { display: inline-flex; align-items: center; gap: 3px; padding: 4px; color: var(--color-muted); font-size: 11px; }
 .tool-review-details:hover { color: var(--color-ink); }
 .tool-review-details[aria-expanded="true"] svg { transform: rotate(180deg); }

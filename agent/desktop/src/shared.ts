@@ -26,6 +26,7 @@ export interface ToolApproval extends ToolRequest {
   conversationId: string;
   conversationTitle: string;
 }
+export type ToolDecision = "allow-chat" | "allow-once" | "deny";
 export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
@@ -97,7 +98,7 @@ export interface DesktopApi {
   cancelConnect(id: ConnectorId): Promise<void>;
   disconnect(id: ConnectorId): Promise<void>;
   toolReview(): Promise<ToolApproval | null>;
-  decideTool(id: string, approved: boolean): Promise<void>;
+  decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;

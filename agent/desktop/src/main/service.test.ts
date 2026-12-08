@@ -38,7 +38,7 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   const review = await pendingTool(context.service, "write");
   expect(review).toMatchObject({ provider: "local", account: context.conversation.workspace, arguments: { path: "result.txt", content: "desktop works" } });
   await expect(readFile(join(context.root, "result.txt"))).rejects.toMatchObject({ code: "ENOENT" });
-  context.service.approvals.decide(review.id, true);
+  context.service.approvals.decide(review.id, "allow-chat");
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(await readFile(join(context.root, "result.txt"), "utf8")).toBe("desktop works");
   expect(context.events.some((event) => event.type === "events" && event.events.some((item) => item.type === "tool_end"))).toBe(true);
@@ -55,7 +55,7 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   expect((await service.store.history(context.conversation.id)).length).toBe(2);
   context.gateway.script([{ calls: [{ name: "write", arguments: { path: "second.txt", content: "after restart" } }] }, { text: "Done" }]);
   await service.send(context.conversation.id, "Update result after restart", "fake-model");
-  service.approvals.decide((await pendingTool(service, "write")).id, false);
+  service.approvals.decide((await pendingTool(service, "write")).id, "deny");
   await expect.poll(() => service!.activeState(), { timeout: 12_000 }).toBeNull();
   expect(await readFile(join(context.root, "second.txt"), "utf8")).toBe("updated");
 });
@@ -68,7 +68,7 @@ it("blocks a denied local read, asks again on retry, and starts fresh in a fork 
     await service.send(chatId, "Read notes", "fake-model");
     const review = await pendingTool(service, "read");
     expect(review.arguments).toEqual(args);
-    service.approvals.decide(review.id, allow);
+    service.approvals.decide(review.id, allow ? "allow-chat" : "deny");
     await expect.poll(() => service.activeState(), { timeout: 12_000 }).toBeNull();
     const messages = gateway.completions().at(-1)?.messages as { role: string; content: unknown }[];
     const response = JSON.stringify(messages.findLast(message => message.role === "tool")?.content);
@@ -120,7 +120,7 @@ it("refuses overlapping sends and cancels a real running tool", async () => {
   await expect(context.service.changeConversation(context.conversation.id, "fork")).rejects.toThrow("current action");
   await expect(context.service.send(context.conversation.id, "Overlap", "fake-model")).rejects.toThrow("current run");
   await first;
-  context.service.approvals.decide((await pendingTool(context.service, "bash")).id, true);
+  context.service.approvals.decide((await pendingTool(context.service, "bash")).id, "allow-chat");
   await expect.poll(() => context.events.some((event) => event.type === "events" && event.events.some((item) => item.type === "tool_start")), { timeout: 15_000 }).toBe(true);
   await context.service.stop();
   await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toBeNull();
@@ -134,11 +134,11 @@ it("dismisses a pending local command on Stop and requires a new approval next t
   const first = await pendingTool(service, "bash");
   await service.stop();
   await expect.poll(() => service.activeState(), { timeout: 12_000 }).toBeNull();
-  expect(() => service.approvals.decide(first.id, true)).toThrow("no longer active");
+  expect(() => service.approvals.decide(first.id, "allow-chat")).toThrow("no longer active");
   await expect(readFile(join(root, "after-approval.txt"))).rejects.toMatchObject({ code: "ENOENT" });
   gateway.script([{ calls: [write] }, { text: "Done" }]);
   await service.send(conversation.id, "Try again", "fake-model");
-  service.approvals.decide((await pendingTool(service, "bash")).id, true);
+  service.approvals.decide((await pendingTool(service, "bash")).id, "allow-chat");
   await expect.poll(() => service.activeState(), { timeout: 12_000 }).toBeNull();
   expect(await readFile(join(root, "after-approval.txt"), "utf8")).toBe("");
 });
@@ -220,7 +220,7 @@ it("stops the runner and its shell tools after its host is forcibly killed", asy
         const service = new DesktopService(new ConversationStore(config.store), config.runner, config.env, (event) => {
           process.send(event);
           const review = event.type === "tool-review" && service.approvals.current();
-          if (review?.tool === "bash") service.approvals.decide(review.id, true);
+          if (review?.tool === "bash") service.approvals.decide(review.id, "allow-chat");
         }, async () => config.credentials);
         await service.initialize();
         await service.send(config.id, "Wait for a while", "fake-model");

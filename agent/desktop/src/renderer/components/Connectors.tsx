@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Plug } from "lucide-react";
 import { toolDisplayName, toolRequestAction } from "../../connector-writes.js";
-import { connectorIds, type ToolApproval, type ConnectorId, type ConnectorStatus } from "../../shared.js";
+import { connectorIds, type ToolApproval, type ToolDecision, type ConnectorId, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
 import { BrandMark } from "./BrandMark.js";
@@ -99,21 +99,70 @@ export function ChatConnectors({ rows, value, change, disabled }: { rows: Connec
   </details>;
 }
 
+function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (decision: ToolDecision) => void }) {
+  const menuId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    const popup = menu.current;
+    if (!popup) return;
+    const open = popup.matches(":popover-open");
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      popup.hidePopover();
+      toggle.current?.focus();
+      return;
+    }
+    if (!open && (event.target !== toggle.current || !["ArrowDown", "ArrowUp"].includes(event.key))) return;
+    const items = Array.from(popup.querySelectorAll("button"));
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = (current + 1) % items.length; break;
+      case "ArrowUp": next = current <= 0 ? items.length - 1 : current - 1; break;
+      case "Home": next = 0; break;
+      case "End": next = items.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    if (!open) toggle.current?.click();
+    items[next]?.focus();
+  }
+
+  return <div className="tool-allow-split" onKeyDown={navigate} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget) && menu.current?.matches(":popover-open")) menu.current.hidePopover();
+  }}>
+    <button type="button" className="button primary" disabled={disabled} onClick={() => decide("allow-chat")}>Allow for this chat</button>
+    <button type="button" className="button primary tool-allow-toggle" ref={toggle} disabled={disabled}
+      aria-label="Approval options" title="Approval options" aria-haspopup="menu" popoverTarget={menuId}><ChevronDown aria-hidden size={13} /></button>
+    <div ref={menu} id={menuId} popover="auto" className="tool-allow-menu" role="menu" aria-label="Approval options"
+      onToggle={event => {
+        const popup = event.currentTarget;
+        if (event.newState === "open" && !popup.contains(document.activeElement)) popup.querySelector("button")?.focus({ preventScroll: true });
+      }}>
+      <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} onClick={() => decide("allow-once")}>Allow once</button>
+      <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} onClick={() => decide("allow-chat")}>Allow for this chat</button>
+    </div>
+  </div>;
+}
+
 export function ToolReview({ review, focusComposer }: { review: ToolApproval; focusComposer: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
   const provider = review.provider === "local" ? null : providers[review.provider];
-  async function decide(approved: boolean) {
+  async function decide(decision: ToolDecision) {
     if (deciding) return;
     setDeciding(true);
     setProblem("");
     focusComposer();
-    try { await window.desktop.decideTool(review.id, approved); }
+    try { await window.desktop.decideTool(review.id, decision); }
     catch (error) { setProblem((error as Error).message); setDeciding(false); }
   }
   return <section className="tool-review" aria-label="Tool approval" aria-describedby="tool-scope"
-    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void decide(false); } }}>
+    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void decide("deny"); } }}>
     <div className="tool-review-bar">
       <div className="tool-review-heading">
         <span className="tool-review-mark">{provider
@@ -127,8 +176,8 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
         <button type="button" className="tool-review-details" aria-expanded={expanded} aria-controls="tool-request-arguments" onClick={() => setExpanded(!expanded)}>
           Details <ChevronDown aria-hidden size={13} />
         </button>
-        <button type="button" className="button" disabled={deciding} onClick={() => void decide(false)}>Deny</button>
-        <button type="button" className="button primary" disabled={deciding} onClick={() => void decide(true)}>Allow for this chat</button>
+        <button type="button" className="button" disabled={deciding} onClick={() => void decide("deny")}>Deny</button>
+        <AllowToolButton disabled={deciding} decide={decide} />
       </div>
     </div>
     <div id="tool-request-arguments" hidden={!expanded}>

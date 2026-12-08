@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import { toolRequestAction } from "../connector-writes.js";
-import type { ConnectorId, ConversationTarget } from "../shared.js";
+import type { ConnectorId, ConversationTarget, ToolDecision } from "../shared.js";
 import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
 import { refreshGrant } from "./connector-auth.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -159,7 +159,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     if (tool === "create_pull_request") expect(toolRequestAction(review)).toBe("Open draft request");
     if (tool === "push_files") expect(toolRequestAction(review)).toBe("Commit files");
     expect(calls.some(call => call.name === review.tool)).toBe(false);
-    approvals.decide(review.id, true);
+    approvals.decide(review.id, "allow-chat");
   }
   await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toBeNull();
   expect(calls.map(call => call.name).sort()).toEqual(["issue_read", "get_file_contents", "pull_request_read", "slack_read_thread", ...writes.map(write => write[1])].sort());
@@ -176,7 +176,7 @@ it("connects both accounts and takes real runner read and write calls through MC
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
 
-it("asks for the GitHub PR tool again in a new chat, project, or desktop session", async () => {
+it("asks again after a one-time PR approval and scopes chat grants to one chat, project, and desktop session", async () => {
   const { connectors, calls } = await fixture();
   await connectors.connect("github");
   const selected = (await connectors.statuses()).filter(row => row.id === "github").map(row => ({ id: row.id, connectionId: row.connectionId! }));
@@ -187,7 +187,7 @@ it("asks for the GitHub PR tool again in a new chat, project, or desktop session
   const projectB = await service.store.openProject(await mkdtemp(join(root, "project-b-")));
   const args = { owner: "octo", repo: "project", head: "docs", base: "main", title: "Update docs", draft: true };
 
-  async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: "allow" | "deny" | "reuse") {
+  async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: ToolDecision | "reuse") {
     const before = calls.length;
     server.script([{ calls: [{ name: "github_create_pull_request", arguments: args }] }, { text: "Done" }]);
     const chat = await desktop.send(target, "Open a draft request", "fake-model", selected);
@@ -196,13 +196,14 @@ it("asks for the GitHub PR tool again in a new chat, project, or desktop session
         provider: "github", conversationId: chat.id, tool: "create_pull_request", arguments: args,
       });
       expect(calls).toHaveLength(before);
-      desktop.approvals.decide(desktop.approvals.current()!.id, decision === "allow");
+      desktop.approvals.decide(desktop.approvals.current()!.id, decision);
     }
     await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
     expect(calls).toHaveLength(decision === "deny" ? before : before + 1);
     return chat.id;
   }
-  const original = await requestPR(service, { project: projectA.workspace }, "allow");
+  const original = await requestPR(service, { project: projectA.workspace }, "allow-once");
+  await requestPR(service, original, "allow-chat");
   await requestPR(service, original, "reuse");
   await requestPR(service, { project: projectA.workspace }, "deny");
   await requestPR(service, { project: projectB.workspace }, "deny");
@@ -225,10 +226,31 @@ it("requires approval to merge and surfaces a GitHub installation permission den
       expect(toolRequestAction(review)).toBe("Merge pull request");
       expect(review.arguments).toEqual(args);
       expect(calls).toHaveLength(0);
-      approvals.decide(review.id, approve);
+      approvals.decide(review.id, approve ? "allow-chat" : "deny");
       await expect(pending).rejects.toThrow(approve ? /403.*\n.*installation owner/ : /declined/);
     }
     expect(calls).toEqual([{ id: "github", name: "merge_pull_request", args }]);
+  } finally { await session!.close(); }
+});
+
+it("sends only the reviewed Slack message when two sends are waiting and one is allowed once", async () => {
+  const { connectors, approvals, confirm, calls } = await fixture();
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const signal = new AbortController().signal;
+  const [session] = await connectors.sessions(selected, signal);
+  const first = { channel_id: "C_FIRST", content: "First update" };
+  const second = { channel_id: "C_SECOND", content: "Second update" };
+  try {
+    const sending = session!.call("slack_send_message", first, signal, confirm);
+    const queued = session!.call("slack_send_message", second, signal, confirm);
+    expect(approvals.current()?.arguments).toEqual(first);
+    approvals.decide(approvals.current()!.id, "allow-once");
+    await expect(sending).resolves.toContain("Receipt");
+    expect(approvals.current()?.arguments).toEqual(second);
+    approvals.decide(approvals.current()!.id, "deny");
+    await expect(queued).rejects.toThrow("declined");
+    expect(calls).toEqual([{ id: "slack", name: "slack_send_message", args: first }]);
   } finally { await session!.close(); }
 });
 
@@ -242,7 +264,7 @@ it("refuses unlisted actions, declined, stopped or disconnected writes and keeps
   await expect(session!.call("slack_create_channel", {}, controller.signal, confirm)).rejects.toThrow("unavailable");
   const args = { channel_id: "C_TEST", content: "Do not send" };
   const first = session!.call("slack_send_message", args, controller.signal, confirm);
-  approvals.decide(approvals.current()!.id, false);
+  approvals.decide(approvals.current()!.id, "deny");
   await expect(first).rejects.toThrow("declined");
   const stopping = new AbortController();
   const stopped = session!.call("slack_send_message", args, stopping.signal, confirm);
@@ -275,7 +297,7 @@ it("requires fresh approval after the same Slack user reconnects to the same cha
       const read = session!.call("slack_read_thread", args, signal, confirm);
       const review = approvals.current()!;
       expect(review).toMatchObject({ tool: "slack_read_thread", account: "Studio · test" });
-      approvals.decide(review.id, allow);
+      approvals.decide(review.id, allow ? "allow-chat" : "deny");
       if (allow) await expect(read).resolves.toContain("Receipt");
       else await expect(read).rejects.toThrow("declined");
     } finally { await session!.close(); }

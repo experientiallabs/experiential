@@ -57,7 +57,11 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("empty-workspace.png") });
     expect(await page.evaluate(() => ({ require: typeof (globalThis as unknown as { require?: unknown }).require, process: typeof (globalThis as unknown as { process?: unknown }).process }))).toEqual({ require: "undefined", process: "undefined" });
-    gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] }, { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)\n\n[Example](https://example.invalid/guide)" }]);
+    gateway.script([
+      { calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] },
+      { calls: [{ name: "write", arguments: { path: "second.md", content: "A separate write" } }] },
+      { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)\n\n[Example](https://example.invalid/guide)" },
+    ]);
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("Create a notes file in this folder");
     await input.press("Enter");
@@ -79,10 +83,20 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(input).toHaveValue("A draft for later");
     await expect(review.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     await expect(readFile(join(workspace, "notes.md"))).rejects.toMatchObject({ code: "ENOENT" });
-    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    const options = review.getByRole("button", { name: "Approval options" });
+    const once = review.getByRole("menuitem", { name: "Allow once" });
+    await options.press("ArrowDown");
+    await expect(once).toBeFocused();
+    await once.press("Escape");
+    await expect(options).toBeFocused();
+    await options.click();
+    await once.click();
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.toolReview())?.arguments.path)).toBe("second.md");
+    await review.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     expect(await readFile(join(workspace, "notes.md"), "utf8")).toContain("desktop agent");
+    await expect(readFile(join(workspace, "second.md"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(await page.evaluate(() => (window as unknown as { compromised?: boolean }).compromised)).toBeUndefined();
     await expect(page.locator('img[src^="http"]')).toHaveCount(0);
     expect(await page.evaluate(() => "openLink" in window.desktop)).toBe(false);

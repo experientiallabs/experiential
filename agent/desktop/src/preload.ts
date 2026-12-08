@@ -7,7 +7,7 @@ const api: DesktopApi = {
   cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
   disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
   toolReview: () => ipcRenderer.invoke("desktop:tool-review"),
-  decideTool: (id, approved) => ipcRenderer.invoke("desktop:tool-decide", id, approved),
+  decideTool: (id, decision) => ipcRenderer.invoke("desktop:tool-decide", id, decision),
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
