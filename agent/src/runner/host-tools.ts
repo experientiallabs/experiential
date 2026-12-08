@@ -12,14 +12,14 @@ export type HostRequest =
 /** The desktop host supplies only descriptors and results over its private parent IPC pipe. */
 function requestHost(payload: HostRequest, signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    if (!process.connected || !process.send) { reject(new Error("The connection to EXP Code closed.")); return; }
+    if (!process.connected || !process.send) { reject(new Error("The connection to exp-code closed.")); return; }
     const stop = AbortSignal.any([AbortSignal.timeout(payload.kind === "tools-list" ? 20_000 : 5 * 60_000), ...(signal ? [signal] : [])]);
     const cleanup = () => {
       process.off("message", receive);
       process.off("disconnect", disconnected);
       stop.removeEventListener("abort", abort);
     };
-    const disconnected = () => { cleanup(); reject(new Error("The connection to EXP Code closed.")); };
+    const disconnected = () => { cleanup(); reject(new Error("The connection to exp-code closed.")); };
     const abort = () => {
       cleanup();
       if (process.connected) process.send?.({ kind: "tools-cancel", id: payload.id }, () => {});

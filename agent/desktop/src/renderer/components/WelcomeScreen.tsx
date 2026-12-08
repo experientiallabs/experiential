@@ -12,9 +12,9 @@ export function WelcomeScreen({ checking, signingIn, problem, signIn, cancel, re
   return <section className="flex min-h-0 flex-1 items-center justify-center overflow-auto px-8 py-12">
     <div className="w-full max-w-[420px]">
       <BrandMark className="mb-8 h-12 w-12" />
-      <p className="mono-label mb-3">EXP Code</p>
-      <h1 className="text-[30px] font-medium tracking-[-0.035em]">{checking ? "Connecting to Experiential" : problem ? "Connection unavailable" : "Sign in to EXP Code"}</h1>
-      <p className="mb-7 mt-3 text-sm leading-6 text-muted">Use your Experiential models while EXP Code reads files, writes code, and runs commands on your computer.</p>
+      <p className="mono-label mb-3">exp-code</p>
+      <h1 className="text-[30px] font-medium tracking-[-0.035em]">{checking ? "Connecting to Experiential" : problem ? "Connection unavailable" : "Sign in to exp-code"}</h1>
+      <p className="mb-7 mt-3 text-sm leading-6 text-muted">Use your Experiential models while exp-code reads files, writes code, and runs commands on your computer.</p>
       {!checking && problem && <p role="alert" className="mb-5 break-words rounded-lg border border-danger/20 p-3 text-sm leading-5 text-danger">{problem}</p>}
       {checking ? <p role="status" className="flex items-center gap-2 text-sm text-muted"><LoaderCircle size={15} className="animate-spin" />Checking your connection...</p> : signingIn ? <>
         <p role="status" className="mb-4 flex items-center gap-2 text-sm text-muted"><LoaderCircle size={15} className="animate-spin" />Finish signing in in your browser.</p>

@@ -14,7 +14,7 @@ Start with the repository in the current chat. Identify the GitHub remote and th
 
 ## Estimate the cost
 
-Use the estimator next to this file. Resolve the skill directory from the path supplied by EXP Code and run the script with the operator's existing read access:
+Use the estimator next to this file. Resolve the skill directory from the path supplied by exp-code and run the script with the operator's existing read access:
 
 ```sh
 python3 "<skill directory>/estimate_ci_savings.py" --repo <owner/name> --days 7
