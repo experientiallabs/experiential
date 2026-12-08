@@ -162,6 +162,8 @@ impl Drop for CheckpointLease {
                 if Arc::ptr_eq(&entry._admission, &self.admission) {
                     entry.checkpointing = false;
                     entry.expires = Instant::now() + self.ttl;
+                    let expires = entry.expires;
+                    pending.lower_expiry(expires);
                 }
             }
         }
@@ -173,6 +175,27 @@ struct Pending {
     entries: HashMap<String, Entry>,
     bytes: usize,
     closed: bool,
+    /// A lower bound on the earliest instant any entry can expire (None: no
+    /// entries). Every call that takes the map runs the expiry sweep; with
+    /// this bound the sweep is one comparison until something is due, instead
+    /// of a walk over every pending entry under the one lock (which made each
+    /// admission's `begin` cost grow with the number of held captures).
+    next_expiry: Option<Instant>,
+}
+
+/// How soon an entry held past its expiry by an in-flight checkpoint is looked at again.
+const CHECKPOINT_RECHECK: Duration = Duration::from_secs(1);
+
+impl Pending {
+    /// Insert (or put back) an entry, keeping the expiry bound a lower bound.
+    fn insert(&mut self, request_id: String, entry: Entry) {
+        self.lower_expiry(entry.expires);
+        self.entries.insert(request_id, entry);
+    }
+
+    fn lower_expiry(&mut self, expires: Instant) {
+        self.next_expiry = Some(self.next_expiry.map_or(expires, |bound| bound.min(expires)));
+    }
 }
 
 #[path = "collector_sink.rs"]
@@ -181,6 +204,9 @@ use sink::MaintainedSink;
 
 fn expire_pending(pending: &mut Pending, skipped: &AtomicU64) {
     let now = Instant::now();
+    if pending.next_expiry.is_none_or(|bound| bound > now) {
+        return;
+    }
     pending.entries.retain(|_, entry| {
         if entry.expires <= now && !entry.checkpointing {
             pending.bytes -= entry.map_bytes();
@@ -190,6 +216,19 @@ fn expire_pending(pending: &mut Pending, skipped: &AtomicU64) {
             true
         }
     });
+    // A checkpointing entry is never swept; look at it again shortly rather
+    // than on every call (its lease resets the expiry when it ends).
+    pending.next_expiry = pending
+        .entries
+        .values()
+        .map(|entry| {
+            if entry.checkpointing {
+                entry.expires.max(now + CHECKPOINT_RECHECK)
+            } else {
+                entry.expires
+            }
+        })
+        .min();
 }
 
 // Capture-only token probabilities (`super::logprobs`), kept beside the collector.
@@ -301,7 +340,7 @@ impl Collector {
         }
         pending.bytes += bytes;
         self.admissions.fetch_add(1, Ordering::AcqRel);
-        pending.entries.insert(
+        pending.insert(
             record.request.request_id.clone(),
             Entry {
                 _admission: Arc::new(Admission {
@@ -360,7 +399,7 @@ impl Collector {
                 return;
             }
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
         }
     }
 
@@ -522,7 +561,7 @@ impl Collector {
         if !entry.output_finished || (entry.relay_required && entry.relay.is_none()) {
             // The terminal update supplies output to the earlier prompt checkpoint.
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
         } else {
             entry._admission.handoff(entry.bytes);
             drop(pending);
@@ -625,7 +664,7 @@ impl Collector {
         ) <= self.config.maximum_pending_bytes
         {
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
             true
         } else {
             self.skip()
@@ -669,7 +708,7 @@ impl Collector {
         pending.bytes -= entry.map_bytes();
         if !entry.relay_attached || entry.relay.is_some() || entry.unexposed {
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
             return false;
         }
         let mut relay = relay;
@@ -696,7 +735,7 @@ impl Collector {
         ) <= self.config.maximum_pending_bytes
         {
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
             true
         } else {
             self.skip()
@@ -823,3 +862,7 @@ impl Collector {
 #[cfg(test)]
 #[path = "collector_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "collector_bench_test.rs"]
+mod bench_tests;

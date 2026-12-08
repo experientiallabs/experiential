@@ -62,8 +62,10 @@ message saves the conversation in the sidebar. Choose the **Files** tab in the r
 
 ### Skills
 
-The right panel opens on **Skills**, including before sign-in. EXP Code includes Charts, Data analysis,
-PDF, Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
+The right panel opens on **Skills**, including before sign-in. **Documents & data** contains Charts,
+Data analysis, PDF, Presentations, Spreadsheets, and Word documents. Under **Coding**, Silen Naihin’s
+**CI runner migration** skill estimates GitHub Actions costs and helps plan a move to self-hosted
+AWS runners. [Read the bundled skills](../../agent/skills).
 
 Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
@@ -71,14 +73,15 @@ in the current conversation with its history, folder, and model. A message in th
 goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
 
 Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
+Set **Category** when adding or editing a skill. Skills without a category appear under **Uncategorized**.
 Choose **This chat** to keep the skill with one conversation or **All chats** to make
-it available across this desktop installation. Import copies the name, description,
-and Markdown instructions. In **Manage**, open a saved skill by name to edit or delete it. Built-in
+it available across this desktop installation. Import copies the name, description, Markdown
+instructions and any recognized category. In **Manage**, open a saved skill by name to edit or delete it. Built-in
 skills can be opened to read their instructions. Deleting a conversation also removes
 the skills saved to that chat. If a name is shared, its button runs the chat copy first,
 then the app-wide copy, then the built-in. **Manage** lists each copy.
 
-![The six bundled skill buttons available on first launch](../../assets/desktop-skills/bundled-skills.png)
+![The Documents & data and Coding sections on the Skills tab](../../assets/desktop-skills/bundled-skills.png)
 
 [Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
 [Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
@@ -130,6 +133,12 @@ New browser approvals can display the approving member’s email. Older logins u
 name when the gateway supplies it. Switching accounts replaces the desktop login after successful approval and verification. Sending is disabled
 while switching accounts. Cancelling verification leaves the previous login intact.
 
+The sidebar shows the workspace’s daily plan usage. It uses the shared token
+allowance or the daily credit allowance shown on the platform Credits page. Hover
+over the meter for the amount used and the limit. Plans with individual model
+limits only show **No shared daily limit**. If the gateway omits the counter, **View on Credits** opens the website.
+The picker and sidebar share the same credits response. Click through for model limits and reset times.
+
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
 `login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
@@ -147,8 +156,9 @@ EXP Code loads the catalog at startup and saves it locally for the current login
 On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
-Featured promotions and plan discounts appear first. Click **Promotional** to show
-just those models. Beside the context window, three slash-separated prices show
+The picker uses the signed-in workspace’s catalog prices. Featured offers appear
+first. **Promotional** shows all callable models covered by a discount or free
+allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest
 cent. These prices include applicable discounts. Hover over them for exact amounts
 and labels. A dash marks an unpublished rate. Select a row or use the arrow keys

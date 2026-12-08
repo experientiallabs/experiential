@@ -64,7 +64,7 @@ impl Collector {
         }
         text.push_str(delta);
         pending.bytes += entry.map_bytes();
-        pending.entries.insert(request_id.to_owned(), entry);
+        pending.insert(request_id.to_owned(), entry);
     }
 
     /// Share bounded provider parts without JSON encoding or copying their content.
@@ -123,7 +123,7 @@ impl Collector {
             return;
         }
         pending.bytes += entry.map_bytes();
-        pending.entries.insert(request_id.to_owned(), entry);
+        pending.insert(request_id.to_owned(), entry);
     }
 
     /// Retain provider-order argument text even when a public protocol parses it.
@@ -190,6 +190,6 @@ impl Collector {
         text.push_str(&encoded);
         text.push(']');
         pending.bytes += entry.map_bytes();
-        pending.entries.insert(request_id.to_owned(), entry);
+        pending.insert(request_id.to_owned(), entry);
     }
 }
