@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown, Plug } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { toolDisplayName, toolRequestAction } from "../../connector-writes.js";
-import { connectorIds, type ToolApproval, type ToolDecision, type ConnectorId, type ConnectorStatus } from "../../shared.js";
+import { connectorIds, type ToolApproval, type ToolDecision, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
 import { BrandMark } from "./BrandMark.js";
@@ -81,26 +81,10 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
 
 export function ConnectorSettings({ rows, signedIn, problem }: { rows: ConnectorStatus[]; signedIn: boolean; problem: string }) {
   return <section className="connector-panel" aria-label="Available connectors">
-    <p>{signedIn ? "Choose which connections to use in each chat. The first time a chat uses a tool, it asks for your approval." : "Sign in to EXP Code to connect your accounts."}</p>
+    <p>{signedIn ? "New chats use your connected accounts automatically. To add a connection to an existing chat, choose Refresh connectors from its sidebar menu." : "Sign in to EXP Code to connect your accounts."}</p>
     {problem && <p role="alert">{problem}</p>}
     <ul aria-label="Connectors" tabIndex={0}>{rows.map(row => <ConnectorRow key={row.id} row={row} signedIn={signedIn} />)}</ul>
   </section>;
-}
-
-export function ChatConnectors({ rows, value, change, disabled }: { rows: ConnectorStatus[]; value: ConnectorId[]; change: (ids: ConnectorId[]) => void; disabled: boolean }) {
-  const root = useRef<HTMLDetailsElement>(null);
-  const connected = rows.filter(row => row.label);
-  useEffect(() => {
-    function outside(event: PointerEvent) { if (root.current && event.target instanceof Node && !root.current.contains(event.target)) root.current.open = false; }
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, []);
-  if (!connected.length) return null;
-  return <details className="chat-connectors" ref={root} onKeyDown={event => { if (event.key === "Escape" && root.current) { root.current.open = false; root.current.querySelector("summary")?.focus(); } }}>
-    <summary aria-label="Chat connectors" className="button"><Plug size={14} />Connectors{value.length ? " · " + value.length : ""}</summary>
-    <fieldset><legend>Use in this chat</legend>{connected.map(row => <label key={row.id}><input type="checkbox" checked={value.includes(row.id)} disabled={disabled}
-      onChange={event => change(event.target.checked ? [...value, row.id] : value.filter(id => id !== row.id))} />{providers[row.id].name}</label>)}</fieldset>
-  </details>;
 }
 
 function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (decision: ToolDecision) => void }) {

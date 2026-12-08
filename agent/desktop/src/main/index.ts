@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -163,9 +163,9 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
     return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
   });
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef, selected?: ConnectorSelection[]) => {
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model, skill, selected);
+    return service.send(target, prompt, model, skill);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
@@ -180,6 +180,10 @@ if (ownsLock) void app.whenReady().then(async () => {
     return service.store.openProject(result.filePaths[0]);
   });
   handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
+  handle("desktop:refresh-connectors", (id: string) => {
+    if (loginController) throw new Error("Finish signing in to EXP Code first.");
+    return service.changeConversation(id, "refresh-connectors");
+  });
   handle("desktop:move-conversation", (id: string, targetId: string, edge: DropEdge) => service.store.moveConversation(id, targetId, edge));
   handle("desktop:set-archived", (id: string, archived: boolean) => {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");

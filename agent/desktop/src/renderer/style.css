@@ -270,11 +270,7 @@ summary::-webkit-details-marker { display: none; }
 .connector-setup > div { display: flex; gap: 8px; justify-content: end; }
 .connector-manage { text-align: end; }
 .connector-manage[open] > button { display: block; font-size: 12px; margin: 6px 0 0 auto; }
-.chat-connectors { position: relative; }
-.chat-connectors summary, .connector-manage summary { list-style: none; cursor: pointer; }
-.chat-connectors fieldset { position: absolute; z-index: 5; bottom: calc(100% + 8px); min-width: 155px; padding: 10px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 8px; box-shadow: 0 4px 18px rgb(0 0 0 / .1); }
-.chat-connectors legend { float: left; width: 100%; margin-bottom: 6px; font-size: 11px; color: var(--color-muted); }
-.chat-connectors label { display: flex; align-items: center; gap: 7px; clear: both; padding: 4px; font-size: 12px; }
+.connector-manage summary { list-style: none; cursor: pointer; }
 .tool-review { margin-bottom: 6px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface-subtle); overflow-wrap: anywhere; }
 .tool-review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 6px 10px; }
 .tool-review-heading { display: flex; flex: 1 1 240px; min-width: 0; align-items: center; gap: 8px; }

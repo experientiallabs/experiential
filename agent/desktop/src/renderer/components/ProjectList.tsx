@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, GitFork, MoreHorizontal, Plus, SquarePen, Trash2 } from "lucide-react";
-import type { ChatDraft, Conversation, DropEdge } from "../../shared.js";
+import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, GitFork, MoreHorizontal, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
+import type { ChatDraft, ConnectorStatus, Conversation, DropEdge } from "../../shared.js";
 import { sidebarOrder } from "../../conversation-order.js";
 
 export function folderName(path: string): string {
@@ -10,6 +10,7 @@ export function folderName(path: string): string {
 interface Props {
   projects: string[];
   conversations: Conversation[];
+  connectors: ConnectorStatus[];
   selectedId: string | null;
   draft: ChatDraft | null;
   runningId?: string;
@@ -17,7 +18,7 @@ interface Props {
   onCreate: (project?: string) => void;
   onFocusDraft: () => void;
   onSelect: (conversation: Conversation) => void;
-  onAction: (thread: Conversation, action: "fork" | "archive" | "restore" | "delete") => Promise<void>;
+  onAction: (thread: Conversation, action: "fork" | "refresh-connectors" | "archive" | "restore" | "delete") => Promise<void>;
   onMove: (id: string, targetId: string, edge: DropEdge) => Promise<void>;
 }
 
@@ -43,13 +44,17 @@ const dropActions = [
   { action: "archive", label: "Archive", Icon: Archive },
   { action: "delete", label: "Delete", Icon: Trash2 },
 ] as const;
-const threadActions = [{ action: "fork", label: "Fork", Icon: GitFork }, ...dropActions] as const;
+const threadActions = [
+  { action: "fork", label: "Fork", Icon: GitFork },
+  { action: "refresh-connectors", label: "Refresh connectors", Icon: RefreshCw },
+  ...dropActions,
+] as const;
 
 function dismissThreadPopover(container: Element | null) {
   container?.querySelector<HTMLElement>(".thread-action-popover:popover-open")?.hidePopover();
 }
 
-export function ProjectList({ projects, conversations, selectedId, draft, runningId, onOpen, onCreate, onFocusDraft, onSelect, onAction, onMove }: Props) {
+export function ProjectList({ projects, conversations, connectors, selectedId, draft, runningId, onOpen, onCreate, onFocusDraft, onSelect, onAction, onMove }: Props) {
   const [expanded, setExpanded] = useState({ projects: true, chats: true });
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
   const [dragId, setDragId] = useState<string | null>(null);
@@ -77,6 +82,7 @@ export function ProjectList({ projects, conversations, selectedId, draft, runnin
     const running = thread.id === runningId;
     const draggable = !running || !thread.temporary;
     const actionsId = `conversation-actions-${thread.id}`;
+    const hasNewConnectors = connectors.some(row => row.connectionId && !thread.connectors?.some(choice => choice.id === row.id && choice.connectionId === row.connectionId));
     return <li key={thread.id} className={`thread-row ${thread.id === selectedId ? "current" : ""} ${dragId === thread.id ? "dragging" : ""}`}
       data-drop-edge={hover === `before-${thread.id}` ? "before" : hover === `after-${thread.id}` ? "after" : undefined}
       draggable={draggable} onDragStart={(event) => {
@@ -124,9 +130,11 @@ export function ProjectList({ projects, conversations, selectedId, draft, runnin
           if (event.newState === "open") event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
         }}>
         <span className="thread-action-pointer" aria-hidden="true" />
-        {threadActions.map(({ action, label, Icon }) => <button key={action} type="button" className={`icon-button ${action}`}
-          aria-label={label} popoverTarget={actionsId} popoverTargetAction="hide"
-          onClick={() => void onAction(thread, action)}><Icon size={15} /><span role="tooltip" className="thread-action-label">{label}</span></button>)}
+        {threadActions.filter(item => item.action !== "refresh-connectors" || hasNewConnectors).map(({ action, label, Icon }) => <button key={action} type="button" className={`icon-button ${action}`}
+          aria-label={label} onClick={event => {
+            dismissThreadPopover(event.currentTarget.closest("nav"));
+            void onAction(thread, action);
+          }}><Icon size={15} /><span role="tooltip" className="thread-action-label">{label}</span></button>)}
       </div>}
     </li>;
   }

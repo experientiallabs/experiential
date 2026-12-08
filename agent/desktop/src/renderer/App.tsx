@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { ConnectorSelection, Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
+import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -12,8 +12,8 @@ import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
 import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
-import { chatsDraft, keyFor, useComposerDrafts } from "./composer-drafts.js";
-import { ChatConnectors, useConnectors, ToolReview } from "./components/Connectors.js";
+import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
+import { useConnectors, ToolReview } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 import { WorkspacePanel } from "./components/WorkspacePanel.js";
 
@@ -26,8 +26,6 @@ export function App() {
   const draft = typeof selection === "object" ? selection : null;
   const target = selection ?? chatsDraft;
   const connectors = useConnectors();
-  const [chatTools, setChatTools] = useState<Record<string, ConnectorSelection[]>>({});
-  const selectedTools = (chatTools[keyFor(target)] ?? []).filter(choice => connectors.rows.some(row => row.id === choice.id && row.connectionId === choice.connectionId));
   const drafts = useComposerDrafts();
   const prompt = drafts.read(target).text;
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
@@ -144,10 +142,7 @@ export function App() {
     const cleared = drafts.write(target, "", false);
     setBusy(true); setError(null); follows.current = true;
     try {
-      const conversation = await window.desktop.send(target, prompt, model, skill, selectedTools);
-      if (typeof target !== "string" && selectedTools.length) {
-        setChatTools(current => ({ ...current, [keyFor(target)]: [], [keyFor(conversation.id)]: selectedTools }));
-      }
+      const conversation = await window.desktop.send(target, prompt, model, skill);
       const next = drafts.read(target);
       const follow = startedAt === navigation.current;
       if (typeof target !== "string" && follow && next.text) drafts.write(conversation.id, next.text);
@@ -165,13 +160,20 @@ export function App() {
   }
   async function signIn() {
     setSigningIn(true); setError(null);
-    try { await window.desktop.login(); setChatTools({}); await refresh(true); }
+    try { await window.desktop.login(); await refresh(true); }
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
-  async function changeConversation(thread: Conversation, action: "fork" | "archive" | "restore" | "delete") {
+  async function changeConversation(thread: Conversation, action: "fork" | "refresh-connectors" | "archive" | "restore" | "delete") {
     setError(null);
     try {
+      if (action === "refresh-connectors") {
+        const updated = await window.desktop.refreshConnectors(thread.id);
+        threadRevision.current += 1;
+        setView(current => ({ ...current, state: { ...current.state, conversations: current.state.conversations.map(item =>
+          item.id === updated.id ? { ...item, connectors: updated.connectors } : item) } }));
+        return;
+      }
       if (action === "fork") {
         const requestedAt = ++navigation.current;
         const fork = await window.desktop.forkConversation(thread.id);
@@ -216,7 +218,7 @@ export function App() {
   }
   const sidebarContent = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Experiential</span></div>
-    <ProjectList projects={state.projects} conversations={state.conversations} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
+    <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
       onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
     {!signingIn && (state.connected || state.account) &&
       <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
@@ -262,12 +264,7 @@ export function App() {
             }}>{review?.conversationId === state.active.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
             <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask EXP Code to work in this folder..." : "Message EXP Code..."}
               above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
-              tools={<><ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />
-                <ChatConnectors rows={connectors.rows} value={selectedTools.map(tool => tool.id)} disabled={signingIn || !!state.active || busy}
-                  change={ids => {
-                    const choices = connectors.rows.flatMap(row => ids.includes(row.id) && row.connectionId ? [{ id: row.id, connectionId: row.connectionId }] : []);
-                    setChatTools(current => ({ ...current, [keyFor(target)]: choices }));
-                  }} /></>}
+              tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
               status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>

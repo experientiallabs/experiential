@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
 import { sidebarOrder } from "../conversation-order.js";
-import type { Conversation, DropEdge, FilePreview, OpenedProject, Turn } from "../shared.js";
+import { connectorIds, type ConnectorSelection, type Conversation, type DropEdge, type FilePreview, type OpenedProject, type Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
@@ -194,6 +194,9 @@ export class ConversationStore {
         checkedText(item.title, TITLE_LIMIT, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
+        if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > connectorIds.length ||
+          item.connectors.some(choice => !choice || !connectorIds.includes(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
+          new Set(item.connectors.map(choice => choice.id)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
         if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
         if (item.forkedFrom !== undefined) {
           checkedId(item.forkedFrom?.id);
@@ -297,20 +300,20 @@ export class ConversationStore {
     this.opening = result.catch(() => {});
     return result;
   }
-  async newConversation(project?: string): Promise<Conversation> {
-    if (project === undefined) return this.create();
+  async newConversation(project?: string, connectors: ConnectorSelection[] = []): Promise<Conversation> {
+    if (project === undefined) return this.createInDirectory(undefined, connectors);
     if (!this.projects.includes(project)) throw new Error("Open this project folder first.");
     const path = await projectDirectory(project);
     if (path !== project) throw new Error("This project folder moved. Open it again.");
-    return this.createInDirectory(path);
+    return this.createInDirectory(path, connectors);
   }
   async create(workspace?: string): Promise<Conversation> {
     return this.createInDirectory(workspace === undefined ? undefined : await projectDirectory(workspace));
   }
-  async forkConversation(id: string): Promise<Conversation> {
+  async forkConversation(id: string, connectors: ConnectorSelection[] = []): Promise<Conversation> {
     const source = this.get(id);
     if (source.archived) throw new Error("Restore the conversation before forking it.");
-    return this.createInDirectory(source.temporary ? undefined : source.workspace, source);
+    return this.createInDirectory(source.temporary ? undefined : source.workspace, connectors, source);
   }
   private async copyForkHistory(source: Conversation, fork: Conversation): Promise<void> {
     const from = this.directory(source.id);
@@ -337,7 +340,7 @@ export class ConversationStore {
       await copyHistoryFile(join(sourceRun, "events.jsonl"), join(destinationRun, "events.jsonl"));
     }
   }
-  private async createInDirectory(workspace?: string, source?: Conversation): Promise<Conversation> {
+  private async createInDirectory(workspace?: string, connectors: ConnectorSelection[] = [], source?: Conversation): Promise<Conversation> {
     const id = randomUUID();
     const directory = this.directory(id);
     const pending = source ? join(this.root, `.forking-${id}`) : undefined;
@@ -353,7 +356,7 @@ export class ConversationStore {
         await writeFile(join(directory, "temporary"), "", { mode: 0o600, flag: "wx" });
         path = await this.temporaryWorkspace(id);
       }
-      const conversation: Conversation = { id, title: "New conversation", workspace: path, updatedAt: Date.now(), runs: source ? [...source.runs] : [],
+      const conversation: Conversation = { id, title: "New conversation", workspace: path, updatedAt: Date.now(), runs: source ? [...source.runs] : [], connectors,
         ...(source ? { forkedFrom: { id: source.id, runCount: source.runs.length } } : {}),
         ...(workspace === undefined ? { temporary: true } : {}) };
       if (source) await this.copyForkHistory(source, conversation);
@@ -366,6 +369,16 @@ export class ConversationStore {
       if (pending) await rm(pending, { force: true });
       throw error;
     }
+  }
+  setConnectors(id: string, connectors: ConnectorSelection[]): Promise<Conversation> {
+    return this.commit(async () => {
+      const thread = this.get(id);
+      const updated = { ...thread, connectors };
+      const index = this.conversations.map(item => item.id === id ? updated : item);
+      await writeJson(join(this.root, "index.json"), index);
+      this.conversations = index;
+      return updated;
+    });
   }
   async setArchived(id: string, archived: boolean): Promise<void> {
     if (typeof archived !== "boolean") throw new Error("Invalid archive state.");

@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -42,7 +43,8 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
     });
-    await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_thread_actions", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test", accountEmail: "jordan@example.test" }));
+    const login = encryptTestCredentials({ hostedKey: "xpl_test_thread_actions", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test", accountEmail: "jordan@example.test" });
+    await installTestEncryption(app, root, login);
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
@@ -84,7 +86,24 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     await expect(popover).toBeHidden();
     await expect(more).toBeFocused();
     const id = await page.evaluate(async () => (await window.desktop.state()).conversations.find((thread) => thread.title === "Archive this thread")!.id);
+    const connectionId = randomUUID();
+    const grant = await app.evaluate(({ safeStorage }, connectionId) => safeStorage.encryptString(JSON.stringify({
+      accessToken: "fixture", clientId: "test-client", label: "@octo", connectionId,
+    })).toString("base64"), connectionId);
+    const directoryForAccount = join(root, "app/connectors", createHash("sha256").update(login).digest("hex"));
+    await mkdir(directoryForAccount, { recursive: true });
+    await writeFile(join(directoryForAccount, "github.enc"), Buffer.from(grant, "base64"));
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "connectors-changed" }));
     await more.press("Enter");
+    const refreshConnectors = popover.getByRole("button", { name: "Refresh connectors" });
+    await expect(refreshConnectors).toBeVisible();
+    await expect(page.getByRole("button", { name: /Chat connectors|^Connectors$/ })).toHaveCount(0);
+    await refreshConnectors.click();
+    await expect(popover).toBeHidden();
+    await expect.poll(() => page.evaluate(async id => (await window.desktop.state()).conversations.find(thread => thread.id === id)?.connectors, id))
+      .toEqual([{ id: "github", connectionId }]);
+    await more.press("Enter");
+    await expect(refreshConnectors).toHaveCount(0);
     await fork.press("Enter");
     const firstFork = list.getByRole("button", { name: "Archive this thread (1)", exact: true });
     await expect(firstFork).toHaveAttribute("aria-current", "page");

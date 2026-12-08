@@ -13,7 +13,6 @@ import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
-import type { ConnectorSelection } from "../shared.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
@@ -86,9 +85,9 @@ export class DesktopService {
   }
   isBusy(): boolean { return this.active !== null || this.starting !== null; }
   private readonly changing = new Set<string>();
-  changeConversation(id: string, change: "fork"): Promise<Conversation>;
+  changeConversation(id: string, change: "fork" | "refresh-connectors"): Promise<Conversation>;
   changeConversation(id: string, change: "archive" | "restore" | "delete"): Promise<void>;
-  async changeConversation(id: string, change: "fork" | "archive" | "restore" | "delete"): Promise<Conversation | void> {
+  async changeConversation(id: string, change: "fork" | "refresh-connectors" | "archive" | "restore" | "delete"): Promise<Conversation | void> {
     const thread = this.store.get(id);
     if (this.starting || this.active?.conversationId === id || this.changing.has(id)) {
       throw new Error("Wait for the conversation's current action to finish.");
@@ -98,7 +97,11 @@ export class DesktopService {
       if (change === "fork" || change === "delete") {
         for (const run of thread.runs) await waitForPreviousRunner(this.store.runDirectory(id, run), run);
       }
-      if (change === "fork") return await this.store.forkConversation(id);
+      if (change === "fork" || change === "refresh-connectors") {
+        const accounts = await this.connectors?.connectedAccounts() ?? [];
+        if (change === "fork") return await this.store.forkConversation(id, accounts);
+        return await this.store.setConnectors(id, accounts);
+      }
       if (change === "delete") {
         await this.store.deleteConversation(id);
         this.approvals.clear(id);
@@ -157,7 +160,7 @@ export class DesktopService {
     state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
-  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef, connectors: ConnectorSelection[] = []): Promise<Conversation> {
+  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
@@ -176,14 +179,15 @@ export class DesktopService {
       const gateway = await this.gateway();
       const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
+      if (typeof target === "string" && this.changing.has(target)) throw new Error("Wait for the conversation's current action to finish.");
+      const connectors = typeof target === "string" ? this.store.get(target).connectors ?? [] : await this.connectors?.connectedAccounts() ?? [];
       if (this.connectors) sessions = await this.connectors.sessions(connectors, toolsAbort.signal);
-      else if (connectors.length) throw new Error("Connectors are unavailable.");
       if (this.closed) throw new Error("The app is closing.");
       let conversation: Conversation;
       if (typeof target === "string") {
         conversation = this.store.get(target);
       } else {
-        conversation = await this.store.newConversation(target.project ?? undefined);
+        conversation = await this.store.newConversation(target.project ?? undefined, connectors);
         created = conversation;
       }
       const { id } = conversation;

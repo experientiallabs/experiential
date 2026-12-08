@@ -188,8 +188,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     ...requests.map(([provider, tool, args]) => ({ calls: [{ name: provider === "github" ? "github_" + tool : tool, arguments: args }] })),
     { text: "Done" },
   ]);
-  const selected = (await connectors.statuses()).map(row => ({ id: row.id, connectionId: row.connectionId! }));
-  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model", undefined, selected);
+  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model");
   for (const [provider, tool, args] of requests) {
     await expect.poll(async () => {
       if (service!.activeState()) return approvals.current()?.tool;
@@ -214,15 +213,63 @@ it("connects both accounts and takes real runner read and write calls through MC
       { name: "slack_send_message", arguments: { ...slack, content: "Second update" } }] },
     { text: "Done again" },
   ]);
-  await service.send(chat.id, "Read the next issue and post an update.", "fake-model", undefined, selected);
+  await service.send(chat.id, "Read the next issue and post an update.", "fake-model");
   await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toBeNull();
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
 
+it("keeps the model's tool list stable until a chat refreshes and gives new chats the current accounts", async () => {
+  const { connectors } = await fixture();
+  await connectors.connect("github");
+  gateway = await startFakeGateway();
+  const server = gateway;
+  service = await openDesktop(connectors, server);
+  const project = await service.store.openProject(await mkdtemp(join(root, "project-")));
+
+  async function turn(target: ConversationTarget) {
+    const desktop = service!;
+    const before = server.completions().length;
+    server.script([{ text: "Done" }]);
+    const chat = await desktop.send(target, "Read this project", "fake-model");
+    await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
+    expect(server.completions()).toHaveLength(before + 1);
+    return { chat, tools: server.completions()[before]!.tools };
+  }
+
+  const first = await turn({ project: null });
+  expect(first.chat.connectors?.map(account => account.id)).toEqual(["github"]);
+  expect(JSON.stringify(first.tools)).toContain("github_issue_read");
+  expect(JSON.stringify(first.tools)).not.toContain("slack_read_thread");
+  const legacy = await service.store.create();
+  delete legacy.connectors;
+  await service.store.save();
+  await connectors.connect("slack");
+  await service.close();
+  service = await openDesktop(connectors, server);
+  expect((await turn(first.chat.id)).tools).toEqual(first.tools);
+  const oldTools = (await turn(legacy.id)).tools;
+  expect(JSON.stringify(oldTools)).not.toMatch(/github_issue_read|slack_read_thread/);
+
+  const fresh = await turn({ project: project.workspace });
+  expect(fresh.chat.connectors?.map(account => account.id)).toEqual(["github", "slack"]);
+  expect(JSON.stringify(fresh.tools)).toContain("slack_read_thread");
+  const fork = await service.changeConversation(first.chat.id, "fork");
+  expect(fork.connectors).toEqual(fresh.chat.connectors);
+  const refreshed = await service.changeConversation(first.chat.id, "refresh-connectors");
+  expect(refreshed.connectors).toEqual(fresh.chat.connectors);
+  await service.close();
+  service = await openDesktop(connectors, server);
+  expect((await turn(first.chat.id)).tools).toEqual(fresh.tools);
+
+  await connectors.disconnect("github");
+  const afterDisconnect = await turn(first.chat.id);
+  expect(JSON.stringify(afterDisconnect.tools)).not.toContain("github_issue_read");
+  expect(JSON.stringify(afterDisconnect.tools)).toContain("slack_read_thread");
+}, 45_000);
+
 it("asks again after a one-time PR approval and scopes chat grants to one chat, project, and desktop session", async () => {
   const { connectors, calls } = await fixture();
   await connectors.connect("github");
-  const selected = (await connectors.statuses()).filter(row => row.id === "github").map(row => ({ id: row.id, connectionId: row.connectionId! }));
   gateway = await startFakeGateway();
   const server = gateway;
   service = await openDesktop(connectors, server);
@@ -233,7 +280,7 @@ it("asks again after a one-time PR approval and scopes chat grants to one chat, 
   async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: ToolDecision | "reuse") {
     const before = calls.length;
     server.script([{ calls: [{ name: "github_create_pull_request", arguments: args }] }, { text: "Done" }]);
-    const chat = await desktop.send(target, "Open a draft request", "fake-model", undefined, selected);
+    const chat = await desktop.send(target, "Open a draft request", "fake-model");
     if (decision !== "reuse") {
       await expect.poll(() => desktop.approvals.current(), { timeout: 10_000 }).toMatchObject({
         provider: "github", conversationId: chat.id, tool: "create_pull_request", arguments: args,
@@ -320,12 +367,12 @@ it("refuses unlisted actions, declined, stopped or disconnected writes and keeps
   expect(approvals.current()).toBeNull();
   expect(calls).toEqual([]);
   await session!.close();
-  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+  await expect(connectors.sessions(selected, controller.signal)).resolves.toEqual([]);
   await connectors.connect("slack");
-  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("changed");
+  await expect(connectors.sessions(selected, controller.signal)).resolves.toEqual([]);
   await switchAccount();
   expect((await connectors.statuses()).every(row => !row.label)).toBe(true);
-  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+  await expect(connectors.sessions(selected, controller.signal)).resolves.toEqual([]);
 });
 
 it("supports a Slack user who grants public access and declines all private permissions", async () => {
