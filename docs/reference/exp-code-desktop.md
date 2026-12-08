@@ -136,6 +136,13 @@ New browser approvals can display the approving member’s email. Older logins u
 name when the gateway supplies it. Switching accounts replaces the desktop login after successful approval and verification. Sending is disabled
 while switching accounts. Cancelling verification leaves the previous login intact.
 
+In chat, ask “Why did this request fail?” or “Which model cost the most this week?”
+EXP Code enables the CLI’s read-only Experiential tools by default. They use your signed-in
+key to look up gateway requests, usage, and model pricing on demand. Request details can
+include your organization’s retained prompts and responses. Eval results and blind A/B runs
+require a provisioning key with Evals access. To turn these tools off, launch the app with
+`EXP_CODE_PLATFORM_TOOLS=0`.
+
 The sidebar shows the workspace’s daily plan usage. It uses the shared token
 allowance or the daily credit allowance shown on the platform Credits page. Hover
 over the meter for the amount used and the limit. Plans with individual model

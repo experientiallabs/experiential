@@ -1,6 +1,6 @@
 {
   "name": "@experiential-labs/exp-code-desktop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "A local desktop interface for EXP Code.",
   "license": "Apache-2.0",
