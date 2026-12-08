@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileInput, Globe2, MessageSquare, Trash2, X } from "lucide-react";
-import type { SkillDraft, SkillSummary } from "../../shared.js";
+import { skillCategories, skillCategory, type SkillDraft, type SkillSummary } from "../../shared.js";
 
 const empty: SkillDraft = { name: "", description: "", instructions: "" };
 
@@ -57,6 +57,10 @@ export function SkillEditor({ id, existing, close, changed }: {
           {!existing && <div className="skill-import"><button type="button" className="button" disabled={busy} onClick={() => void importFile()}><FileInput size={14} />Import SKILL.md</button><span>Copies instructions from a single Markdown file.</span></div>}
           <label>Skill name<input required readOnly={!!existing} disabled={busy} maxLength={64} pattern="[a-z0-9]+(-[a-z0-9]+)*" title="Lowercase letters, numbers, and hyphens" value={draft.name} placeholder="review-changes" onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
           <label>Description<input required readOnly={builtin} disabled={busy} maxLength={1024} value={draft.description} placeholder="When should this skill be used?" onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
+          <label>Category<select disabled={builtin || busy} value={draft.category ?? ""} onChange={(event) => setDraft({ ...draft, category: skillCategory(event.target.value) })}>
+            <option value="">Uncategorized</option>
+            {Object.entries(skillCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
           {!builtin && <fieldset disabled={!!existing || busy}><legend>Available in</legend><div className="skill-scopes">
             {(["chat", "app"] as const).map((value) => <label key={value}><input type="radio" name="skill-scope" checked={scope === value} disabled={value === "chat" && !id} onChange={() => setScope(value)} />
               <span>{value === "chat" ? <MessageSquare size={14} /> : <Globe2 size={14} />}{value === "chat" ? "This chat" : "All chats"}</span></label>)}

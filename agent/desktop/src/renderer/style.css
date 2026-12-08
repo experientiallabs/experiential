@@ -146,6 +146,8 @@ summary::-webkit-details-marker { display: none; }
 .files-heading h2, .skill-dialog-header h2 { font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
 .skill-manage { padding: 5px 0 5px 6px; color: var(--color-muted); font-size: 11px; }
 .skill-manage:hover { color: var(--color-ink); text-decoration: underline; }
+.skill-categories { display: grid; gap: 20px; }
+.skill-categories h3 { margin-bottom: 7px; color: var(--color-ink-soft); font-size: 12px; line-height: 16px; font-weight: 550; }
 .skill-tiles { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; }
 .skill-tile-wrap { display: inline-flex; min-width: 0; max-width: 100%; anchor-scope: --skill-tile; }
 .skill-tile { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 10px; border: 1px solid var(--color-line-strong); border-radius: 7px; background: var(--color-surface); color: var(--color-ink); font-size: 12px; line-height: 18px; font-weight: 500; }
@@ -163,9 +165,9 @@ summary::-webkit-details-marker { display: none; }
 .skill-dialog-header { justify-content: flex-start; padding: 12px 20px; border-bottom: 1px solid var(--color-line); }
 .skill-form { display: grid; gap: 16px; padding: 20px; font-size: 13px; }
 .skill-form > label, .skill-form legend { display: grid; gap: 6px; font-size: 12px; font-weight: 550; }
-.skill-form > label input, .skill-form textarea { width: 100%; padding: 8px 10px; background: var(--color-background); color: var(--color-ink); border: 1px solid var(--color-line-strong); border-radius: 6px; font-size: 13px; font-weight: 400; }
+.skill-form > label :is(input, select, textarea) { width: 100%; padding: 8px 10px; background: var(--color-background); color: var(--color-ink); border: 1px solid var(--color-line-strong); border-radius: 6px; font-size: 13px; font-weight: 400; }
 .skill-form textarea { resize: vertical; min-height: 72px; line-height: 1.6; }
-.skill-form > label input:focus-visible, .skill-form textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.skill-form > label :is(input, select, textarea):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .skill-form input:read-only { color: var(--color-muted); }
 .skill-import { display: flex; gap: 10px; align-items: center; }
 .skill-import span { flex: 1; color: var(--color-muted); font-size: 11px; }

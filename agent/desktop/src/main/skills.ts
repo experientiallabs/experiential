@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
-import type { SkillDraft, SkillRef, SkillScope, SkillSummary } from "../shared.js";
+import { skillCategory, type SkillDraft, type SkillRef, type SkillScope, type SkillSummary } from "../shared.js";
 import { checkedText, ConversationStore, readBytes } from "./storage.js";
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -19,8 +19,10 @@ function skillName(name: unknown): string {
 }
 
 function validate(draft: SkillDraft): SkillDraft {
+  const category = skillCategory(draft?.category);
   return { name: skillName(draft?.name), description: checkedText(draft?.description, 1024, "Description").trim(),
-    instructions: checkedText(draft?.instructions, 20_000, "Instructions").trim(), ...(draft?.manualOnly === true ? { manualOnly: true } : {}) };
+    instructions: checkedText(draft?.instructions, 20_000, "Instructions").trim(), ...(category && { category }),
+    ...(draft?.manualOnly === true ? { manualOnly: true } : {}) };
 }
 
 /** Accept a single Markdown skill. No neighboring files or executable hooks are imported. */
@@ -35,13 +37,14 @@ export async function readSkillFile(path: string): Promise<SkillDraft> {
     const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
     if (!match) throw new Error("A SKILL.md file needs name and description fields in its frontmatter.");
     const metadata = parse(match[1]!, { maxAliasCount: 0 });
-    return validate({ name: metadata?.name, description: metadata?.description, instructions: text.slice(match[0].length),
+    return validate({ name: metadata?.name, description: metadata?.description, instructions: text.slice(match[0].length), category: metadata?.metadata?.category,
       ...(metadata?.["disable-model-invocation"] === true ? { manualOnly: true } : {}) });
   } finally { await file.close(); }
 }
 
-function markdown({ name, description, instructions, manualOnly }: SkillDraft): string {
-  return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n${manualOnly ? "disable-model-invocation: true\n" : ""}---\n\n${instructions}\n`;
+function markdown({ name, description, instructions, manualOnly, category }: SkillDraft): string {
+  const metadata = category ? `metadata:\n  category: ${category}\n` : "";
+  return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n${metadata}${manualOnly ? "disable-model-invocation: true\n" : ""}---\n\n${instructions}\n`;
 }
 
 export class DesktopSkills {
@@ -84,7 +87,10 @@ export class DesktopSkills {
 
   async list(id: string | null): Promise<SkillSummary[]> {
     const groups = await Promise.all([id ? this.files(id, "chat") : [], this.files(id, "app"), this.files(id, "builtin")]);
-    return Promise.all(groups.flat().map(async ({ name, scope, path }) => ({ name, scope, description: (await readSkillFile(path)).description })));
+    return Promise.all(groups.flat().map(async ({ name, scope, path }) => {
+      const { description, category } = await readSkillFile(path);
+      return { name, scope, description, category };
+    }));
   }
 
   async read(id: string | null, ref: SkillRef): Promise<SkillDraft> {

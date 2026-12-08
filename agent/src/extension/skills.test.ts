@@ -11,12 +11,12 @@ beforeEach(async () => {
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-describe("document skills", () => {
-  it("ships the six document skills in Agent Skills format", () => {
+describe("bundled skills", () => {
+  it("ships the document, data and coding skills in Agent Skills format", () => {
     const skills = readSkills(packageSkillsDir());
-    expect(Object.keys(skills).sort()).toEqual(["charts", "data-analysis", "docx", "pdf", "pptx", "xlsx"]);
-    for (const [name, text] of Object.entries(skills)) {
-      const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "";
+    expect(Object.keys(skills).sort()).toEqual(["charts", "ci-runners-migration", "data-analysis", "docx", "pdf", "pptx", "xlsx"]);
+    for (const [name, files] of Object.entries(skills)) {
+      const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(files["SKILL.md"]!)?.[1] ?? "";
       expect(frontmatter).toMatch(new RegExp(`^name: ${name}$`, "m"));
       const description = /^description: (.+)$/m.exec(frontmatter)?.[1] ?? "";
       expect(description.length).toBeGreaterThan(40);
@@ -30,23 +30,35 @@ describe("document skills", () => {
   });
 
   it("materializes embedded skills into a content-addressed directory", () => {
-    const first = materializeSkills({ docx: "---\nname: docx\n---\n" }, dir);
+    const skills = { docx: { "SKILL.md": "---\nname: docx\n---\n" } };
+    const first = materializeSkills(skills, dir);
     expect(readFileSync(join(first, "docx", "SKILL.md"), "utf8")).toContain("name: docx");
-    expect(materializeSkills({ docx: "---\nname: docx\n---\n" }, dir)).toBe(first);
-    const second = materializeSkills({ docx: "changed" }, dir);
+    expect(materializeSkills(skills, dir)).toBe(first);
+    const second = materializeSkills({ docx: { ...skills.docx, "template.txt": "New template" } }, dir);
     expect(second).not.toBe(first);
     expect(existsSync(second)).toBe(true);
   });
 
+  it("preserves the CI estimator, infrastructure templates and license in the standalone runner", () => {
+    const skills = readSkills(packageSkillsDir());
+    const name = "ci-runners-migration";
+    const expected = ["LICENSE", "SKILL.md", "ci-runner-reclaim-retry.yml", "estimate_ci_savings.py", "fetch_upstream.sh", "main.tf", "runner-image.pkr.hcl", "variables.tf"];
+    expect(Object.keys(skills[name]!).sort()).toEqual(expected);
+    const folder = join(materializeSkills(skills, dir), name);
+    for (const file of expected) {
+      expect(readFileSync(join(folder, file))).toEqual(readFileSync(join(packageSkillsDir(), name, file)));
+    }
+  });
+
   it("makes skills readable by every account and writable by none, for a runner whose tools run as another user", () => {
-    const skillsDir = materializeSkills({ pptx: "---\nname: pptx\n---\n" }, join(dir, "share"));
+    const skillsDir = materializeSkills({ pptx: { "SKILL.md": "---\nname: pptx\n---\n" } }, join(dir, "share"));
     expect(statSync(skillsDir).mode & 0o777).toBe(0o755);
     expect(statSync(join(skillsDir, "pptx")).mode & 0o777).toBe(0o755);
     expect(statSync(join(skillsDir, "pptx", "SKILL.md")).mode & 0o777).toBe(0o644);
   });
 
   it("refuses a skills directory others can change (a planted skill would steer the agent)", () => {
-    const skills = { pptx: "---\nname: pptx\n---\n" };
+    const skills = { pptx: { "SKILL.md": "---\nname: pptx\n---\n" } };
     const planted = materializeSkills(skills, join(dir, "a"));
     chmodSync(planted, 0o777);
     expect(() => materializeSkills(skills, join(dir, "a"))).toThrow(/refusing skills directory/);
@@ -66,7 +78,7 @@ describe("document skills", () => {
     mkdirSync(join(dir, "sticky"));
     chmodSync(join(dir, "sticky"), 0o1777);
     symlinkSync(join(dir, "sticky"), join(dir, "tmp"));
-    const skillsDir = materializeSkills({ pdf: "---\nname: pdf\n---\n" }, join(dir, "tmp"));
+    const skillsDir = materializeSkills({ pdf: { "SKILL.md": "---\nname: pdf\n---\n" } }, join(dir, "tmp"));
     expect(skillsDir.startsWith(realpathSync(join(dir, "sticky")))).toBe(true);
     expect(readFileSync(join(skillsDir, "pdf", "SKILL.md"), "utf8")).toContain("name: pdf");
   });

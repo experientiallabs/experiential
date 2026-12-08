@@ -17,10 +17,18 @@ test("creates, imports, edits, launches and removes skills in their selected sco
   try {
     const page = await app.firstWindow();
     const tiles = page.getByRole("group", { name: "Run a skill" });
-    const pdf = tiles.getByRole("button", { name: "Run PDF", exact: true });
+    const documents = tiles.getByRole("region", { name: "Documents & data" });
+    const coding = tiles.getByRole("region", { name: "Coding" });
+    const uncategorized = tiles.getByRole("region", { name: "Uncategorized" });
+    const pdf = documents.getByRole("button", { name: "Run PDF", exact: true });
+    const migration = coding.getByRole("button", { name: "Run CI runner migration", exact: true });
     await expect(page.getByRole("button", { name: "Sign in with Experiential", exact: true })).toBeVisible();
     await expect(pdf).toBeVisible();
     await expect(pdf).toBeDisabled();
+    await expect(documents.getByRole("button")).toHaveCount(6);
+    await expect(migration).toBeDisabled();
+    await expect(coding.getByRole("button")).toHaveCount(1);
+    await expect(uncategorized).toHaveCount(0);
     await expect(tiles.getByRole("button", { name: "Run Charts", exact: true })).toBeVisible();
     await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_skills", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" }));
     await page.getByRole("button", { name: "Refresh connection" }).click();
@@ -61,6 +69,7 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     await expect(editor.getByLabel("Skill name")).toHaveValue("handoff");
     await editor.getByRole("button", { name: "Save skill" }).click();
     await done.click();
+    await expect(uncategorized.getByRole("button", { name: "Run Handoff" })).toBeVisible();
     await page.getByRole("textbox", { name: "Message" }).fill("The milestone is Tuesday.");
     gateway.script([{ text: "The milestone is Tuesday, ready for handoff." }]);
     await page.getByRole("button", { name: "Run Handoff" }).click();
@@ -77,10 +86,11 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     await editor.getByRole("button", { name: "Save skill" }).click();
     await manager.getByRole("button", { name: "Review changes", exact: true }).click();
     await editor.getByLabel("Instructions").fill("Find the agreed milestone and recommend a next step.");
+    await editor.getByLabel("Category").selectOption("coding");
     await editor.getByRole("button", { name: "Save skill" }).click();
     await done.click();
     gateway.script([{ text: "For Tuesday, review the final changes." }]);
-    await page.getByRole("button", { name: "Run Review changes" }).click();
+    await coding.getByRole("button", { name: "Run Review changes" }).click();
     await expect(page.getByText("For Tuesday, review the final changes.", { exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     expect(JSON.stringify(gateway.completions().at(-1))).toContain("Find the agreed milestone");
@@ -124,5 +134,15 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     const request = JSON.stringify(gateway.completions().at(-1));
     expect(request).toContain("SimpleDocTemplate");
     expect(request).toContain("Create a one-page field report.");
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Message" }).fill("Estimate our GitHub Actions spend.");
+    gateway.script([{ text: "Ready to estimate the current CI cost." }]);
+    await migration.click();
+    await expect(page.getByText("Ready to estimate the current CI cost.", { exact: true })).toBeVisible({ timeout: 25_000 });
+    const codingRequest = JSON.stringify(gateway.completions().at(-1));
+    expect(codingRequest).toContain("estimate_ci_savings.py");
+    expect(codingRequest).toContain("Estimate our GitHub Actions spend.");
+    expect(codingRequest).toContain("The PDF instructions are loaded.");
+    expect((await page.evaluate(() => window.desktop.state())).conversations).toHaveLength(2);
   } finally { await app.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }
 });

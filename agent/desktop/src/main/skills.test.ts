@@ -56,3 +56,19 @@ it("reads standard multiline frontmatter and explicitly copies just the Markdown
   const alias = join(root, "alias.md"); await symlink(file, alias);
   await expect(readSkillFile(alias)).rejects.toThrow();
 });
+
+it("loads categories from skill metadata and preserves a user's category across edits", async () => {
+  const imported = join(root, "portable.md");
+  await writeFile(imported, "---\nname: review\ndescription: Review changes.\nmetadata:\n  category: coding\n---\nRead the diff.");
+  await library.save(null, "app", await readSkillFile(imported), true);
+  const appSkill = { name: "review", scope: "app" } as const;
+  expect(await library.list(null)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ...appSkill, category: "coding" }),
+    expect.objectContaining({ name: "ci-runners-migration", scope: "builtin", category: "coding" }),
+    expect.objectContaining({ name: "pdf", scope: "builtin", category: "documents-data" }),
+  ]));
+  await library.save(null, "app", { ...await library.read(null, appSkill), category: "documents-data" }, false);
+  expect((await library.read(null, appSkill)).category).toBe("documents-data");
+  await library.save(null, "app", draft, false);
+  expect((await library.read(null, appSkill)).category).toBeUndefined();
+});

@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { SkillRef, SkillSummary } from "../../shared.js";
+import { skillCategories, type SkillRef, type SkillSummary } from "../../shared.js";
 import { SkillEditor } from "./SkillEditor.js";
 
 const builtins: Record<string, { title: string; description: string }> = {
   charts: { title: "Charts", description: "Turn data into a chart you can save as an image." },
+  "ci-runners-migration": { title: "CI runner migration", description: "Estimate GitHub Actions costs and plan a move to self-hosted AWS runners." },
   "data-analysis": { title: "Data analysis", description: "Explore a dataset, answer questions, and summarize the findings." },
   docx: { title: "Word documents", description: "Create or edit a formatted Word document." },
   pdf: { title: "PDF", description: "Create PDF documents or extract text from an existing PDF." },
@@ -32,7 +33,11 @@ function catalog(skills: SkillSummary[]) {
   // Distinct commands can share a display name, such as docx and word-documents.
   for (const item of all) if (namesByTitle.get(item.title)!.size > 1) item.title = item.name;
   const byTitle = (a: Item, b: Item) => a.title.localeCompare(b.title);
-  return { tiles: [...first.values()].sort(byTitle), all: all.sort(byTitle), copies };
+  const tiles = [...first.values()].sort(byTitle);
+  const categories = Object.entries({ ...skillCategories, uncategorized: "Uncategorized" }).map(([key, title]) => ({
+    key, title, skills: tiles.filter((item) => (item.category ?? "uncategorized") === key),
+  })).filter((category) => category.skills.length > 0);
+  return { categories, all: all.sort(byTitle), copies };
 }
 
 function SkillManager({ id, items, copies, changed, close }: {
@@ -71,7 +76,7 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
   const [revision, setRevision] = useState(0);
   const [tip, setTip] = useState<string | null>(null);
   const prefix = useId();
-  const { tiles, all, copies } = useMemo(() => catalog(skills), [skills]);
+  const { categories, all, copies } = useMemo(() => catalog(skills), [skills]);
   useEffect(() => {
     let current = true;
     window.desktop.skills(id).then((next) => { if (current) { setSkills(next); setError(""); } })
@@ -87,21 +92,24 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
 
   return <>
     {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="underline" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
-    <div className="skill-tiles" role="group" aria-label="Run a skill">
-      {tiles.map((skill) => {
-        const tipId = `${prefix}-${skill.name}`;
-        const open = tip === skill.name && !managing;
-        const dismiss = () => setTip((current) => current === skill.name ? null : current);
-        return <span className="skill-tile-wrap" key={skill.name} onPointerLeave={dismiss}>
-          <button className="skill-tile" data-described={open || undefined} aria-label={`Run ${skill.title}`} aria-describedby={tipId} aria-disabled={!canRun}
-            onPointerEnter={(event) => { if (event.pointerType !== "touch") setTip(skill.name); }}
-            onFocus={() => setTip(skill.name)} onBlur={dismiss}
-            onClick={() => { dismiss(); if (canRun) launch({ scope: skill.scope, name: skill.name }); }}>
-            {skill.title}
-          </button>
-          <span id={tipId} role="tooltip" className="skill-tooltip" hidden={!open}><span>{skill.description}</span></span>
-        </span>;
-      })}
+    <div className="skill-categories" role="group" aria-label="Run a skill">
+      {categories.map(({ key, title, skills }) => <section key={key} aria-labelledby={`${prefix}-category-${key}`}>
+        <h3 id={`${prefix}-category-${key}`}>{title}</h3>
+        <div className="skill-tiles">{skills.map((skill) => {
+          const tipId = `${prefix}-${skill.name}`;
+          const open = tip === skill.name && !managing;
+          const dismiss = () => setTip((current) => current === skill.name ? null : current);
+          return <span className="skill-tile-wrap" key={skill.name} onPointerLeave={dismiss}>
+            <button className="skill-tile" data-described={open || undefined} aria-label={`Run ${skill.title}`} aria-describedby={tipId} aria-disabled={!canRun}
+              onPointerEnter={(event) => { if (event.pointerType !== "touch") setTip(skill.name); }}
+              onFocus={() => setTip(skill.name)} onBlur={dismiss}
+              onClick={() => { dismiss(); if (canRun) launch({ scope: skill.scope, name: skill.name }); }}>
+              {skill.title}
+            </button>
+            <span id={tipId} role="tooltip" className="skill-tooltip" hidden={!open}><span>{skill.description}</span></span>
+          </span>;
+        })}</div>
+      </section>)}
     </div>
     {managing && <SkillManager id={id} items={all} copies={copies} close={closeManager} changed={() => setRevision((value) => value + 1)} />}
   </>;
