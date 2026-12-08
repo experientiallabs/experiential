@@ -108,7 +108,7 @@ async function fixture() {
 async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway) {
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "home"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
   const credentials = { hostedKey: "xpl_test_only", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" };
-  const desktop = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, connectors);
+  const desktop = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, undefined, connectors);
   await desktop.initialize();
   return desktop;
 }
@@ -146,7 +146,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     { text: "Done" },
   ]);
   const selected = (await connectors.statuses()).map(row => ({ id: row.id, connectionId: row.connectionId! }));
-  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model", selected);
+  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model", undefined, selected);
   for (const [provider, tool, args] of requests) {
     await expect.poll(async () => {
       if (service!.activeState()) return approvals.current()?.tool;
@@ -171,7 +171,7 @@ it("connects both accounts and takes real runner read and write calls through MC
       { name: "slack_send_message", arguments: { ...slack, content: "Second update" } }] },
     { text: "Done again" },
   ]);
-  await service.send(chat.id, "Read the next issue and post an update.", "fake-model", selected);
+  await service.send(chat.id, "Read the next issue and post an update.", "fake-model", undefined, selected);
   await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toBeNull();
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
@@ -190,7 +190,7 @@ it("asks again after a one-time PR approval and scopes chat grants to one chat, 
   async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: ToolDecision | "reuse") {
     const before = calls.length;
     server.script([{ calls: [{ name: "github_create_pull_request", arguments: args }] }, { text: "Done" }]);
-    const chat = await desktop.send(target, "Open a draft request", "fake-model", selected);
+    const chat = await desktop.send(target, "Open a draft request", "fake-model", undefined, selected);
     if (decision !== "reuse") {
       await expect.poll(() => desktop.approvals.current(), { timeout: 10_000 }).toMatchObject({
         provider: "github", conversationId: chat.id, tool: "create_pull_request", arguments: args,

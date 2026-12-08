@@ -3,7 +3,7 @@
  * root:
  *
  *   AGENT_GATEWAY_KEY=xpl_... [AGENT_CALLBACK_TOKEN=...] node runner.mjs <runId>
- *     [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools]
+ *     [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools] [--skill FILE ...]
  *
  * The secrets are read once and deleted from this process's environment. When the runner is
  * root, the model's commands run as the unprivileged account (default `user`) with a minimal
@@ -26,6 +26,7 @@ interface RunnerArgs {
   user: string;
   platformTools: boolean;
   desktopTools?: true;
+  skillPaths?: string[];
 }
 
 /** Parse the runner's arguments, or return a usage error. */
@@ -39,10 +40,14 @@ export function parseRunnerArgs(argv: string[]): RunnerArgs | string {
     else if (arg === "--user" && value !== undefined) ((args.user = value), (index += 1));
     else if (arg === "--platform-tools") args.platformTools = true;
     else if (arg === "--desktop-tools" && process.send) args.desktopTools = true;
+    else if (arg === "--skill" && value !== undefined && !value.startsWith("-")) {
+      (args.skillPaths ??= []).push(value);
+      index += 1;
+    }
     else if (args.runId === "" && !arg.startsWith("-")) args.runId = arg;
     else return `unexpected argument: ${arg}`;
   }
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(args.runId)) return "usage: runner.mjs <runId> [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools]";
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(args.runId)) return "usage: runner.mjs <runId> [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools] [--skill FILE ...]";
   return args;
 }
 
@@ -55,6 +60,8 @@ export async function main(): Promise<void> {
   }
   const apiKey = process.env.AGENT_GATEWAY_KEY ?? "";
   const callbackToken = process.env.AGENT_CALLBACK_TOKEN;
+  const hostBrowser = process.connected === true && process.env.EXP_CODE_DESKTOP_BROWSER === "1";
+  delete process.env.EXP_CODE_DESKTOP_BROWSER;
   delete process.env.AGENT_GATEWAY_KEY;
   delete process.env.AGENT_CALLBACK_TOKEN;
   // A missing key still runs: the gateway's refusal becomes the run's error event and the log
@@ -76,7 +83,10 @@ export async function main(): Promise<void> {
   // skills live in a root-owned, world-readable place.
   const skillsRoot = account ? SHARED_SKILLS_ROOT : undefined;
   const desktop = parsed.desktopTools ? { hostTools: await loadHostTools(), confirmLocalTool } : {};
-  const status = await runOnce({ sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken, account, skillsRoot, platformTools: parsed.platformTools, ...desktop });
+  const status = await runOnce({
+    sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken,
+    account, skillsRoot, skillPaths: parsed.skillPaths, platformTools: parsed.platformTools, hostBrowser, ...desktop,
+  });
   process.exit(status === "error" ? 1 : 0);
 }
 

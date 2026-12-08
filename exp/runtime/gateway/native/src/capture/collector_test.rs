@@ -351,14 +351,13 @@ fn structured_response_size_is_enforced_at_collector_boundary() {
 fn idle_maintenance_expires_pending_content_without_another_request() {
     let (collector, receiver) = collector(config());
     assert!(collector.begin(request("request")));
-    collector
-        .pending
-        .lock()
-        .unwrap()
-        .entries
-        .get_mut("request")
-        .unwrap()
-        .expires = Instant::now();
+    {
+        let mut pending = collector.pending.lock().unwrap();
+        let now = Instant::now();
+        pending.entries.get_mut("request").unwrap().expires = now;
+        // Expiry only ever moves later outside tests; an earlier one lowers the bound.
+        pending.lower_expiry(now);
+    }
     let until = Instant::now() + Duration::from_secs(3);
     while !collector.pending.lock().unwrap().entries.is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
@@ -853,3 +852,29 @@ mod checkpoints;
 
 #[path = "collector_rejection_test.rs"]
 mod rejections;
+
+#[test]
+fn an_entry_past_its_ttl_is_swept_by_the_next_begin_and_the_bound_follows() {
+    let mut configuration = config();
+    configuration.ttl_seconds = 1;
+    let (collector, _receiver) = collector(configuration);
+    assert!(collector.begin(request("old")));
+    let first_bound = collector.pending.lock().unwrap().next_expiry;
+    assert!(first_bound.is_some());
+    // Before the bound nothing is walked; the entry stays.
+    assert!(collector.begin(request("young")));
+    assert!(collector
+        .pending
+        .lock()
+        .unwrap()
+        .entries
+        .contains_key("old"));
+    std::thread::sleep(Duration::from_millis(1_100));
+    assert!(collector.begin(request("newest")));
+    let pending = collector.pending.lock().unwrap();
+    assert!(!pending.entries.contains_key("old"));
+    assert!(!pending.entries.contains_key("young"));
+    assert!(pending.entries.contains_key("newest"));
+    // The bound is recomputed from what is left, never later than its earliest expiry.
+    assert_eq!(pending.next_expiry, Some(pending.entries["newest"].expires));
+}

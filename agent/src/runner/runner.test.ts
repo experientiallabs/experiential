@@ -221,14 +221,14 @@ describe("runner", () => {
     expect(seqs).toEqual(seqs.map((_, index) => index + 1));
   });
 
-  it("gives the model the cowork prompt section and the document skills", async () => {
+  it("gives the model the cowork prompt section and bundled skills", async () => {
     writeSpec();
     await run([{ text: "ok" }]);
     const system = JSON.stringify((gateway.completions()[0]?.messages as { content: unknown }[])[0]);
     expect(system).toContain("<cowork>");
     expect(system).toContain("You are exp-code, the coding and cowork agent made by Experiential");
     expect(system).not.toContain("running inside pi");
-    for (const skill of ["docx", "xlsx", "pptx", "pdf", "charts", "data-analysis"]) expect(system).toContain(`<name>${skill}</name>`);
+    for (const skill of ["docx", "xlsx", "pptx", "pdf", "charts", "data-analysis", "ci-runners-migration"]) expect(system).toContain(`<name>${skill}</name>`);
   });
 
   it("holds the conversation's instructions in the system prompt of every run, never in a user or assistant message", async () => {

@@ -58,8 +58,42 @@ latest conversation or a draft if you haven't started one there. The **+** besid
 a folder name opens that project's draft. Switching away hides the **New conversation**
 row. Click **+** again to resume typing, even after restarting the app. Each project
 keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
-message saves the conversation in the sidebar. Open **Workspace files** in the upper
-right to see files from a run.
+message saves the conversation in the sidebar. Choose the **Files** tab in the right panel to see files from a run.
+
+### Skills
+
+The right panel opens on **Skills**, including before sign-in. **Coding** appears first. Its
+**CI runner migration** skill by Silen Naihin estimates GitHub Actions costs and helps plan a move
+to self-hosted AWS runners. **Document processing** contains Charts, Data analysis, PDF,
+Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
+
+Click a category heading to collapse or expand its skill buttons. Categories start expanded.
+EXP Code remembers each choice on this device.
+
+Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
+keyboard to read its description. Click the button or press Enter to run the skill
+in the current conversation with its history, folder, and model. A message in the composer
+goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
+
+Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
+Set **Category** when adding or editing a skill. Skills without a category appear under **Uncategorized**.
+Choose **This chat** to keep the skill with one conversation or **All chats** to make
+it available across this desktop installation. Import copies the name, description, Markdown
+instructions and any recognized category. In **Manage**, open a saved skill by name to edit or delete it. Built-in
+skills can be opened to read their instructions. Deleting a conversation also removes
+the skills saved to that chat. If a name is shared, its button runs the chat copy first,
+then the app-wide copy, then the built-in. **Manage** lists each copy.
+
+![Coding above Document processing on the Skills tab](../../assets/desktop-skills/bundled-skills.png)
+
+[Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
+[Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
+[Collapsed category](../../assets/desktop-skills/skills-tiles.png) ·
+[Hover description](../../assets/desktop-skills/skills-tiles-hover.png) ·
+[Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
+[Files tab](../../assets/desktop-skills/04-workspace-files.png)
+
+### Chats and projects
 
 Click the compose icon beside **Chats**, or send the first message with no conversation
 selected, to work without opening a project. Sending the first message creates a
@@ -90,7 +124,7 @@ removing the local thread, its transcript, and run logs. Project files stay in
 place. The **…** button beside each conversation offers the same actions by
 keyboard or mouse. Finish or stop a running conversation before moving it.
 
-Drag the divider beside **Conversations** or **Workspace files** to resize that sidebar.
+Drag the divider beside **Conversations** or the **Skills** and **Files** tabs to resize that sidebar.
 Drag it to the outside edge to collapse it, or use the header buttons to hide and reopen
 either sidebar at its previous width. With a divider focused, use the left and right arrow
 keys to resize it or press **Home** to collapse it.
@@ -101,6 +135,12 @@ loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. Cl
 New browser approvals can display the approving member’s email. Older logins use the workspace
 name when the gateway supplies it. Switching accounts replaces the desktop login after successful approval and verification. Sending is disabled
 while switching accounts. Cancelling verification leaves the previous login intact.
+
+The sidebar shows the workspace’s daily plan usage. It uses the shared token
+allowance or the daily credit allowance shown on the platform Credits page. Hover
+over the meter for the amount used and the limit. Plans with individual model
+limits only show **No shared daily limit**. If the gateway omits the counter, **View on Credits** opens the website.
+The picker and sidebar share the same credits response. Click through for model limits and reset times.
 
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
@@ -119,8 +159,9 @@ EXP Code loads the catalog at startup and saves it locally for the current login
 On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
-Featured promotions and plan discounts appear first. Click **Promotional** to show
-just those models. Beside the context window, three slash-separated prices show
+The picker uses the signed-in workspace’s catalog prices. Featured offers appear
+first. **Promotional** shows all callable models covered by a discount or free
+allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest
 cent. These prices include applicable discounts. Hover over them for exact amounts
 and labels. A dash marks an unpublished rate. Select a row or use the arrow keys
@@ -128,6 +169,25 @@ and Enter. A `:free` row sends that exact model ID.
 
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
+
+### Use a browser from chat
+
+In EXP Code, open the account menu and turn on **Settings → Browser access**. In your regular
+Google Chrome profile, enter `chrome://inspect/#remote-debugging` in the address bar and enable
+**Allow remote debugging for this browser instance**. Leave Chrome running.
+
+Ask the chat to use an existing tab, for example, “Find the tab with the installation guide and
+summarize it.” Choose **Allow for this chat** in EXP Code and allow the connection in Chrome.
+You and the agent share normal tabs in your Chrome window. Ask it to use a tab you opened,
+or to open a link or a blank tab for you. New agent tabs open in the background so you can keep typing
+in the foreground tab. You can switch to a shared tab, make changes, and ask the agent to read
+it again. The agent can read the page, click, and fill controls. Tab titles, sites, and selected
+page content go to the chat's model. Enter passwords directly in Chrome.
+
+Approval covers websites used across messages in that chat. **Take control** disconnects the chat
+and leaves your tabs open. Turning off **Browser access** disconnects all chats. Each new chat
+or app restart requires fresh approval. Browser access starts off. See
+[Chrome's guide to connecting a running browser](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
 
 ## GitHub and Slack connectors
 
@@ -149,7 +209,7 @@ The desktop host stores credentials using the operating system's secure storage 
 
 The first connection needs the provider app's **public client ID**. Enter it when prompted in Settings. Maintainers can set `EXP_CODE_GITHUB_CLIENT_ID` and `EXP_CODE_SLACK_CLIENT_ID` when building the desktop app to bundle default IDs for everyone. End users with a configured ID only need to authorize the app.
 
-The release workflow reads both IDs from GitHub Actions variables in the `desktop-release` environment or the repository.
+Official releases include the public client ID for [EXP Code by Experiential Labs](https://github.com/apps/exp-code-by-experiential-labs). Install the GitHub App on the repositories you want to use, then connect it in Settings. The release workflow accepts public IDs for either provider from GitHub Actions variables in the `desktop-release` environment or the repository.
 
 - For **GitHub**, register a GitHub App, enable **Device Flow**, and disable webhooks. Under **Repository permissions**, set **Contents**, **Issues**, and **Pull requests** to **Read and write**. Set **Checks** and **Commit statuses** to **Read-only** so the agent can inspect CI results. To distribute the app, choose **Any account**. Each installation can select its own repositories. If you update an existing registration, the installation owner must accept the additional permissions. Enter the app's Client ID in EXP Code. [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) · [Changing GitHub App permissions](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#changing-the-permissions-of-a-github-app)
 - For **Slack**, create the app in the workspace that will own it. Enable PKCE, register `http://localhost:43829/slack/callback` as a redirect, and add the user scopes `search:read.public`, `channels:history`, `channels:read`, and `chat:write`. Use the client ID under Basic Information. An internal app can use Slack MCP in its own workspace. Slack requires Marketplace approval for distributed apps using its MCP server. [Slack MCP app requirements](https://docs.slack.dev/ai/slack-mcp-server/) · [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/)
@@ -182,7 +242,7 @@ The release workflow reads both IDs from GitHub Actions variables in the `deskto
   A small preload bridge exposes conversation actions and bounded previews. Preview paths
   must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
   remote images or execute scripts. Clicked HTTP(S) links copy their URL for the user to
-  open in a browser; model output cannot ask the app to launch an external URL.
+  open in a browser. The optional browser tool asks for approval through the desktop app.
 
 ## Run from a checkout
 

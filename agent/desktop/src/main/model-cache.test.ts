@@ -46,7 +46,7 @@ it("loads before opening the picker, restores prices before the network, then pu
     return credits();
   }));
   expect((await cache.get(gateway, "login-one")).map(m => m.id)).toEqual(["stay", "retired"]);
-  expect(requests.sort()).toEqual(["/api/models", "/api/v1/credits", "/v1/models"]);
+  expect(requests.sort()).toEqual(["/api/models", "/v1/models"]);
   details.release();
   await vi.waitFor(async () => expect((await cache.get(gateway, "login-one"))[0]?.prices?.input).toBe(300000000));
   await cache.close();
@@ -138,7 +138,7 @@ it("keeps a saved catalog across a temporary failure and drops it when the gatew
   optionalStatus = 503;
   cache = new DesktopModelCache(root, changed);
   expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off");
-  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThanOrEqual(6));
+  await vi.waitFor(() => expect(cache.promotionStatus).toBe("partial"));
   await cache.close();
   status = 503;
   cache = new DesktopModelCache(root, changed);
@@ -230,4 +230,24 @@ it("repairs a saved empty promotion list, keeps the price bound on restart, and 
     expect(model?.priceIsUpperBound).toBeUndefined();
     expect(cache.promotionStatus).toBe("ready");
   });
+});
+
+it("retries a failed credits read immediately when the user refreshes the connection", async () => {
+  let available = false;
+  let creditsReads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return models(["chat"]);
+    if (path === "/api/models") return catalog(["chat"], 100);
+    if (path !== "/api/v1/credits") throw new Error("Unexpected request");
+    creditsReads++;
+    return available ? credits() : new Response(null, { status: 503 });
+  }));
+  await cache.get(gateway, "login");
+  await vi.waitFor(() => expect(cache.promotionStatus).toBe("partial"));
+  available = true;
+  await cache.get(gateway, "login", true);
+  await vi.waitFor(async () => expect((await cache.get(gateway, "login"))[0]?.promotion).toBe("50% off"));
+  expect(creditsReads).toBe(2);
+  expect(cache.promotionStatus).toBe("ready");
 });

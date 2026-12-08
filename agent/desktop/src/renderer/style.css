@@ -135,7 +135,55 @@ summary::-webkit-details-marker { display: none; }
 .thread-action.delete { color: var(--color-danger); }
 .thread-action:hover, .thread-action.over { color: var(--color-accent); background: var(--color-accent-soft); border-color: var(--color-accent); }
 .thread-action.delete:hover, .thread-action.delete.over { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface)); border-color: var(--color-danger); }
-.files-panel { flex-shrink: 0; min-width: 0; overflow: auto; border-left: 1px solid var(--color-line); padding: 23px 16px; }
+.workspace-panel { width: var(--workspace-width); display: flex; flex: none; min-width: 0; min-height: 0; flex-direction: column; border-left: 1px solid var(--color-line); background: var(--color-background); }
+.workspace-tabbar { display: flex; flex: none; align-items: center; justify-content: space-between; padding-inline: 16px; border-bottom: 1px solid var(--color-line); }
+.workspace-tabs { display: flex; gap: 18px; }
+.workspace-tabs button { display: flex; align-items: center; gap: 6px; height: 45px; border-bottom: 2px solid transparent; color: var(--color-muted); font-size: 12px; }
+.workspace-tabs button[aria-selected="true"] { color: var(--color-ink); border-color: var(--color-accent); font-weight: 600; }
+.workspace-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+.workspace-pane:focus-visible { outline: 1px solid var(--color-line-focus); outline-offset: -2px; }
+.files-heading, .skill-dialog-header, .skill-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.files-heading h2, .skill-dialog-header h2 { font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
+.skill-manage { padding: 5px 0 5px 6px; color: var(--color-muted); font-size: 11px; }
+.skill-manage:hover { color: var(--color-ink); text-decoration: underline; }
+.skill-categories { display: grid; gap: 16px; }
+.skill-category-toggle { display: flex; width: 100%; min-height: 24px; align-items: center; gap: 5px; border-radius: 4px; text-align: left; color: var(--color-ink-soft); font-size: 12px; line-height: 16px; font-weight: 550; }
+.skill-category-toggle:hover { color: var(--color-ink); }
+.skill-category-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.skill-tiles:not([hidden]) { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; margin-top: 4px; }
+.skill-tile-wrap { display: inline-flex; min-width: 0; max-width: 100%; anchor-scope: --skill-tile; }
+.skill-tile { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 10px; border: 1px solid var(--color-line-strong); border-radius: 7px; background: var(--color-surface); color: var(--color-ink); font-size: 12px; line-height: 18px; font-weight: 500; }
+.skill-tile[data-described] { anchor-name: --skill-tile; }
+.skill-tile:hover:not([aria-disabled="true"]), .skill-tile:focus-visible { background: var(--color-accent-soft); color: var(--color-accent); }
+.skill-tile[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
+.skill-tooltip { --tip-width: min(240px, calc(var(--workspace-width) - 32px)); position: fixed; z-index: 8; position-anchor: --skill-tile; position-try-fallbacks: flip-block; position-visibility: anchors-visible; top: anchor(bottom); left: clamp(8px, anchor(left), calc(100vw - var(--tip-width) - 12px)); width: var(--tip-width); padding-block: 4px; }
+.skill-tooltip > span { display: block; max-height: min(40vh, 240px); overflow: auto; overflow-wrap: anywhere; border: 1px solid var(--color-line-strong); border-radius: 7px; padding: 8px 10px; background: var(--color-surface); color: var(--color-ink-soft); font-size: 12px; line-height: 1.5; box-shadow: 0 3px 12px rgb(0 0 0 / .12); }
+.skill-manage-list { padding: 6px 12px; overflow-wrap: anywhere; }
+.skill-manage-list button { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px; border-radius: 5px; padding: 7px 8px; text-align: left; font-size: 13px; }
+.skill-manage-list button:hover { background: var(--color-hover); }
+.skill-manage-list small { flex: none; color: var(--color-muted); }
+.skill-dialog { margin: auto; width: min(470px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow-y: auto; border: 1px solid var(--color-line-strong); border-radius: 14px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 16px 54px rgb(0 0 0 / .2); }
+.skill-dialog::backdrop { background: rgb(0 0 0 / .32); }
+.skill-dialog-header { justify-content: flex-start; padding: 12px 20px; border-bottom: 1px solid var(--color-line); }
+.skill-form { display: grid; gap: 16px; padding: 20px; font-size: 13px; }
+.skill-form > label, .skill-form legend { display: grid; gap: 6px; font-size: 12px; font-weight: 550; }
+.skill-form > label :is(input, select, textarea) { width: 100%; padding: 8px 10px; background: var(--color-background); color: var(--color-ink); border: 1px solid var(--color-line-strong); border-radius: 6px; font-size: 13px; font-weight: 400; }
+.skill-form textarea { resize: vertical; min-height: 72px; line-height: 1.6; }
+.skill-form > label :is(input, select, textarea):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.skill-form input:read-only { color: var(--color-muted); }
+.skill-import { display: flex; gap: 10px; align-items: center; }
+.skill-import span { flex: 1; color: var(--color-muted); font-size: 11px; }
+.skill-scopes { display: flex; gap: 6px; margin-top: 5px; }
+.skill-scopes label { position: relative; }
+.skill-scopes input { position: absolute; opacity: 0; }
+.skill-scopes span { display: flex; align-items: center; gap: 6px; border: 1px solid var(--color-line); border-radius: 6px; padding: 6px 10px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
+.skill-scopes :checked + span { background: var(--color-accent-soft); color: var(--color-accent); }
+.skill-scopes :disabled + span { cursor: default; }
+.skill-scopes :disabled:not(:checked) + span { opacity: .5; }
+.skill-scopes :focus-visible + span { outline: 2px solid var(--color-accent); }
+.skill-dialog-footer { justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--color-line); }
+.skill-dialog-footer .primary { padding: 8px 12px; font-size: 12px; }
+.skill-delete { color: var(--color-danger); }
 .file-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 5px; text-align: left; font-size: 12px; border-radius: 6px; }
 .file-item:hover { background: var(--color-hover); }
 .model-picker { position: relative; min-width: 0; }
@@ -166,6 +214,7 @@ summary::-webkit-details-marker { display: none; }
 .preview-modal { margin: auto; width: min(950px, calc(100% - 80px)); height: min(720px, calc(100% - 80px)); overflow: hidden; border: 1px solid var(--color-line); border-radius: 16px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 18px 50px light-dark(rgb(20 20 18 / .14), rgb(0 0 0 / .65)); }
 .preview-modal::backdrop { background: light-dark(rgb(10 10 10 / .2), rgb(0 0 0 / .6)); }
 @media (prefers-color-scheme: dark) { .brand-mark { filter: invert(1); } }
+@media (max-width: 1000px) { .workspace-pane, .workspace-tabbar { padding-inline: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 .account-footer { position: relative; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-line); }
@@ -182,7 +231,6 @@ summary::-webkit-details-marker { display: none; }
 .account-usage-meter progress { display: block; width: calc(100% - 43px); height: 3px; margin: 0 10px 2px 33px; appearance: none; overflow: hidden; border: 0; border-radius: 3px; }
 .account-usage-meter progress::-webkit-progress-bar { background: var(--color-line-strong); }
 .account-usage-meter progress::-webkit-progress-value { background: var(--color-accent); border-radius: inherit; }
-.account-usage-model { margin: 0 10px 4px 33px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .account-usage-more { display: flex; align-items: center; gap: 3px; margin: 7px 10px 0 33px; font-size: 11px; }
 @media (max-width: 1000px) { .account-usage-row { gap: 2px; } }
 .account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }
@@ -254,6 +302,12 @@ summary::-webkit-details-marker { display: none; }
 .settings-dialog h2 { font-size: 17px; font-weight: 600; letter-spacing: -.03em; }
 .settings-section { padding: 18px 22px; }
 .settings-section + .settings-section { border-top: 1px solid var(--color-line); }
+.browser-access-switch { appearance: none; display: grid; align-items: center; width: 32px; height: 19px; padding: 2px; border: 1px solid var(--color-line-focus); border-radius: 20px; background: var(--color-surface-subtle); cursor: pointer; }
+.browser-access-switch::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--color-muted); }
+.browser-access-switch:checked { background: var(--color-accent); border-color: var(--color-accent); }
+.browser-access-switch:checked::after { justify-self: end; background: var(--color-on-accent); }
+.browser-access-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.browser-access-switch:disabled { opacity: .55; }
 .settings-section h3 { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
 .settings-dialog dl > div { justify-content: space-between; padding: 4px 0; font-size: 12px; }
 .settings-dialog dt, .settings-empty { color: var(--color-muted); font-size: 12px; }

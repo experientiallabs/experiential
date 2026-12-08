@@ -27,6 +27,21 @@ export interface ToolApproval extends ToolRequest {
   conversationTitle: string;
 }
 export type ToolDecision = "allow-chat" | "allow-once" | "deny";
+export type SkillScope = "chat" | "app" | "builtin";
+export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
+export type SkillCategory = keyof typeof skillCategories;
+export function skillCategory(value: unknown): SkillCategory | undefined {
+  return typeof value === "string" && Object.hasOwn(skillCategories, value) ? value as SkillCategory : undefined;
+}
+export interface SkillRef { scope: SkillScope; name: string }
+export interface SkillSummary extends SkillRef { description: string; category?: SkillCategory }
+export interface SkillDraft {
+  name: string;
+  description: string;
+  instructions: string;
+  category?: SkillCategory;
+  manualOnly?: true;
+}
 export type PromotionStatus = "loading" | "partial" | "ready";
 
 export interface Conversation {
@@ -60,6 +75,9 @@ export interface DesktopModel {
   promotion?: string;
 }
 export interface DailyModelAllowance {
+  used: number;
+  limit: number;
+  unit: "tokens" | "credits";
   model?: { slug: string; name: string };
   percent: number;
 }
@@ -69,6 +87,7 @@ export interface AccountUsage {
   daily: DailyModelAllowance[] | null;
 }
 export interface DesktopState {
+  browserChats: string[];
   projects: string[];
   conversations: Conversation[];
   active: { conversationId: string; runId: string } | null;
@@ -81,6 +100,7 @@ export interface DesktopState {
 export type DesktopEvent =
   | { type: "connectors-changed" }
   | { type: "tool-review" }
+  | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
@@ -100,6 +120,8 @@ export interface DesktopApi {
   toolReview(): Promise<ToolApproval | null>;
   decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
+  browserAccess(enabled?: boolean): Promise<boolean>;
+  takeBrowserControl(conversationId: string): Promise<void>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
   openCredits(): Promise<void>;
@@ -111,7 +133,12 @@ export interface DesktopApi {
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
   history(id: string): Promise<Turn[]>;
-  send(target: ConversationTarget, prompt: string, model: string, connectors?: ConnectorSelection[]): Promise<Conversation>;
+  skills(id: string | null): Promise<SkillSummary[]>;
+  readSkill(id: string | null, skill: SkillRef): Promise<SkillDraft>;
+  saveSkill(id: string | null, scope: Exclude<SkillScope, "builtin">, draft: SkillDraft, create: boolean): Promise<void>;
+  removeSkill(id: string | null, skill: SkillRef): Promise<void>;
+  importSkill(): Promise<SkillDraft | null>;
+  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef, connectors?: ConnectorSelection[]): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

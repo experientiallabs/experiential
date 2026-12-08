@@ -1,10 +1,10 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
 
 type Side = "left" | "right";
 const panels = {
   left: { id: "conversation-sidebar", name: "Conversations", Close: PanelLeftClose, Open: PanelLeftOpen },
-  right: { id: "workspace-files", name: "Workspace files", Close: PanelRightClose, Open: PanelRightOpen },
+  right: { id: "workspace-panel", name: "Workspace", Close: PanelRightClose, Open: PanelRightOpen },
 };
 const MIN_SIDEBAR = 180;
 const MIN_CHAT = 360;
@@ -16,14 +16,14 @@ function subscribeToResize(notify: () => void) {
 }
 const viewportWidth = () => window.innerWidth;
 
-function SidebarToggle({ side, open, disabled, toggle }: {
-  side: Side; open: boolean; disabled?: boolean; toggle: () => void;
+function SidebarToggle({ side, open, toggle }: {
+  side: Side; open: boolean; toggle: () => void;
 }) {
   const { id, name, Close, Open } = panels[side];
   const Icon = open ? Close : Open;
   const label = `${open ? "Hide" : "Show"} ${name.toLowerCase()}`;
   return <button type="button" className={side === "right" ? "icon-button ml-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
-    title={label} aria-label={label} aria-expanded={open} aria-controls={id} disabled={disabled} onClick={toggle}>
+    title={label} aria-label={label} aria-expanded={open} aria-controls={id} onClick={toggle}>
     <Icon aria-hidden="true" size={18} />
   </button>;
 }
@@ -72,16 +72,15 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
     }} />;
 }
 
-export function DesktopLayout({ navigation, heading, notices, files, children }: {
-  navigation: ReactNode; heading: ReactNode; notices: ReactNode; files: ReactElement | null; children: ReactNode;
+export function DesktopLayout({ navigation, heading, notices, workspace, children }: {
+  navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement; children: ReactNode;
 }) {
-  const [open, setOpen] = useState({ left: true, right: false });
-  const [widths, setWidths] = useState({ left: 230, right: 235 });
+  const [open, setOpen] = useState({ left: true, right: true });
+  const [widths, setWidths] = useState({ left: 230, right: 305 });
   const viewport = useSyncExternalStore(subscribeToResize, viewportWidth);
   const budget = Math.max(0, viewport - Math.min(MIN_CHAT, Math.floor(viewport / 2)));
   const left = open.left ? widths.left : 0;
-  const filesOpen = open.right && files !== null;
-  const right = filesOpen ? widths.right : 0;
+  const right = open.right ? widths.right : 0;
   // When both panels outgrow the window, share the space each can actually use.
   const leftWidth = Math.min(left, budget - Math.min(right, Math.floor(budget / 2)));
   const rightWidth = Math.min(right, budget - leftWidth);
@@ -90,7 +89,7 @@ export function DesktopLayout({ navigation, heading, notices, files, children }:
     setWidths((current) => {
       if (current[side] === width) return current;
       return side === "left"
-        ? { left: width, right: filesOpen ? rightWidth : current.right }
+        ? { left: width, right: open.right ? rightWidth : current.right }
         : { left: open.left ? leftWidth : current.left, right: width };
     });
   }
@@ -113,15 +112,16 @@ export function DesktopLayout({ navigation, heading, notices, files, children }:
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
         <SidebarToggle side="left" open={open.left} toggle={() => toggle("left")} />
         {heading}
-        <SidebarToggle side="right" open={filesOpen} disabled={!files} toggle={() => toggle("right")} />
+        <SidebarToggle side="right" open={open.right} toggle={() => toggle("right")} />
       </header>
       {notices}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-        {filesOpen && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
+        {open.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
           resize={(next) => resize("right", next)} collapse={(original) => collapse("right", original)} />}
-        <aside id={panels.right.id} aria-label={panels.right.name} className="files-panel" hidden={!filesOpen} style={{ width: rightWidth }}>
-          {files}
+        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!open.right}
+          style={{ "--workspace-width": `${rightWidth}px` } as CSSProperties}>
+          {workspace}
         </aside>
       </div>
     </main>

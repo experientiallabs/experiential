@@ -23,6 +23,7 @@ import {
   createWriteToolDefinition,
   DefaultResourceLoader,
   type ExtensionFactory,
+  loadSkills,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -43,6 +44,7 @@ import { conversationTraceHeaders } from "../gateway/trace.js";
 import { INTERRUPTED_LIMIT_MESSAGE, modelErrorEvent, RESTART_LIMIT_MESSAGE, RUN_LIMIT_MESSAGE } from "./errors.js";
 import { currentRun, EventLog, readEventLog } from "./event-log.js";
 import { listWorkFiles } from "./files.js";
+import { createHostBrowserTool } from "./host-browser.js";
 import { readInbox } from "./inbox.js";
 import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE, type ToolMedia, type ToolProgress } from "./protocol.js";
 import { EventPusher } from "./push.js";
@@ -80,6 +82,8 @@ export interface RunnerOptions {
    * as (the private session directory is not); defaults to the session's agent directory.
    */
   skillsRoot?: string;
+  /** Explicit skill files chosen by the local host, in priority order. */
+  skillPaths?: string[];
   /**
    * Give the model the read-only Experiential platform tools (the organization's request log,
    * usage, models and evals) for the run's key. Off by default: a run reads untrusted pages and
@@ -91,6 +95,8 @@ export interface RunnerOptions {
   hostTools?: ToolDefinition[];
   /** Desktop host permission check. Connector tools enforce their own approval at dispatch. */
   confirmLocalTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+  /** Advertise the approval-gated browser tool when launched by its desktop host. */
+  hostBrowser?: boolean;
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -282,6 +288,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const runnerExtension: ExtensionFactory = (pi) => {
     if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
     for (const tool of options.hostTools ?? []) pi.registerTool(tool);
+    if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
     // The run's own reasoning parameters: the chosen effort, and for a reasoning model the request
@@ -295,6 +302,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
   };
+  const hostSkills = options.skillPaths?.length
+    ? loadSkills({ cwd: options.workDir, agentDir, skillPaths: options.skillPaths, includeDefaults: false })
+    : undefined;
+  const hostNames = new Set(hostSkills?.skills.map((skill) => skill.name));
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.workDir,
     agentDir,
@@ -303,6 +314,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,
+    // An explicit host selection wins collisions while normal discovery stays available.
+    skillsOverride: hostSkills ? (discovered) => ({
+      skills: [...hostSkills.skills, ...discovered.skills.filter((skill) => !hostNames.has(skill.name))],
+      diagnostics: [...hostSkills.diagnostics, ...discovered.diagnostics],
+    }) : undefined,
     additionalSkillPaths: [
       resolveSkillsDir(options.skillsRoot ?? agentDir),
       // The traces skill describes the platform tools, so it ships only with them.

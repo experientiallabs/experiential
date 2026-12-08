@@ -4,6 +4,8 @@ import { PLATFORM_CREDITS_URL, type AccountUsage, type DailyModelAllowance } fro
 import { CreditCoins } from "./CreditCoins.js";
 
 const refreshInterval = 60_000;
+const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const percentages = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 function formatCredits(value: number) {
   const size = Math.abs(value);
@@ -11,15 +13,15 @@ function formatCredits(value: number) {
 }
 
 function AllowanceMeter({ allowance }: { allowance: DailyModelAllowance }) {
-  const { percent, model } = allowance;
-  const figure = percent > 0 && percent < 1 ? "<1%" : `${percent >= 100 ? 100 : Math.min(99, Math.round(percent))}%`;
-  return <div className="account-usage-meter">
+  const { percent, used, limit, unit } = allowance;
+  const figure = percent > 0 && percent < 1 ? "<1%" : percent > 99.9 && percent < 100 ? ">99.9%" : `${percentages.format(percent)}%`;
+  const detail = `${counts.format(used)} of ${counts.format(limit)} ${unit} used today`;
+  return <div className="account-usage-meter" title={detail}>
     <div className="account-usage-row">
       <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
       <span className="account-usage-figure">{figure}</span>
     </div>
-    {model && <div className="account-usage-model" title={model.name}>{model.name}</div>}
-    <progress aria-label={model ? `${model.name} daily usage` : "Daily plan usage"} aria-valuetext={`${figure} used`} value={percent} max={100} />
+    <progress aria-label="Daily plan usage" aria-valuetext={`${figure} used. ${detail}`} value={percent} max={100} />
   </div>;
 }
 
@@ -53,7 +55,8 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
   const pending = usage === undefined;
   const balance = usage?.balanceCredits;
   const daily = usage?.daily ?? [];
-  const dailyStatus = pending ? "Loading" : usage?.daily ? "No daily limit reported" : "Unavailable";
+  const shared = daily.find((allowance) => !allowance.model);
+  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "View on Credits";
   return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
     <a className="account-usage-link" href={PLATFORM_CREDITS_URL} title="Open the platform Credits page in your browser"
       onClick={(event) => { event.preventDefault(); onOpen(); }}>
@@ -61,15 +64,14 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
         <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden />Credits</span>
         <span className="account-usage-figure" title="General-purpose credit balance">{balance != null ? formatCredits(balance) : pending ? "…" : "Unavailable"}</span>
       </div>
-      {daily[0] ? <AllowanceMeter allowance={daily[0]} /> :
+      {shared ? <AllowanceMeter allowance={shared} /> :
         <div className="account-usage-row">
           <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
-          <span className="account-usage-figure" title={dailyStatus}>
-            <span aria-hidden>{pending ? "…" : "N/A"}</span>
-            <span className="sr-only">{dailyStatus}</span>
-          </span>
+          <span className="account-usage-figure">{dailyStatus}</span>
         </div>}
-      {daily.length > 1 && <span className="account-usage-more">View all {daily.length} daily limits<ArrowUpRight size={12} aria-hidden /></span>}
+      {daily.length > (shared ? 1 : 0) && <span className="account-usage-more">
+        {daily.length === 1 ? "View model limit" : `View all ${daily.length} daily limits`}<ArrowUpRight size={12} aria-hidden />
+      </span>}
       <span className="sr-only">Opens the platform Credits page in your browser</span>
     </a>
   </section>;

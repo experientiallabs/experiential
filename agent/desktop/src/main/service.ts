@@ -6,15 +6,17 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunEvent, RunSpec } from "../../../src/runner/protocol.js";
-import type { Conversation, ConversationTarget, DesktopEvent, DesktopState } from "../shared.js";
+import type { Conversation, ConversationTarget, DesktopEvent, DesktopState, SkillRef } from "../shared.js";
+import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
-import { readAccountUsage } from "./account-usage.js";
+import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { ConnectorSelection } from "../shared.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
+import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -27,7 +29,7 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
   return result;
 }
 interface ActiveRun {
-  connectorAbort: AbortController;
+  toolsAbort: AbortController;
   conversationId: string;
   runId: string;
   index: number;
@@ -40,10 +42,12 @@ interface ActiveRun {
   done: Promise<void>;
 }
 export class DesktopService {
+  readonly skills: DesktopSkills;
   private active: ActiveRun | null = null;
   private starting: Promise<void> | null = null;
   private closed = false;
   private recoveryProblem: string | null = null;
+  private readonly credits = new AccountCredits();
   private readonly catalog: DesktopModelCache;
   readonly approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }));
   constructor(
@@ -53,9 +57,11 @@ export class DesktopService {
     private emit: (event: DesktopEvent) => void,
     private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
+    private browser?: HostBrowserAccess,
     private connectors?: DesktopConnectors,
   ) {
-    this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }));
+    this.skills = new DesktopSkills(store, join(dirname(runner), "skills"));
+    this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
   }
   async initialize(): Promise<void> {
     await this.store.load();
@@ -96,6 +102,7 @@ export class DesktopService {
         await this.store.deleteConversation(id);
         this.approvals.clear(id);
       } else await this.store.setArchived(id, change === "archive");
+      if (change === "archive" || change === "delete") this.browser?.end(id);
     } finally { this.changing.delete(id); }
   }
   private workspaceLookup?: { key: string; origin: string; label?: string };
@@ -106,16 +113,16 @@ export class DesktopService {
     return gateway;
   }
   async accountUsage() {
-    return readAccountUsage(await this.gateway());
+    return readAccountUsage(await this.gateway(), this.credits);
   }
   async state(refreshConnection = false): Promise<DesktopState> {
-    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
     let loginRead = false;
     try {
       const saved = await this.credentials();
       const gateway = desktopGateway(this.env, saved);
       loginRead = true;
-      if (!gateway) this.catalog.reset();
+      if (!gateway) { this.catalog.reset(); this.credits.clear(); }
       if (!gateway || this.workspaceLookup?.key !== gateway.apiKey || refreshConnection) this.workspaceLookup = undefined;
       if (gateway && saved?.accountEmail) state.account = { label: saved.accountEmail, kind: "member" };
       if (gateway && !this.closed) {
@@ -139,24 +146,27 @@ export class DesktopService {
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
-      if (!loginRead) { this.catalog.reset(); this.workspaceLookup = undefined; }
+      if (!loginRead) { this.catalog.reset(); this.credits.clear(); this.workspaceLookup = undefined; }
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
     state.projects = [...this.store.projects];
     state.conversations = this.store.savedConversations;
     state.active = this.activeState();
+    state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
-  async send(target: ConversationTarget, prompt: string, model: string, connectors: ConnectorSelection[] = []): Promise<Conversation> {
+  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef, connectors: ConnectorSelection[] = []): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
     this.starting = new Promise((resolve) => { started = resolve; });
     let created: Conversation | undefined;
-    const connectorAbort = new AbortController();
+    const toolsAbort = new AbortController();
     let sessions: ConnectorSession[] = [];
     try {
+      if (typeof message !== "string") throw new Error("Invalid message.");
+      const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
       checkedText(prompt, 100_000, "Message");
       checkedText(model, 512, "Model");
       if (typeof target !== "string" && (!target || (target.project !== null && typeof target.project !== "string"))) {
@@ -165,7 +175,7 @@ export class DesktopService {
       const gateway = await this.gateway();
       const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
-      if (this.connectors) sessions = await this.connectors.sessions(connectors, connectorAbort.signal);
+      if (this.connectors) sessions = await this.connectors.sessions(connectors, toolsAbort.signal);
       else if (connectors.length) throw new Error("Connectors are unavailable.");
       if (this.closed) throw new Error("The app is closing.");
       let conversation: Conversation;
@@ -183,18 +193,23 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false };
-      await writeJson(join(directory, "run.json"), spec);
+      const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false,
+        instructions: "Use only the host_browser tool to work in the user's running Chrome. List and select a relevant existing tab or use new_tab when a separate tab is requested. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
+      };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
-      conversation.runs.push(runId);
-      if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
-      conversation.updatedAt = Date.now();
       let child: ChildProcess;
       try {
+        const skills = await this.skills.forRun(id, directory, skill);
+        await writeJson(join(directory, "run.json"), spec);
+        conversation.runs.push(runId);
+        if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
+        conversation.updatedAt = Date.now();
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
-        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
-          cwd: workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
+        const env = runnerEnvironment(this.env, gateway.apiKey);
+        if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
+        child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace, ...skills.flatMap((path) => ["--skill", path])], {
+          cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
         conversation.runs = conversation.runs.filter((entry) => entry !== runId);
@@ -204,22 +219,35 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { connectorAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
-      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), connectorAbort.signal);
+      const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
       this.active = run;
+      if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
+      child.once("disconnect", () => run.toolsAbort.abort());
       this.emit({ type: "state", active: this.activeState() });
       child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
-        connectorAbort.abort();
+        toolsAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
       });
       return conversation;
     } catch (error) {
-      connectorAbort.abort();
+      toolsAbort.abort();
       await Promise.allSettled(sessions.map(session => session.close()));
       if (created && !created.runs.length) await this.store.deleteConversation(created.id);
       throw error;
     } finally { this.starting = null; started(); }
+  }
+  private browserRequest(run: ActiveRun, value: unknown): void {
+    if (!this.browser || this.active !== run || !value || typeof value !== "object"
+      || !("type" in value) || value.type !== "host-browser" || !("action" in value)
+      || !("id" in value) || typeof value.id !== "string" || !/^[a-f\d-]{36}$/.test(value.id)) return;
+    const id = value.id;
+    const reply = (ok: boolean, text: string) => {
+      if (run.child.connected) run.child.send({ type: "host-browser-result", id, ok, text }, () => {});
+    };
+    void this.browser.request(run.conversationId, this.store.get(run.conversationId).title, value.action, run.toolsAbort.signal)
+      .then((text) => reply(true, text), (error: Error) => reply(false, error.message));
   }
   private poll(run: ActiveRun): Promise<void> {
     run.poll = run.poll.then(async () => {
@@ -240,6 +268,7 @@ export class DesktopService {
     }
   }
   private async finish(run: ActiveRun): Promise<void> {
+    run.toolsAbort.abort();
     clearInterval(run.timer);
     clearTimeout(run.stopTimer);
     this.kill(run, "SIGKILL");
@@ -252,13 +281,14 @@ export class DesktopService {
       }
     } finally {
       if (this.active === run) this.active = null;
+      this.credits.clear();
       this.emit({ type: "state", active: this.activeState() });
     }
   }
   async stop(): Promise<void> {
     const run = this.active;
     if (!run || run.stopTimer) return;
-    run.connectorAbort.abort();
+    run.toolsAbort.abort();
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
@@ -272,7 +302,8 @@ export class DesktopService {
   async close(): Promise<void> {
     this.closed = true;
     this.approvals.clear();
-    await Promise.all([this.catalog.close(), this.starting]);
+    this.credits.clear();
+    await Promise.all([this.catalog.close(), this.starting, this.browser?.close()]);
     const run = this.active;
     if (!run) return;
     await this.stop();

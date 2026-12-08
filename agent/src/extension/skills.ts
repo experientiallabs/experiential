@@ -1,5 +1,5 @@
 /**
- * The bundled document skills (`agent/skills/<name>/SKILL.md`, Agent Skills format).
+ * The bundled Agent Skills and their companion files under `agent/skills/<name>/`.
  *
  * An installed package reads them from its own `skills/` directory. The single-file runner bundle
  * carries their text instead (injected at bundle time as `__EXP_CODE_SKILLS__`) and writes them to
@@ -7,15 +7,16 @@
  */
 
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-declare const __EXP_CODE_SKILLS__: Record<string, string> | undefined;
+type SkillBundle = Record<string, Record<string, string>>;
+declare const __EXP_CODE_SKILLS__: SkillBundle | undefined;
 
 /** Skill text embedded by the runner bundle, or undefined in an installed package. */
-function embeddedSkills(): Record<string, string> | undefined {
+function embeddedSkills(): SkillBundle | undefined {
   return typeof __EXP_CODE_SKILLS__ === "undefined" ? undefined : __EXP_CODE_SKILLS__;
 }
 
@@ -24,12 +25,16 @@ export function packageSkillsDir(): string {
   return fileURLToPath(new URL("../../skills", import.meta.url));
 }
 
-/** Read every `<dir>/<name>/SKILL.md` into a name-to-text map. */
-export function readSkills(dir: string): Record<string, string> {
-  const skills: Record<string, string> = {};
+/** Include each skill's Markdown and the text resources stored alongside it. */
+export function readSkills(dir: string): SkillBundle {
+  const skills: SkillBundle = {};
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const file = join(dir, entry.name, "SKILL.md");
-    if (entry.isDirectory() && existsSync(file)) skills[entry.name] = readFileSync(file, "utf8");
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const folder = join(dir, entry.name);
+    const files = readdirSync(folder, { withFileTypes: true }).filter((file) => file.isFile() && !file.name.startsWith("."));
+    if (files.some((file) => file.name === "SKILL.md")) {
+      skills[entry.name] = Object.fromEntries(files.map((file) => [file.name, readFileSync(join(folder, file.name), "utf8")]));
+    }
   }
   return skills;
 }
@@ -61,7 +66,7 @@ function assertSafeRoot(path: string): void {
  * The root is judged by the directory it resolves to: on macOS the temporary directory without
  * TMPDIR is `/tmp`, a symbolic link to the sticky `/private/tmp`.
  */
-export function materializeSkills(skills: Record<string, string>, requestedRoot: string): string {
+export function materializeSkills(skills: SkillBundle, requestedRoot: string): string {
   const digest = createHash("sha256").update(JSON.stringify(skills)).digest("hex").slice(0, 16);
   mkdirSync(requestedRoot, { recursive: true, mode: 0o755 });
   const root = realpathSync(requestedRoot);
@@ -71,20 +76,25 @@ export function materializeSkills(skills: Record<string, string>, requestedRoot:
     assertTrusted(dir);
     return dir;
   }
-  const staging = `${dir}.${process.pid}.tmp`;
-  mkdirSync(staging, { recursive: true, mode: 0o755 });
-  chmodSync(staging, 0o755);
-  for (const [name, text] of Object.entries(skills)) {
-    mkdirSync(join(staging, name), { mode: 0o755 });
-    chmodSync(join(staging, name), 0o755);
-    writeFileSync(join(staging, name, "SKILL.md"), text, { mode: 0o644 });
-    chmodSync(join(staging, name, "SKILL.md"), 0o644);
-  }
+  const staging = mkdtempSync(`${dir}.`);
   try {
+    for (const [name, files] of Object.entries(skills)) {
+      const folder = join(staging, name);
+      mkdirSync(folder, { mode: 0o755 });
+      chmodSync(folder, 0o755);
+      for (const [filename, text] of Object.entries(files)) {
+        const file = join(folder, filename);
+        writeFileSync(file, text, { mode: 0o644 });
+        chmodSync(file, 0o644);
+      }
+    }
+    chmodSync(staging, 0o755);
     renameSync(staging, dir);
   } catch (error) {
-    // Another process won the race; its directory has identical content.
-    if (!existsSync(dir)) throw error;
+    rmSync(staging, { force: true, recursive: true });
+    const code = (error as NodeJS.ErrnoException).code;
+    if ((code !== "ENOTEMPTY" && code !== "EEXIST") || !existsSync(dir)) throw error;
+    assertTrusted(dir);
   }
   return dir;
 }

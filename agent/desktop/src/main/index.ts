@@ -2,10 +2,13 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge, type ToolDecision } from "../shared.js";
+import { PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
+import { readSkillFile } from "./skills.js";
+import { HostBrowserAccess } from "./host-browser-access.js";
+import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
@@ -110,7 +113,21 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:tool-review", () => service.approvals.current());
   handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
-  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, connectors);
+  const browser = new HostBrowserAccess(join(app.getPath("userData"), "browser-access.json"), async (title, signal) => {
+    if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
+    const result = await dialog.showMessageBox(window, {
+      type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
+      message: "Allow EXP Code to use your browser for this chat?",
+      detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nThis chat can use signed-in sites and open tabs in your Chrome window. You can use the same tabs while the chat works. Tab titles, sites, and the pages it reads are shared with the selected model. Chrome will ask to connect. Choose Take control to disconnect.`,
+    });
+    return result.response === 1;
+  }, connectHostBrowser, () => {
+    if (window && !window.isDestroyed()) window.webContents.send("desktop:event", { type: "browser-chats", chats: browser.activeChats });
+  });
+  await browser.initialize();
+  handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
+  handle("desktop:take-browser-control", (id: string) => browser.end(id));
+  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   await service.initialize();
   const appearancePath = join(app.getPath("userData"), "appearance.json");
   try {
@@ -137,9 +154,17 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
   handle("desktop:history", (id: string) => service.store.history(id));
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, selected?: ConnectorSelection[]) => {
+  handle("desktop:skills", (id: string | null) => service.skills.list(id));
+  handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
+  handle("desktop:save-skill", (id: string | null, scope: SkillScope, draft: SkillDraft, create: boolean) => service.skills.save(id, scope, draft, create));
+  handle("desktop:remove-skill", (id: string | null, skill: SkillRef) => service.skills.remove(id, skill));
+  handle("desktop:import-skill", async () => {
+    const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
+    return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
+  });
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef, selected?: ConnectorSelection[]) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model, selected);
+    return service.send(target, prompt, model, skill, selected);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
@@ -174,6 +199,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:login", async () => {
     if (loginController) throw new Error("A sign-in is already open. Finish it in your browser or cancel it.");
     if (service.isBusy()) throw new Error("Stop the current run before switching accounts.");
+    browser.endAll();
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
