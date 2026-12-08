@@ -26,6 +26,10 @@ test("changes appearance in Settings and restores it on launch", async () => {
     await expect(page.getByRole("group", { name: "Appearance" })).toHaveCount(0);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("radio", { name: "System" })).toBeChecked();
+    const browserAccess = page.getByRole("switch", { name: "Browser access" });
+    await expect(browserAccess).not.toBeChecked();
+    await browserAccess.check();
+    await expect(browserAccess).toBeChecked();
     await page.getByRole("radio", { name: "Dark" }).check();
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(15, 15, 15)");
@@ -35,6 +39,8 @@ test("changes appearance in Settings and restores it on launch", async () => {
     page = await launch();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const dark = page.getByRole("radio", { name: "Dark" });
+    await expect(page.getByRole("switch", { name: "Browser access" })).toBeChecked();
+    await page.getByRole("switch", { name: "Browser access" }).uncheck();
     await expect(dark).toBeChecked();
     await expect(page.locator(".app-layout")).toHaveCSS("background-color", "rgb(26, 26, 26)");
     await dark.focus();

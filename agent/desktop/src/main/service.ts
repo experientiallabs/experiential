@@ -11,6 +11,7 @@ import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
+import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 
@@ -23,6 +24,7 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
   return result;
 }
 interface ActiveRun {
+  browserTurn: AbortController;
   conversationId: string;
   runId: string;
   index: number;
@@ -48,6 +50,7 @@ export class DesktopService {
     private emit: (event: DesktopEvent) => void,
     private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
+    private browser?: HostBrowserAccess,
   ) {
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
   }
@@ -88,6 +91,7 @@ export class DesktopService {
       if (change === "fork") return await this.store.forkConversation(id);
       if (change === "delete") await this.store.deleteConversation(id);
       else await this.store.setArchived(id, change === "archive");
+      if (change === "archive" || change === "delete") this.browser?.end(id);
     } finally { this.changing.delete(id); }
   }
   private workspaceLookup?: { key: string; origin: string; label?: string };
@@ -101,7 +105,7 @@ export class DesktopService {
     return readAccountUsage(await this.gateway(), this.credits);
   }
   async state(refreshConnection = false): Promise<DesktopState> {
-    const state: DesktopState = { projects: [], conversations: [], active: null, account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
     let loginRead = false;
     try {
       const saved = await this.credentials();
@@ -138,6 +142,7 @@ export class DesktopService {
     state.projects = [...this.store.projects];
     state.conversations = this.store.savedConversations;
     state.active = this.activeState();
+    state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
   async send(target: ConversationTarget, prompt: string, model: string): Promise<Conversation> {
@@ -171,7 +176,9 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false };
+      const spec: RunSpec = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, maxTurns: 60, deadline: Date.now() + 30 * 60_000, callbackUrl: null, eventsUrl: null, restored: false,
+        instructions: "Use only the host_browser tool to open or control a browser on the user's computer. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
+      };
       await writeJson(join(directory, "run.json"), spec);
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       conversation.runs.push(runId);
@@ -181,8 +188,10 @@ export class DesktopService {
       try {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
+        const env = runnerEnvironment(this.env, gateway.apiKey);
+        if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
         child = spawn(this.executable, [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace], {
-          cwd: workspace, env: runnerEnvironment(this.env, gateway.apiKey), detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
+          cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });
       } catch (error) {
         conversation.runs = conversation.runs.filter((entry) => entry !== runId);
@@ -192,8 +201,10 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { conversationId: id, runId, browserTurn: new AbortController(), index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       this.active = run;
+      if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
+      child.once("disconnect", () => run.browserTurn.abort());
       this.emit({ type: "state", active: this.activeState() });
       child.once("error", () => this.emit({ type: "error", message: "EXP Code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
@@ -204,6 +215,17 @@ export class DesktopService {
       if (created && !created.runs.length) await this.store.deleteConversation(created.id);
       throw error;
     } finally { this.starting = null; started(); }
+  }
+  private browserRequest(run: ActiveRun, value: unknown): void {
+    if (!this.browser || this.active !== run || !value || typeof value !== "object"
+      || !("type" in value) || value.type !== "host-browser" || !("action" in value)
+      || !("id" in value) || typeof value.id !== "string" || !/^[a-f\d-]{36}$/.test(value.id)) return;
+    const id = value.id;
+    const reply = (ok: boolean, text: string) => {
+      if (run.child.connected) run.child.send({ type: "host-browser-result", id, ok, text }, () => {});
+    };
+    void this.browser.request(run.conversationId, this.store.get(run.conversationId).title, value.action, run.browserTurn.signal)
+      .then((text) => reply(true, text), (error: Error) => reply(false, error.message));
   }
   private poll(run: ActiveRun): Promise<void> {
     run.poll = run.poll.then(async () => {
@@ -224,6 +246,7 @@ export class DesktopService {
     }
   }
   private async finish(run: ActiveRun): Promise<void> {
+    run.browserTurn.abort();
     clearInterval(run.timer);
     clearTimeout(run.stopTimer);
     this.kill(run, "SIGKILL");
@@ -243,6 +266,7 @@ export class DesktopService {
   async stop(): Promise<void> {
     const run = this.active;
     if (!run || run.stopTimer) return;
+    run.browserTurn.abort();
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
@@ -256,7 +280,7 @@ export class DesktopService {
   async close(): Promise<void> {
     this.closed = true;
     this.credits.clear();
-    await Promise.all([this.catalog.close(), this.starting]);
+    await Promise.all([this.catalog.close(), this.starting, this.browser?.close()]);
     const run = this.active;
     if (!run) return;
     await this.stop();

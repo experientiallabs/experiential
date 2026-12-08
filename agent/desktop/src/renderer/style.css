@@ -203,6 +203,12 @@ summary::-webkit-details-marker { display: none; }
 .settings-dialog h2 { font-size: 17px; font-weight: 600; letter-spacing: -.03em; }
 .settings-section { padding: 18px 22px; }
 .settings-section + .settings-section { border-top: 1px solid var(--color-line); }
+.browser-access-switch { appearance: none; display: grid; align-items: center; width: 32px; height: 19px; padding: 2px; border: 1px solid var(--color-line-focus); border-radius: 20px; background: var(--color-surface-subtle); cursor: pointer; }
+.browser-access-switch::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--color-muted); }
+.browser-access-switch:checked { background: var(--color-accent); border-color: var(--color-accent); }
+.browser-access-switch:checked::after { justify-self: end; background: var(--color-on-accent); }
+.browser-access-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.browser-access-switch:disabled { opacity: .55; }
 .settings-section h3 { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
 .settings-dialog dl > div { justify-content: space-between; padding: 4px 0; font-size: 12px; }
 .settings-dialog dt, .settings-empty { color: var(--color-muted); font-size: 12px; }

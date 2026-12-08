@@ -108,6 +108,19 @@ over the meter for the amount used and the limit. Plans with individual model
 limits only show **No shared daily limit**. If the gateway omits the counter, **View on Credits** opens the website.
 The picker and sidebar share the same credits response. Click through for model limits and reset times.
 
+### Use a browser from chat
+
+Open your account menu and enable **Settings → Browser access**. In a chat, ask EXP Code to
+use your browser. The first request opens an **Allow for this chat** prompt. Approval opens a
+visible window of Chrome, Chromium, Edge, or Brave installed on your computer, using a temporary
+profile. The agent can then navigate across websites and tabs, read pages, click, and fill forms
+across messages in that chat. Page content goes to the selected model. Enter passwords directly
+in the browser.
+
+Choose **Take control** in the chat to keep the window for yourself. Closing the browser or
+turning off **Browser access** also ends sharing. A different chat or an app restart requires
+fresh approval. Browser access starts off on a new installation.
+
 The desktop main process protects saved credentials with Electron's OS encryption: Keychain
 on macOS, or a supported system secret store on Linux. Only ciphertext is written to
 `login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
@@ -162,7 +175,7 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
   A small preload bridge exposes conversation actions and bounded previews. Preview paths
   must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
   remote images or execute scripts. Clicked HTTP(S) links copy their URL for the user to
-  open in a browser; model output cannot ask the app to launch an external URL.
+  open in a browser. The optional browser tool asks for approval through the desktop app.
 
 ## Run from a checkout
 
