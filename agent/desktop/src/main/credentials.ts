@@ -24,26 +24,29 @@ export class DesktopCredentials {
     try {
       const credentials = parseCredentials(JSON.parse(await this.encryption.decrypt(encrypted)));
       if (!credentials) throw new Error("Invalid saved login");
-      // An opaque identifier for this encrypted login keeps private model lists apart on disk.
+      // Identify the current encrypted sign-in's model cache and connector grants on disk.
       return { ...credentials, catalogId: createHash("sha256").update(encrypted).digest("hex") };
     } catch { throw new Error("The saved login cannot be unlocked. Unlock your system key store or sign in again."); }
   }
   async save(credentials: SavedCredentials, signal?: AbortSignal): Promise<string> {
-    await this.requireEncryption();
-    const encrypted = await this.encryption.encrypt(JSON.stringify(credentials));
-    signal?.throwIfAborted();
-    await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
-    const temporary = `${this.path}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, encrypted, { mode: 0o600, flag: "wx" });
-      signal?.throwIfAborted();
-      // This short atomic rename is the commit point. No asynchronous work follows it,
-      // so cancellation cannot interleave between the final check and a completed save.
-      renameSync(temporary, this.path);
-    } catch (error) {
-      await rm(temporary, { force: true }).catch(() => {});
-      throw error;
-    }
-    return this.path;
+    return saveEncrypted(this.path, this.encryption, credentials, signal);
   }
+}
+
+export async function saveEncrypted(path: string, encryption: CredentialEncryption, value: unknown, signal?: AbortSignal): Promise<string> {
+  if (!await encryption.available()) throw new Error("Secure credential storage is unavailable. Unlock your system key store and try again.");
+  const encrypted = await encryption.encrypt(JSON.stringify(value));
+  signal?.throwIfAborted();
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, encrypted, { mode: 0o600, flag: "wx" });
+    signal?.throwIfAborted();
+    // A synchronous rename commits the write before a cancellation can interleave.
+    renameSync(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+  return path;
 }

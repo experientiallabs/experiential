@@ -57,12 +57,46 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("empty-workspace.png") });
     expect(await page.evaluate(() => ({ require: typeof (globalThis as unknown as { require?: unknown }).require, process: typeof (globalThis as unknown as { process?: unknown }).process }))).toEqual({ require: "undefined", process: "undefined" });
-    gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] }, { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)\n\n[Example](https://example.invalid/guide)" }]);
-    await page.getByRole("textbox", { name: "Message" }).fill("Create a notes file in this folder");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    gateway.script([
+      { calls: [{ name: "write", arguments: { path: "notes.md", content: "# Local result\nThe desktop agent wrote this file.\n" } }] },
+      { calls: [{ name: "write", arguments: { path: "second.md", content: "A separate write" } }] },
+      { text: "## Done\nCreated **notes.md** in your folder.\n\n<script>window.compromised = true</script>\n\n![remote](https://example.invalid/pixel)\n\n[Example](https://example.invalid/guide)" },
+    ]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Create a notes file in this folder");
+    await input.press("Enter");
+    const review = page.getByTestId("conversation-composer").getByRole("region", { name: "Tool approval" });
+    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
+    await expect(review.locator("code")).toHaveText("Write");
+    await expect(review.locator("code")).toHaveAttribute("title", "write");
+    await expect(review).not.toContainText("notes.md");
+    await expect(input).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await input.fill("A draft for later");
+    await input.press("Escape");
+    await expect(review).toBeVisible();
+    await review.getByRole("button", { name: "Details" }).click();
+    await expect(review.locator("pre")).toContainText("The desktop agent wrote this file.");
+    await page.getByRole("button", { name: "New chat in a temporary folder" }).click();
+    await expect(review).toHaveCount(0);
+    await page.getByRole("button", { name: "Review a tool request in “Create a notes file in this folder”" }).click();
+    await expect(input).toHaveValue("A draft for later");
+    await expect(review.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
+    await expect(readFile(join(workspace, "notes.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    const options = review.getByRole("button", { name: "Approval options" });
+    const once = review.getByRole("menuitem", { name: "Allow once" });
+    await options.press("ArrowDown");
+    await expect(once).toBeFocused();
+    await once.press("Escape");
+    await expect(options).toBeFocused();
+    await options.click();
+    await once.click();
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.toolReview())?.arguments.path)).toBe("second.md");
+    await review.getByRole("button", { name: "Deny" }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     expect(await readFile(join(workspace, "notes.md"), "utf8")).toContain("desktop agent");
+    await expect(readFile(join(workspace, "second.md"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(await page.evaluate(() => (window as unknown as { compromised?: boolean }).compromised)).toBeUndefined();
     await expect(page.locator('img[src^="http"]')).toHaveCount(0);
     expect(await page.evaluate(() => "openLink" in window.desktop)).toBe(false);
@@ -95,7 +129,10 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Wait for a while");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(page.getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    const shellReview = page.getByRole("region", { name: "Tool approval" });
+    await expect(shellReview.getByRole("heading", { name: "Run a shell command", exact: true })).toBeVisible();
+    await shellReview.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByTestId("turn").last().getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);

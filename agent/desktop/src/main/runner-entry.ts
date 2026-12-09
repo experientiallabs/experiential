@@ -16,5 +16,7 @@ process.once("disconnect", () => {
   timeout.unref();
   process.kill(process.pid, "SIGTERM");
 });
-process.channel?.unref();
+// Every desktop run needs the host for first-use approvals, including chats with no connectors.
+process.argv.push("--desktop-tools");
+process.channel?.ref();
 await import(new URL("./runner.mjs", import.meta.url).href);

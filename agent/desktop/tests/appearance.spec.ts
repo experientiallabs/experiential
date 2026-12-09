@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-test("changes appearance in Settings and restores it on launch", async () => {
+test("navigates Settings tabs and restores the selected appearance on launch", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-appearance-e2e-"));
   let application: ElectronApplication | undefined;
   const launch = async () => {
@@ -25,6 +25,15 @@ test("changes appearance in Settings and restores it on launch", async () => {
     let page = await launch();
     await expect(page.getByRole("group", { name: "Appearance" })).toHaveCount(0);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("tab", { name: "General" }).focus();
+    await page.keyboard.press("ArrowRight");
+    const connectors = page.getByRole("tabpanel", { name: "Connectors" });
+    await expect(connectors.getByRole("listitem")).toHaveCount(2);
+    await expect(connectors.getByRole("list")).toHaveCSS("overflow-y", "auto");
+    await expect(connectors.getByRole("button", { name: "Connect GitHub" })).toBeDisabled();
+    await expect(connectors.getByRole("button", { name: "Connect Slack" })).toBeDisabled();
+    await expect.poll(() => connectors.locator("img").evaluateAll(images => images.every(image => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("radio", { name: "System" })).toBeChecked();
     const browserAccess = page.getByRole("switch", { name: "Browser access" });
     await expect(browserAccess).not.toBeChecked();

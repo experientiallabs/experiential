@@ -7,7 +7,7 @@ import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fa
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
-import { mediaOf, runOnce, STOPPED_NOTE, toolProgress } from "./runner.js";
+import { mediaOf, runOnce, type RunnerOptions, STOPPED_NOTE, toolProgress } from "./runner.js";
 import { freshState, saveState } from "./state.js";
 
 let root: string;
@@ -45,9 +45,9 @@ function events(): RunEvent[] {
   return readEventLog(join(runDir(), "events.jsonl"));
 }
 
-function run(turns: FakeTurn[], extra: { callbackToken?: string; platformTools?: boolean } = {}) {
+function run(turns: FakeTurn[], extra: Pick<RunnerOptions, "callbackToken" | "platformTools" | "confirmLocalTool"> = {}) {
   gateway.script(turns);
-  return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: extra.callbackToken ?? "cb", platformTools: extra.platformTools });
+  return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: "cb", ...extra });
 }
 
 async function waitFor(predicate: (log: RunEvent[]) => boolean): Promise<void> {
@@ -370,7 +370,16 @@ describe("runner", () => {
     expect(events().at(-1)).toMatchObject({ type: "run_end", status: "complete" });
   });
 
-  it("continues a crashed run: replays safe tool calls, marks unsafe ones interrupted", async () => {
+  it("keeps a denied extension tool from publishing its task list", async () => {
+    writeSpec();
+    await run([{ calls: [{ name: "todo_write", arguments: { todos: [{ content: "Pending approval", status: "pending" }] } }] }, { text: "Done" }], {
+      confirmLocalTool: async name => { expect(name).toBe("todo_write"); throw new Error("Tool use declined"); },
+    });
+    expect(events().some(event => event.type === "todo")).toBe(false);
+    expect(events().find(event => event.type === "tool_end")).toMatchObject({ name: "todo_write", isError: true, output: expect.stringContaining("declined") });
+  });
+
+  it.each([false, true])("continues a crashed run, gates safe replay (denied: %s), and marks unsafe calls interrupted", async denied => {
     writeSpec();
     writeFileSync(join(workDir, "notes.txt"), "remember this\n");
     // A first runner that dies after the model asked for two tools: simulate with a run whose
@@ -386,11 +395,12 @@ describe("runner", () => {
     writeFileSync(join(runDir(), "events.jsonl"), `${log.join("\n")}\n`);
     saveState(join(runDir(), "runner.json"), { ...freshState(runId), promptDelivered: true });
 
-    expect(await run([{ text: "Recovered." }])).toBe("complete");
+    const confirmLocalTool = denied ? async (name: string) => { expect(name).toBe("read"); throw new Error("Replay declined"); } : undefined;
+    expect(await run([{ text: "Recovered." }], { confirmLocalTool })).toBe("complete");
     const body = gateway.completions().at(-1)!;
     const messages = body.messages as { role: string; content: unknown; tool_call_id?: string }[];
     const toolResults = messages.filter((message) => message.role === "tool").map((message) => JSON.stringify(message.content));
-    expect(toolResults[0]).toContain("remember this");
+    expect(toolResults[0]).toContain(denied ? "Replay declined" : "remember this");
     expect(toolResults[1]).toContain(INTERRUPTED_TOOL_TEXT.slice(0, 40));
     expect(JSON.stringify(messages.at(-1)?.content)).toContain(RESUME_NOTE.slice(1, 40));
     // One log, one run_start, one run_end; seqs keep climbing.

@@ -247,6 +247,59 @@ summary::-webkit-details-marker { display: none; }
 .account-menu svg { color: var(--color-muted); }
 .settings-dialog { margin: auto; width: min(466px, calc(100% - 48px)); max-height: calc(100% - 64px); overflow: auto; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 20px 72px rgb(0 0 0 / .16); }
 .settings-dialog::backdrop { background: rgb(20 22 20 / .22); }
+.settings-tabs { display: flex; gap: 20px; padding: 0 22px; border-bottom: 1px solid var(--color-line); }
+.settings-tabs button { padding: 11px 0 9px; color: var(--color-muted); font-size: 12px; border-bottom: 2px solid transparent; }
+.settings-tabs button[aria-selected=true] { color: var(--color-ink); border-color: currentColor; font-weight: 600; }
+.connector-panel { padding: 16px 22px; }
+.connector-panel > p, .connector-copy p, .connector-note { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
+.connector-panel ul { max-height: min(20rem, calc(100dvh - 245px)); overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; }
+.settings-dialog .connector-panel li { display: block; padding: 14px 2px; }
+.connector-row { display: flex; gap: 12px; align-items: center; }
+.connector-logo { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--color-line); border-radius: 9px; flex: none; background: white; }
+.connector-logo img { width: 22px; height: 22px; }
+.connector-copy { flex: 1; min-width: 0; }
+.connector-copy strong { font-size: 14px; font-weight: 600; }
+.connector-copy small { display: flex; align-items: center; gap: 4px; color: var(--color-accent); font-size: 11px; overflow-wrap: anywhere; }
+.connector-options { margin-top: 4px; font-size: 12px; color: var(--color-muted); }
+.connector-options summary { cursor: pointer; }
+.connector-options button { text-decoration: underline; text-underline-offset: 2px; }
+.connector-note, .connector-setup { margin-top: 10px; }
+.connector-code { font-family: var(--font-mono); color: var(--color-ink); user-select: all; }
+.connector-setup label, .connector-setup input { display: block; width: 100%; font-size: 12px; }
+.connector-setup input { margin: 5px 0 8px; padding: 7px; border: 1px solid var(--color-line-strong); border-radius: 5px; }
+.connector-setup > div { display: flex; gap: 8px; justify-content: end; }
+.connector-manage { text-align: end; }
+.connector-manage[open] > button { display: block; font-size: 12px; margin: 6px 0 0 auto; }
+.chat-connectors { position: relative; }
+.chat-connectors summary, .connector-manage summary { list-style: none; cursor: pointer; }
+.chat-connectors fieldset { position: absolute; z-index: 5; bottom: calc(100% + 8px); min-width: 155px; padding: 10px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 8px; box-shadow: 0 4px 18px rgb(0 0 0 / .1); }
+.chat-connectors legend { float: left; width: 100%; margin-bottom: 6px; font-size: 11px; color: var(--color-muted); }
+.chat-connectors label { display: flex; align-items: center; gap: 7px; clear: both; padding: 4px; font-size: 12px; }
+.tool-review { margin-bottom: 6px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface-subtle); overflow-wrap: anywhere; }
+.tool-review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 6px 10px; }
+.tool-review-heading { display: flex; flex: 1 1 240px; min-width: 0; align-items: center; gap: 8px; }
+.tool-review-heading h2 { font-size: 13px; font-weight: 600; line-height: 17px; }
+.tool-review-mark { flex: none; }
+.tool-review-mark img { width: 16px; height: 16px; }
+@media (prefers-color-scheme: dark) { .tool-review-mark .github { filter: invert(1); } }
+#tool-scope { font-size: 11px; line-height: 15px; color: var(--color-muted); }
+#tool-scope code { color: color-mix(in srgb, var(--color-accent) 88%, var(--color-ink)); font-family: var(--font-mono); font-weight: 550; }
+.tool-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.tool-review-actions .button { padding: 4px 8px; font-size: 12px; font-weight: 500; }
+.tool-allow-split { display: inline-flex; }
+.tool-allow-split > .button:first-child { border-radius: 6px 0 0 6px; }
+.tool-allow-split > .tool-allow-toggle { min-width: 26px; padding-inline: 5px; border-radius: 0 6px 6px 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent)); }
+.tool-allow-split:has(:popover-open) .tool-allow-toggle svg { transform: rotate(180deg); }
+.tool-allow-menu { position: fixed; inset: auto; position-area: top span-left; justify-self: end; position-try-fallbacks: flip-block; width: max-content; margin: 5px 0; padding: 3px; border: 1px solid var(--color-line-strong); border-radius: 7px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 3px 12px rgb(0 0 0 / .16); }
+.tool-allow-menu button { display: block; width: 100%; border-radius: 4px; padding: 5px 8px; font-size: 12px; text-align: start; }
+.tool-allow-menu button:hover, .tool-allow-menu button:focus-visible { background: var(--color-hover); }
+.tool-allow-menu button:focus-visible { outline-offset: -2px; }
+.tool-review-details { display: inline-flex; align-items: center; gap: 3px; padding: 4px; color: var(--color-muted); font-size: 11px; }
+.tool-review-details:hover { color: var(--color-ink); }
+.tool-review-details[aria-expanded="true"] svg { transform: rotate(180deg); }
+#tool-request-arguments { max-height: min(26vh, 200px); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--color-line); padding: 8px 10px; font-size: 12px; color: var(--color-muted); }
+#tool-request-arguments pre { margin-top: 4px; white-space: pre-wrap; user-select: text; font: 11px/1.5 var(--font-mono); color: var(--color-ink); }
+.tool-review [role="alert"] { padding: 4px 10px; font-size: 12px; color: var(--color-danger); }
 .settings-dialog header, .settings-dialog dl > div, .settings-dialog dd, .settings-dialog li { display: flex; align-items: center; gap: 8px; }
 .settings-dialog header { justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--color-line); }
 .settings-dialog h2 { font-size: 17px; font-weight: 600; letter-spacing: -.03em; }

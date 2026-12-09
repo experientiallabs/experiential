@@ -2,16 +2,18 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConversationTarget, type DropEdge, type SkillDraft, type SkillRef, type SkillScope } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConnectorSelection, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { desktopEnvironment, desktopGateway } from "./connection.js";
+import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
+import { DesktopConnectors } from "./connectors.js";
 import { readSkillFile } from "./skills.js";
-import { desktopEnvironment } from "./connection.js";
-import { DesktopCredentials } from "./credentials.js";
 import { HostBrowserAccess } from "./host-browser-access.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
 const ORIGIN = "exp-code://app";
+declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<ConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 // Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
@@ -20,6 +22,7 @@ const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
 let service: DesktopService;
+let connectors: DesktopConnectors;
 let loginController: AbortController | null = null;
 let quitting = false;
 let savingAppearance: Promise<void> = Promise.resolve();
@@ -78,14 +81,39 @@ if (ownsLock) void app.whenReady().then(async () => {
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: "exp-code", iconPath: icon });
-  const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), {
+  const encryption: CredentialEncryption = {
     // Use the verified OS provider in pinned Electron 45. Recheck this adapter before
     // upgrading Electron: its replacement async API does not expose Linux's backend.
     available: async () => safeStorage.isEncryptionAvailable()
       && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())),
     encrypt: async (value) => safeStorage.encryptString(value),
     decrypt: async (value) => safeStorage.decryptString(value),
+  };
+  const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), encryption);
+  const emit = (event: DesktopEvent) => {
+    if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
+  };
+  connectors = new DesktopConnectors({
+    directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
+    clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
+    changed: () => emit({ type: "connectors-changed" }),
+    account: async () => {
+      const saved = await credentials.read();
+      return saved && desktopGateway(process.env, saved) ? saved.catalogId : null;
+    },
   });
+  handle("desktop:connectors", () => connectors.statuses());
+  handle("desktop:connector-connect", (id: ConnectorId, client?: string) => {
+    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    return connectors.connect(id, client);
+  });
+  handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
+  handle("desktop:connector-disconnect", (id: ConnectorId) => {
+    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    return connectors.disconnect(id);
+  });
+  handle("desktop:tool-review", () => service.approvals.current());
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
   const browser = new HostBrowserAccess(join(app.getPath("userData"), "browser-access.json"), async (title, signal) => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
     const result = await dialog.showMessageBox(window, {
@@ -100,9 +128,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   await browser.initialize();
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
-  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, (event) => {
-    if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
-  }, () => credentials.read(), process.execPath, browser);
+  service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   await service.initialize();
   const appearancePath = join(app.getPath("userData"), "appearance.json");
   try {
@@ -138,9 +164,9 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
     return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
   });
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
+  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef, selected?: ConnectorSelection[]) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model, skill);
+    return service.send(target, prompt, model, skill, selected);
   });
   handle("desktop:stop", () => service.stop());
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
@@ -179,13 +205,15 @@ if (ownsLock) void app.whenReady().then(async () => {
     loginController = new AbortController();
     let error = "Sign-in did not finish. Try again.";
     try {
+      service.approvals.clear();
+      await connectors.reset();
       const code = await login({ env: desktopEnvironment(process.env), stdin: process.stdin, out: () => {}, err: (text) => { error = text.trim(); }, signal: loginController.signal,
         requestAccountLabel: true,
         saveCredentials: (value, signal) => credentials.save(value, signal),
         openBrowser: async (url) => { await shell.openExternal(url); return true; },
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);
-    } finally { loginController = null; }
+    } finally { loginController = null; emit({ type: "connectors-changed" }); }
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ label: "exp-code", submenu: [{ role: "about" as const, label: "About exp-code" }, { role: "quit" as const, label: "Quit exp-code" }] }] : []),
@@ -201,5 +229,5 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   quitting = true;
   loginController?.abort();
-  void Promise.allSettled([service?.close(), savingAppearance]).then(() => app.quit());
+  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance]).then(() => app.quit());
 });

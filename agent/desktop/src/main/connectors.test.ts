@@ -1,0 +1,381 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
+import { toolRequestAction } from "../connector-writes.js";
+import type { ConnectorId, ConversationTarget, ToolDecision } from "../shared.js";
+import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
+import { refreshGrant } from "./connector-auth.js";
+import { DesktopConnectors } from "./connectors.js";
+import { DesktopService } from "./service.js";
+import { ConversationStore } from "./storage.js";
+import slackApp from "../../slack-app-manifest.json";
+
+const tools = {
+  github: [
+    "issue_read", "get_file_contents", "pull_request_read", "add_issue_comment", "create_branch", "push_files",
+    "create_pull_request", "update_pull_request", "pull_request_review_write", "merge_pull_request", "delete_repository",
+  ],
+  slack: ["slack_search_public", "slack_search_public_and_private", "slack_read_thread", "slack_send_message", "slack_create_channel"],
+};
+it.each(["github", "slack"] as const)("refreshes the %s public client without a secret and preserves the refresh token if none is replaced", async id => {
+  const grant = { label: "demo", clientId: "public-id", accessToken: "expired", refreshToken: "test-refresh" };
+  const renewed = await refreshGrant(id, grant, new AbortController().signal, async (_, init) => {
+    const params = new URLSearchParams(init?.body as URLSearchParams);
+    expect(Object.fromEntries(params)).toEqual({ grant_type: "refresh_token", client_id: "public-id", refresh_token: "test-refresh" });
+    return Response.json({ access_token: "fresh", expires_in: 1000 });
+  });
+  expect(renewed).toMatchObject({ clientId: grant.clientId, refreshToken: grant.refreshToken, label: grant.label, accessToken: "fresh" });
+});
+let root: string, gateway: FakeGateway | undefined, service: DesktopService | undefined;
+afterEach(async () => {
+  await service?.close(); await gateway?.close();
+  service = undefined; gateway = undefined;
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
+  root = await mkdtemp(join(tmpdir(), "exp-connector-test-"));
+  let account = "first";
+  const readAccount = vi.fn(async () => account);
+  let challenge: string | null = null;
+  let slackRefreshes = 0;
+  let slackAccessToken = "fixture-slack-token";
+  const calls: { id: ConnectorId; name: string; args: unknown }[] = [];
+  const secrets = new Map<string, string>();
+  const approvals = new ToolApprovals(() => {});
+  const confirm: ConfirmTool = (request, signal) => approvals.confirm({ id: "chat", title: "Chat" }, request, signal);
+  const fetchProvider: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const json = (value: unknown) => Response.json(value);
+    if (url.href === "https://github.com/login/device/code") return json({ device_code: "fixture-device", user_code: "ABCD-1234", interval: 1, verification_uri: "https://github.com/login/device" });
+    if (url.href === "https://github.com/login/oauth/access_token") return json({ access_token: "fixture-github-token" });
+    if (url.href === "https://slack.com/api/oauth.v2.user.access") {
+      const body = new URLSearchParams(await request.text());
+      expect(body.has("client_secret")).toBe(false);
+      if (body.get("grant_type") === "refresh_token") {
+        expect(body.get("refresh_token")).toBe("fixture-refresh-" + slackRefreshes);
+        slackRefreshes++;
+        slackAccessToken = "fixture-renewed-" + slackRefreshes;
+        return json({ access_token: slackAccessToken, refresh_token: "fixture-refresh-" + slackRefreshes, expires_in: 3600 });
+      }
+      const verifier = body.get("code_verifier")!;
+      expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
+      expect(body.get("code")).toBe("fixture-code");
+      return json({ access_token: slackAccessToken, refresh_token: "fixture-refresh-" + slackRefreshes, expires_in: 3600, scope: grantedSlackScopes.join(",") });
+    }
+    const id = url.hostname.includes("slack") ? "slack" : "github";
+    expect(request.headers.get("Authorization")).toBe("Bearer " + (id === "slack" ? slackAccessToken : "fixture-github-token"));
+    if (url.href === "https://api.github.com/user") return json({ login: "octo" });
+    if (url.href === "https://slack.com/api/auth.test") return json({ ok: true, team: "Studio", user: "test" });
+    expect([ "https://mcp.slack.com/mcp", "https://api.githubcopilot.com/mcp/" ]).toContain(url.href);
+    expect(request.headers.get("X-MCP-Toolsets")).toBe(id === "github" ? "repos,issues,pull_requests" : null);
+    if (request.method === "DELETE") return new Response(null, { status: 204 });
+    const rpc = await request.json() as { id?: number; method: string; params: { protocolVersion: string; name: string; arguments: Record<string, unknown> } };
+    if (rpc.id === undefined) return new Response(null, { status: 202 });
+    let result: unknown;
+    if (rpc.method === "initialize") result = { protocolVersion: rpc.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: id, version: "fixture" } };
+    else if (rpc.method === "tools/list") result = { tools: tools[id].map(name => ({ name, description: name, inputSchema: { type: "object", properties: {
+      owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" },
+      pullNumber: { type: "integer" }, method: { type: "string" }, event: { type: "string" }, branch: { type: "string" },
+      path: { type: "string" }, head: { type: "string" }, base: { type: "string" }, title: { type: "string" }, draft: { type: "boolean" },
+      message: { type: "string" }, files: { type: "array", items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } } },
+      channel_id: { type: "string" }, content: { type: "string" }, ts: { type: "string" },
+      keywords: { type: "array", items: { type: "string" } }, channel_types: { type: "string" } } } })) };
+    else if (rpc.method === "tools/call") {
+      calls.push({ id, name: rpc.params.name, args: rpc.params.arguments });
+      const receipt = "Receipt from " + rpc.params.name;
+      if (rpc.params.name === "get_file_contents") result = { content: [{ type: "resource", resource: { uri: "file:///fixture/app.ts", text: receipt } }] };
+      else if (rpc.params.name === "merge_pull_request") result = { isError: true, content: [{ type: "text", text: "403 Resource not accessible by integration" }] };
+      else result = { content: [{ type: "text", text: receipt }] };
+    } else throw new Error("Unexpected method " + rpc.method);
+    return json({ jsonrpc: "2.0", id: rpc.id, result });
+  };
+  const connectors = new DesktopConnectors({
+    directory: root, account: readAccount, clientIds: { github: "github-client", slack: "slack-client" },
+    encryption: { available: async () => true, encrypt: async value => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async value => secrets.get(value.toString())! },
+    changed: () => {}, fetch: fetchProvider,
+    open: async href => {
+      const url = new URL(href);
+      if (url.href === "https://github.com/login/device") return;
+      expect(url.origin + url.pathname).toBe("https://slack.com/oauth/v2_user/authorize");
+      expect(url.searchParams.get("scope")?.split(",")).toEqual(slackApp.oauth_config.scopes.user);
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+      challenge = url.searchParams.get("code_challenge");
+      const callback = new URL(url.searchParams.get("redirect_uri")!);
+      expect(callback.href).toBe("http://localhost:43829/slack/callback");
+      callback.searchParams.set("code", "fixture-code"); callback.searchParams.set("state", "incorrect");
+      expect((await fetch(callback)).ok).toBe(false);
+      callback.searchParams.set("state", url.searchParams.get("state")!);
+      expect((await fetch(callback)).ok).toBe(true);
+    },
+  });
+  return { connectors, approvals, confirm, calls, readAccount, slackRefreshCount: () => slackRefreshes,
+    switchAccount: async () => { await connectors.reset(); account = "second"; } };
+}
+
+it("refreshes after approval and shares rotated tokens across open MCP sessions", async () => {
+  const { connectors, approvals, confirm, calls, slackRefreshCount } = await fixture();
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const signal = new AbortController().signal;
+  const [first] = await connectors.sessions(selected, signal);
+  const [second] = await connectors.sessions(selected, signal);
+  const args = { channel_id: "C_TEST", content: "Approved message" };
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now");
+  try {
+    const waiting = first!.call("slack_send_message", args, signal, confirm);
+    expect(slackRefreshCount()).toBe(0);
+    expect(calls).toHaveLength(0);
+    clock.mockReturnValue(start + 61 * 60_000);
+    approvals.decide(approvals.current()!.id, "allow-chat");
+    await expect(waiting).resolves.toContain("Receipt");
+    await expect(second!.call("slack_send_message", args, signal, confirm)).resolves.toContain("Receipt");
+    expect(slackRefreshCount()).toBe(1);
+
+    clock.mockReturnValue(start + 122 * 60_000);
+    await Promise.all([first!, second!].map(session => session.call("slack_send_message", args, signal, confirm)));
+    expect(slackRefreshCount()).toBe(2);
+    expect(calls).toHaveLength(4);
+  } finally {
+    clock.mockRestore();
+    await Promise.all([first!.close(), second!.close()]);
+  }
+});
+
+async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway) {
+  const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "home"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
+  const credentials = { hostedKey: "xpl_test_only", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" };
+  const desktop = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, undefined, connectors);
+  await desktop.initialize();
+  return desktop;
+}
+
+it("connects both accounts and takes real runner read and write calls through MCP and human review", async () => {
+  const { connectors, calls } = await fixture();
+  await Promise.all([connectors.connect("github"), connectors.connect("slack")]);
+  expect((await connectors.statuses()).map(row => row.label)).toEqual(["@octo", "Studio · test"]);
+  expect(await readFile(join(root, "first", "slack.enc"), "utf8")).not.toContain("fixture-slack-token");
+  gateway = await startFakeGateway();
+  service = await openDesktop(connectors, gateway);
+  const { approvals } = service;
+  const repo = { owner: "test", repo: "project" };
+  const issue = { ...repo, issue_number: 14 };
+  const branch = { ...repo, branch: "fix/issue-14" };
+  const pr = { ...repo, pullNumber: 15 };
+  const slack = { channel_id: "D_TEST", content: "Approved Slack message" };
+  const reads = [
+    ["github", "issue_read", { ...issue, method: "get" }],
+    ["github", "get_file_contents", { ...repo, path: "app.ts" }],
+    ["slack", "slack_search_public_and_private", { keywords: ["release", "decision"], channel_types: "private_channel,im,mpim" }],
+    ["slack", "slack_read_thread", { channel_id: "G_GROUP_DM", ts: "123.1" }],
+  ] as const;
+  const writes = [
+    ["github", "create_branch", branch],
+    ["github", "push_files", { ...branch, message: "Fix issue 14", files: [{ path: "app.ts", content: "// regression\n".repeat(950) }] }],
+    ["github", "create_pull_request", { ...repo, head: branch.branch, base: "main", title: "Fix issue 14", draft: true }],
+    ["github", "update_pull_request", { ...pr, title: "Fix issue 14 and add regression coverage" }],
+    ["github", "pull_request_review_write", { ...pr, method: "create", event: "COMMENT", body: "Verified the fix." }],
+    ["github", "add_issue_comment", { ...issue, body: "See PR #15." }],
+    ["slack", "slack_send_message", slack],
+  ] as const;
+  const requests = [...reads, ...writes, ["github", "pull_request_read", { ...pr, method: "get_check_runs" }] as const];
+  gateway.script([
+    ...requests.map(([provider, tool, args]) => ({ calls: [{ name: provider === "github" ? "github_" + tool : tool, arguments: args }] })),
+    { text: "Done" },
+  ]);
+  const selected = (await connectors.statuses()).map(row => ({ id: row.id, connectionId: row.connectionId! }));
+  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model", undefined, selected);
+  for (const [provider, tool, args] of requests) {
+    await expect.poll(async () => {
+      if (service!.activeState()) return approvals.current()?.tool;
+      const history = await service!.store.history(chat.id);
+      return JSON.stringify(history[0]?.events.filter(e => ["error", "run_end", "tool_end"].includes(e.type))).slice(-1500);
+    }, { timeout: 10_000 }).toBe(tool);
+    const review = approvals.current()!;
+    expect(review.provider).toBe(provider);
+    expect(review.arguments).toEqual(args);
+    if (tool === "create_pull_request") expect(toolRequestAction(review)).toBe("Open draft request");
+    if (tool === "push_files") expect(toolRequestAction(review)).toBe("Commit files");
+    expect(calls.some(call => call.name === review.tool)).toBe(false);
+    approvals.decide(review.id, "allow-chat");
+  }
+  await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toBeNull();
+  expect(calls.map(call => call.name).sort()).toEqual(requests.map(request => request[1]).sort());
+  const completions = JSON.stringify(gateway.completions());
+  for (const { name } of calls) expect(completions).toContain("Receipt from " + name);
+  for (const hidden of ["fixture-slack-token", "fixture-github-token", "delete_repository", "slack_create_channel"]) expect(completions).not.toContain(hidden);
+  gateway.script([
+    { calls: [{ name: "github_issue_read", arguments: { ...issue, issue_number: 20, method: "get" } },
+      { name: "slack_send_message", arguments: { ...slack, content: "Second update" } }] },
+    { text: "Done again" },
+  ]);
+  await service.send(chat.id, "Read the next issue and post an update.", "fake-model", undefined, selected);
+  await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toBeNull();
+  expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
+}, 35_000);
+
+it("asks again after a one-time PR approval and scopes chat grants to one chat, project, and desktop session", async () => {
+  const { connectors, calls } = await fixture();
+  await connectors.connect("github");
+  const selected = (await connectors.statuses()).filter(row => row.id === "github").map(row => ({ id: row.id, connectionId: row.connectionId! }));
+  gateway = await startFakeGateway();
+  const server = gateway;
+  service = await openDesktop(connectors, server);
+  const projectA = await service.store.openProject(await mkdtemp(join(root, "project-a-")));
+  const projectB = await service.store.openProject(await mkdtemp(join(root, "project-b-")));
+  const args = { owner: "octo", repo: "project", head: "docs", base: "main", title: "Update docs", draft: true };
+
+  async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: ToolDecision | "reuse") {
+    const before = calls.length;
+    server.script([{ calls: [{ name: "github_create_pull_request", arguments: args }] }, { text: "Done" }]);
+    const chat = await desktop.send(target, "Open a draft request", "fake-model", undefined, selected);
+    if (decision !== "reuse") {
+      await expect.poll(() => desktop.approvals.current(), { timeout: 10_000 }).toMatchObject({
+        provider: "github", conversationId: chat.id, tool: "create_pull_request", arguments: args,
+      });
+      expect(calls).toHaveLength(before);
+      desktop.approvals.decide(desktop.approvals.current()!.id, decision);
+    }
+    await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
+    expect(calls).toHaveLength(decision === "deny" ? before : before + 1);
+    return chat.id;
+  }
+  const original = await requestPR(service, { project: projectA.workspace }, "allow-once");
+  await requestPR(service, original, "allow-chat");
+  await requestPR(service, original, "reuse");
+  await requestPR(service, { project: projectA.workspace }, "deny");
+  await requestPR(service, { project: projectB.workspace }, "deny");
+  await service.close();
+  service = await openDesktop(connectors, server);
+  await requestPR(service, original, "deny");
+}, 35_000);
+
+it("requires approval to merge and surfaces a GitHub installation permission denial", async () => {
+  const { connectors, approvals, confirm, calls } = await fixture();
+  await connectors.connect("github");
+  const selected = (await connectors.statuses()).filter(row => row.id === "github");
+  const signal = new AbortController().signal;
+  const [session] = await connectors.sessions(selected, signal);
+  const args = { owner: "octo", repo: "project", pullNumber: 42 };
+  try {
+    for (const approve of [false, true]) {
+      const pending = session!.call("github_merge_pull_request", args, signal, confirm);
+      const review = approvals.current()!;
+      expect(toolRequestAction(review)).toBe("Merge pull request");
+      expect(review.arguments).toEqual(args);
+      expect(calls).toHaveLength(0);
+      approvals.decide(review.id, approve ? "allow-chat" : "deny");
+      await expect(pending).rejects.toThrow(approve ? /403.*\n.*installation owner/ : /declined/);
+    }
+    expect(calls).toEqual([{ id: "github", name: "merge_pull_request", args }]);
+  } finally { await session!.close(); }
+});
+
+it("sends only the reviewed Slack message when two sends are waiting and one is allowed once", async () => {
+  const { connectors, approvals, confirm, calls } = await fixture();
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const signal = new AbortController().signal;
+  const [session] = await connectors.sessions(selected, signal);
+  const first = { channel_id: "C_FIRST", content: "First update" };
+  const second = { channel_id: "C_SECOND", content: "Second update" };
+  try {
+    const sending = session!.call("slack_send_message", first, signal, confirm);
+    const queued = session!.call("slack_send_message", second, signal, confirm);
+    expect(approvals.current()?.arguments).toEqual(first);
+    approvals.decide(approvals.current()!.id, "allow-once");
+    await expect(sending).resolves.toContain("Receipt");
+    expect(approvals.current()?.arguments).toEqual(second);
+    approvals.decide(approvals.current()!.id, "deny");
+    await expect(queued).rejects.toThrow("declined");
+    expect(calls).toEqual([{ id: "slack", name: "slack_send_message", args: first }]);
+  } finally { await session!.close(); }
+});
+
+it("refuses unlisted actions, declined, stopped or disconnected writes and keeps EXP accounts separate", async () => {
+  const { connectors, approvals, confirm, calls, switchAccount } = await fixture();
+  await connectors.connect("slack");
+  const controller = new AbortController();
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const [session] = await connectors.sessions(selected, controller.signal);
+  expect(session!.tools.map(t => t.name)).toEqual(["slack_search_public", "slack_search_public_and_private", "slack_read_thread", "slack_send_message"]);
+  await expect(session!.call("slack_create_channel", {}, controller.signal, confirm)).rejects.toThrow("unavailable");
+  const args = { channel_id: "C_TEST", content: "Do not send" };
+  const first = session!.call("slack_send_message", args, controller.signal, confirm);
+  approvals.decide(approvals.current()!.id, "deny");
+  await expect(first).rejects.toThrow("declined");
+  const stopping = new AbortController();
+  const stopped = session!.call("slack_send_message", args, stopping.signal, confirm);
+  stopping.abort();
+  await expect(stopped).rejects.toThrow();
+  const disconnecting = session!.call("slack_send_message", args, controller.signal, confirm);
+  const rejected = expect(disconnecting).rejects.toThrow();
+  await connectors.disconnect("slack");
+  await rejected;
+  expect(approvals.current()).toBeNull();
+  expect(calls).toEqual([]);
+  await session!.close();
+  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+  await connectors.connect("slack");
+  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("changed");
+  await switchAccount();
+  expect((await connectors.statuses()).every(row => !row.label)).toBe(true);
+  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+});
+
+it("supports a Slack user who grants public access and declines all private permissions", async () => {
+  const { connectors, confirm, calls } = await fixture(["search:read.public", "channels:read", "channels:history", "chat:write"]);
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  const signal = new AbortController().signal;
+  const [session] = await connectors.sessions(selected, signal);
+  try {
+    expect(session!.tools.map(tool => tool.name)).toEqual(["slack_search_public", "slack_read_thread", "slack_send_message"]);
+    await expect(session!.call("slack_search_public_and_private", { keywords: ["release"] }, signal, confirm)).rejects.toThrow("unavailable");
+    expect(calls).toEqual([]);
+  } finally { await session!.close(); }
+});
+
+it("requires fresh approval after the same Slack user reconnects to the same chat", async () => {
+  const { connectors, approvals, confirm, calls } = await fixture();
+  const signal = new AbortController().signal;
+  const args = { channel_id: "C_TEST", ts: "123" };
+  for (const allow of [true, false]) {
+    await connectors.connect("slack");
+    const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+    const [session] = await connectors.sessions(selected, signal);
+    try {
+      const read = session!.call("slack_read_thread", args, signal, confirm);
+      const review = approvals.current()!;
+      expect(review).toMatchObject({ tool: "slack_read_thread", account: "Studio · test" });
+      approvals.decide(review.id, allow ? "allow-chat" : "deny");
+      if (allow) await expect(read).resolves.toContain("Receipt");
+      else await expect(read).rejects.toThrow("declined");
+    } finally { await session!.close(); }
+    await connectors.disconnect("slack");
+  }
+  expect(calls).toHaveLength(1);
+});
+
+it("finishes a pending disconnect before allowing new connector sessions or sign-ins", async () => {
+  const { connectors, readAccount } = await fixture();
+  await connectors.connect("slack");
+  const selected = (await connectors.statuses()).filter(row => row.id === "slack");
+  let finishLookup!: (account: string) => void;
+  readAccount.mockImplementationOnce(() => new Promise<string>(resolve => { finishLookup = resolve; }));
+  const removal = connectors.disconnect("slack");
+  try {
+    expect(connectors.disconnect("slack")).toBe(removal);
+    await expect(connectors.sessions(selected, new AbortController().signal)).rejects.toThrow("disconnecting");
+    await expect(connectors.connect("slack")).rejects.toThrow("disconnecting");
+  } finally {
+    finishLookup("first");
+    await removal;
+  }
+  expect((await connectors.statuses()).find(row => row.id === "slack")?.label).toBeUndefined();
+});

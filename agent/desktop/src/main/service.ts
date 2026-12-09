@@ -13,6 +13,10 @@ import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
+import type { ConnectorSelection } from "../shared.js";
+import type { DesktopConnectors } from "./connectors.js";
+import { serveDesktopTools, type ConnectorSession } from "./connector-tools.js";
+import { ToolApprovals } from "./tool-approvals.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -26,7 +30,7 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
   return result;
 }
 interface ActiveRun {
-  browserTurn: AbortController;
+  toolsAbort: AbortController;
   conversationId: string;
   runId: string;
   index: number;
@@ -46,6 +50,7 @@ export class DesktopService {
   private recoveryProblem: string | null = null;
   private readonly credits = new AccountCredits();
   private readonly catalog: DesktopModelCache;
+  readonly approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }));
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -54,6 +59,7 @@ export class DesktopService {
     private credentials: () => Promise<(SavedCredentials & { catalogId?: string }) | null>,
     private executable = process.execPath,
     private browser?: HostBrowserAccess,
+    private connectors?: DesktopConnectors,
   ) {
     this.skills = new DesktopSkills(store, join(dirname(runner), "skills"));
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
@@ -93,8 +99,10 @@ export class DesktopService {
         for (const run of thread.runs) await waitForPreviousRunner(this.store.runDirectory(id, run), run);
       }
       if (change === "fork") return await this.store.forkConversation(id);
-      if (change === "delete") await this.store.deleteConversation(id);
-      else await this.store.setArchived(id, change === "archive");
+      if (change === "delete") {
+        await this.store.deleteConversation(id);
+        this.approvals.clear(id);
+      } else await this.store.setArchived(id, change === "archive");
       if (change === "archive" || change === "delete") this.browser?.end(id);
     } finally { this.changing.delete(id); }
   }
@@ -149,12 +157,14 @@ export class DesktopService {
     state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
-  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef): Promise<Conversation> {
+  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef, connectors: ConnectorSelection[] = []): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
     this.starting = new Promise((resolve) => { started = resolve; });
     let created: Conversation | undefined;
+    const toolsAbort = new AbortController();
+    let sessions: ConnectorSession[] = [];
     try {
       if (typeof message !== "string") throw new Error("Invalid message.");
       const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
@@ -166,6 +176,8 @@ export class DesktopService {
       const gateway = await this.gateway();
       const selected = (await fetchGatewayModels(gateway)).find((entry) => entry.id === model);
       if (!selected) throw new Error("This model is unavailable. Refresh the model list and choose another.");
+      if (this.connectors) sessions = await this.connectors.sessions(connectors, toolsAbort.signal);
+      else if (connectors.length) throw new Error("Connectors are unavailable.");
       if (this.closed) throw new Error("The app is closing.");
       let conversation: Conversation;
       if (typeof target === "string") {
@@ -211,17 +223,21 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { conversationId: id, runId, browserTurn: new AbortController(), index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
       this.active = run;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
-      child.once("disconnect", () => run.browserTurn.abort());
+      child.once("disconnect", () => run.toolsAbort.abort());
       this.emit({ type: "state", active: this.activeState() });
       child.once("error", () => this.emit({ type: "error", message: "exp-code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
+        toolsAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
       });
       return conversation;
     } catch (error) {
+      toolsAbort.abort();
+      await Promise.allSettled(sessions.map(session => session.close()));
       if (created && !created.runs.length) await this.store.deleteConversation(created.id);
       throw error;
     } finally { this.starting = null; started(); }
@@ -234,7 +250,7 @@ export class DesktopService {
     const reply = (ok: boolean, text: string) => {
       if (run.child.connected) run.child.send({ type: "host-browser-result", id, ok, text }, () => {});
     };
-    void this.browser.request(run.conversationId, this.store.get(run.conversationId).title, value.action, run.browserTurn.signal)
+    void this.browser.request(run.conversationId, this.store.get(run.conversationId).title, value.action, run.toolsAbort.signal)
       .then((text) => reply(true, text), (error: Error) => reply(false, error.message));
   }
   private poll(run: ActiveRun): Promise<void> {
@@ -256,7 +272,7 @@ export class DesktopService {
     }
   }
   private async finish(run: ActiveRun): Promise<void> {
-    run.browserTurn.abort();
+    run.toolsAbort.abort();
     clearInterval(run.timer);
     clearTimeout(run.stopTimer);
     this.kill(run, "SIGKILL");
@@ -276,7 +292,7 @@ export class DesktopService {
   async stop(): Promise<void> {
     const run = this.active;
     if (!run || run.stopTimer) return;
-    run.browserTurn.abort();
+    run.toolsAbort.abort();
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
@@ -289,6 +305,7 @@ export class DesktopService {
   }
   async close(): Promise<void> {
     this.closed = true;
+    this.approvals.clear();
     this.credits.clear();
     await Promise.all([this.catalog.close(), this.starting, this.browser?.close()]);
     const run = this.active;

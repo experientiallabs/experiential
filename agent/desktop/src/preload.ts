@@ -2,6 +2,12 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
+  connectors: () => ipcRenderer.invoke("desktop:connectors"),
+  connect: (id, clientId) => ipcRenderer.invoke("desktop:connector-connect", id, clientId),
+  cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
+  disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
+  toolReview: () => ipcRenderer.invoke("desktop:tool-review"),
+  decideTool: (id, decision) => ipcRenderer.invoke("desktop:tool-decide", id, decision),
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
   takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
@@ -22,7 +28,7 @@ const api: DesktopApi = {
   saveSkill: (id, scope, draft, create) => ipcRenderer.invoke("desktop:save-skill", id, scope, draft, create),
   removeSkill: (id, skill) => ipcRenderer.invoke("desktop:remove-skill", id, skill),
   importSkill: () => ipcRenderer.invoke("desktop:import-skill"),
-  send: (target, prompt, model, skill) => ipcRenderer.invoke("desktop:send", target, prompt, model, skill),
+  send: (target, prompt, model, skill, connectors) => ipcRenderer.invoke("desktop:send", target, prompt, model, skill, connectors),
   stop: () => ipcRenderer.invoke("desktop:stop"),
   preview: (id, path) => ipcRenderer.invoke("desktop:preview", id, path),
   reveal: (id, path) => ipcRenderer.invoke("desktop:reveal", id, path),

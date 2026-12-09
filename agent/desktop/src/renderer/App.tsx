@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
+import type { ConnectorSelection, Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -12,7 +12,8 @@ import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
 import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
-import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
+import { chatsDraft, keyFor, useComposerDrafts } from "./composer-drafts.js";
+import { ChatConnectors, useConnectors, ToolReview } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 import { WorkspacePanel } from "./components/WorkspacePanel.js";
 
@@ -24,6 +25,9 @@ export function App() {
   const selectedId = typeof selection === "string" ? selection : null;
   const draft = typeof selection === "object" ? selection : null;
   const target = selection ?? chatsDraft;
+  const connectors = useConnectors();
+  const [chatTools, setChatTools] = useState<Record<string, ConnectorSelection[]>>({});
+  const selectedTools = (chatTools[keyFor(target)] ?? []).filter(choice => connectors.rows.some(row => row.id === choice.id && row.connectionId === choice.connectionId));
   const drafts = useComposerDrafts();
   const prompt = drafts.read(target).text;
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
@@ -51,6 +55,8 @@ export function App() {
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   const running = state.active?.conversationId === selectedId;
+  const review = connectors.review;
+  const chatReview = review?.conversationId === selectedId ? review : null;
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
@@ -138,7 +144,10 @@ export function App() {
     const cleared = drafts.write(target, "", false);
     setBusy(true); setError(null); follows.current = true;
     try {
-      const conversation = await window.desktop.send(target, prompt, model, skill);
+      const conversation = await window.desktop.send(target, prompt, model, skill, selectedTools);
+      if (typeof target !== "string" && selectedTools.length) {
+        setChatTools(current => ({ ...current, [keyFor(target)]: [], [keyFor(conversation.id)]: selectedTools }));
+      }
       const next = drafts.read(target);
       const follow = startedAt === navigation.current;
       if (typeof target !== "string" && follow && next.text) drafts.write(conversation.id, next.text);
@@ -156,7 +165,7 @@ export function App() {
   }
   async function signIn() {
     setSigningIn(true); setError(null);
-    try { await window.desktop.login(); await refresh(true); }
+    try { await window.desktop.login(); setChatTools({}); await refresh(true); }
     catch (failure) { setError((failure as Error).message); }
     finally { setSigningIn(false); }
   }
@@ -213,6 +222,7 @@ export function App() {
       <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
         onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
     <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
+      connectors={connectors.rows} connectorProblem={connectors.problem}
       conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
       onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
   </>;
@@ -249,10 +259,16 @@ export function App() {
             {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => {
               navigation.current += 1;
               setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
-            }}>A conversation is running. Open it to stop or follow its progress.</button>}
+            }}>{review?.conversationId === state.active.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
             <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
-              tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
-              status={busy ? "Starting..." : running ? "Working locally" : ""} />
+              above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
+              tools={<><ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />
+                <ChatConnectors rows={connectors.rows} value={selectedTools.map(tool => tool.id)} disabled={signingIn || !!state.active || busy}
+                  change={ids => {
+                    const choices = connectors.rows.flatMap(row => ids.includes(row.id) && row.connectionId ? [{ id: row.id, connectionId: row.connectionId }] : []);
+                    setChatTools(current => ({ ...current, [keyFor(target)]: choices }));
+                  }} /></>}
+              status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : running ? "Working locally" : ""} />
             <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
       </>}

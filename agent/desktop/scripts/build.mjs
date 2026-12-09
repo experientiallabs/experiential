@@ -18,6 +18,7 @@ await mkdir(join(dist, "renderer/fonts"), { recursive: true });
 const fonts = ["geist", "geist-mono"].map((name) => join(root, `node_modules/@fontsource-variable/${name}/files/${name}-latin-wght-normal.woff2`));
 await Promise.all(fonts.map((font, index) => cp(font, join(dist, "renderer/fonts", `${index === 0 ? "geist" : "geist-mono"}.woff2`))));
 await build({ entryPoints: [join(root, "src/main/runner-entry.ts")], outfile: join(dist, "runtime/desktop-runner.mjs"), bundle: true, platform: "node", target: "node22.19", format: "esm" });
+const connectorClientIds = { github: process.env.EXP_CODE_GITHUB_CLIENT_ID, slack: process.env.EXP_CODE_SLACK_CLIENT_ID };
 // Playwright resolves its driver resources relative to its package. Stage the runtime and its licenses.
 const driver = join(root, "node_modules/playwright-core");
 const driverDest = join(dist, "runtime/playwright-core");
@@ -25,6 +26,7 @@ await mkdir(driverDest, { recursive: true });
 await Promise.all(["index.js", "index.mjs", "package.json", "browsers.json", "lib", "LICENSE", "NOTICE", "ThirdPartyNotices.txt"]
   .map((file) => cp(join(driver, file), join(driverDest, file), { recursive: true })));
 const main = await build({ entryPoints: [join(root, "src/main/index.ts")], outfile: join(dist, "main.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"], legalComments: "eof", metafile: true,
+  define: { __CONNECTOR_CLIENT_IDS__: JSON.stringify(connectorClientIds) },
   plugins: [{ name: "installed-browser-driver", setup(builder) {
     builder.onResolve({ filter: /^playwright-core$/ }, () => ({ path: "./runtime/playwright-core/index.mjs", external: true }));
   } }],

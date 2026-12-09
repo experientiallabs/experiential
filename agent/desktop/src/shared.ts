@@ -5,6 +5,29 @@ export type { RunEvent };
 export const PLAYWRIGHT_EXTENSION_URL = "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
+export const connectorIds = ["github", "slack"] as const;
+export type ConnectorId = typeof connectorIds[number];
+export interface ConnectorSelection { id: ConnectorId; connectionId: string }
+export interface ConnectorStatus {
+  id: ConnectorId;
+  label?: string;
+  connectionId?: string;
+  configured: boolean;
+  pending?: { code?: string };
+  problem?: string;
+}
+export interface ToolRequest {
+  provider: ConnectorId | "local";
+  account: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+export interface ToolApproval extends ToolRequest {
+  id: string;
+  conversationId: string;
+  conversationTitle: string;
+}
+export type ToolDecision = "allow-chat" | "allow-once" | "deny";
 export type SkillScope = "chat" | "app" | "builtin";
 export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
 export type SkillCategory = keyof typeof skillCategories;
@@ -76,6 +99,8 @@ export interface DesktopState {
   problem: string | null;
 }
 export type DesktopEvent =
+  | { type: "connectors-changed" }
+  | { type: "tool-review" }
   | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "connection-changed" }
@@ -89,6 +114,12 @@ export interface FilePreview {
 }
 /** Only product actions cross the renderer boundary. Credentials and process handles stay in main. */
 export interface DesktopApi {
+  connectors(): Promise<ConnectorStatus[]>;
+  connect(id: ConnectorId, clientId?: string): Promise<void>;
+  cancelConnect(id: ConnectorId): Promise<void>;
+  disconnect(id: ConnectorId): Promise<void>;
+  toolReview(): Promise<ToolApproval | null>;
+  decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   browserAccess(enabled?: boolean): Promise<boolean>;
   takeBrowserControl(conversationId: string): Promise<void>;
@@ -109,7 +140,7 @@ export interface DesktopApi {
   saveSkill(id: string | null, scope: Exclude<SkillScope, "builtin">, draft: SkillDraft, create: boolean): Promise<void>;
   removeSkill(id: string | null, skill: SkillRef): Promise<void>;
   importSkill(): Promise<SkillDraft | null>;
-  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef): Promise<Conversation>;
+  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef, connectors?: ConnectorSelection[]): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

@@ -147,6 +147,11 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     gateway.script([{ calls: [{ name: "experiential_evals", arguments: { kind: "results" } }] }, { text: "This key cannot read evaluations." }]);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("List my evaluations");
     await page.getByRole("button", { name: "Send", exact: true }).click();
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await expect(review).toBeVisible();
+    expect(gateway.requests.some((request) => request.path === evals)).toBe(false);
+    await review.getByRole("button", { name: "Approval options" }).click();
+    await review.getByRole("menuitem", { name: "Allow once" }).click();
     await expect(page.getByText("This key cannot read evaluations.", { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(gateway.requests.find((request) => request.path === evals)).toMatchObject({ method: "GET", headers: { authorization: `Bearer ${saved.hostedKey}` } });
     expect(JSON.stringify(gateway.completions().at(-1)?.messages)).toContain("Provisioning key required");

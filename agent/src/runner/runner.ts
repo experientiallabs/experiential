@@ -92,6 +92,9 @@ export interface RunnerOptions {
    * make that acceptable.
    */
   platformTools?: boolean;
+  hostTools?: ToolDefinition[];
+  /** Desktop host permission check. Connector tools enforce their own approval at dispatch. */
+  confirmLocalTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
   /** Advertise the approval-gated browser tool when launched by its desktop host. */
   hostBrowser?: boolean;
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
@@ -175,7 +178,7 @@ function runnerTools(spec: RunSpec, options: RunnerOptions, gateway: GatewayConf
       createEditToolDefinition(options.workDir, { operations: sandboxEditOperations(account) }) as ToolDefinition
     );
   }
-  return new Map(tools.map((tool) => [tool.name, tool]));
+  return new Map([...tools, ...(options.hostTools ?? [])].map((tool) => [tool.name, tool]));
 }
 
 /** Run one RunSpec to its end. Resolves with the end status; never throws for agent failures. */
@@ -259,11 +262,16 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     headers: conversationTraceHeaders({ conversationId: spec.sessionId, turnId: spec.runId })
   };
   const tools = runnerTools(spec, options, gateway);
+  const remoteTools = new Set(options.hostTools?.map(tool => tool.name));
+  const beforeTool = options.confirmLocalTool;
+  const checkLocalTool = beforeTool && (async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+    if (!remoteTools.has(name)) await beforeTool(name, args, signal);
+  });
   const sessionManager = SessionManager.open(join(options.sessionDir, SESSION_FILE), options.sessionDir, options.workDir);
   // A restarted run whose agent had already finished its answer has nothing left to ask for.
   let answered = false;
   if (restarting) {
-    await repairDanglingToolCalls({ sessionManager, state, tools, replayLimit: RESTART_LIMIT, now });
+    await repairDanglingToolCalls({ sessionManager, state, tools, replayLimit: RESTART_LIMIT, now, beforeReplay: checkLocalTool });
     state.toolsInFlight = [];
     saveState(statePath, state);
     const last = sessionManager.buildSessionContext().messages.at(-1);
@@ -278,6 +286,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     { projectTrusted: false }
   );
   const runnerExtension: ExtensionFactory = (pi) => {
+    if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
+    for (const tool of options.hostTools ?? []) pi.registerTool(tool);
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
@@ -399,7 +409,6 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         const args = (event.args ?? {}) as Record<string, unknown>;
         state.toolsInFlight.push({ id: event.toolCallId, name: event.toolName, args });
         saveState(statePath, state);
-        if (event.toolName === "todo_write") emit({ type: "todo", items: normalizeTodos(args.todos) });
         emit({ type: "tool_start", id: event.toolCallId, name: event.toolName, args });
         break;
       }
@@ -412,6 +421,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         break;
       }
       case "tool_execution_end": {
+        if (event.toolName === "todo_write" && !event.isError) {
+          const details = (event.result as { details?: { todos?: unknown } }).details;
+          emit({ type: "todo", items: normalizeTodos(details?.todos) });
+        }
         state.toolsInFlight = state.toolsInFlight.filter((tool) => tool.id !== event.toolCallId);
         saveState(statePath, state);
         emit({

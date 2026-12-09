@@ -193,13 +193,42 @@ You can type, click, navigate, or sign in directly on those same pages. The sele
 Use **Take control** in the chat to disconnect and keep your tabs open. Turning off **Browser access** disconnects every chat.
 Each new chat or app restart requires fresh approval. Browser access starts off.
 
+## GitHub and Slack connectors
+
+Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize the EXP Code integration in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
+
+In the chat composer, choose **Connectors** and enable the services for that conversation. For example, ask exp-code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
+
+Slack connects your own workspace identity to exp-code. From the desktop chat, you can search and read public channels, private channels, direct messages, and group DMs that your Slack account can access and you have authorized. You can send messages to those conversations as yourself. For example, ask “Find the decision in my group DM about the release and draft a reply here.” Slack may also ask you to enable private search within Slack. Your workspace’s app policy applies. [Slack user consent for private search](https://docs.slack.dev/apis/web-api/real-time-search-api/)
+
+Each chat asks before its first use of each tool, including reads. For example, reading a GitHub issue and opening a pull request require separate approvals. The strip above the message box names the action and highlights the tool you are approving, such as **Create pull request**. Open **Details** to inspect its identifier (`create_pull_request`), the account, and the full arguments, including the destination. You can keep typing, scroll the conversation, or switch chats while the agent waits.
+
+- **Allow for this chat** lets the agent reuse that tool across turns with the same connection, even when its arguments change.
+- To approve just the displayed call, open the arrow next to **Allow for this chat** and choose **Allow once**. The next call to that tool asks again, even if it is already waiting.
+- **Deny** skips the pending calls to that tool in this chat. A later request can ask again.
+
+Each new or forked chat asks again, including when you start a new project. Restarting exp-code also starts a fresh approval session, even when you reopen a saved chat. Switching your exp-code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
+
+The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
+
+### Registering a connector app
+
+The first connection uses the provider app's **public client ID**. When a build includes one, **Connect** opens the provider's authorization page. Maintainers can set `EXP_CODE_GITHUB_CLIENT_ID` and `EXP_CODE_SLACK_CLIENT_ID` at build time. In a development build without a default ID, enter it when prompted. Teams operating their own Slack registration can override a bundled ID under **Advanced → Use a different Slack client ID**.
+
+Official releases include the public client ID for [EXP Code by Experiential Labs](https://github.com/apps/exp-code-by-experiential-labs). Install the GitHub App on the repositories you want to use, then connect it in Settings. The release workflow accepts public IDs for either provider from GitHub Actions variables in the `desktop-release` environment or the repository.
+
+- For **GitHub**, register a GitHub App, enable **Device Flow**, and disable webhooks. Under **Repository permissions**, set **Contents**, **Issues**, and **Pull requests** to **Read and write**. Set **Checks** and **Commit statuses** to **Read-only** so the agent can inspect CI results. To distribute the app, choose **Any account**. Each installation can select its own repositories. If you update an existing registration, the installation owner must accept the additional permissions. Enter the app's Client ID in exp-code. [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) · [Changing GitHub App permissions](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#changing-the-permissions-of-a-github-app)
+- For **Slack**, the person maintaining the integration registers the OAuth client. Use the [exp-code Slack app manifest](../../agent/desktop/slack-app-manifest.json) in Slack’s **App Manifest** settings. It enables PKCE, registers the desktop callback, and requests user permissions for public conversation access and sending. The individual can grant optional private-channel, DM, and group-DM permissions. Copy the public **Client ID** from **Basic Information → App Credentials**. Users then sign in from exp-code and keep working in their desktop chat. An internal registration works in its own workspace. Using a single registration across independent workspaces requires Slack Marketplace approval. [Slack’s desktop agent guide](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/) · [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/)
+
 ## Local execution and storage
 
 - The Electron main process launches the bundled headless exp-code runner as a child process.
   A packaged app includes its Node runtime; users do not need a separate Node or exp-code install.
-- The selected folder is the runner's working directory. Commands execute with the user's
-  permissions, without an OS sandbox or per-command approval dialog. They can access files
-  outside that folder and use the network. Choose a trusted workspace and review changes.
+- The selected folder is the runner's working directory. Local tools such as `read`, `write`,
+  and `bash` each require first-use approval, including in chats with no connectors enabled.
+  For `bash`, **Allow once** runs the displayed command. **Allow for this chat** also permits
+  subsequent shell commands in that chat. Commands run with your user permissions and can
+  access files outside the selected folder and use the network.
 - Each send is limited to 60 agent turns and 30 minutes. **Stop** requests cancellation, with
   process termination as a fallback. Closing the app stops its active run. Loss of the host's
   IPC connection also interrupts the runner after a crash or force-quit. Recovery waits for
