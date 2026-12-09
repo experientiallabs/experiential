@@ -51,6 +51,8 @@ export interface Conversation {
   workspace: string;
   updatedAt: number;
   runs: string[];
+  /** The connected accounts whose tools this conversation can use. Older chats start empty. */
+  connectors?: ConnectorSelection[];
   forkedFrom?: { id: string; runCount: number };
   sidebarPosition?: number;
   archived?: boolean;
@@ -131,6 +133,7 @@ export interface DesktopApi {
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;
   forkConversation(id: string): Promise<Conversation>;
+  refreshConnectors(id: string): Promise<Conversation>;
   moveConversation(id: string, targetId: string, edge: DropEdge): Promise<string[]>;
   setArchived(id: string, archived: boolean): Promise<void>;
   deleteConversation(id: string): Promise<boolean>;
@@ -140,7 +143,7 @@ export interface DesktopApi {
   saveSkill(id: string | null, scope: Exclude<SkillScope, "builtin">, draft: SkillDraft, create: boolean): Promise<void>;
   removeSkill(id: string | null, skill: SkillRef): Promise<void>;
   importSkill(): Promise<SkillDraft | null>;
-  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef, connectors?: ConnectorSelection[]): Promise<Conversation>;
+  send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef): Promise<Conversation>;
   stop(): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;

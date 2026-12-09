@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import { toolRequestAction } from "../connector-writes.js";
-import type { ConnectorId, ConversationTarget, ToolDecision } from "../shared.js";
+import type { ConnectorId, ConversationTarget, DesktopEvent, ToolDecision } from "../shared.js";
 import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
 import { refreshGrant } from "./connector-auth.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -44,6 +44,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
   let slackRefreshes = 0;
   let slackAccessToken = "fixture-slack-token";
   const calls: { id: ConnectorId; name: string; args: unknown }[] = [];
+  const offline = new Set<ConnectorId>();
   const secrets = new Map<string, string>();
   const approvals = new ToolApprovals(() => {});
   const confirm: ConfirmTool = (request, signal) => approvals.confirm({ id: "chat", title: "Chat" }, request, signal);
@@ -71,6 +72,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
     expect(request.headers.get("Authorization")).toBe("Bearer " + (id === "slack" ? slackAccessToken : "fixture-github-token"));
     if (url.href === "https://api.github.com/user") return json({ login: "octo" });
     if (url.href === "https://slack.com/api/auth.test") return json({ ok: true, team: "Studio", user: "test" });
+    if (offline.has(id)) return new Response(null, { status: 503 });
     expect([ "https://mcp.slack.com/mcp", "https://api.githubcopilot.com/mcp/" ]).toContain(url.href);
     expect(request.headers.get("X-MCP-Toolsets")).toBe(id === "github" ? "repos,issues,pull_requests" : null);
     if (request.method === "DELETE") return new Response(null, { status: 204 });
@@ -113,7 +115,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
       expect((await fetch(callback)).ok).toBe(true);
     },
   });
-  return { connectors, approvals, confirm, calls, readAccount, slackRefreshCount: () => slackRefreshes,
+  return { connectors, approvals, confirm, calls, readAccount, offline, slackRefreshCount: () => slackRefreshes,
     switchAccount: async () => { await connectors.reset(); account = "second"; } };
 }
 
@@ -147,10 +149,10 @@ it("refreshes after approval and shares rotated tokens across open MCP sessions"
   }
 });
 
-async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway) {
+async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway, emit: (event: DesktopEvent) => void = () => {}) {
   const env = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "home"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
   const credentials = { hostedKey: "xpl_test_only", baseUrl: gateway.baseUrl, savedAt: "", keyName: "test" };
-  const desktop = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, () => {}, async () => credentials, process.execPath, undefined, connectors);
+  const desktop = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, emit, async () => credentials, process.execPath, undefined, connectors);
   await desktop.initialize();
   return desktop;
 }
@@ -188,8 +190,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     ...requests.map(([provider, tool, args]) => ({ calls: [{ name: provider === "github" ? "github_" + tool : tool, arguments: args }] })),
     { text: "Done" },
   ]);
-  const selected = (await connectors.statuses()).map(row => ({ id: row.id, connectionId: row.connectionId! }));
-  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model", undefined, selected);
+  const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model");
   for (const [provider, tool, args] of requests) {
     await expect.poll(async () => {
       if (service!.activeState()) return approvals.current()?.tool;
@@ -214,15 +215,85 @@ it("connects both accounts and takes real runner read and write calls through MC
       { name: "slack_send_message", arguments: { ...slack, content: "Second update" } }] },
     { text: "Done again" },
   ]);
-  await service.send(chat.id, "Read the next issue and post an update.", "fake-model", undefined, selected);
+  await service.send(chat.id, "Read the next issue and post an update.", "fake-model");
   await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toBeNull();
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
 
+async function textTurn(desktop: DesktopService, server: FakeGateway, target: ConversationTarget) {
+  const before = server.completions().length;
+  server.script([{ text: "Done" }]);
+  const chat = await desktop.send(target, "Read this project", "fake-model");
+  await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
+  expect(server.completions()).toHaveLength(before + 1);
+  return { chat, tools: server.completions()[before]!.tools };
+}
+
+it("keeps the model's tool list stable until a chat refreshes and gives new chats the current accounts", async () => {
+  const { connectors } = await fixture();
+  await connectors.connect("github");
+  gateway = await startFakeGateway();
+  const server = gateway;
+  service = await openDesktop(connectors, server);
+  const project = await service.store.openProject(await mkdtemp(join(root, "project-")));
+
+  const turn = (target: ConversationTarget) => textTurn(service!, server, target);
+
+  const first = await turn({ project: null });
+  expect(first.chat.connectors?.map(account => account.id)).toEqual(["github"]);
+  expect(JSON.stringify(first.tools)).toContain("github_issue_read");
+  expect(JSON.stringify(first.tools)).not.toContain("slack_read_thread");
+  const legacy = await service.store.create();
+  delete legacy.connectors;
+  await service.store.save();
+  await connectors.connect("slack");
+  await service.close();
+  service = await openDesktop(connectors, server);
+  expect((await turn(first.chat.id)).tools).toEqual(first.tools);
+  const oldTools = (await turn(legacy.id)).tools;
+  expect(JSON.stringify(oldTools)).not.toMatch(/github_issue_read|slack_read_thread/);
+
+  const fresh = await turn({ project: project.workspace });
+  expect(fresh.chat.connectors?.map(account => account.id)).toEqual(["github", "slack"]);
+  expect(JSON.stringify(fresh.tools)).toContain("slack_read_thread");
+  const fork = await service.changeConversation(first.chat.id, "fork");
+  expect(fork.connectors).toEqual(fresh.chat.connectors);
+  const refreshed = await service.changeConversation(first.chat.id, "refresh-connectors");
+  expect(refreshed.connectors).toEqual(fresh.chat.connectors);
+  await service.close();
+  service = await openDesktop(connectors, server);
+  expect((await turn(first.chat.id)).tools).toEqual(fresh.tools);
+
+  await connectors.disconnect("github");
+  const afterDisconnect = await turn(first.chat.id);
+  expect(JSON.stringify(afterDisconnect.tools)).not.toContain("github_issue_read");
+  expect(JSON.stringify(afterDisconnect.tools)).toContain("slack_read_thread");
+}, 45_000);
+
+it("starts chats during connector outages, preserves healthy tools, and retries on the next turn", async () => {
+  const { connectors, offline } = await fixture();
+  await Promise.all([connectors.connect("github"), connectors.connect("slack")]);
+  const events: DesktopEvent[] = [];
+  gateway = await startFakeGateway();
+  service = await openDesktop(connectors, gateway, event => events.push(event));
+  offline.add("github");
+  const degraded = await textTurn(service, gateway, { project: null });
+  expect(JSON.stringify(degraded.tools)).not.toContain("github_issue_read");
+  expect(JSON.stringify(degraded.tools)).toContain("slack_read_thread");
+  expect(degraded.chat.connectors?.map(account => account.id)).toEqual(["github", "slack"]);
+  expect(events).toContainEqual({ type: "error", message: expect.stringContaining("Continuing without GitHub") });
+  offline.add("slack");
+  const local = await textTurn(service, gateway, degraded.chat.id);
+  expect(JSON.stringify(local.tools)).not.toMatch(/github_issue_read|slack_read_thread/);
+  offline.clear();
+  const recovered = await textTurn(service, gateway, degraded.chat.id);
+  expect(JSON.stringify(recovered.tools)).toContain("github_issue_read");
+  expect(JSON.stringify(recovered.tools)).toContain("slack_read_thread");
+}, 30_000);
+
 it("asks again after a one-time PR approval and scopes chat grants to one chat, project, and desktop session", async () => {
   const { connectors, calls } = await fixture();
   await connectors.connect("github");
-  const selected = (await connectors.statuses()).filter(row => row.id === "github").map(row => ({ id: row.id, connectionId: row.connectionId! }));
   gateway = await startFakeGateway();
   const server = gateway;
   service = await openDesktop(connectors, server);
@@ -233,7 +304,7 @@ it("asks again after a one-time PR approval and scopes chat grants to one chat, 
   async function requestPR(desktop: DesktopService, target: ConversationTarget, decision: ToolDecision | "reuse") {
     const before = calls.length;
     server.script([{ calls: [{ name: "github_create_pull_request", arguments: args }] }, { text: "Done" }]);
-    const chat = await desktop.send(target, "Open a draft request", "fake-model", undefined, selected);
+    const chat = await desktop.send(target, "Open a draft request", "fake-model");
     if (decision !== "reuse") {
       await expect.poll(() => desktop.approvals.current(), { timeout: 10_000 }).toMatchObject({
         provider: "github", conversationId: chat.id, tool: "create_pull_request", arguments: args,
@@ -320,12 +391,12 @@ it("refuses unlisted actions, declined, stopped or disconnected writes and keeps
   expect(approvals.current()).toBeNull();
   expect(calls).toEqual([]);
   await session!.close();
-  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+  await expect(connectors.sessions(selected, controller.signal)).resolves.toEqual([]);
   await connectors.connect("slack");
-  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("changed");
+  await expect(connectors.sessions(selected, controller.signal)).resolves.toEqual([]);
   await switchAccount();
   expect((await connectors.statuses()).every(row => !row.label)).toBe(true);
-  await expect(connectors.sessions(selected, controller.signal)).rejects.toThrow("Settings");
+  await expect(connectors.sessions(selected, controller.signal)).resolves.toEqual([]);
 });
 
 it("supports a Slack user who grants public access and declines all private permissions", async () => {
@@ -371,7 +442,7 @@ it("finishes a pending disconnect before allowing new connector sessions or sign
   const removal = connectors.disconnect("slack");
   try {
     expect(connectors.disconnect("slack")).toBe(removal);
-    await expect(connectors.sessions(selected, new AbortController().signal)).rejects.toThrow("disconnecting");
+  await expect(connectors.sessions(selected, new AbortController().signal)).resolves.toEqual([]);
     await expect(connectors.connect("slack")).rejects.toThrow("disconnecting");
   } finally {
     finishLookup("first");
