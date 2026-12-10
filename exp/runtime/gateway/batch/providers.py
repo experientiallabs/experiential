@@ -42,6 +42,7 @@ from exp.runtime.models.providers.errors import (
     ProviderResponseError,
     normalized_provider_failure,
 )
+from exp.runtime.models.providers.openai_payloads import openai_safety_identifier
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -317,13 +318,14 @@ class OpenAIBatchClient:
 
     async def submit(self, *, job: BatchJob, api_key: str) -> str:
         """Upload the input JSONL then create the provider batch."""
+        identifier = openai_safety_identifier(job.organization_id)
         payload = "\n".join(
             json.dumps(
                 {
                     "custom_id": line.custom_id,
                     "method": "POST",
                     "url": line.surface,
-                    "body": self.line_request(line),
+                    "body": {**self.line_request(line), "safety_identifier": identifier},
                 }
             )
             for line in job.lines

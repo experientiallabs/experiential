@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_bytes
 from exp.common.models import ModelCapabilities
 from exp.common.models.catalog import (
     BillingSource,
@@ -151,6 +151,48 @@ def _dispatch(
         public_request=request,
         authorization=route.snapshot.authorization,
     )
+
+
+@pytest.mark.parametrize(
+    ("dialect", "url", "direct"),
+    [
+        ("openai_compatible", "https://api.openai.com/v1/chat/completions", True),
+        ("openai_responses", "https://us.api.openai.com/v1/responses", True),
+        ("openai_responses", "https://openrouter.ai/api/v1/responses", False),
+        ("openai_compatible", "https://api.openai.com.example/v1/chat/completions", False),
+    ],
+)
+def test_openai_wire_identifies_the_org_across_callers(
+    dialect: str, url: str, direct: bool
+) -> None:
+    """Each direct OpenAI attempt receives the hash of the org UUID across keys and labels."""
+    deployment = _deployment("one", "openai")
+    route = _route((deployment,))
+    profile = replace(_profile(dialect), url=url)
+    for org_uuid, key, label in (
+        ("00000000-0000-4000-8000-000000000001", "key-one", None),
+        ("00000000-0000-4000-8000-000000000001", "key-two", "customer-a"),
+        ("00000000-0000-4000-8000-000000000002", "key-two", "customer-a"),
+    ):
+        request = _request().model_copy(update={"safety_identifier": label})
+        authorization = _AUTHORIZATION.model_copy(
+            update={"organization_id": f"org-{org_uuid}", "virtual_key_id": key}
+        )
+        dispatch = build_rung_dispatch(
+            route,
+            deployment,
+            profile,
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=authorization,
+        )
+        payload = dispatch.wire_entry["upstream_payload"]
+        assert isinstance(payload, dict)
+        assert payload.get("safety_identifier") == (
+            sha256_bytes(org_uuid.encode()) if direct else None
+        )
+        assert request.attribution_label == label
 
 
 @pytest.mark.parametrize("customer_managed", [False, True])

@@ -853,7 +853,8 @@ accepts `model`, `input` (a string, or up to 256 user messages, optionally typed
 content is `input_text` and inline base64 `input_image` parts with at most 128 images; remote URLs
 and file ids are refused), a `questions` list of `predicate`, `choice` (with `choices` whose values
 are typed strings or booleans) and `score` (with `levels`) questions, and an optional
-`safety_identifier` (at most 128 characters, forwarded). Question names and descriptions are
+`safety_identifier` (at most 128 characters). On direct OpenAI requests, the gateway sends the
+SHA-256 hex digest of the authorized organization ID in this field. Question names and descriptions are
 optional; named questions carry unique names. Bounds: at most 32 questions, 64 choices, 10 levels,
 and 32 MiB. A rung serves it only when it declares `supports_decisions`, prices output at exactly
 zero, and its connection exposes OpenAI's own `/decisions` endpoint (direct OpenAI connections;

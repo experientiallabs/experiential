@@ -224,8 +224,8 @@ class OpenAIDecisionRequest(DecisionRequest):
         state: Always ``None``; the SystemOne field this wire does not carry.
         input: Text, or up to 256 user messages with at most 128 image parts.
         questions: One through 32 questions; named ones carry unique names.
-        safety_identifier: Optional opaque end-user identifier forwarded to
-            the provider, at most 128 characters.
+        safety_identifier: Optional caller attribution, at most 128 characters.
+            Direct OpenAI dispatch supplies the organization's safety identifier.
     """
 
     state: JsonValue = None

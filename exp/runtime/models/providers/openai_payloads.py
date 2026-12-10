@@ -8,9 +8,11 @@ OpenAI-compatible Chat builders live here; ``dialect_stream_payload`` in
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
+from urllib.parse import urlsplit
 
-from exp.common.core.artifacts import JsonObject, JsonValue
+from exp.common.core.artifacts import JsonObject, JsonValue, sha256_bytes
 from exp.common.models import ChatMaxTokensField
 from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
@@ -51,6 +53,37 @@ _INPUT_MESSAGE_ROLES = frozenset({"user", "system", "developer"})
 # begins with 'rs'" / 'msg'; 164 requests across six orgs in the 48h to
 # 2026-09-07). Only this observed shape is treated as foreign.
 _FOREIGN_ITEM_ID_PREFIX = "item_"
+
+_ORG_UUID_ARTIFACT = re.compile(r"org-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+_SAFETY_IDENTIFIER_PATHS = frozenset(
+    {
+        "/v1/chat/completions",
+        "/v1/responses",
+        "/v1/images/generations",
+        "/v1/images/edits",
+        "/v1/decisions",
+    }
+)
+
+
+def openai_safety_identifier(organization_id: str) -> str:
+    """Hash the authorized organization ID as UTF-8, unwrapping UUID artifact IDs."""
+    match = _ORG_UUID_ARTIFACT.fullmatch(organization_id)
+    org_id = match[1] if match else organization_id
+    return sha256_bytes(org_id.encode("utf-8"))
+
+
+def add_openai_safety_identifier(payload: JsonObject, url: str, organization_id: str) -> None:
+    """Stamp a supported inference payload when its destination is the direct OpenAI API."""
+    endpoint = urlsplit(url)
+    host = endpoint.hostname or ""
+    if (
+        endpoint.scheme == "https"
+        and (host == "api.openai.com" or host.endswith(".api.openai.com"))
+        and endpoint.netloc.lower() in (host, f"{host}:443")
+        and endpoint.path.rstrip("/") in _SAFETY_IDENTIFIER_PATHS
+    ):
+        payload["safety_identifier"] = openai_safety_identifier(organization_id)
 
 
 def _without_probability_metadata(item: JsonObject) -> JsonObject:

@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_bytes
 from exp.common.models import ModelCapabilities
 from exp.common.models.catalog_prices import BilledUnitKind, GatewayTokenPrices, GatewayUnitPrices
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
@@ -326,6 +326,7 @@ def test_a_gpt_image_edit_admits_the_multipart_wire_and_settles_image_tokens(
         "quality": "low",
         "input_fidelity": "high",
         "moderation": "low",
+        "safety_identifier": sha256_bytes(b"local"),
     }
     assert admission["wire_shapes"] == [{"shape": "openai", "multipart": True}]
     assert admission["unit_billing"] == [None]
