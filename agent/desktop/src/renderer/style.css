@@ -265,6 +265,8 @@ summary::-webkit-details-marker { display: none; }
 .connector-options button { text-decoration: underline; text-underline-offset: 2px; }
 .connector-note, .connector-setup { margin-top: 10px; }
 .connector-code { font-family: var(--font-mono); color: var(--color-ink); user-select: all; }
+.connector-code-copy { display: inline-flex; width: 20px; height: 16px; vertical-align: -3px; align-items: center; justify-content: center; border-radius: 3px; }
+.connector-code-copy:hover, .connector-code-copy:focus-visible { color: var(--color-ink); background: var(--color-hover); }
 .connector-setup label, .connector-setup input { display: block; width: 100%; font-size: 12px; }
 .connector-setup input { margin: 5px 0 8px; padding: 7px; border: 1px solid var(--color-line-strong); border-radius: 5px; }
 .connector-setup > div { display: flex; gap: 8px; justify-content: end; }

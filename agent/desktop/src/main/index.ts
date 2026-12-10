@@ -173,7 +173,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(await service.store.workingDirectory(id), path)));
   handle("desktop:copy-text", (value: string) => {
     if (typeof value !== "string" || value.length > 1_000_000) throw new Error("This text is too large to copy.");
-    clipboard.writeText(value);
+    return clipboard.writeText(value);
   });
   handle("desktop:choose-workspace", async () => {
     const result = await dialog.showOpenDialog(window!, { title: "Add a project folder", buttonLabel: "Add project", properties: ["openDirectory", "createDirectory"] });

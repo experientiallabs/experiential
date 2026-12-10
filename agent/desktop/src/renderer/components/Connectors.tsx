@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, Copy } from "lucide-react";
 import { toolDisplayName, toolRequestAction } from "../../connector-writes.js";
 import { connectorIds, type ToolApproval, type ToolDecision, type ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
@@ -38,6 +38,37 @@ export function useConnectors() {
   return { rows, problem, review };
 }
 
+const copyFeedback = {
+  idle: { Icon: Copy, message: "" },
+  copied: { Icon: Check, message: "Code copied." },
+  failed: { Icon: CircleAlert, message: "Could not copy. Select the code and copy it manually." },
+};
+
+function CopyAuthCode({ code }: { code: string }) {
+  const [result, setResult] = useState<keyof typeof copyFeedback>("idle");
+  useEffect(() => {
+    if (result === "idle") return;
+    const timer = window.setTimeout(() => setResult("idle"), 2500);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+
+  async function copy() {
+    try {
+      await window.desktop.copyText(code);
+      setResult("copied");
+    } catch {
+      setResult("failed");
+    }
+  }
+
+  const { Icon, message } = copyFeedback[result];
+  return <>
+    <button type="button" className="connector-code-copy" aria-label="Copy authorization code"
+      title={message || "Copy authorization code"} onClick={copy}><Icon size={12} aria-hidden /></button>
+    <span className="sr-only">{message}</span>
+  </>;
+}
+
 function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean }) {
   const [setup, setSetup] = useState(false);
   const [clientId, setClientId] = useState("");
@@ -70,7 +101,11 @@ function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boole
           <button type="button" disabled={working} onClick={() => void act(() => window.desktop.disconnect(row.id))}>Disconnect</button></details> :
         <button className="button" type="button" disabled={!signedIn || working || setup} aria-label={"Connect " + name} onClick={connect}>Connect</button>}
     </div>
-    {row.pending && <div className="connector-note" role="status">{row.pending.code ? <>Enter <strong className="connector-code">{row.pending.code}</strong> on GitHub.</> : "Finish connecting in your browser."}</div>}
+    {row.pending && <div className="connector-note" role="status">
+      {row.pending.code
+        ? <>Enter <strong className="connector-code">{row.pending.code}</strong> on <span className="whitespace-nowrap">{name}.<CopyAuthCode key={row.pending.code} code={row.pending.code} /></span></>
+        : "Finish connecting in your browser."}
+    </div>}
     {setup && !row.pending && !row.label && <form className="connector-setup" onSubmit={event => { event.preventDefault(); connect(); }}>
       <label>{name} app client ID<input autoFocus required value={clientId} onChange={event => setClientId(event.target.value)} autoComplete="off" spellCheck={false} /></label>
       <div><button className="button" type="button" onClick={() => { setClientId(""); setSetup(false); }}>Cancel</button><button className="button" type="submit" disabled={!signedIn || !clientId.trim() || working}>Continue in browser</button></div>
