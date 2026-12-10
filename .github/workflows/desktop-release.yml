@@ -72,11 +72,7 @@ jobs:
           # The default is the public client ID of EXP Code by Experiential Labs.
           EXP_CODE_GITHUB_CLIENT_ID: ${{ vars.EXP_CODE_GITHUB_CLIENT_ID || 'Iv23livYCpRXlQvuM9P1' }}
           EXP_CODE_SLACK_CLIENT_ID: ${{ vars.EXP_CODE_SLACK_CLIENT_ID }}
-          EXP_CODE_SLACK_BLOCKED_WORKSPACE_SHA256: ${{ vars.EXP_CODE_SLACK_BLOCKED_WORKSPACE_SHA256 }}
         run: |
-          if [ "$GITHUB_REPOSITORY" = "experientiallabs/experiential" ]; then
-            : "${EXP_CODE_SLACK_BLOCKED_WORKSPACE_SHA256:?Configure the restricted Slack workspace before releasing}"
-          fi
           npm --prefix .. ci
           npm ci
           node node_modules/electron/install.js

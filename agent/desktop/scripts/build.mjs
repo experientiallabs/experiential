@@ -8,10 +8,6 @@ import { writeNotices } from "./notices.mjs";
 import { buildBranding } from "./branding.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const blockedSlackWorkspaceHash = process.env.EXP_CODE_SLACK_BLOCKED_WORKSPACE_SHA256 || "";
-if (blockedSlackWorkspaceHash && !/^[0-9a-f]{64}$/.test(blockedSlackWorkspaceHash)) {
-  throw new Error("EXP_CODE_SLACK_BLOCKED_WORKSPACE_SHA256 must be a lowercase SHA-256 digest.");
-}
 const dist = join(root, "dist");
 await rm(dist, { recursive: true, force: true });
 await mkdir(join(dist, "renderer"), { recursive: true });
@@ -30,10 +26,7 @@ await mkdir(driverDest, { recursive: true });
 await Promise.all(["index.js", "index.mjs", "package.json", "browsers.json", "lib", "LICENSE", "NOTICE", "ThirdPartyNotices.txt"]
   .map((file) => cp(join(driver, file), join(driverDest, file), { recursive: true })));
 const main = await build({ entryPoints: [join(root, "src/main/index.ts")], outfile: join(dist, "main.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"], legalComments: "eof", metafile: true,
-  define: {
-    __CONNECTOR_CLIENT_IDS__: JSON.stringify(connectorClientIds),
-    __SLACK_BLOCKED_WORKSPACE_HASH__: JSON.stringify(blockedSlackWorkspaceHash),
-  },
+  define: { __CONNECTOR_CLIENT_IDS__: JSON.stringify(connectorClientIds) },
   plugins: [{ name: "installed-browser-driver", setup(builder) {
     builder.onResolve({ filter: /^playwright-core$/ }, () => ({ path: "./runtime/playwright-core/index.mjs", external: true }));
   } }],
