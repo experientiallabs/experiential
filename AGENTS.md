@@ -391,6 +391,7 @@ uv run pytest -q
 
     | Concern | Owner | Use |
     | --- | --- | --- |
+    | OpenAI safety identifiers | `exp/runtime/models/providers/openai_payloads.py` | Forward the explicit caller or authority-supplied value to direct OpenAI inference endpoints. |
     | Progress of a long-running command | `exp/cli/shared/progress.py` | `progress_display` for one phase, `progress_phases` for several; services report through `exp/common/progress.py` `report` |
     | Executable evaluation cost inventory | `exp/optimize/evaluation/executable/costs.py`, `exp/optimize/evaluation/executable/model_costs.py` (runtime-free per-role pricing and fidelity runs) | Credential-free estimates for actors, simulator dependencies and review stages; unknown components remain explicit |
     | Provider-free continuation operator inputs | `exp/cli/evaluation/operator_inputs.py`, `exp/optimize/evaluation/executable/workbook_operator.py` | Print pinned model snapshots and artifact references, allowlisted review contents, native initial-workbook captures with evaluator-only answer verifiers, and classified rubric trajectories; never a provider call |

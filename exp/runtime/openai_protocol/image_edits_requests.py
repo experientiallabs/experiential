@@ -49,6 +49,7 @@ _OPENAI_FIELDS: Final[frozenset[str]] = frozenset(
         "input_fidelity",
         "response_format",
         "user",
+        "safety_identifier",
     }
 )
 
@@ -353,6 +354,7 @@ def decode_image_edits(payload: JsonObject) -> DecodedImagesRequest:
             "moderation",
             "input_fidelity",
             "response_format",
+            "safety_identifier",
         )
         if name in fields
     }
