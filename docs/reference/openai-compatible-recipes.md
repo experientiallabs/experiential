@@ -116,6 +116,7 @@ the `id` values from `GET https://api.malibu.tech/v1/models`, usually in `<org>/
 ```bash
 export MALIBU_API_KEY=...      # from https://malibu.tech/console/keys/
 
+exp config gateway init --root ROOT --json
 exp config gateway provider add malibu \
   --provider openai-compatible \
   --base-url https://api.malibu.tech/v1 \
@@ -135,8 +136,7 @@ Capabilities and prices differ per model, so confirm the flags and the prices on
 page at https://malibu.tech/models before authoring. That page lists prices per million tokens;
 the flags take nano-USD per million tokens, so $1.25 per million is `1250000000`. Drop
 `--supports-tools --supports-streaming-tool-arguments` for a model that does not serve
-tool calls. Then run `exp config gateway init` if the root has no gateway yet, and add the
-identity, grant, and key exactly as in the Fireworks recipe.
+tool calls. Then add the identity, grant, and key exactly as in the Fireworks recipe.
 
 ## Build-time equivalents
 
