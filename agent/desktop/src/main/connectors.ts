@@ -2,7 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { connectorIds, type ConnectorId, type ConnectorSelection, type ConnectorStatus } from "../shared.js";
-import { authorizeConnector, refreshGrant, type Grant, type OpenSignIn } from "./connector-auth.js";
+import { authorizeConnector, refreshGrant, slackWorkspaceAllowed, type Grant, type OpenSignIn } from "./connector-auth.js";
 import { openConnectorSession, type ConnectorSession } from "./connector-tools.js";
 import { saveEncrypted, type CredentialEncryption } from "./credentials.js";
 
@@ -11,6 +11,7 @@ interface Options {
   encryption: CredentialEncryption;
   account: () => Promise<string | null>;
   clientIds: Partial<Record<ConnectorId, string>>;
+  blockedSlackWorkspaceHash?: string;
   open: OpenSignIn;
   changed: () => void;
   fetch?: typeof fetch;
@@ -43,6 +44,7 @@ export class DesktopConnectors {
     try {
       const grant = JSON.parse(await this.options.encryption.decrypt(bytes)) as Connection;
       if (!grant.accessToken || !grant.label || !grant.clientId || !grant.connectionId) throw new Error();
+      if (id === "slack" && !slackWorkspaceAllowed(grant.slackTeamId, this.options.blockedSlackWorkspaceHash)) return null;
       return grant;
     } catch { throw new Error("Could not unlock this connector. Disconnect it and sign in again."); }
   }
@@ -75,7 +77,7 @@ export class DesktopConnectors {
       const clientId = override ?? previous?.clientId ?? this.options.clientIds[id];
       if (typeof clientId !== "string" || !/^[a-zA-Z0-9._-]{3,110}$/.test(clientId)) throw new Error("Enter the public app client ID.");
       if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before connecting.");
-      const grant = await authorizeConnector(id, clientId, this.options.open, code => { entry.code = code; this.options.changed(); }, signal, this.options.fetch);
+      const grant = await authorizeConnector(id, clientId, this.options.open, code => { entry.code = code; this.options.changed(); }, signal, this.options.fetch, this.options.blockedSlackWorkspaceHash);
       const connection = { ...grant, connectionId: randomUUID() };
       const session = await openConnectorSession(id, connection, async () => connection.accessToken, signal, this.options.fetch);
       try {
@@ -123,7 +125,7 @@ export class DesktopConnectors {
       signal.throwIfAborted();
       if (!saved || saved.connectionId !== connectionId) throw new Error("This connection changed. Refresh connectors in the conversation menu.");
       if (!expiresSoon(saved)) return saved;
-      const renewed = { ...await refreshGrant(id, saved, signal, this.options.fetch), connectionId };
+      const renewed = { ...await refreshGrant(id, saved, signal, this.options.fetch, this.options.blockedSlackWorkspaceHash), connectionId };
       await saveEncrypted(this.path(account, id), this.options.encryption, renewed, signal);
       return renewed;
     }).finally(() => this.refreshing.delete(connectionId));

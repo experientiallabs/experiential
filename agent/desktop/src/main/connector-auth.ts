@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { OAuthCallbackServer, startAuthorization } from "@earendil-works/pi-mcp/oauth";
 import slackApp from "../../slack-app-manifest.json";
@@ -19,9 +19,32 @@ export interface Grant {
   expiresAt?: number;
   label: string;
   scopes?: string[];
+  slackTeamId?: string;
 }
 type Fields = Record<string, unknown>;
 export type OpenSignIn = (url: string) => Promise<void>;
+
+export function slackWorkspaceAllowed(teamId: unknown, blockedWorkspaceHash?: string): teamId is string {
+  return typeof teamId === "string" && /^T[A-Z0-9]+$/.test(teamId)
+    && (!blockedWorkspaceHash || createHash("sha256").update(teamId).digest("hex") !== blockedWorkspaceHash);
+}
+
+export class SlackWorkspaceError extends Error {}
+
+function verifiedSlackTeam(teamId: unknown, blockedWorkspaceHash?: string, expectedTeamId?: string): string {
+  if (!slackWorkspaceAllowed(teamId, blockedWorkspaceHash)) {
+    throw new SlackWorkspaceError("This Slack workspace is restricted or could not be verified. Choose a different workspace.");
+  }
+  if (expectedTeamId && teamId !== expectedTeamId) {
+    throw new SlackWorkspaceError("The Slack workspace changed. Reconnect in Settings.");
+  }
+  return teamId;
+}
+
+function slackTokenTeam(fields: Fields, blockedWorkspaceHash?: string, expectedTeamId?: string): string | undefined {
+  if (fields.team === undefined) return undefined;
+  return verifiedSlackTeam((fields.team as { id?: unknown } | null)?.id, blockedWorkspaceHash, expectedTeamId);
+}
 
 async function request(url: string, signal: AbortSignal, fetcher: typeof fetch, init: RequestInit): Promise<Fields> {
   const response = await fetcher(url, { ...init, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
@@ -58,7 +81,7 @@ async function githubLogin(clientId: string, open: OpenSignIn, showCode: (code: 
   }
   throw new Error("The GitHub device code expired. Connect again for a new code.");
 }
-async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSignal, fetcher: typeof fetch) {
+async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSignal, fetcher: typeof fetch, blockedWorkspaceHash?: string) {
   const callback = await OAuthCallbackServer.listen({ host: "127.0.0.1", redirectHost: slackRedirect.hostname, port: Number(slackRedirect.port), path: slackRedirect.pathname, timeoutMs: 300_000 });
   const state = randomBytes(32).toString("base64url");
   const close = () => { void callback.close().catch(() => {}); };
@@ -76,6 +99,7 @@ async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSigna
     const { code } = await pending;
     const fields = await post(slackToken, { client_id: clientId, code, grant_type: "authorization_code", code_verifier: auth.codeVerifier, redirect_uri: callback.redirectUrl }, signal, fetcher);
     const grant = readGrant(fields, clientId, "Slack");
+    grant.slackTeamId = slackTokenTeam(fields, blockedWorkspaceHash);
     if (grant.scopes) {
       const approved = new Set(grant.scopes);
       const missing = slackRequiredScopes.filter(scope => !approved.has(scope));
@@ -88,18 +112,36 @@ async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSigna
   }
 }
 
-export async function authorizeConnector(id: ConnectorId, clientId: string, open: OpenSignIn, showCode: (code: string) => void, signal: AbortSignal, fetcher = fetch): Promise<Grant> {
-  const grant = id === "github" ? await githubLogin(clientId, open, showCode, signal, fetcher) : await slackLogin(clientId, open, signal, fetcher);
+async function slackIdentity(grant: Grant, signal: AbortSignal, fetcher: typeof fetch, blockedWorkspaceHash?: string) {
   const headers = { Accept: "application/json", Authorization: "Bearer " + grant.accessToken };
-  const profile = await request(id === "github" ? "https://api.github.com/user" : "https://slack.com/api/auth.test", signal, fetcher, { method: id === "github" ? "GET" : "POST", headers });
-  if (id === "github" && typeof profile.login === "string") return { ...grant, label: "@" + profile.login };
-  if (id === "slack" && profile.ok === true && typeof profile.team === "string" && typeof profile.user === "string") return { ...grant, label: profile.team + " · " + profile.user };
-  throw new Error("The provider could not verify which account was connected.");
+  const profile = await request("https://slack.com/api/auth.test", signal, fetcher, { method: "POST", headers });
+  if (profile.ok !== true || typeof profile.team !== "string" || typeof profile.user !== "string") {
+    throw new Error("Slack could not verify the workspace and user for this connection.");
+  }
+  const slackTeamId = verifiedSlackTeam(profile.team_id, blockedWorkspaceHash, grant.slackTeamId);
+  return { label: profile.team + " · " + profile.user, slackTeamId };
 }
 
-export async function refreshGrant(id: ConnectorId, grant: Grant, signal: AbortSignal, fetcher = fetch): Promise<Grant> {
+export async function authorizeConnector(id: ConnectorId, clientId: string, open: OpenSignIn, showCode: (code: string) => void, signal: AbortSignal, fetcher = fetch, blockedWorkspaceHash?: string): Promise<Grant> {
+  if (id === "slack") {
+    const grant = await slackLogin(clientId, open, signal, fetcher, blockedWorkspaceHash);
+    return { ...grant, ...await slackIdentity(grant, signal, fetcher, blockedWorkspaceHash) };
+  }
+  const grant = await githubLogin(clientId, open, showCode, signal, fetcher);
+  const headers = { Accept: "application/json", Authorization: "Bearer " + grant.accessToken };
+  const profile = await request("https://api.github.com/user", signal, fetcher, { method: "GET", headers });
+  if (typeof profile.login === "string") return { ...grant, label: "@" + profile.login };
+  throw new Error("GitHub could not verify which account was connected.");
+}
+
+export async function refreshGrant(id: ConnectorId, grant: Grant, signal: AbortSignal, fetcher = fetch, blockedWorkspaceHash?: string): Promise<Grant> {
   if (!grant.refreshToken) throw new Error("Your connector session expired. Reconnect in Settings.");
+  const slackTeamId = id === "slack" ? verifiedSlackTeam(grant.slackTeamId, blockedWorkspaceHash) : undefined;
   const fields = await post(id === "github" ? githubToken : slackToken, { client_id: grant.clientId, grant_type: "refresh_token", refresh_token: grant.refreshToken }, signal, fetcher);
   const renewed = readGrant(fields, grant.clientId, grant.label);
+  if (slackTeamId) {
+    // Rotation renews the same installation. Slack can omit its team from the response.
+    renewed.slackTeamId = slackTokenTeam(fields, blockedWorkspaceHash, slackTeamId) ?? slackTeamId;
+  }
   return { ...renewed, scopes: renewed.scopes ?? grant.scopes, refreshToken: renewed.refreshToken ?? grant.refreshToken };
 }

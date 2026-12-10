@@ -14,6 +14,7 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<ConnectorId, string>>;
+declare const __SLACK_BLOCKED_WORKSPACE_HASH__: string;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 // Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
@@ -96,6 +97,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   connectors = new DesktopConnectors({
     directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
     clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
+    blockedSlackWorkspaceHash: __SLACK_BLOCKED_WORKSPACE_HASH__,
     changed: () => emit({ type: "connectors-changed" }),
     account: async () => {
       const saved = await credentials.read();

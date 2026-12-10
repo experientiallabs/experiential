@@ -2,7 +2,7 @@ import { McpClient, McpHttpError, StreamableHttpTransport, toLlmContent } from "
 import type { ChildProcess } from "node:child_process";
 import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
 import { githubWriteActions } from "../connector-writes.js";
-import { slackPrivateSearchScopes } from "./connector-auth.js";
+import { SlackWorkspaceError, slackPrivateSearchScopes } from "./connector-auth.js";
 import type { ConnectorId } from "../shared.js";
 import type { ConfirmTool } from "./tool-approvals.js";
 
@@ -64,6 +64,7 @@ export async function openConnectorSession(id: ConnectorId, grant: { label: stri
       }
       active.throwIfAborted();
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
+        if (error instanceof SlackWorkspaceError) throw error;
         if (id === "github" && !tool.readOnly && error instanceof McpHttpError && error.status === 403) throw new Error("GitHub denied this write. " + githubWriteAccessHelp);
         if (error instanceof McpHttpError) throw new Error("The connector returned HTTP " + error.status + ". Check your access in Settings before retrying.");
         if (!tool.readOnly) throw new Error("Delivery could not be confirmed. Check the destination before sending again.");
