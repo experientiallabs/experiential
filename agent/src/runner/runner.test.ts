@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fake-gateway.js";
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
@@ -45,7 +45,7 @@ function events(): RunEvent[] {
   return readEventLog(join(runDir(), "events.jsonl"));
 }
 
-function run(turns: FakeTurn[], extra: Pick<RunnerOptions, "callbackToken" | "platformTools" | "confirmLocalTool"> = {}) {
+function run(turns: FakeTurn[], extra: Pick<RunnerOptions, "callbackToken" | "platformTools" | "confirmLocalTool" | "localDesktop"> = {}) {
   gateway.script(turns);
   return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: "cb", ...extra });
 }
@@ -85,6 +85,46 @@ afterEach(async () => {
 });
 
 describe("runner", () => {
+  it("stops at the supplied turn limit before asking the model again", async () => {
+    writeSpec({ maxTurns: 1 });
+    expect(await run([{ calls: [{ name: "read", arguments: { path: "example.txt" } }] }, { text: "extra turn" }])).toBe("limit");
+    expect(gateway.completions()).toHaveLength(1);
+    expect(events().at(-1)).toMatchObject({ type: "run_end", status: "limit" });
+  });
+
+  it("stops at the supplied deadline while a tool is running", async () => {
+    writeSpec({ deadline: Date.now() });
+    expect(await run([{ calls: [{ name: "bash", arguments: { command: "sleep 3" } }] }, { text: "extra turn" }])).toBe("limit");
+    expect(events()).toContainEqual(expect.objectContaining({ type: "error", code: "run_limit" }));
+    expect(gateway.completions()).toHaveLength(1);
+  });
+
+  it.each([{ maxTurns: undefined }, { deadline: undefined }])("refuses a sandbox run missing a required limit (%j)", async (limits) => {
+    writeSpec(limits);
+    expect(await run([])).toBe("error");
+    expect(events()).toContainEqual(expect.objectContaining({ type: "error", code: "invalid_run_spec" }));
+    expect(gateway.completions()).toHaveLength(0);
+  });
+
+  it("continues a desktop run after a 31-minute tool approval even with limits in its saved spec", async () => {
+    const elapsed = 31 * 60_000;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      writeSpec({ deadline: Date.now() + 30 * 60_000, maxTurns: 1 });
+      writeFileSync(join(workDir, "example.txt"), "local file");
+      const status = await run([{ calls: [{ name: "read", arguments: { path: "example.txt" } }] }, { text: "Done." }], {
+        localDesktop: true,
+        confirmLocalTool: async () => { await vi.advanceTimersByTimeAsync(elapsed); }
+      });
+      expect(status).toBe("complete");
+      const end = events().at(-1);
+      expect(end).toMatchObject({ type: "run_end", turns: 2 });
+      expect(end?.type === "run_end" && end.durationMs).toBeGreaterThanOrEqual(elapsed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("marks a turn served on the user's own provider key, with that provider's list price", async () => {
     writeSpec();
     expect(await run([{ text: "Done.", cost: 0, byokListUsd: 0.0004 }])).toBe("complete");

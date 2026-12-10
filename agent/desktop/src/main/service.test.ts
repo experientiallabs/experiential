@@ -101,6 +101,21 @@ it("routes the bundled agent's browser requests through desktop consent and hide
   await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
   expect(JSON.stringify(context.gateway.completions().at(-1)?.tools)).not.toContain("host_browser");
 });
+it("completes a single local message past 60 tool turns", async () => {
+  const { service, gateway, conversation, root } = await setup();
+  await writeFile(join(root, "example.txt"), "local file");
+  const read = { calls: [{ name: "read", arguments: { path: "example.txt" } }] };
+  gateway.script([...Array.from({ length: 60 }, () => read), { text: "Finished." }]);
+  const chat = await service.send(conversation.id, "Read the file until finished.", "fake-model");
+  const runDir = service.store.runDirectory(chat.id, chat.runs[0]!);
+  const spec = JSON.parse(await readFile(join(runDir, "run.json"), "utf8"));
+  expect(spec).not.toHaveProperty("deadline");
+  expect(spec).not.toHaveProperty("maxTurns");
+  service.approvals.decide((await pendingTool(service, "read")).id, "allow-chat");
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  const [run] = await service.store.history(chat.id);
+  expect(run?.events.at(-1)).toMatchObject({ type: "run_end", status: "complete", turns: 61 });
+});
 it("runs the real bundled agent, writes a local file, and resumes its saved context", async () => {
   const context = await setup();
   context.gateway.script([{ calls: [{ name: "write", arguments: { path: "result.txt", content: "desktop works" } }] }, { text: "Created result.txt" }]);

@@ -25,7 +25,7 @@ interface RunnerArgs {
   workDir: string;
   user: string;
   platformTools: boolean;
-  desktopTools?: true;
+  desktopHost?: true;
   skillPaths?: string[];
 }
 
@@ -39,7 +39,7 @@ export function parseRunnerArgs(argv: string[]): RunnerArgs | string {
     else if (arg === "--work-dir" && value !== undefined) ((args.workDir = value), (index += 1));
     else if (arg === "--user" && value !== undefined) ((args.user = value), (index += 1));
     else if (arg === "--platform-tools") args.platformTools = true;
-    else if (arg === "--desktop-tools" && process.send) args.desktopTools = true;
+    else if (arg === "--desktop-tools" && process.send) args.desktopHost = true;
     else if (arg === "--skill" && value !== undefined && !value.startsWith("-")) {
       (args.skillPaths ??= []).push(value);
       index += 1;
@@ -82,7 +82,7 @@ export async function main(): Promise<void> {
   // The model's tools run as the account and cannot read the private session directory, so the
   // skills live in a root-owned, world-readable place.
   const skillsRoot = account ? SHARED_SKILLS_ROOT : undefined;
-  const desktop = parsed.desktopTools ? { hostTools: await loadHostTools(), confirmLocalTool } : {};
+  const desktop = parsed.desktopHost ? { localDesktop: true, hostTools: await loadHostTools(), confirmLocalTool } : {};
   const status = await runOnce({
     sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken,
     account, skillsRoot, skillPaths: parsed.skillPaths, platformTools: parsed.platformTools, hostBrowser, ...desktop,
