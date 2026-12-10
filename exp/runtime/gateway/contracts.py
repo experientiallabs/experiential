@@ -952,8 +952,7 @@ class AuthorizationSnapshot(ClientAttribution):
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
         openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
         requested_route_id: Optional public selector, excluded from durable serialization.
-        image_input_notice: Host message for a latest-turn image degraded on a text-only route,
-            excluded from durable serialization.
+        image_input_notice: In-process host notice for a degraded image on a text-only route.
     """
 
     request_id: RequestId
