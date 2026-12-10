@@ -47,7 +47,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
   let challenge: string | null = null;
   let slackRefreshes = 0;
   let slackAccessToken = "fixture-slack-token";
-  const slack: { profileTeam?: string; profileUser?: string; tokenTeam?: string; tokenUser?: string; mcpStarts: number; clientIds: string[] } = { profileTeam: workspaceA, profileUser: userA, mcpStarts: 0, clientIds: [] };
+  const slack: { profileTeam?: string; profileUser?: string; tokenTeam?: string; tokenUser?: string; mcpStarts: number; clientIds: string[]; afterSend?: () => Promise<void> } = { profileTeam: workspaceA, profileUser: userA, mcpStarts: 0, clientIds: [] };
   const calls: { id: ConnectorId; name: string; args: unknown }[] = [];
   const offline = new Set<ConnectorId>();
   const secrets = new Map<string, string>();
@@ -98,6 +98,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
       keywords: { type: "array", items: { type: "string" } }, channel_types: { type: "string" } } } })) };
     else if (rpc.method === "tools/call") {
       calls.push({ id, name: rpc.params.name, args: rpc.params.arguments });
+      if (rpc.params.name === "slack_send_message") await slack.afterSend?.();
       const receipt = "Receipt from " + rpc.params.name;
       if (rpc.params.name === "get_file_contents") result = { content: [{ type: "resource", resource: { uri: "file:///fixture/app.ts", text: receipt } }] };
       else if (rpc.params.name === "merge_pull_request") result = { isError: true, content: [{ type: "text", text: "403 Resource not accessible by integration" }] };
@@ -265,6 +266,47 @@ it("refreshes after approval and shares rotated tokens across open MCP sessions"
     expect(slackRefreshCount()).toBe(2);
     expect(calls).toHaveLength(4);
   } finally {
+    clock.mockRestore();
+    await Promise.all([first!.close(), second!.close()]);
+  }
+});
+
+it.each(["receipt", "lost response"])("keeps the delivery outcome of a dispatched Slack send when another session loses authorization (%s)", async outcome => {
+  const { connectors, slack, approvals, confirm, calls } = await fixture();
+  await connectors.connect("slack");
+  const selected = await connectors.connectedAccounts();
+  const signal = new AbortController().signal;
+  const [first] = await connectors.sessions(selected, signal);
+  const [second] = await connectors.sessions(selected, signal);
+  let releaseResponse!: () => void;
+  const held = new Promise<void>(resolve => { releaseResponse = resolve; });
+  slack.afterSend = async () => {
+    await held;
+    if (outcome === "lost response") throw new Error("Connection lost after delivery");
+  };
+  const args = { channel_id: "C_TEST", content: "Send once" };
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now");
+  try {
+    const dispatched = first!.call("slack_send_message", args, signal, confirm)
+      .then(receipt => receipt, (error: Error) => error.message);
+    approvals.decide(approvals.current()!.id, "allow-once");
+    await expect.poll(() => calls.length).toBe(1);
+
+    clock.mockReturnValue(start + 61 * 60_000);
+    slack.tokenUser = userB;
+    const rejected = second!.call("slack_send_message", { ...args, content: "Blocked" }, signal, confirm);
+    approvals.decide(approvals.current()!.id, "allow-once");
+    const pendingApproval = first!.call("slack_send_message", { ...args, content: "Still waiting" }, signal, confirm);
+    const cancelled = expect(pendingApproval).rejects.toThrow("Reconnect");
+    await expect(rejected).rejects.toThrow("Reconnect");
+    await cancelled;
+    expect(approvals.current()).toBeNull();
+    releaseResponse();
+    await expect(dispatched).resolves.toContain(outcome === "receipt" ? "Receipt from slack_send_message" : "Delivery could not be confirmed");
+    expect(calls).toEqual([{ id: "slack", name: "slack_send_message", args }]);
+  } finally {
+    releaseResponse();
     clock.mockRestore();
     await Promise.all([first!.close(), second!.close()]);
   }

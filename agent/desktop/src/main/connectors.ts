@@ -22,6 +22,7 @@ export function checkedConnector(id: unknown): ConnectorId {
 interface Pending { controller: AbortController; code?: string }
 type Connection = Grant & { connectionId: string };
 interface SavedConnector { clientId: string; connection?: Connection }
+interface ConnectorLifetime { session: AbortController; authorization: AbortController }
 const slackReconnect = "Reconnect Slack in Settings to verify your account and workspace.";
 function expiresSoon(grant: Grant): boolean {
   return grant.expiresAt !== undefined && grant.expiresAt < Date.now() + 60_000;
@@ -29,7 +30,7 @@ function expiresSoon(grant: Grant): boolean {
 
 export class DesktopConnectors {
   private pending = new Map<ConnectorId, Pending>();
-  private lifetimes = new Map<ConnectorId, AbortController>();
+  private lifetimes = new Map<ConnectorId, ConnectorLifetime>();
   private disconnecting = new Map<ConnectorId, Promise<void>>();
   private refreshing = new Map<string, Promise<Connection>>();
   constructor(private options: Options) {}
@@ -97,8 +98,8 @@ export class DesktopConnectors {
     }
   }
   cancel(id: ConnectorId) { this.pending.get(checkedConnector(id))?.controller.abort(); }
-  private invalidate(id: ConnectorId, reason?: Error) {
-    this.lifetimes.get(id)?.abort(reason);
+  private invalidate(id: ConnectorId) {
+    this.lifetimes.get(id)?.session.abort();
     this.lifetimes.delete(id);
   }
   async reset() {
@@ -120,9 +121,10 @@ export class DesktopConnectors {
     this.disconnecting.set(id, removal);
     return removal;
   }
-  private refresh(account: string, id: ConnectorId, connectionId: string, signal: AbortSignal): Promise<Connection> {
+  private refresh(account: string, id: ConnectorId, connectionId: string, lifetime: ConnectorLifetime): Promise<Connection> {
     const pending = this.refreshing.get(connectionId);
     if (pending) return pending;
+    const signal = lifetime.session.signal;
     // Another session may already have rotated the refresh token saved on disk.
     const renewal = this.read(account, id).then(async stored => {
       signal.throwIfAborted();
@@ -137,12 +139,11 @@ export class DesktopConnectors {
         return renewed;
       } catch (error) {
         if (error instanceof SlackIdentityError) {
+          // Refuse new calls and pending approvals. Already dispatched sends still need their delivery result.
+          lifetime.authorization.abort(error);
           // Slack consumed the previous refresh token. Retain only the public client ID for reconnect.
           try { await saveEncrypted(path, this.options.encryption, { clientId: saved.clientId }, signal); }
-          finally {
-            if (this.lifetimes.get(id)?.signal === signal) this.invalidate(id, error);
-            this.options.changed();
-          }
+          finally { this.options.changed(); }
         }
         throw error;
       }
@@ -159,7 +160,7 @@ export class DesktopConnectors {
     if (new Set(choices.map(c => c.id)).size !== choices.length) throw new Error("Duplicate chat connector selection.");
     // Capture the lifetime before looking up the account so disconnect and account switches can cancel a starting run.
     const lifetimes = choices.filter(({ id }) => !this.disconnecting.has(id)).map(({ id, connectionId }) => {
-      const lifetime = this.lifetimes.get(id) ?? new AbortController();
+      const lifetime = this.lifetimes.get(id) ?? { session: new AbortController(), authorization: new AbortController() };
       this.lifetimes.set(id, lifetime);
       return { id, connectionId, lifetime };
     });
@@ -167,20 +168,21 @@ export class DesktopConnectors {
     const account = await this.options.account();
     if (!account) throw new Error("Sign in to exp-code first.");
     const sessions = await Promise.all(lifetimes.map(async ({ id, connectionId, lifetime }) => {
-      const active = AbortSignal.any([signal, lifetime.signal]);
+      const active = AbortSignal.any([signal, lifetime.session.signal]);
+      const authorized = AbortSignal.any([active, lifetime.authorization.signal]);
       try {
-        active.throwIfAborted();
+        authorized.throwIfAborted();
         const grant = (await this.read(account, id))?.connection;
         // Disconnected or replaced accounts immediately lose access to this chat.
         if (!grant || grant.connectionId !== connectionId) return null;
         let current = grant;
         const token = async () => {
-          active.throwIfAborted();
-          if (expiresSoon(current)) current = await this.refresh(account, id, connectionId, lifetime.signal);
-          active.throwIfAborted();
+          authorized.throwIfAborted();
+          if (expiresSoon(current)) current = await this.refresh(account, id, connectionId, lifetime);
+          authorized.throwIfAborted();
           return current.accessToken;
         };
-        return await openConnectorSession(id, grant, token, active, this.options.fetch);
+        return await openConnectorSession(id, grant, token, active, this.options.fetch, lifetime.authorization.signal);
       } catch {
         if (!active.aborted) unavailable?.(id);
         return null;

@@ -23,7 +23,7 @@ export interface ConnectorSession {
   call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
   close(): Promise<void>;
 }
-export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<ConnectorSession> {
+export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
   const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
@@ -55,16 +55,15 @@ export async function openConnectorSession(id: ConnectorId, grant: { label: stri
       const tool = remote.get(name);
       if (!tool || !args || typeof args !== "object" || Array.isArray(args)) throw new Error("This connector action is unavailable.");
       const active = AbortSignal.any([signal, callSignal]);
-      active.throwIfAborted();
+      const approval = AbortSignal.any([active, authorization]);
+      approval.throwIfAborted();
       const fileWrite = id === "github" && (tool.wireName === "push_files" || tool.wireName === "create_or_update_file");
       const requestLimit = fileWrite ? 512 * 1024 : 12_000;
       if (Buffer.byteLength(JSON.stringify(args), "utf8") > requestLimit) throw new Error("This connector request is too long. Split it into smaller requests.");
-      if (!await confirm({ provider: id, account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId }, active)) {
-        throw new Error("The user declined this tool request.");
-      }
-      active.throwIfAborted();
+      const approved = await confirm({ provider: id, account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId }, approval);
+      approval.throwIfAborted();
+      if (!approved) throw new Error("The user declined this tool request.");
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
-        if (active.reason instanceof SlackIdentityError) throw active.reason;
         if (error instanceof SlackIdentityError) throw error;
         if (id === "github" && !tool.readOnly && error instanceof McpHttpError && error.status === 403) throw new Error("GitHub denied this write. " + githubWriteAccessHelp);
         if (error instanceof McpHttpError) throw new Error("The connector returned HTTP " + error.status + ". Check your access in Settings before retrying.");
