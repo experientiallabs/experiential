@@ -7,7 +7,6 @@ import sys
 from inspect import signature
 
 import exp
-import exp.cli.optimize.router as router_cli
 import exp.common.evaluations as evaluations
 from exp.common.evaluations import (
     FidelityReport,
@@ -40,28 +39,8 @@ from exp.common.project import (
     export_project_bundle,
     restore_project_bundle,
 )
-from exp.optimize.router.activation import load_project_router, load_router
-from exp.optimize.router.attempt_authority import (
-    FileHostedAttemptAuthorityStore,
-    HostedAttemptAuthority,
-    HostedAttemptAuthorityStore,
-    HostedAttemptState,
-    HostedProviderHazard,
-    HostedStageCommit,
-    create_hosted_attempt_authority,
-)
-from exp.optimize.router.automatic import service as automatic_router
-from exp.optimize.router.composition import compose_router
-from exp.optimize.router.fit.workflow import fit_router, optimize_router, report_router
-from exp.optimize.router.hosted import (
-    HostedRouterWorkflowOptions,
-    HostedRouterWorkflowResult,
-    HostedRouterWorkflowSetup,
-    restore_hosted_project_bundle,
-    run_hosted_router_workflow,
-)
-from exp.optimize.router.spend import ProviderSpendEntry, ProviderSpendLedger
 from exp.runtime.models import RuntimeModelCatalog
+from exp.runtime.router.application import load_project_router, load_router
 from exp.runtime.router.economics import (
     BillingSourceEconomics,
     RoutedCompletionEconomics,
@@ -93,7 +72,7 @@ from exp.simulation.world_model.application import (
 def test_public_api_matches_quickstart() -> None:
     """The quickstart uses only deliberate package-root services.
 
-    Every supported build, optimization, router, and world-model entrypoint resolves to its owning
+    Every supported build, evaluation, router, and world-model entrypoint resolves to its owning
     implementation while unsupported conveniences remain absent.
     """
     assert exp.build_project is build_project
@@ -115,23 +94,7 @@ def test_public_api_matches_quickstart() -> None:
         "ProjectBundleError",
         "ProjectModelCatalog",
     }.intersection(exp.__all__)
-    assert exp.optimize_router is optimize_router
-    assert exp.fit_router is fit_router
-    assert exp.report_router is report_router
     assert exp.RouterRuntime is RouterRuntime
-    assert exp.compose_router is compose_router
-    assert exp.run_hosted_router_workflow is run_hosted_router_workflow
-    assert exp.HostedRouterWorkflowSetup is HostedRouterWorkflowSetup
-    assert exp.HostedRouterWorkflowOptions is HostedRouterWorkflowOptions
-    assert exp.HostedRouterWorkflowResult is HostedRouterWorkflowResult
-    assert exp.restore_hosted_project_bundle is restore_hosted_project_bundle
-    assert exp.HostedAttemptAuthority is HostedAttemptAuthority
-    assert exp.HostedAttemptAuthorityStore is HostedAttemptAuthorityStore
-    assert exp.HostedAttemptState is HostedAttemptState
-    assert exp.HostedProviderHazard is HostedProviderHazard
-    assert exp.HostedStageCommit is HostedStageCommit
-    assert exp.FileHostedAttemptAuthorityStore is FileHostedAttemptAuthorityStore
-    assert exp.create_hosted_attempt_authority is create_hosted_attempt_authority
     assert exp.ProjectBudgetConfiguration is ProjectBudgetConfiguration
     assert exp.ProjectModelConfiguration is ProjectModelConfiguration
     assert exp.ProjectRetrievalConfiguration is ProjectRetrievalConfiguration
@@ -149,9 +112,6 @@ def test_public_api_matches_quickstart() -> None:
     assert exp.ResolvedDiscoveredModel is ResolvedDiscoveredModel
     assert exp.resolve_discovered_model is resolve_discovered_model
     assert exp.RuntimeModelCatalog is RuntimeModelCatalog
-    assert "ledger" in signature(FileHostedAttemptAuthorityStore.commit_stage).parameters
-    assert exp.ProviderSpendLedger is ProviderSpendLedger
-    assert exp.ProviderSpendEntry is ProviderSpendEntry
     assert exp.BillingSourceEconomics is BillingSourceEconomics
     assert exp.RoutedCompletionEconomics is RoutedCompletionEconomics
     assert exp.RoutedProviderComponent is RoutedProviderComponent
@@ -161,7 +121,6 @@ def test_public_api_matches_quickstart() -> None:
     assert exp.RoutedModelResponse is RoutedModelResponse
     assert ModelRecord.model_fields["billing_source"].is_required()
     assert ModelSnapshot.model_fields["billing_source"].is_required()
-    assert ProviderSpendEntry.model_fields["billing_source"].is_required()
     assert set(RoutedCompletionEconomics.model_fields) == {
         "operations",
         "operation_count",
@@ -173,8 +132,6 @@ def test_public_api_matches_quickstart() -> None:
     assert exp.FidelityReport is FidelityReport
     assert exp.build_fidelity_evaluation_plan is build_fidelity_evaluation_plan
     assert exp.build_fidelity_report is build_fidelity_report
-    assert automatic_router.compose_router is compose_router
-    assert router_cli.optimize_project_router is automatic_router.optimize_project_router
     assert exp.load_project_router is load_project_router
     assert exp.load_router is load_router
     assert "ghost" in signature(exp.load_router).parameters
@@ -216,3 +173,17 @@ assert not gepa, gepa
 assert not simulation_model, simulation_model
 """
     subprocess.run([sys.executable, "-c", code], check=True, timeout=120)
+
+
+def test_optimizer_api_is_absent() -> None:
+    """The removed optimizer cannot be reached through lazy package-root exports."""
+    removed = {
+        "compose_router",
+        "fit_router",
+        "optimize_router",
+        "report_router",
+        "run_hosted_router_workflow",
+        "RouterOptimizationConfig",
+    }
+    assert not removed.intersection(exp.__all__)
+    assert all(not hasattr(exp, name) for name in removed)

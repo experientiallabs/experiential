@@ -31,7 +31,7 @@ from exp.cli.judge.transcript import (
     user_input,
 )
 from exp.common.traces import Trace, TraceSpan
-from exp.optimize.router.judging.review import ManualJudgeTraceProposal
+from exp.optimize.evaluation.judging.review import ManualJudgeTraceProposal
 
 _HELP = "j/k scroll  space/b page  d/u half  n/p step  g/G top/end  q continue"
 

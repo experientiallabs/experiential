@@ -1373,7 +1373,7 @@ def test_build_preflight_auto_runs_without_proceed(tmp_path: Path) -> None:
     stages = [line for line in output.splitlines() if line.startswith("  . ")]
     assert len(stages) == len(set(stages))
     assert "  . RAG (fit-only index)" in stages and "  . grounded model" in stages
-    assert "next: exp optimize router support" in output
+    assert "next: exp eval support" in output
     assert _RESOLVE_CALLS == ["embed"]
 
 
@@ -1655,11 +1655,7 @@ def test_provider_failure_does_not_publish_build_selection(
 
 def test_other_spend_consent_commands_still_require_yes() -> None:
     """Build authorization does not change other command spend gates."""
-    model_help = unstyle(_RUNNER.invoke(app, ["optimize", "model", "--help"]).output)
-    router_help = unstyle(_RUNNER.invoke(app, ["optimize", "router", "--help"]).output)
 
-    assert "--yes" in model_help
-    assert "--yes" in router_help
     assert "--yes" in unstyle(_RUNNER.invoke(app, ["build", "--help"]).output)
 
 

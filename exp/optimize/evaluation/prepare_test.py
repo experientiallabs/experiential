@@ -10,14 +10,14 @@ from exp.common.project import ProjectStore, artifact_input
 from exp.common.traces import load_trace_dataset
 from exp.common.traces.sqlite import SQLiteTraceStore
 from exp.common.traces.sqlite_schema import trace_database_path
+from exp.optimize.evaluation.judging.defaults import prepare_provisional_judge
 from exp.optimize.evaluation.prepare import (
     ModelEvaluationOptions,
     PreparedModelEvaluation,
     prepare_model_evaluation,
 )
 from exp.optimize.evaluation.spending import BudgetedEmbedding
-from exp.optimize.router.automatic.provisional import prepare_hosted_provisional_judge
-from exp.optimize.router.automatic.service_test import (
+from exp.optimize.evaluation.tests.build_fixtures_test import (
     _REVISION,
     _TIME,
     _completed_project,
@@ -46,7 +46,7 @@ def _prepare(
 ) -> tuple[ProjectStore, ModelCatalog, _ProviderState, PreparedModelEvaluation]:
     """Create a real grounded project and default judge, then prepare its worker comparison."""
     project, catalog, state = _completed_project(root)
-    judge = prepare_hosted_provisional_judge(
+    judge = prepare_provisional_judge(
         project,
         catalog,
         maximum_input_tokens=32_768,
@@ -152,7 +152,7 @@ def test_new_prompt_preparation_reuses_immutable_build_evidence_without_calls(
     old_world = GroundedWorldModelArtifact.model_validate_json(old_bytes)
     assert old_world.prompt_version == "text-world-model-v2"
     calls = (len(state.embedding_calls), len(state.completion_calls), state.credential_resolutions)
-    judge = prepare_hosted_provisional_judge(
+    judge = prepare_provisional_judge(
         project,
         catalog,
         maximum_input_tokens=32_768,

@@ -19,16 +19,16 @@ from exp.common.models import (
     ModelResponse,
 )
 from exp.common.project import ProjectStore
+from exp.optimize.evaluation import judgment_budget
 from exp.optimize.evaluation.contracts import EvaluationBudget
+from exp.optimize.evaluation.errors import JudgeDispatchExhaustedError
 from exp.optimize.evaluation.judge import DurableEvaluationJudge
+from exp.optimize.evaluation.judging.runtime import AutomaticEvaluationJudge, ReservedJudgeClient
+from exp.optimize.evaluation.judging.runtime_test import _reserved_client, _UsageClient
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions, prepare_model_evaluation
 from exp.optimize.evaluation.prepare_test import _prepare
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
-from exp.optimize.router import judgment_budget
-from exp.optimize.router.automatic.judge import AutomaticRouterJudge, ReservedJudgeClient
-from exp.optimize.router.automatic.judge_test import _reserved_client, _UsageClient
-from exp.optimize.router.automatic.service_test import _REVISION, _TIME, _RuntimeCatalog
-from exp.optimize.router.errors import JudgeDispatchExhaustedError
+from exp.optimize.evaluation.tests.build_fixtures_test import _REVISION, _TIME, _RuntimeCatalog
 from exp.runtime.models import CatalogRoleName, ResolvedModel, RuntimeModelCatalog
 from exp.runtime.models.providers.async_transport import (
     ProviderDeadlineExceeded,
@@ -44,7 +44,7 @@ def test_concurrent_judge_failures_charge_only_their_own_responses(tmp_path: Pat
     client = _reserved_client(_UsageClient(), maximum_calls=2)
     barrier = threading.Barrier(2)
 
-    class MalformedJudge(AutomaticRouterJudge):
+    class MalformedJudge(AutomaticEvaluationJudge):
         """Fail parsing only after both isolated provider responses have completed."""
 
         def __init__(self, reserved: ReservedJudgeClient) -> None:

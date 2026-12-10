@@ -8,6 +8,7 @@ import pytest
 from typer import Context
 from typer.core import TyperGroup
 from typer.main import get_group
+from typer.testing import CliRunner
 
 from exp.cli.app import app
 from exp.common.core.host_scope import HostScopeError
@@ -15,7 +16,6 @@ from exp.common.core.host_scope import HostScopeError
 EXPECTED_SUBCOMMANDS = {
     "capture": set(),
     "config": {"budget", "gateway", "judge", "providers", "telemetry"},
-    "optimize": {"model", "router"},
 }
 
 
@@ -34,7 +34,6 @@ def test_root_cli_and_subgroups_are_exact() -> None:
         "config",
         "eval",
         "login",
-        "optimize",
         "run",
     }
 
@@ -43,6 +42,14 @@ def test_root_cli_and_subgroups_are_exact() -> None:
         assert isinstance(command, TyperGroup)
         context = Context(command, parent=root_context, info_name=name)
         assert set(command.list_commands(context)) == expected
+
+
+@pytest.mark.parametrize("arguments", [["optimize"], ["optimize", "router"], ["optimize", "model"]])
+def test_removed_optimizer_commands_are_rejected(arguments: list[str]) -> None:
+    """Removed optimizer commands fail during parsing without starting another workflow."""
+    result = CliRunner().invoke(app, arguments)
+    assert result.exit_code == 2
+    assert "No such command 'optimize'" in result.output
 
 
 def test_a_project_owned_by_another_machine_exits_with_its_explanation(

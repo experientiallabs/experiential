@@ -22,6 +22,13 @@ from exp.optimize.evaluation.continuations.job import (
     execute_continuation_job,
 )
 from exp.optimize.evaluation.continuations.job_test import job_fixture
+from exp.optimize.evaluation.datasets.builder import (
+    build_sft_dataset,
+    load_verified_sft_dataset,
+    write_sft_dataset,
+)
+from exp.optimize.evaluation.datasets.continuation_source import resolve_continuation_source
+from exp.optimize.evaluation.datasets.contracts import SFTBuildSpec
 from exp.optimize.evaluation.equivalence.evidence import equivalence_metrics
 from exp.optimize.evaluation.equivalence.policy_test import fixture_policy, registered_policy
 from exp.optimize.evaluation.equivalence.review import ReviewModel
@@ -37,13 +44,6 @@ from exp.optimize.evaluation.executable.qualification import (
     qualify_executable_task,
 )
 from exp.optimize.evaluation.executable.qualification_test import qualified_fixture
-from exp.optimize.model.sft.builder import (
-    build_sft_dataset,
-    load_verified_sft_dataset,
-    write_sft_dataset,
-)
-from exp.optimize.model.sft.continuation_source import resolve_continuation_source
-from exp.optimize.model.sft.contracts import SFTBuildSpec
 from exp.runtime.environments.tests.world_conformance_test import workbook_case
 from exp.runtime.models.providers.transport import ScriptedJsonTransport
 from exp.runtime.models.registry import RuntimeModelCatalog

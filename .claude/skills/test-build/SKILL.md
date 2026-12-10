@@ -1,19 +1,19 @@
 ---
 name: test-build
-description: Run the live Experiential build-to-serve path as an unattended automation. Fits the pinned terminal-tasks trace export through the CLI, calibrates the judge non-interactively, fits a router, verifies exact replay, and serves the frozen policy on loopback. Use when asked to test the build path, verify cloud setup, or attach this skill to an automation.
+description: Run the live Experiential trace build, judge calibration, and model evaluation path on an isolated root. Verify the saved report without repeating provider calls.
 ---
 
 # Test the build path
 
 Execute the current CLI path on one isolated local root. This is a live provider run, not the
-deterministic fixture test. It proves the commands complete, that the fitted router replays
-exactly, and that routed loopback traffic journals durably. It does not claim router quality.
+deterministic fixture test. It checks build, judge calibration, model evaluation, and saved-report inspection.
+Command completion does not establish model quality.
 
 Every step is an `exp` or standard shell command. Do not edit `models.toml`, project files, or
 artifacts by hand. Do not call internal Python APIs. If a step cannot be done through the CLI,
 stop and report the UX gap.
 
-Do not use OpenRouter. Do not run `exp optimize model`. Do not start E2B sandboxes. Do not commit
+Do not use OpenRouter. Do not start E2B sandboxes. Do not commit
 `.exp/`, traces, or any generated artifact.
 
 Time every numbered step and report the table at the end.
@@ -49,7 +49,7 @@ Fail before any write if a required variable is missing or empty. Never print a 
 
 Required from the first step:
 
-- `OPENAI_API_KEY`: embeddings, judge, and the OpenAI router candidate
+- `OPENAI_API_KEY`: embeddings, judge, and the OpenAI evaluation candidate
 - `EXP_WM_ENDPOINT`: hosted OpenAI-compatible base URL, used exactly as provided. The service
   serves `/chat/completions` at that base, so never append a `/v1` suffix.
 - `EXP_WM_API_KEY`: credential for that endpoint
@@ -67,13 +67,13 @@ Present but unused by this skill:
 
 Keep these exact. If a pin is unavailable, stop and report which one failed.
 
-- World model, first router candidate, and incumbent: hosted OpenAI-compatible
+- World model, first evaluation candidate, and incumbent: hosted OpenAI-compatible
   `deepseek-v4-flash` as alias `dsflash`
-- Second hosted router candidate: `deepseek-ai/DeepSeek-V4-Flash-0731` as alias `dsflash0731`,
+- Second hosted evaluation candidate: `deepseek-ai/DeepSeek-V4-Flash-0731` as alias `dsflash0731`,
   served by the same hosted endpoint, so both hosted model IDs exercise the same connection.
   The endpoint reports `deepseek-v4-flash` as the served identity for this dated ID, so the
   alias pins `served_model_id` to `deepseek-v4-flash` and identity validation stays strict
-- Judge and third router candidate: OpenAI `gpt-5.6-luna` as alias `luna`. It rejects an
+- Judge and third evaluation candidate: OpenAI `gpt-5.6-luna` as alias `luna`. It rejects an
   explicit temperature, so its capabilities pin `supports_temperature` false and
   `reasoning_effort` `xhigh`. Its `maximum_output_tokens` is `32000` because the judge
   preflight requires an output budget of at least `16384` and fails closed below it.
@@ -81,10 +81,6 @@ Keep these exact. If a pin is unavailable, stop and report which one failed.
 - Shared command budget: `$75` via `exp config budget`
 - Build ceiling: `$5`
 - Judge calibration sample: `10` lineages, labeled non-interactively in two passes (see step 5)
-- Router ceilings: `$60` provider cost, `210` judgments, `10` model calls. Three candidates
-  over 50 fit plus 20 held-out tasks schedule 210 judgment cells, and preflight reserves the
-  complete schedule conservatively, so lower ceilings fail closed before any call
-- Loopback: `127.0.0.1:8000` with durable journaling (do not pass `--ghost`)
 
 The uniform label of `1` is a path-exercise input on the default 0-1 task-success axis. It is
 not a human quality review. Every label carries a paired `--judgment` rationale so a label that
@@ -92,10 +88,6 @@ corrects the judge proposal is complete on the same pass.
 
 Retry-exhausted simulation cells and oversized or empty judge cells become durable per-cell
 exclusions instead of aborting the run; report them if they appear, they are not a failure.
-Stochastic world-model protocol failures are retryable: resume supersedes them with a fresh
-attempt, and a named incumbent may fit with partial coverage as long as at least one fit task
-is covered, with the uncovered task IDs surfaced in the frozen policy.
-
 ## Timing
 
 Keep the timing log outside the wiped work root. Wrap every numbered command with this helper
@@ -247,110 +239,26 @@ bench judge-calibrate uv run exp config judge calibrate "$PROJECT" \
 
 Catalog prices supply the judge cost. Success prints an approved calibration artifact ID.
 
-## 6. Optimize the router
+## 6. Evaluate the models
 
-At least two distinct candidates are required; `dsflash`, `dsflash0731`, and `luna` are all
-already configured, so no extra provider setup happens here. The two hosted candidates share
-one endpoint and exercise both of its served model IDs.
+Run the configured candidates against the completed project:
 
 ```bash
-bench optimize uv run exp optimize router "$PROJECT" \
+bench evaluate uv run exp eval "$PROJECT" \
   --root "$ROOT" \
-  --candidate dsflash \
-  --candidate dsflash0731 \
-  --candidate luna \
-  --incumbent dsflash \
-  --maximum-provider-cost-usd 60 \
-  --maximum-judgments 210 \
-  --maximum-model-calls 10 \
-  --yes \
-  --non-interactive
-bench optimize-replay uv run exp optimize router "$PROJECT" \
-  --root "$ROOT" \
-  --candidate dsflash \
-  --candidate dsflash0731 \
-  --candidate luna \
-  --incumbent dsflash \
-  --maximum-provider-cost-usd 60 \
-  --maximum-judgments 210 \
-  --maximum-model-calls 10 \
+  --models dsflash,dsflash0731,luna \
+  --max-steps 10 \
+  --concurrency 1 \
   --yes \
   --non-interactive
 ```
 
-Success prints a policy ID and a report ID. The second run must print
-`replay: verified completed optimization` and make no new provider calls. Per-cell exclusions
-for retry-exhausted or unusable judge cells are durable evidence, not failures; record any that
-appear.
-
-A malformed world-model transition (`TextWorldModelProtocolError`, failure phase
-`world_model_protocol`) is a stochastic, retryable failure: resume supersedes it with a fresh
-attempt, and one optimize invocation re-executes only the superseded cells until they converge
-or the per-cell attempt cap is exhausted, at which point the cell becomes durable excluded
-evidence. A named incumbent fits with partial coverage; the frozen policy lists any uncovered
-fit task IDs. Report retry counts and coverage gaps if they appear, they are not a failure.
-
-## 7. Serve the router and send official traffic
-
-Start durable journaling in the background. Do not pass `--ghost`. The gateway is
-authenticated: startup prints `Gateway key file: <path>` under `$ROOT/gateway/`, and every
-request must carry that key as a bearer token. Time readiness separately from the Chat
-Completions request. The repeated request with the same `Idempotency-Key` must return the
-journaled completion with the same response ID, which proves durable journaling without any
-new provider call.
-
-```bash
-SERVE_LOG=/tmp/exp-test-build-serve.log
-uv run exp run "$PROJECT" --root "$ROOT" --port 8000 > "$SERVE_LOG" 2>&1 &
-SERVER_PID=$!
-bench run-key bash -c "until grep -q 'Gateway key file:' $SERVE_LOG; do sleep 0.2; done"
-GATEWAY_KEY="$(tr -d '\n' < "$(sed -n 's/^Gateway key file: //p' "$SERVE_LOG" | head -1)")"
-bench run-ready bash -c "until curl -sS --fail -H 'Authorization: Bearer $GATEWAY_KEY' http://127.0.0.1:8000/v1/models >/dev/null; do sleep 0.2; done"
-SMOKE_KEY="test-build-$(date +%s)"
-bench chat-smoke curl -sS --fail http://127.0.0.1:8000/v1/chat/completions \
-  -H "Authorization: Bearer $GATEWAY_KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $SMOKE_KEY" \
-  -o /tmp/exp-test-build-chat-first.json \
-  -d "{\"model\":\"$PROJECT\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word ready.\"}]}"
-bench chat-replay curl -sS --fail http://127.0.0.1:8000/v1/chat/completions \
-  -H "Authorization: Bearer $GATEWAY_KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $SMOKE_KEY" \
-  -o /tmp/exp-test-build-chat-replay.json \
-  -d "{\"model\":\"$PROJECT\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word ready.\"}]}"
-kill "$SERVER_PID"
-wait "$SERVER_PID" || true
-grep -o '"id":"[^"]*"' /tmp/exp-test-build-chat-first.json | head -1
-grep -o '"id":"[^"]*"' /tmp/exp-test-build-chat-replay.json | head -1
-```
-
-Both responses must be HTTP 200 JSON with a completion choice, and the two response IDs must be
-identical. The listen line `Uvicorn running on http://127.0.0.1:8000` must appear in the serve
-log before the first request. The key stays in the local root and never enters the report.
-
-The locked `exp config` surface has no retrieval-refresh command, so the durable journal
-produced here is the closed-loop evidence this skill verifies. Ingesting journaled traffic into
-a new retrieval index is out of scope for this skill.
+Inspect the saved report and record every excluded cell, including its failure reason.
+Use `exp eval PROJECT --root ROOT --report RUN_ID` with the returned run ID to verify
+that the saved report can be opened without another provider call.
 
 ## Pass or fail
 
-Pass only when every step above succeeded, the effective digest matched, both optimize runs
-agreed on the same policy ID, the loopback request returned 200, and the idempotent replay
-returned the same response ID.
-
-In the final report include:
-
-- Fit dataset: project ID, source, trace path, and SHA-256
-- Build, calibration, policy, and report IDs
-- Observed spend ceilings printed by build, calibrate, and optimize
-- Whether optimize replayed on the second run
-- The HTTP status of both loopback requests and whether the response IDs matched
-- Any durable per-cell exclusions reported by optimize
-- A timing table with every `bench` row: step name, seconds, exit status
-- Any command that prompted, retried, or used a model other than the pins
-
-If any step fails (other than the expected first calibration pass), stop. Do not substitute a
-different trace export, loosen a digest, invent a project ID, substitute OpenRouter, skip
-calibration approval, raise a spend ceiling, edit files by hand, or run Tinker SFT to force a
-green result.
+Pass only when build, calibration, evaluation, and saved-report inspection succeed.
+Report the input trace digest, project ID, build and calibration artifacts, evaluation run ID,
+approved estimates, observed spend, excluded cells, and every timed command's exit status.

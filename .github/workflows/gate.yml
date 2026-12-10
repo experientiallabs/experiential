@@ -155,10 +155,6 @@ jobs:
         run: uv run ruff format --check .
       - name: ty check
         run: uv run ty check
-      - name: Tinker SDK adapter tests
-        run: >-
-          uv run pytest -q -k "not live"
-          exp/optimize/model/sft/tinker_test.py
 
   gate-shards:
     # Standard runners are free on this public repository, so running the
@@ -171,14 +167,10 @@ jobs:
       matrix:
         # Balanced on measured test time; each shard is ~2-3 minutes of tests on
         # four workers. A path a shard ignores must be another shard's path, or
-        # run by a dedicated step (Tinker in gate, the evidence suites on macOS).
+        # run by a dedicated step (sandbox evidence on macOS).
         include:
           - name: rest
-            paths: exp --ignore=exp/optimize/router --ignore=exp/runtime/gateway --ignore=exp/optimize/evaluation --ignore=exp/optimize/model/sft/tinker_test.py --ignore=exp/simulation/tests/comparison_evidence_test.py --deselect=exp/tests/release_test.py::test_installed_wheel_no_spend_release_evidence
-          - name: router-hosted
-            paths: exp/optimize/router/hosted_test.py exp/optimize/router/automatic
-          - name: router
-            paths: exp/optimize/router --ignore=exp/optimize/router/hosted_test.py --ignore=exp/optimize/router/automatic
+            paths: exp --ignore=exp/runtime/gateway --ignore=exp/optimize/evaluation --ignore=exp/simulation/tests/comparison_evidence_test.py --deselect=exp/tests/release_test.py::test_installed_wheel_no_spend_release_evidence
           - name: gateway
             paths: exp/runtime/gateway
           - name: evaluation
@@ -213,7 +205,6 @@ jobs:
           env -u GITHUB_ACTIONS uv run pytest -n 4 --dist worksteal -q -k "not live"
           --deselect='exp/runtime/capture/certificates_test.py::test_unsafe_default_keychain_never_installs_trust["/Library/Keychains/System.keychain"]'
           ${{ matrix.paths }}
-          --ignore=exp/optimize/router/tests/composition_evidence_test.py
 
   sdk-python312:
     runs-on: ubuntu-latest
@@ -267,7 +258,7 @@ jobs:
 
           SCOPE = re.compile(
               r"^(exp/runtime/capture/|exp/cli/capture/|exp/runtime/environments/"
-              r"|exp/runtime/router/|exp/optimize/router/|exp/simulation/"
+              r"|exp/runtime/router/|exp/simulation/"
               # Shared files the evidence suites load directly. exp/common/ is
               # deliberately out (a quarter of all merges); main pushes cover it.
               r"|conftest\.py$|exp/__init__\.py$|exp/conftest\.py$"
@@ -385,14 +376,13 @@ jobs:
           uv run pytest -q exp/runtime/capture exp/cli/capture
           --deselect=exp/runtime/capture/certificates_test.py::test_real_tls_chains_enforce_exact_dns_and_deny_ip_scope
           --deselect='exp/runtime/capture/certificates_test.py::test_unsafe_default_keychain_never_installs_trust["/Library/Keychains/System.keychain"]'
-      - name: W16 router and bounded local-process evidence
+      - name: W16 bounded local-process evidence
         env:
           EXP_RELEASE_REVISION: ${{ github.sha }}
           EXP_RELEASE_EVIDENCE_DIR: ${{ runner.temp }}/w17-release-evidence
         run: >-
           uv run pytest -q
           --junitxml=w16-darwin-evidence.xml
-          exp/optimize/router/tests/composition_evidence_test.py
           exp/simulation/tests/comparison_evidence_test.py
       - name: Upload W16 Darwin evidence result
         if: always()

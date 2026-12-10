@@ -27,6 +27,7 @@ from exp.common.project.records import ProjectRecords
 from exp.common.tasks import TaskCase, load_task_set
 from exp.common.traces import load_trace_dataset
 from exp.optimize.evaluation.contracts import EvaluationBudget
+from exp.optimize.evaluation.judging.artifacts import read_review_state
 from exp.optimize.evaluation.judging_resume import read_judging_revision
 from exp.optimize.evaluation.prepare import (
     ModelEvaluationOptions,
@@ -35,7 +36,6 @@ from exp.optimize.evaluation.prepare import (
 )
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
 from exp.optimize.evaluation.service import ModelEvaluationResult
-from exp.optimize.router.judging.artifacts import read_review_state
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.budget import SpendLimitReached
 from exp.simulation.engines.text.errors import SimulationContentionError

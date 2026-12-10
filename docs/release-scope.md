@@ -6,8 +6,8 @@ on the exact release checkout.
 
 ## Supported and verified
 
-- Root CLI commands are exactly `build`, `capture`, `config`, `eval`, `login`, `optimize`, and `run`; an invocation with no subcommand
-  opens the default gateway home screen. Optimizer commands are exactly `router` and `model`.
+- Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`; an invocation with no subcommand
+  opens the default gateway home screen.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is
@@ -74,12 +74,8 @@ on the exact release checkout.
   revision activation, and atomic rollback of a failed legacy SQLite migration.
 - One content and secret canary scanner covers the gateway database, live WAL, migration backups
   when present, catalog snapshots, stdout, stderr, logs, usage responses, and HTTP error bodies.
-- Public Python exposes provider-free build, explicit router composition, frozen selection-only
-  router load through the normal gateway application, structural text-versus-sandbox comparison,
-  and managed SFT composition. No separate router HTTP or SSE implementation is shipped.
-- W16 router evidence uses 100 normalized traces, 50 fit tasks, 20 held-out tasks, 140 planned
-  cells, 130 deterministic text simulations, and 140 deterministic judgments under one finite
-  simulation and judgment budget. Observed hosted-service spend is exactly $0.00.
+- Public Python exposes provider-free build, model evaluation, project selection loading,
+  and structural text-versus-sandbox comparison. No separate router HTTP or SSE implementation is shipped.
 - W16 sandbox evidence compares two exact post-lock text and local-process pairs on a host that
   provides local process containment (Darwin, or Linux with unprivileged namespaces). It retains
   one malformed sandbox failure in the denominator and claims structural terminal agreement only.
@@ -123,13 +119,10 @@ reported usage, not account limits, price-invoice agreement, production availabi
 - No paid E2B or Harbor cloud smoke ran. The repository verifies the optional `bounded-close-v1`
   Harbor lifecycle and ledger with injected fakes, but makes no cloud cleanup, provider-quality, or
   environment-parity claim.
-- No real Tinker training ran. Managed SFT remains fail-closed unless its immutable configuration
-  has a finite positive ceiling and its backend supplies a conservative full-schedule estimate.
-- No trained-versus-base behavioral comparison ran because this release produced no paid training
-  artifact. It makes no trained-model quality-improvement claim.
-- The deterministic W16 evidence used no hosted model, judge, embedding, telemetry, environment,
-  credential, or `.env` path and reports exactly $0.00 observed service spend. The separately
-  authorized TypeSafe direct API smoke is not part of that provider-free evidence.
+- Model training and router fitting are not supported. Automatic optimizer policies cannot be
+  activated through the built-in gateway loader; configure a direct alias or a tag-rules policy.
+  Project configurations containing the model-training configuration field are rejected.
+  Run `exp build NEW_PROJECT` to prepare a fresh project from the original traces.
 - Deterministic gateway certification uses a real loopback upstream and local SQLite. The
   conversational provider matrix's live cells did not run. Neither these fixtures nor the one
   direct TypeSafe smoke establishes hosted-gateway availability, account limits, or invoice accuracy.

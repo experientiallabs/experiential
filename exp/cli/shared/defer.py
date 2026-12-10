@@ -1,7 +1,7 @@
 """Deferred Typer sub-app loading so root CLI import stays light.
 
 Parent ``--help`` only needs the group's name and help string. Subcommand resolution
-(``exp optimize …``, ``exp optimize --help``) imports the real Typer app once via
+(``exp config judge setup …``, ``exp config judge --help``) imports the real Typer app once via
 ``importlib`` and then delegates to it.
 """
 

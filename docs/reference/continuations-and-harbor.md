@@ -122,7 +122,3 @@ harbor run --yes --path PACKAGE --agent AGENT --env docker --jobs-dir JOBS --n-c
 
 `exp/optimize/evaluation/harbor/tests/package_trial_test.py` runs this offline for workbook and
 record worlds (scripted actor, separate package-client processes, cleanup asserted). Runtime factories execute in the trusted operator environment. Pi uses a minimal child environment and private HOME/TMPDIR, with provider credentials kept by the coordinator; this does not establish filesystem or network confinement.
-`exp optimize model PROJECT --root ROOT --training-job training.json` accepts a `TrainingJob` from `exp.cli.optimize.training_job`. Use `action: "score-initial"` to save frozen-model losses on the accepted training partition, then `action: "train"` with `spec.tail_sft.reference` pointing to that artifact. TailSFT drops the configured fraction of the smallest current-minus-initial loss margins per batch, retaining context but weighting only target tokens. Initial/model/dataset and exact rendered target identities must match. Unknown scoring or update intents refuse implicit
-repetition. The static fraction and single-batch implementation do not claim published distributed
-schedule results. Training produces a candidate checkpoint; this path does not promote a model
-or alter active routing. Dry-run and shared spend consent apply before client construction.

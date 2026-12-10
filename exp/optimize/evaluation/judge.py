@@ -8,8 +8,8 @@ from contextlib import nullcontext
 from exp.common.judging import Judgment
 from exp.common.models import CompletionCostReservation, ModelSnapshot
 from exp.common.project import ProjectStore
-from exp.optimize.router.automatic.judge import AutomaticRouterJudge, ReservedJudgeClient
-from exp.optimize.router.errors import JudgeDispatchExhaustedError
+from exp.optimize.evaluation.errors import JudgeDispatchExhaustedError
+from exp.optimize.evaluation.judging.runtime import AutomaticEvaluationJudge, ReservedJudgeClient
 from exp.runtime.models.budget import RequestBudget
 from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
 from exp.runtime.models.providers.errors import ProviderParameterError
@@ -21,7 +21,7 @@ class DurableEvaluationJudge:
 
     def __init__(
         self,
-        delegate: AutomaticRouterJudge,
+        delegate: AutomaticEvaluationJudge,
         client: ReservedJudgeClient,
         reservation: CompletionCostReservation,
         *,

@@ -239,16 +239,14 @@ python-package-build:
       from exp.runtime.router import RouterRuntime
       from exp.simulation import compare_text_and_sandbox
       from exp.simulation.engines import SandboxSimulator
-      from exp.optimize.router import RouterCompositionResult
       from exp.simulation import SimulationSpec
 
-      assert callable(exp.compose_router)
+      assert callable(exp.evaluate_models)
       assert callable(exp.load_project_router)
       assert callable(exp.load_router)
       assert callable(decode_chat)
       assert callable(completed_body)
       assert exp.RouterRuntime is RouterRuntime
-      assert exp.RouterCompositionResult is RouterCompositionResult
       assert "create_project_router_app" not in exp.__all__
       assert callable(compare_text_and_sandbox)
       assert SimulationSpec.__module__ == "exp.simulation.specs.simulation"

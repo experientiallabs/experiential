@@ -1,7 +1,7 @@
 [project]
 name = "experiential"
 version = "0.7.276"
-description = "Build simulations and optimize model routing from agent traces."
+description = "Build simulations, evaluate models, and serve agent workflows through one gateway."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -49,7 +49,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Persisted supervised fine-tuning uses the native Tinker SDK and cookbook renderer surface.
+# Tinker sampling uses the native SDK and cookbook renderer surface.
 sft = [
     "tinker==0.35.0",
     "tinker-cookbook==0.5.9",

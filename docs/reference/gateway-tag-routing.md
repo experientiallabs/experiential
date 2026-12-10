@@ -6,8 +6,7 @@ candidate, and a default covers everything else. It is a project activation like
 router policy, so an alias activates it the same way.
 
 Use it when the routing rule is something you can state, such as "cyber work goes to model A,
-other coding work to model B". Use a learned policy (`exp optimize router`) when the choice
-should come from measured quality and cost.
+other coding work to model B". Each rule names an explicit candidate and the policy freezes the selection logic.
 
 ## The rules file
 
@@ -84,5 +83,5 @@ and activates the alias.
 - Selection runs on the gateway's callback loop, not in the learned selection lane, and is
   bounded by the classifier timeout and the request deadline.
 
-Tag-rules policies are stored as their own artifact type, so the optimizer's commands never see
+Tag-rules policies are stored as their own artifact type. Gateway activation verifies
 them, and they serve through gateway aliases.

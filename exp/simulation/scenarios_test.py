@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from exp.common.tasks import load_task_set
-from exp.optimize.router.automatic.service_test import _completed_project
+from exp.optimize.evaluation.tests.build_fixtures_test import _completed_project
 from exp.simulation.mining.bindings import load_task_set_lineage_bindings
 from exp.simulation.scenarios import (
     AuthoredScenario,

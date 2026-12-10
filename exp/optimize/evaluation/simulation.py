@@ -11,7 +11,7 @@ from exp.common.evaluations.evidence import read_rollout
 from exp.common.progress import ProgressHook, report
 from exp.common.project import ProjectStore
 from exp.common.rollouts import RolloutArtifact, SimulationArtifactSet
-from exp.optimize.router.errors import RouterCompositionError
+from exp.optimize.evaluation.errors import ModelEvaluationError
 from exp.runtime.models.budget import RequestBudget
 from exp.simulation.engines.text.resume import (
     MAXIMUM_CELL_ATTEMPTS,
@@ -64,7 +64,7 @@ def run_or_load_simulation(
         Immutable index of one final rollout artifact for every selected cell.
 
     Raises:
-        RouterCompositionError: A stored artifact set is ambiguous, drifted, or mismatched,
+        ModelEvaluationError: A stored artifact set is ambiguous, drifted, or mismatched,
             or retries did not converge within the attempt cap.
     """
     matches = []
@@ -81,7 +81,7 @@ def run_or_load_simulation(
             continue
         index_payload = project.artifacts.read_bytes(artifact_id, artifact_set.artifacts_path)
         if hashlib.sha256(index_payload).hexdigest() != artifact_set.artifacts_sha256:
-            raise RouterCompositionError("simulation artifact-set index digest has drifted")
+            raise ModelEvaluationError("simulation artifact-set index digest has drifted")
         rollouts = tuple(
             read_rollout(project.artifacts, rollout_id)[0]
             for rollout_id in artifact_set.artifact_ids
@@ -100,9 +100,7 @@ def run_or_load_simulation(
                 for rollout in rollouts
             )
         ):
-            raise RouterCompositionError(
-                "completed simulation artifact set differs from phase spec"
-            )
+            raise ModelEvaluationError("completed simulation artifact set differs from phase spec")
         evidence[artifact_id] = rollouts
         if any(
             reexecutable_dispatch_failure(rollout, retry_interrupted=retry_interrupted)
@@ -119,7 +117,7 @@ def run_or_load_simulation(
         )
     ]
     if len(matches) > 1:
-        raise RouterCompositionError("multiple completed artifact sets name one simulation phase")
+        raise ModelEvaluationError("multiple completed artifact sets name one simulation phase")
     if matches:
         cell_count = len(matches[0].artifact_ids)
         report(
@@ -142,7 +140,7 @@ def run_or_load_simulation(
         )
         artifact_set = simulator_factory(project, plan).run(spec)
     if _reexecutable_cell_count(project, artifact_set, retry_interrupted) > 0:
-        raise RouterCompositionError(
+        raise ModelEvaluationError(
             "simulation retries did not converge to final evidence within the attempt cap"
         )
     return artifact_set

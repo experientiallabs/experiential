@@ -16,14 +16,14 @@ from exp.cli.judge.trace_viewer import view_trace_proposal
 from exp.cli.judge.transcript import render_field, render_trace, span_evidence_text
 from exp.common.judging import Rubric, RubricDimension
 from exp.common.traces import Trace, TraceSpan
-from exp.optimize.router.judging.contracts import (
+from exp.optimize.evaluation.judging.contracts import (
     HumanJudgeCorrection,
     JudgeTracePreview,
     ManualJudgeAxisDecision,
     ManualJudgeLabel,
     ManualJudgeSetupArtifact,
 )
-from exp.optimize.router.judging.review import (
+from exp.optimize.evaluation.judging.review import (
     ManualJudgeReviewer,
     ManualJudgeTraceProposal,
     manual_label_score,

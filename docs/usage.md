@@ -14,8 +14,6 @@ The root surface is deliberately small:
 | `exp run [PROJECT] [--root ROOT] [--check]` | Start the local gateway directly, optionally with one project-backed alias. | OpenAI-compatible endpoint, readiness routes, and content-free usage view. |
 | `exp eval [PROJECT] --models ALIAS,ALIAS` | Compare models on the project scenarios, simulated with the build's learned memory, or open the terminal project picker. | Saved resumable run, JSON evidence, and offline Pareto report. |
 | `exp build PROJECT [-t PATH] --source SOURCE --root ROOT [--provider NAME ...]` | Import file or gateway traces, mine scenarios, and prepare world-model grounding; omitting traces opens the guided build. | Canonical imports in `gateway/traffic.db`, versioned scenarios, serving RAG, fit RAG and a grounded world model. |
-| `exp optimize router PROJECT --root ROOT [--yes]` | Complete bounded simulation and judgment, fit a frozen router, then verify held-out evidence. | Fit evaluation, policy, held-out evaluation, and router report. |
-| `exp optimize model PROJECT --root ROOT [--yes]` | Verify one project-bound W12 dataset and conservatively preflight bounded managed Tinker SFT. | Completed W13 result and registered frozen alias, or a fail-closed preflight with no paid dispatch. |
 | `exp --root ROOT [--check]` | Validate or start the initialized authenticated default gateway on loopback; the native data plane serves every route, including Chat Completions, Responses, Anthropic Messages, and Gemini generateContent. | OpenAI-compatible, Anthropic Messages and Gemini generateContent endpoints, readiness routes, and content-free usage view. |
 | `exp --project PROJECT --root ROOT [--ghost]` | Activate a frozen policy as one project-backed alias and launch the normal gateway. | The same authenticated OpenAI endpoint and SQLite accounting as the default gateway. |
 | `exp config gateway ...` | Author provider references, identities, virtual keys, grants, aliases, certified exact-model pools, monthly limits, status, and usage without optimizer roles. | Private SQLite authority, immutable catalog snapshots, and versioned receipts. |
@@ -143,21 +141,20 @@ Capture checks the cloud API before starting interception. Live Codex and Claude
 compatibility remains part of local acceptance; existing open connections may need to be
 restarted to enter capture.
 
-`build`, `eval`, judge calibration, `optimize router`, and `optimize model` use the same cost authorization
+`build`, `eval`, and judge calibration use the same cost authorization
 policy. An estimate at or below 50% of the budget runs automatically. A higher estimate
 requires a clear terminal confirmation or `--yes`. An estimate above the budget warns and offers
 "Proceed anyway?", defaulting to no. `--yes` also authorizes an over-budget estimate after the
 warning. Without a terminal or explicit consent, the command explains how to proceed and makes
 no provider calls. Set the warning budget with `exp config budget USD --root ROOT`. Build embedding
-and router budgets and the judge-calibration budget use the same warning and confirmation flow.
+and judge-calibration budgets use the same warning and confirmation flow.
 Approval applies to this invocation; saved budgets stay unchanged. Exact completed replays report
 a zero-dollar estimate and do not prompt.
 
-Successful build, router, simulation, and SFT operations preserve anonymous aggregate PostHog
+Successful build and simulation operations preserve anonymous aggregate PostHog
 product telemetry, which may send unless disabled. Gateway startup makes no provider call.
-`build --dry-run` and exact completed-build replay make zero paid provider calls. A new grounded
-build calls only the configured embedder; automatic router optimization separately executes the
-bounded candidate, world-model, and judge schedule shown in its cost preflight.
+`build --dry-run` and exact completed-build replay make zero paid provider calls. Grounded builds create embedding indexes, then learn from the recorded traces.
+Model evaluation separately executes the candidate, world-model, and judge schedule shown in its cost preflight.
 An authenticated gateway request is the explicit online model-call boundary. Project selectors
 remain frozen for the process lifetime and return only an exact model pool. `--ghost` disables
 local traffic content capture; gateway authentication, replay, attempts, and usage accounting
@@ -418,19 +415,11 @@ Completions plus Responses, and stream plus non-stream calls. Provider protocol 
 deterministic. Hosted-provider runs require credentials and are reported separately in
 [`release-scope.md`](release-scope.md); fixture success is not presented as a live-provider result.
 
-The guided build defaults to importing traces, mining scenarios, and creating separate serving
-and fit RAG indexes with world-model grounding. Judge editing, calibration, and router optimization
-are explicit optional steps. Selecting router optimization uses one bounded consent for the
-combined build and evaluation schedule. Human judge calibration is recommended but optional:
-provisional judgment provenance remains visible, and later approval creates an immutable
-human-calibrated successor. Running the endpoint records traffic by default so a later optimization
-can use newly attributed outcomes. Completed grounded projects can use
-[`router-optimization.json`](reference/router_optimization_config.md) with `exp optimize router`.
-Router fitting never invokes world-model fidelity testing. Applications that need a world-model
-quality measurement can call the separate `build_fidelity_evaluation_plan` and
-`build_fidelity_report` APIs; those results never enter router fitting or activation. Fidelity
-reports contain measurements only, never an approval or denial. See the
-[router contracts](reference/router_optimization_config.md).
+The guided build imports traces, mines scenarios, and creates separate serving and fit RAG
+indexes with world-model grounding. Judge editing and calibration are optional steps. Completed
+projects can compare configured models with `exp eval PROJECT --models ALIAS,ALIAS`.
+Applications can measure world-model quality with `build_fidelity_evaluation_plan` and
+`build_fidelity_report`. Fidelity reports contain measurements only, never an approval or denial.
 
 ### Learning from traces
 
@@ -885,8 +874,7 @@ is inferred from a provider name. A missing applicable rate makes the quote's
 execution still saves paid responses and unknown liability before surfacing a valuation error.
 Prepared evaluation with a finite cap rejects any incomplete stage before constructing provider
 clients. Replaying a preparation with incomplete tariffs requires uncapped mode; saved receipts
-remain untouched. Automatic and hosted router optimization require a finite allowance and reject
-an incomplete candidate, world, or judge tariff during planning.
+remain untouched.
 A priceable successful response cannot settle unbounded
 liability from earlier potentially paid retries; certified unpaid attempts do not add liability.
 Request-receipt replay returns the saved result or pricing error without another call, including

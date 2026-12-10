@@ -6,7 +6,7 @@ Experiential is an open source gateway and router for agent workflows:
 
 1. Use hosted, BYOK, and local models through one OpenAI-compatible API.
 2. Control which users and agents can use which models, for which use cases, and how much they can spend.
-3. Turn production traffic into a custom router or model optimized for quality, speed, and cost.
+3. Build simulations from production traffic and compare model quality, speed, and cost.
 
 <p align="center">
   <a href="#exp-code-cli">exp-code CLI</a> |
@@ -75,15 +75,18 @@ collects four prompts:
 ## Using the API
 
 Start the local gateway with `exp` (or `exp run`); the compiled native data plane
-serves every route on loopback. From Python, load a fitted project router as an
-official OpenAI client backed by its own private gateway:
+serves every route on loopback. Connect an official OpenAI client using the issued virtual key:
 
 ```python
-import exp
+import os
 
-with exp.load_router("my-project") as client:
+from openai import OpenAI
+
+with OpenAI(
+    base_url="http://127.0.0.1:8000/v1", api_key=os.environ["EXP_GATEWAY_KEY"]
+) as client:
     response = client.chat.completions.create(
-        model="my-project",
+        model="opus-5",
         messages=[{"role": "user", "content": "hello"}],
     )
 ```
@@ -104,7 +107,7 @@ Use Experiential's gateway as middleware to control costs, enforce guardrails, a
 costs, and speed. Leave the terminal open while you work. Press Ctrl+C to stop capture.
 View your [capture telemetry](https://platform.experientiallabs.ai/api-keys?section=capture).
 
-## Optimize from Traffic
+## Evaluate from Traffic
 
 First, collect OpenTelemetry traces from your current agent. If you just want to try it out, grab
 the public [terminal-tasks OTLP dataset](https://huggingface.co/datasets/experiential-labs/wmo-terminal-tasks-traces):
@@ -118,15 +121,14 @@ Then build a project. The build command walks you through providers,
 models, and budget, and asks for your trace file:
 
 ```bash
-# Build simulation from your agent traces and optimize a router against it
+# Build a simulation from your agent traces
 exp build support-agent
 ```
 
-After collecting traces from your router, fine-tune an open source model you own using
-[Tinker](https://tinker.thinkingmachines.ai/).
+Compare configured models on the saved project scenarios:
 
 ```bash
-exp optimize model support-agent
+exp eval support-agent --models MODEL_A,MODEL_B
 ```
 
 ## Telemetry

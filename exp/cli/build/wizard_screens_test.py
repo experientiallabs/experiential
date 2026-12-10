@@ -108,7 +108,7 @@ def test_explicit_source_is_not_overridden_by_detection(
 def test_workflow_selection_defaults_and_explicit_steps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The default prepares scenarios; judge work and router execution require selection.
+    """The default prepares scenarios; judge work require selection.
 
     Args:
         monkeypatch: Pytest patch fixture supplying deterministic prompt answers.
@@ -129,21 +129,19 @@ def test_workflow_selection_defaults_and_explicit_steps(
         build=True,
         judge_rubric=False,
         judge_calibration=False,
-        router=False,
     )
     printed = unstyle(output.getvalue())
     assert "providers" not in printed
     assert "judge rubric" in printed
     assert "judge calibration" in printed
-    assert "router optimization" in printed
+    assert "router optimization" not in printed
     assert "edit the judge rubric" in printed
 
     output = StringIO()
     custom = screens.select_workflow(console=Console(file=output, force_terminal=False))
-    assert "enter step numbers between 1 and 4" in unstyle(output.getvalue())
+    assert "enter step numbers between 1 and 3" in unstyle(output.getvalue())
     assert custom == screens.WizardWorkflowSelection(
         build=True,
         judge_rubric=True,
         judge_calibration=True,
-        router=False,
     )

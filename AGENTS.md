@@ -1,7 +1,7 @@
 # Agent guide — experiential
 
-Experiential builds immutable task evidence from agent traces, composes and fits frozen model routers,
-runs those routers on loopback, and executes bounded SFT from persisted datasets. All importable
+Experiential builds immutable task evidence from agent traces, evaluates models, and serves
+explicit model aliases and routing policies on loopback. All importable
 code lives under `exp/`; benchmark data arrives as a dependency (see rule 6).
 
 ## Product and repository boundaries
@@ -43,7 +43,7 @@ uv run pytest -q
   may not import optimize or cli; optimize may not import cli. Optimize owns application
   orchestration and may depend inward on common, runtime, and simulation. The AST gate rejects
   every current forbidden edge directly and proves that the package graph is acyclic.
-- The root CLI command set is exact: `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, and `run`.
+- The root CLI command set is exact: `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`.
   An invocation without a subcommand opens the default gateway home screen.
   `exp/cli/app_test.py` and the release tests
   enforce the current command and distribution shape.
@@ -51,11 +51,10 @@ uv run pytest -q
 ## CLI package ownership
 
 - `exp/cli/app.py` owns root command composition only. Command implementations live in the
-  `build/`, `capture/`, `code/`, `config/`, `evaluation/`, `judge/`, `optimize/`, and `gateway/` packages. Gateway serving and the
-  default home screen live under `gateway/`.
+  `build/`, `capture/`, `code/`, `config/`, `evaluation/`, `judge/`, and `gateway/` packages.
+  Gateway serving and the default home screen live under `gateway/`.
 - `exp/cli/providers/` owns provider discovery, model selection, and catalog setup shared by
-  commands. Command-specific orchestration stays with its command package. In particular,
-  router-candidate collection belongs to `exp/cli/optimize/`.
+  commands. Command-specific orchestration stays with its command package.
 - `exp/cli/shared/` owns reusable terminal, Typer, consent, picker, and progress primitives. It
   must not import command packages. `exp/cli/providers/` may import `shared/`, but it must not
   import command packages.
@@ -80,25 +79,17 @@ uv run pytest -q
   `proposals_pending` review state, builds both RAG indexes with cost-aware spend consent,
   and binds the grounded world model without a completion or judge call. Route each corpus
   through an explicit canonical source loader. The interactive wizard defaults to provider
-  configuration and build preparation; router optimization requires an explicit selection.
+  configuration and build preparation; judge editing and calibration are optional.
 - New file trace sources belong in `exp/common/traces/ingest/`, normalize into the `Trace` and
   `TraceSpan` contracts in `exp/common/traces/`, and register with the explicit shared source table.
   Runtime-specific source adapters stay with their runtime owner. Common ingestion never imports
   runtime or simulation code; source selection is composed by the consuming command.
-- Python applications use `exp.compose_router` to complete review, plan-bound simulation,
-  judgment, fitting, held-out verification, reporting, and runtime loading. Callers inject the
-  approved review and setup suppliers, simulator factory, judge, runtime catalog, and finite
-  simulation-dollar and judgment-call ceilings. Preserve its phase boundary: held-out evidence
-  opens only after fit evidence, policy locking, and remaining-budget checks pass. Router fitting
-  never runs or consumes world-model fidelity evaluation.
-- `exp optimize router PROJECT --root ROOT` discovers the completed build, fit-only RAG, grounded
-  world model, judge syllabus and provenance, and confirmed router candidates from the project.
-  Human calibration is recommended but optional. The command freezes one shared provider ceiling
-  before calls, simulates and judges missing fit evidence, locks the fit policy before held-out
-  execution, and exactly replays completed work.
-  World-model fidelity testing is a separately invoked common-evaluation mode with no authority
-  over router fitting or runtime activation. Its reports contain measurements only and never carry
-  an approval, denial, gate, threshold, or decision.
+- Python applications use `exp.evaluate_models` for plan-bound simulation and judgment.
+  Evaluation preparation, persisted runs, replay, and provider-spend enforcement belong to
+  `exp/optimize/evaluation/`. Judge setup and calibration live in its `judging/` package,
+  grounding verification in `grounding/`, and saved dataset exports in `datasets/`.
+- World-model fidelity testing is a separately invoked common-evaluation mode. Its reports
+  contain measurements only and never carry an approval, denial, gate, threshold, or decision.
 - `exp` opens the branded home screen. Its `Run Gateway` choice starts the initialized
   authenticated multi-alias gateway on loopback, running first-time setup when no gateway exists,
   while `exp --project PROJECT --root ROOT --port
@@ -148,19 +139,14 @@ uv run pytest -q
   in `exp/runtime/environments/`, and sandbox simulation lives only in
   `exp/simulation/engines/sandbox.py`. Agent-search and benchmark-scoring work belongs to the
   private `agent-optimization` repo; send it there.
-- `exp/optimize/router/` owns provider-free offline fit, policy locking, held-out reporting,
-  application composition, and their immutable artifacts. Online selection and provider execution
-  belong to `exp/runtime/router/`. Keep those two boundaries explicit.
-- Router application entrypoints stay in `composition.py` and `activation.py`. Automatic evidence
-  orchestration lives in `automatic/`, manual judge calibration in `judging/`, offline policy work
-  in `fit/`, and evaluation preparation in `evaluation/`. The durable judgment ledger remains at
-  `judgment_budget.py`.
-- The root CLI is locked to `build`, `capture`, `code`, `config`, `eval`, `login`, `optimize`, and `run`. `code`
+- `exp/optimize/evaluation/` owns model-evaluation orchestration and immutable results.
+  Online selection and provider execution belong to `exp/runtime/router/` and the gateway.
+  Gateway kNN policy fitting and managed model training are unsupported.
+- The root CLI is locked to `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`. `code`
   passes every argument to the pinned exp-code release and owns no options of its own. Capture runs
-  in the foreground with no management subcommands. The optimize group is locked
-  to `router` and `model`; the config group is locked to `budget`, `gateway`, `judge`, `providers`,
-  and `telemetry`. Widening any of those three sets, whether with a command, an alias, or a flag, is a
-  deliberate change to the locked surface and needs the same scrutiny as a public API change.
+  in the foreground with no management subcommands. The config group is locked to `budget`,
+  `gateway`, `judge`, `providers`, and `telemetry`. Widening any of those command sets, whether
+  with a command, an alias, or a flag, needs the same scrutiny as a public API change.
 - Every paid CLI command uses `exp.cli.shared.consent.require_spend_consent` after a credential-free
   conservative estimate and before credential or provider-client construction. The setting in
   `.exp/settings.toml` is a per-command warning budget. Estimates at or below half run automatically;
@@ -170,17 +156,6 @@ uv run pytest -q
   path, and execution must honor the approved estimate without changing saved warning budgets.
 - Long-lived gateway serving is exempt from one-shot spend consent. Startup performs no provider
   call; every later request requires key-derived authority and content-free attempt accounting.
-- `exp optimize model PROJECT` runs only a project-bound immutable W12 to W13 SFT configuration.
-  It never builds a dataset, creates teacher rollouts, changes routing roles, or launches a
-  simulator. The config freezes the W12 manifest, native Tinker base-model snapshot, capability
-  digest, and credential-reference digest without persisting any secret. A finite cap requires a
-  conservative estimate for every exact scheduled batch before shared cost authorization;
-  `--yes` confirms the displayed estimate after those checks. Completed W13 artifacts are
-  recursively verified before an opaque sampling handle is atomically registered in `models.toml`.
-- Changes to this composition seam require focused persisted-dataset, resume, budget, immutable
-  pointer, drift, and catalog-provenance coverage. The seam composes a persisted dataset into an
-  SFT run and stops there; training-objective, promotion, and route-registration concerns belong to
-  their own owners.
 
 ## Python
 
@@ -223,8 +198,8 @@ uv run pytest -q
    has unrelated failures, record them and keep them out of the patch; fix them only when they are
    in scope or prevent meaningful validation.
 
-2. **Tests live inline, one test file per module.** `exp/optimize/router/composition.py` is tested by
-   `exp/optimize/router/composition_test.py`, next to it. Pytest is configured (`python_files =
+2. **Tests live inline, one test file per module.** `exp/optimize/evaluation/service.py` is tested by
+   `exp/optimize/evaluation/service_test.py`, next to it. Pytest is configured (`python_files =
    ["*_test.py"]`) to find these, and there is no top-level `tests/` directory.
 
    - Give every module a `_test.py` beside it.
@@ -238,7 +213,7 @@ uv run pytest -q
 
 4. **Keep the structure coherent and the command surface intentional.** Agent execution is nested
    under `exp/runtime/`; evidence construction and simulation are nested under `exp/simulation/`;
-   router fitting, application orchestration, and SFT are nested under `exp/optimize/`; shared
+   evaluation application orchestration is nested under `exp/optimize/evaluation/`; shared
    contracts, model metadata, minimal configuration, and product telemetry are under `exp/common/`.
    Provider execution belongs under `exp/runtime/models/providers/`. Common, runtime, and simulation
    must not import optimize. Keep the locked CLI small and do not return production modules to the
@@ -307,7 +282,7 @@ uv run pytest -q
    writeup → `docs/research/`, verified how-to → `docs/reference/`, reusable code → `exp/`.
 
 6. **Benchmark data is external input, not a repository directory.** Give `exp build` one explicit
-   local OTLP or PostHog export, then use only the locked `config` and `optimize` surfaces plus the
+   local OTLP or PostHog export, then use only the locked `config` and `eval` surfaces plus the
    default gateway home screen
    for persisted project artifacts. Do not vendor benchmark data, gold dirs, or capture scripts.
 
@@ -333,8 +308,8 @@ uv run pytest -q
    ill-fitting seam or accumulate special-case flags. Error messages are part of the interface: a
    failure a user can hit must say what went wrong *and* what to do about it.
 
-10. **Tests protect behavior.** Add regression coverage for evidence, simulation, runtime, router,
-    and SFT changes. When practical, start with a failing test. Bug fixes should capture the repro
+10. **Tests protect behavior.** Add regression coverage for evidence, simulation, runtime, routing,
+    and evaluation changes. When practical, start with a failing test. Bug fixes should capture the repro
     before the fix; when that is unsafe or cannot be isolated, explain why and add the strongest
     targeted regression check available. Treat failures as a coevolution loop: a failing test
     means the test or implementation may be wrong. If a test encodes an outdated expectation,

@@ -240,8 +240,7 @@ def only_router_policy(store: ArtifactStore) -> ArtifactId:
     )
     if not policies:
         raise ProjectActivationError(
-            "project has no frozen router policy; run exp optimize router "
-            "or exp config gateway router tags"
+            "project has no frozen router policy; run exp config gateway router tags"
         )
     if len(policies) > 1:
         raise ProjectActivationError(
@@ -335,5 +334,6 @@ def _verify_policy_inputs(
         return
     if automatic_inputs:
         raise ProjectActivationError(
-            "automatic router policy requires optimizer-owned activation verification"
+            "automatic router policies are unsupported; configure a direct gateway alias "
+            "or a tag-rules policy"
         )

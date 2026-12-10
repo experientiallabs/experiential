@@ -25,14 +25,14 @@ from exp.common.models import (
     ModelSnapshot,
     write_model_catalog,
 )
-from exp.optimize.router.judging.service import (
+from exp.optimize.evaluation.judging.service import (
     ManualJudgeSetupPlan,
     calibrate_manual_judge,
     default_judge_dimensions,
     estimate_manual_judge_budget,
     prepare_manual_judge_calibration,
 )
-from exp.optimize.router.judging.service_test import (
+from exp.optimize.evaluation.judging.service_test import (
     _built_store,
     _catalog,
     _JudgeClient,

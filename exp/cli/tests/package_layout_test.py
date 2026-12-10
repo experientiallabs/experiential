@@ -26,7 +26,6 @@ CLI_PACKAGES = frozenset(
         "evaluation",
         "gateway",
         "judge",
-        "optimize",
         "providers",
         "shared",
     }

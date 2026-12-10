@@ -27,7 +27,7 @@ from exp.optimize.evaluation.runs import (
     save_run,
 )
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
-from exp.optimize.router.automatic.service_test import (
+from exp.optimize.evaluation.tests.build_fixtures_test import (
     _REVISION,
     _TIME,
     _completed_project,

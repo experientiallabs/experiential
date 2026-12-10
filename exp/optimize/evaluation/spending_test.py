@@ -28,27 +28,27 @@ from exp.common.project import ProjectConfig, ProjectStore, artifact_input
 from exp.common.project.request_budget import RequestBudgetStore
 from exp.common.rollouts import RolloutArtifact
 from exp.optimize.evaluation.audit.panel_test import write_catalog
-from exp.optimize.evaluation.spending import (
-    BudgetedCompletion,
-    alias_tariffs,
-    operation_spend_ceiling,
-    save_spend_receipt,
-)
-from exp.optimize.router.composition_test import _completion_reservation
-from exp.optimize.router.judging.artifacts import write_production_rollout
-from exp.optimize.router.judging.protocol import TemplateJudgeClient
-from exp.optimize.router.judging.service import (
+from exp.optimize.evaluation.judging.artifacts import write_production_rollout
+from exp.optimize.evaluation.judging.protocol import TemplateJudgeClient
+from exp.optimize.evaluation.judging.service import (
     commit_manual_judge_setup,
     prepare_manual_judge_calibration,
     prepare_manual_judge_setup,
 )
-from exp.optimize.router.judging.service_test import (
+from exp.optimize.evaluation.judging.service_test import (
     _TIME,
     _built_store,
     _catalog,
     _template,
     _wide_axes,
 )
+from exp.optimize.evaluation.spending import (
+    BudgetedCompletion,
+    alias_tariffs,
+    operation_spend_ceiling,
+    save_spend_receipt,
+)
+from exp.optimize.evaluation.tests.simulation_fixtures_test import _completion_reservation
 from exp.runtime.gateway.decisions_contracts import MAX_DECISION_CRITERIA, MAX_DECISION_QUESTIONS
 from exp.runtime.models.budget import RequestBudget, SpendLimitReached
 from exp.runtime.models.providers import async_transport, base

@@ -14,8 +14,8 @@ from exp.common.judging import (
     render_rubric_table,
     score_bounds,
 )
-from exp.optimize.router.judging.service import ManualJudgeSetupPlan
-from exp.optimize.router.judging.template_bind import bind_prompt_template
+from exp.optimize.evaluation.judging.service import ManualJudgeSetupPlan
+from exp.optimize.evaluation.judging.template_bind import bind_prompt_template
 
 
 def render_setup_contract(plan: ManualJudgeSetupPlan, *, width: int = 80) -> str:

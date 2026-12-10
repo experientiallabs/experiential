@@ -8,7 +8,7 @@ from exp.common.judging import verify_persisted_calibration
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions, read_evaluation_judge
 from exp.optimize.evaluation.runs import EvaluationDefaults, prepare_run
 from exp.optimize.evaluation.runs_test import _twenty_scenarios
-from exp.optimize.router.automatic.service_test import _REVISION
+from exp.optimize.evaluation.tests.build_fixtures_test import _REVISION
 
 
 def test_changing_judge_preserves_syllabus_and_project_defaults(tmp_path: Path) -> None:

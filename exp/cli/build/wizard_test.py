@@ -19,7 +19,6 @@ import exp.cli.build.wizard as wizard
 import exp.cli.build.wizard_screens as screens
 from exp.cli.app import app
 from exp.cli.build.app_test import _otlp_export
-from exp.cli.gateway.compatibility import ProjectGatewayCompatibility
 from exp.cli.providers.setup_test import _FakeLister
 from exp.cli.shared.picker_test import ScriptedConsole
 from exp.common.config.settings import set_maximum_command_cost_usd
@@ -34,21 +33,14 @@ from exp.common.models import (
     ModelResponse,
     ModelRoles,
     ModelSnapshot,
-    RouterCandidateSelection,
     write_model_catalog,
 )
 from exp.common.project import ProjectModelConfiguration
-from exp.common.routing import KnnRouterPolicy
 from exp.common.tasks import TaskCase, load_task_set
 from exp.common.traces.ingest.persistence_test import _source as _chat_export
 from exp.common.traces.sqlite import SQLiteTraceStore
 from exp.common.traces.sqlite_schema import trace_database_path
-from exp.optimize.router.activation import load_project_router
-from exp.optimize.router.automatic.replay import AutomaticRouterReplay
-from exp.optimize.router.automatic.reservations import median_trace_token_estimate
-from exp.optimize.router.automatic.service import AutomaticRouterOptions
-from exp.optimize.router.automatic.service_test import (
-    _approve_manual_judge,
+from exp.optimize.evaluation.tests.build_fixtures_test import (
     _completed_project,
     _CompletionClient,
     _EmbeddingClient,
@@ -67,52 +59,6 @@ _SAVED_SETUP = "\n" * 6 + "y\n"
 _SAVED_DISCOVERED_SETUP = "\n" * 10 + "y\n"
 # Pick the two known completion models and one embedder, then choose every role explicitly.
 _NEW_SETUP = "1,2,4\n\n1\n\n1\n\n1\n1,2\n\n\n\n1\ny\n"
-
-
-@pytest.mark.parametrize("query_limit", [None, 32_768])
-def test_wizard_and_router_reserve_full_resolved_query_capacity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query_limit: int | None
-) -> None:
-    """Wizard consent and later preflight price the same full explicit or derived query bound."""
-    store, catalog, state = _completed_project(tmp_path)
-    _approve_manual_judge(store, catalog, state)
-    config = store.load_project()
-    assert config.build is not None and config.models is not None
-    tasks = load_task_set(store.artifacts, config.build.task_set.artifact_id).tasks
-    plan = replace(_plan(catalog), tasks=tasks, selected=config.models)
-    options = AutomaticRouterOptions(
-        maximum_provider_cost_usd=10_000,
-        maximum_retrieval_query_tokens=query_limit,
-    )
-    monkeypatch.setattr(wizard, "AutomaticRouterOptions", lambda: options)
-    selection = RouterCandidateSelection(
-        candidates=("candidate-a", "candidate-b"), incumbent="candidate-a"
-    )
-    calls = (len(state.completion_calls), len(state.embedding_calls), state.credential_resolutions)
-
-    preflight = wizard.preflight_automatic_router(store, selection, options=options)
-    cost = wizard._wizard_cost_plan(store.paths.root, "support", plan, catalog, selection)
-    estimate = wizard._wizard_simulation_input_estimate(store, plan, options, catalog)
-
-    assert cost == preflight.cost_plan
-    resolved_query = preflight.retrieval_embedding_reservation.maximum_input_tokens
-    world = catalog.models[config.models.world_model].capabilities
-    assert world is not None
-    assert world.context_window_tokens is not None and world.maximum_output_tokens is not None
-    assert resolved_query == (
-        query_limit
-        if query_limit is not None
-        else world.context_window_tokens
-        - min(options.simulation_maximum_output_tokens, world.maximum_output_tokens)
-    )
-    median = median_trace_token_estimate(preflight.traces)
-    assert median is not None and resolved_query > median
-    assert estimate >= resolved_query + median + options.simulation_maximum_output_tokens
-    assert (
-        len(state.completion_calls),
-        len(state.embedding_calls),
-        state.credential_resolutions,
-    ) == calls
 
 
 def _compact_terminal_text(value: str) -> str:
@@ -308,20 +254,6 @@ def _install_integrated_runtime(
     monkeypatch.setattr("exp.cli.build.app.installed_release_revision", lambda: _REVISION)
     monkeypatch.setattr(wizard, "installed_release_revision", lambda: _REVISION)
 
-    def options(*, maximum_provider_cost_usd: float = 25.0) -> AutomaticRouterOptions:
-        """Return small but production-shaped automatic-router bounds for integration."""
-        return AutomaticRouterOptions(
-            maximum_provider_cost_usd=maximum_provider_cost_usd,
-            maximum_judgments=30,
-            maximum_model_calls=1,
-            maximum_router_feature_tokens=4_096,
-            maximum_retrieval_query_tokens=4_096,
-            router_embedding_maximum_attempts=1,
-            completion_maximum_attempts=1,
-            simulation_maximum_output_tokens=8_000,
-        )
-
-    monkeypatch.setattr(wizard, "AutomaticRouterOptions", options)
     return lister
 
 
@@ -649,289 +581,6 @@ def test_completed_build_rejects_changed_roles_before_saving_shared_catalog(
     assert not state.completion_calls
 
 
-def test_explicit_router_selection_builds_and_composes_provisional_router(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An explicit router selection completes every artifact through the shared router service.
-
-    Args:
-        tmp_path: Isolated current directory and EXP root.
-        monkeypatch: Pytest patch fixture installing deterministic provider seams.
-    """
-    _default_trace_corpus(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    state = _ProviderState()
-    lister = _install_integrated_runtime(monkeypatch, state)
-    root = tmp_path / ".exp"
-    set_maximum_command_cost_usd(4.0, root)
-
-    result = _RUNNER.invoke(
-        app,
-        ["build", "support", "--root", str(root), "--provider", "openai"],
-        input=f"1,4\ntraces.otel.jsonl\n{_NEW_SETUP}y\n",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-
-    assert result.exit_code == 0, result.output
-    printed = unstyle(result.output)
-    assert lister.requests == ["openai"]
-    assert "Select the providers you want to use" not in printed
-    assert printed.count("Workflow") == 1
-    assert printed.index("judge rubric") < printed.index("Trace path")
-    assert printed.count("Trace path") == 1
-    assert "Format: otlp" in printed
-    assert printed.count("Models to configure") >= 1
-    assert "Use these recommended models?" not in printed
-    assert printed.count("Authorize exp build support") == 1
-    assert "Judge syllabus" in printed
-    assert "Human calibration is optional" not in printed
-    assert "Complete" in printed
-    completion_tail = printed[printed.rindex("Complete") :]
-    assert completion_tail.strip() == "Complete"
-    for label in ("serving RAG", "fit RAG"):
-        assert label not in printed
-    assert "openai-secret" not in printed
-    assert "openai-secret" not in (root / "models.toml").read_text(encoding="utf-8")
-    store = wizard.ProjectStore(root, "support")
-    selected = store.load_project().build
-    assert selected is not None
-    artifact_types = {
-        store.artifacts.read(artifact_id).manifest.artifact_type
-        for artifact_id in store.artifacts.list_ids()
-    }
-    assert "trace-rag-index" in artifact_types
-    assert "grounded-world-model" in artifact_types
-    assert "router-policy" in artifact_types
-    assert "router-report" in artifact_types
-    policy_ids = tuple(
-        artifact_id
-        for artifact_id in store.artifacts.list_ids()
-        if store.artifacts.read(artifact_id).manifest.artifact_type == "router-policy"
-    )
-    assert len(policy_ids) == 1
-    policy = KnnRouterPolicy.model_validate_json(
-        store.artifacts.read_bytes(policy_ids[0], "policy.json")
-    )
-    assert policy.judgment_status == "provisional"
-    assert state.embedding_calls
-    assert state.completion_calls
-    runtime = load_project_router(
-        "support",
-        root,
-        policy_id=policy.policy_id,
-        runtime_catalog=cast(
-            RuntimeModelCatalog,
-            _WizardRuntimeCatalog(wizard.load_model_catalog(root / "models.toml"), state),
-        ),
-    )
-    assert runtime.policy.judgment_status == "provisional"
-    provisional_policy_bytes = store.artifacts.read_bytes(policy.policy_id, "policy.json")
-    served: list[tuple[str, int]] = []
-
-    def _prepare_compatibility(
-        project_name: str,
-        run_root: Path,
-        *,
-        policy_id: str | None,
-    ) -> ProjectGatewayCompatibility:
-        """Return the frozen project's compatibility authority without provider clients.
-
-        Args:
-            project_name: Requested project identifier.
-            run_root: Requested gateway and artifact root.
-            policy_id: Optional exact policy selection.
-
-        Returns:
-            Compatibility authority consumed by the shared launch path.
-        """
-        del policy_id
-        assert project_name == "support"
-        return ProjectGatewayCompatibility(
-            alias=project_name,
-            alias_revision_id="revision-support",
-            identity_id="project-identity",
-            key_file=run_root / "gateway" / "compatibility-keys" / "project-identity.txt",
-            policy_id=runtime.policy.policy_id,
-            changed=True,
-        )
-
-    def _load_components(
-        run_root: Path,
-        *,
-        project_repository: object,
-        only_aliases: frozenset[str] | None,
-        exclusive_owner: bool,
-    ) -> SimpleNamespace:
-        """Return loaded-component evidence for the mocked launch seam.
-
-        Args:
-            run_root: Gateway and artifact root.
-            project_repository: Injected selection-only project repository.
-            only_aliases: Optional compatibility alias filter.
-            exclusive_owner: Whether the launch holds the instance lock (always true).
-
-        Returns:
-            Component fixture consumed by the native launch composition.
-        """
-        del run_root, project_repository
-        assert only_aliases == frozenset({"support"})
-        assert exclusive_owner is True
-        return SimpleNamespace(unavailable_aliases=(), crash_follow_up=None)
-
-    def _control_plane(components: object, **_kwargs: object) -> SimpleNamespace:
-        """Return startup-receipt facts without loading real authority.
-
-        Args:
-            components: The mocked loaded components.
-            **_kwargs: Composition-only keyword wiring, unused here.
-
-        Returns:
-            Control-plane fixture consumed by the process host.
-        """
-        del components
-        return SimpleNamespace(
-            reconciled_expired_requests=0,
-            reconciled_unknown_attempts=0,
-            request_timeout_seconds=120.0,
-            close=lambda **_kwargs: None,
-        )
-
-    def _serve(
-        control_plane: object,
-        *,
-        host: str,
-        port: int,
-        max_active_requests: int = 64,
-        graceful_timeout_seconds: float = 10.0,
-        native_usage_enabled: bool = True,
-        capture: object | None = None,
-        shutdown: object | None = None,
-        on_listening: Callable[[], None] | None = None,
-    ) -> None:
-        """Record the native serving bind instead of blocking the test.
-
-        The bound-listener callback runs exactly as the real server would
-        after a successful bind, so the launch announces readiness.
-
-        Args:
-            control_plane: The mocked control plane.
-            host: Requested loopback host.
-            port: Requested loopback port.
-            max_active_requests: Native concurrent-admission bound, unused.
-            graceful_timeout_seconds: Drain bound, unused.
-            native_usage_enabled: Usage-route ownership flag, unused.
-            capture: Optional native capture collector, unused.
-            shutdown: Optional embedder stop handle, unused.
-            on_listening: Bound-listener readiness callback.
-        """
-        del control_plane, max_active_requests, graceful_timeout_seconds
-        del native_usage_enabled, capture, shutdown
-        served.append((host, port))
-        if on_listening is not None:
-            on_listening()
-
-    with monkeypatch.context() as run_patches:
-        run_patches.setattr(
-            "exp.cli.gateway.compatibility.prepare_project_gateway",
-            _prepare_compatibility,
-        )
-        run_patches.setattr(
-            "exp.runtime.gateway.lifecycle.load_gateway_components",
-            _load_components,
-        )
-        run_patches.setattr(
-            "exp.runtime.gateway.native_execution.native_serving_blockers",
-            lambda _components: (),
-        )
-        run_patches.setattr(
-            "exp.runtime.gateway.native_bridge.NativeControlPlane",
-            _control_plane,
-        )
-        run_patches.setattr(
-            "exp.runtime.gateway.native_server.serve_native_gateway",
-            _serve,
-        )
-        run_result = _RUNNER.invoke(
-            app,
-            ["--project", "support", "--root", str(root), "--port", "8123"],
-        )
-    assert run_result.exit_code == 0, run_result.output
-    assert "http://127.0.0.1:8123/v1" in run_result.output
-    assert served == [("127.0.0.1", 8123)]
-
-    current_catalog = wizard.load_model_catalog(root / "models.toml")
-    _approve_manual_judge(
-        store,
-        current_catalog,
-        state,
-        runtime_catalog=cast(
-            RuntimeModelCatalog,
-            _WizardRuntimeCatalog(current_catalog, state),
-        ),
-    )
-    successor = _RUNNER.invoke(
-        app,
-        ["build", "support", "--root", str(root)],
-        input=f"1,4\n{_SAVED_DISCOVERED_SETUP}y\n",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-    assert successor.exit_code == 0, successor.output
-    successor_policies = tuple(
-        KnnRouterPolicy.model_validate_json(store.artifacts.read_bytes(item, "policy.json"))
-        for item in store.artifacts.list_ids()
-        if store.artifacts.read(item).manifest.artifact_type == "router-policy"
-    )
-    assert {item.judgment_status for item in successor_policies} == {
-        "provisional",
-        "human_calibrated",
-    }
-    assert store.artifacts.read_bytes(policy.policy_id, "policy.json") == provisional_policy_bytes
-    approved_policy = next(
-        item for item in successor_policies if item.judgment_status == "human_calibrated"
-    )
-    approved_runtime = load_project_router(
-        "support",
-        root,
-        policy_id=approved_policy.policy_id,
-        runtime_catalog=cast(
-            RuntimeModelCatalog,
-            _WizardRuntimeCatalog(wizard.load_model_catalog(root / "models.toml"), state),
-        ),
-    )
-    assert approved_runtime.policy.judgment_status == "human_calibrated"
-    completed_credentials = state.credential_resolutions
-    completed_embeddings = tuple(state.embedding_calls)
-    completed_completions = tuple(state.completion_calls)
-
-    def unexpected_replan(*_args: object, **_kwargs: object) -> None:
-        """Fail if immutable replay consults current pricing or cost planning."""
-        raise AssertionError("completed replay entered current cost planning")
-
-    monkeypatch.setattr(wizard, "_wizard_cost_plan", unexpected_replan)
-    replay = _RUNNER.invoke(
-        app,
-        [
-            "build",
-            "support",
-            "--root",
-            str(root),
-            "--max-router-cost-usd",
-            "0.01",
-        ],
-        input=f"\n{_SAVED_DISCOVERED_SETUP}",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-    assert replay.exit_code == 0, replay.output
-    assert "reused every verified project artifact" in unstyle(replay.output)
-    assert "Complete" in unstyle(replay.output)
-    assert "exp config judge calibrate support" not in unstyle(replay.output)
-    assert lister.requests == ["openai"]
-    assert state.credential_resolutions == completed_credentials
-    assert tuple(state.embedding_calls) == completed_embeddings
-    assert tuple(state.completion_calls) == completed_completions
-
-
 def test_fresh_wizard_refusal_after_discovery_makes_no_paid_calls_or_selected_build(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -947,20 +596,20 @@ def test_fresh_wizard_refusal_after_discovery_makes_no_paid_calls_or_selected_bu
     state = _ProviderState()
     lister = _install_integrated_runtime(monkeypatch, state)
     root = tmp_path / ".exp"
-    set_maximum_command_cost_usd(4.0, root)
+    set_maximum_command_cost_usd(0.0, root)
 
     result = _RUNNER.invoke(
         app,
         ["build", "support", "--root", str(root)],
-        input=f"1,4\ntraces.otel.jsonl\n2\n\n{_NEW_SETUP}n\n",
+        input=f"1\ntraces.otel.jsonl\n2\n\n{_NEW_SETUP}n\n",
         env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
     )
 
     assert result.exit_code == 0, result.output
     printed = unstyle(result.output)
     assert lister.requests == ["openai"]
-    assert printed.count("Authorize exp build support") == 1
-    assert "Stopped before paid build or router work" in printed
+    assert printed.count("Proceed anyway") == 1
+    assert "Stopped before paid build work" in printed
     assert "wizard" not in printed.casefold()
     assert "Plan" not in printed
     assert "inspect" not in printed
@@ -970,49 +619,6 @@ def test_fresh_wizard_refusal_after_discovery_makes_no_paid_calls_or_selected_bu
     assert state.completion_calls == []
     store = wizard.ProjectStore(root, "support")
     assert store.load_project().build is None
-
-
-@pytest.mark.parametrize("answer", ["n", "y"])
-def test_explicit_router_budget_overrun_offers_a_choice_before_paid_calls(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    answer: str,
-) -> None:
-    """A small router budget offers a usable override, with zero paid calls on decline."""
-    _default_trace_corpus(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    state = _ProviderState()
-    _install_integrated_runtime(monkeypatch, state)
-    root = tmp_path / ".exp"
-
-    result = _RUNNER.invoke(
-        app,
-        [
-            "build",
-            "support",
-            "--root",
-            str(root),
-            "--max-router-cost-usd",
-            "0.01",
-        ],
-        input=f"1,4\ntraces.otel.jsonl\n2\n\n{_NEW_SETUP}{answer}\n",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-
-    assert result.exit_code == 0, result.output
-    printed = unstyle(result.output)
-    flat = " ".join(printed.replace("│", " ").split())
-    assert "warning router estimate" in flat
-    assert "exceeds the $0.01 budget" in flat
-    assert printed.count("Proceed anyway") == 1
-    if answer == "y":
-        assert state.embedding_calls and state.completion_calls
-        assert "Complete" in printed
-    else:
-        assert state.credential_resolutions == 0
-        assert state.embedding_calls == []
-        assert state.completion_calls == []
-        assert wizard.ProjectStore(root, "support").load_project().build is None
 
 
 @pytest.mark.parametrize("answer", ["n", "", "y"])
@@ -1058,43 +664,6 @@ def test_bare_build_budget_warning_can_continue_or_decline(
         assert resumed.exit_code == 0, resumed.output
         assert store.load_project().build is not None
         assert state.embedding_calls and not state.completion_calls
-
-
-def test_explicit_router_cap_above_required_consents_only_to_exact_plan(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A higher admissibility cap does not become consented spend headroom.
-
-    Args:
-        tmp_path: Isolated current directory and EXP root.
-        monkeypatch: Pytest patch fixture installing deterministic provider seams.
-    """
-    _default_trace_corpus(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    state = _ProviderState()
-    _install_integrated_runtime(monkeypatch, state)
-    root = tmp_path / ".exp"
-    set_maximum_command_cost_usd(4.0, root)
-    result = _RUNNER.invoke(
-        app,
-        [
-            "build",
-            "support",
-            "--root",
-            str(root),
-            "--max-router-cost-usd",
-            "5000",
-        ],
-        input=f"1,4\ntraces.otel.jsonl\n2\n\n{_NEW_SETUP}y\n",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-
-    assert result.exit_code == 0, result.output
-    printed = unstyle(result.output)
-    assert "$5000.00" not in printed
-    assert "$5005.00" not in printed
-    assert "Authorize exp build support" in printed
 
 
 def test_explicit_and_wizard_paths_select_the_same_grounded_build_artifacts(
@@ -1182,7 +751,7 @@ def test_explicit_and_wizard_paths_select_the_same_grounded_build_artifacts(
     guided = _RUNNER.invoke(
         app,
         ["build", "guided", "--root", str(root)],
-        input=f"1,4\n{traces}\n{_SAVED_DISCOVERED_SETUP}y\n",
+        input=f"1\n{traces}\n{_SAVED_DISCOVERED_SETUP}y\n",
         env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
     )
     assert guided.exit_code == 0, guided.output
@@ -1237,130 +806,6 @@ def test_explicit_and_wizard_paths_select_the_same_grounded_build_artifacts(
         ) == guided_index.model_dump(mode="json", exclude=semantic_exclusions)
         assert explicit_index.created_at != guided_index.created_at
         assert explicit_index.sources[0].artifact_input != guided_index.sources[0].artifact_input
-
-
-@pytest.mark.parametrize("boundary", ["after_build", "after_calibration"])
-def test_interrupted_wizard_resumes_durable_stages_without_duplicate_build_calls(
-    boundary: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A durable build or calibration checkpoint resumes without rebuilding RAG.
-
-    Args:
-        boundary: Durable wizard boundary after which the first run is interrupted.
-        tmp_path: Isolated current directory and EXP root.
-        monkeypatch: Pytest patch fixture installing deterministic provider seams.
-    """
-    _default_trace_corpus(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    state = _ProviderState()
-    _install_integrated_runtime(monkeypatch, state)
-    root = tmp_path / ".exp"
-    set_maximum_command_cost_usd(100.0, root)
-    original_calibration = wizard._ensure_judge_calibration
-    original_preflight = wizard.preflight_automatic_router
-
-    def stop_after_build(*_args: object, **_kwargs: object) -> None:
-        """Interrupt immediately after the selected grounded build is durable."""
-        raise RuntimeError("interrupt after build")
-
-    def stop_after_calibration(*_args: object, **_kwargs: object) -> None:
-        """Interrupt after provisional calibration but before router provider work."""
-        raise RuntimeError("interrupt after calibration")
-
-    if boundary == "after_build":
-        monkeypatch.setattr(wizard, "_ensure_judge_calibration", stop_after_build)
-    else:
-        monkeypatch.setattr(wizard, "preflight_automatic_router", stop_after_calibration)
-    first = _RUNNER.invoke(
-        app,
-        ["build", "support", "--root", str(root)],
-        input=f"1,4\ntraces.otel.jsonl\n2\n\n{_NEW_SETUP}y\n",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-    assert first.exit_code == 1
-    assert boundary.replace("_", " ") in str(first.exception)
-    assert state.completion_calls == []
-    build_embeddings = tuple(state.embedding_calls)
-    # Fit reuses serving's exact text vectors instead of paying for a second embedding pass.
-    assert len(build_embeddings) == 1
-    monkeypatch.setattr(wizard, "_ensure_judge_calibration", original_calibration)
-    monkeypatch.setattr(wizard, "preflight_automatic_router", original_preflight)
-
-    resumed = _RUNNER.invoke(
-        app,
-        ["build", "support", "--root", str(root)],
-        input=f"1,4\n{_SAVED_DISCOVERED_SETUP}y\n",
-        env={"OPENAI_API_KEY": "openai-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-
-    assert resumed.exit_code == 0, resumed.output
-    assert all(state.embedding_calls.count(item) == 1 for item in build_embeddings)
-
-
-def test_approved_calibration_resume_builds_human_calibrated_successor(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An approved judge resumes through the shared service without provisional bootstrap.
-
-    Args:
-        tmp_path: Isolated completed project and EXP root.
-        monkeypatch: Pytest patch fixture installing deterministic provider seams.
-    """
-    store, catalog, state = _completed_project(tmp_path)
-    _approve_manual_judge(store, catalog, state)
-    _install_integrated_runtime(monkeypatch, state)
-    config = store.load_project()
-    selected = config.models
-    completed = config.build
-    assert selected is not None
-    assert completed is not None
-    existing = wizard.WizardBuildPlan(
-        trace_path=None,
-        source="otlp",
-        catalog=catalog,
-        selected=selected,
-        tasks=load_task_set(
-            store.artifacts,
-            completed.task_set.artifact_id,
-        ).tasks,
-        completed=None,
-        accepted_traces=12,
-        invalid_traces=0,
-        fit_tasks=2,
-        held_out_tasks=1,
-        build_estimate_usd=0.0,
-        build_reused=True,
-    )
-    monkeypatch.setattr(wizard, "_completed_build_plan", lambda *_args, **_kwargs: existing)
-
-    def unexpected(*_args: object, **_kwargs: object) -> None:
-        """Fail if an approved calibration is replaced by provisional evidence."""
-        raise AssertionError("approved calibration was re-bootstrapped")
-
-    monkeypatch.setattr(wizard, "bootstrap_provisional_judge", unexpected)
-    result = _RUNNER.invoke(
-        app,
-        ["build", "support", "--root", str(store.paths.root)],
-        input=f"1,4\n{_SAVED_DISCOVERED_SETUP}y\n",
-        env={"FIXTURE_API_KEY": "fixture-secret", "EXP_RELEASE_REVISION": _REVISION},
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "Complete" in unstyle(result.output)
-    policies = []
-    for artifact_id in store.artifacts.list_ids():
-        if store.artifacts.read(artifact_id).manifest.artifact_type != "router-policy":
-            continue
-        policies.append(
-            KnnRouterPolicy.model_validate_json(
-                store.artifacts.read_bytes(artifact_id, "policy.json")
-            )
-        )
-    assert len(policies) == 1
-    assert policies[0].judgment_status == "human_calibrated"
 
 
 def test_bare_build_dispatches_wizard_without_required_trace_option(
@@ -1428,76 +873,6 @@ def test_invalid_traces_fail_before_provider_discovery(
         )
 
 
-def test_existing_catalog_router_defaults_use_ranking_diversity_and_world_incumbent(
-    tmp_path: Path,
-) -> None:
-    """Missing router roles reuse ranked IDs and prefer a diverse verified alternative.
-
-    Args:
-        tmp_path: Isolated catalog root receiving selected defaults.
-    """
-    root = tmp_path / ".exp"
-    root.mkdir()
-    completion = ModelCapabilities(
-        supports_completions=True,
-        supports_tools=True,
-        supports_structured_output=True,
-        context_window_tokens=1_000_000,
-        maximum_output_tokens=128_000,
-        input_cost_per_million_tokens_usd=1.0,
-        output_cost_per_million_tokens_usd=6.0,
-        cached_input_cost_per_million_tokens_usd=0.1,
-        cache_write_cost_per_million_tokens_usd=1.25,
-    )
-    embedding = ModelCapabilities(
-        supports_embeddings=True,
-        input_cost_per_million_tokens_usd=0.13,
-    )
-    catalog = ModelCatalog(
-        connections={
-            "openai": ConnectionConfig(provider="openai"),
-            "anthropic": ConnectionConfig(provider="anthropic"),
-        },
-        models={
-            "luna": ModelRecord(
-                connection="openai",
-                model="gpt-5.6-luna",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                capabilities=completion,
-            ),
-            "terra": ModelRecord(
-                connection="openai",
-                model="gpt-5.6-terra",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                capabilities=completion,
-            ),
-            "sonnet": ModelRecord(
-                connection="anthropic",
-                model="claude-sonnet-5",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                capabilities=completion,
-            ),
-            "embed": ModelRecord(
-                connection="openai",
-                model="text-embedding-3-large",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                capabilities=embedding,
-            ),
-        },
-        roles=ModelRoles(world_model="terra", judge="luna", embedder="embed"),
-    )
-    write_model_catalog(root / "models.toml", catalog)
-
-    selected = wizard._ensure_router_defaults(
-        root,
-        catalog,
-        console=Console(file=StringIO(), force_terminal=False),
-    )
-
-    assert selected.roles.candidates == ("terra", "sonnet")
-    assert selected.roles.incumbent == "terra"
-
-
 @pytest.mark.parametrize("selected", ["approved_calibration", "provisional_calibration"])
 def test_existing_calibration_resume_never_bootstraps(
     selected: str,
@@ -1555,23 +930,17 @@ def test_refused_named_consent_stops_before_paid_provider_stages(
     write_model_catalog(tmp_path / "models.toml", catalog)
     authorizations: list[tuple[str, float]] = []
     provider_stages: list[str] = []
-    monkeypatch.setattr(wizard, "_completed_replay", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         screens.Prompt,
         "ask",
-        lambda *_args, **_kwargs: "1,4",
-    )
-    monkeypatch.setattr(wizard, "_completed_build_plan", lambda *_args, **_kwargs: _plan(catalog))
-    monkeypatch.setattr(wizard, "_ensure_router_defaults", lambda *_args, **_kwargs: catalog)
-    monkeypatch.setattr(
-        wizard,
-        "_wizard_observed_candidate_aliases",
-        lambda *_args: ("world",) * 5 + ("candidate",) * 5,
+        lambda *_args, **_kwargs: "1",
     )
     monkeypatch.setattr(
         wizard,
-        "_wizard_simulation_input_estimate",
-        lambda *_args, **_kwargs: 32_768,
+        "_completed_build_plan",
+        lambda *_args, **_kwargs: replace(
+            _plan(catalog), build_reused=False, build_estimate_usd=2.0
+        ),
     )
 
     def refuse(*_args: object, **kwargs: object) -> bool:
@@ -1589,11 +958,6 @@ def test_refused_named_consent_stops_before_paid_provider_stages(
         "exp.cli.build.app.build",
         lambda *_args, **_kwargs: provider_stages.append("build"),
     )
-    monkeypatch.setattr(
-        wizard,
-        "optimize_project_router",
-        lambda *_args, **_kwargs: provider_stages.append("router"),
-    )
 
     wizard.run_build_wizard(
         "support",
@@ -1604,7 +968,6 @@ def test_refused_named_consent_stops_before_paid_provider_stages(
         embedder=None,
         top_k=5,
         maximum_build_cost_usd=5.0,
-        maximum_router_cost_usd=None,
         providers=(),
         console=ScriptedConsole(_SAVED_SETUP),
     )
@@ -1614,72 +977,6 @@ def test_refused_named_consent_stops_before_paid_provider_stages(
     assert authorizations[0][1] > 0
     assert provider_stages == []
     assert not (tmp_path / "projects").exists()
-
-
-def test_completed_replay_confirms_models_without_paid_provider_work(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Exact completed replay asks for providers and models before reusing saved work.
-
-    Args:
-        tmp_path: Isolated EXP root.
-        monkeypatch: Pytest patch fixture forbidding paid and discovery boundaries.
-    """
-    replay = AutomaticRouterReplay(
-        policy_id="policy-a",
-        report_id="report-a",
-        execution_contract_id="execution-a",
-        policy_lock_id="lock-a",
-        judgment_status="provisional",
-    )
-    monkeypatch.setattr(wizard, "_completed_replay", lambda *_args, **_kwargs: replay)
-
-    def unexpected(*_args: object, **_kwargs: object) -> None:
-        """Fail if confirmed replay enters a provider-capable stage."""
-        raise AssertionError("completed replay entered a provider-capable stage")
-
-    catalog = _catalog()
-    write_model_catalog(tmp_path / "models.toml", catalog)
-    lister = _FakeLister()
-    monkeypatch.setattr(
-        "exp.runtime.models.registry.read_connection_credential",
-        lambda *_args, **_kwargs: CredentialResolution("fixture-only", "stored"),
-    )
-    monkeypatch.setattr("exp.cli.providers.setup.HttpProviderModelLister", lambda: lister)
-    monkeypatch.setattr(wizard, "_wizard_cost_plan", unexpected)
-    monkeypatch.setattr(wizard, "_completed_build_plan", lambda *_args, **_kwargs: _plan(catalog))
-    monkeypatch.setattr(wizard, "_ensure_router_defaults", lambda *_args, **_kwargs: catalog)
-    monkeypatch.setattr(
-        wizard,
-        "_wizard_observed_candidate_aliases",
-        lambda *_args: ("world",) * 5 + ("candidate",) * 5,
-    )
-    console = ScriptedConsole(f"\n{_SAVED_SETUP}")
-
-    wizard.run_build_wizard(
-        "support",
-        source="otlp",
-        root=tmp_path,
-        world_model=None,
-        judge=None,
-        embedder=None,
-        top_k=5,
-        maximum_build_cost_usd=5.0,
-        maximum_router_cost_usd=None,
-        providers=(),
-        console=console,
-    )
-
-    printed = unstyle(console.output)
-    assert "Providers" in printed
-    assert "Models to configure" in printed
-    assert not lister.requests
-    assert "reused every verified project artifact" in printed
-    assert "Complete" in printed
-    assert "policy-a" not in printed
-    assert "report-a" not in printed
-    assert "exp config judge calibrate support" not in printed
 
 
 def test_completed_replay_rejects_role_override_before_replay_probe(
@@ -1699,7 +996,6 @@ def test_completed_replay_rejects_role_override_before_replay_probe(
         raise AssertionError("role mismatch reached replay")
 
     monkeypatch.setattr("exp.cli.build.app.can_prompt", lambda _console: True)
-    monkeypatch.setattr(wizard, "_completed_replay", unexpected)
     result = _RUNNER.invoke(
         app,
         [

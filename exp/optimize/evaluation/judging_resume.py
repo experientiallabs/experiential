@@ -14,9 +14,9 @@ from exp.common.core.artifacts import (
 from exp.common.evaluations import EvaluationProtocol
 from exp.common.models import CompletionCostReservation, ModelCatalog
 from exp.common.project import ProjectStore, artifact_input
+from exp.optimize.evaluation.judging.contracts import JudgeSetupArtifact
+from exp.optimize.evaluation.judging.defaults import _judge_request_reservation
 from exp.optimize.evaluation.prepare import PreparedModelEvaluation, read_evaluation_judge
-from exp.optimize.router.automatic.provisional import _judge_request_reservation
-from exp.optimize.router.judging.contracts import JudgeSetupArtifact
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.providers.transport import RetryPolicy
 

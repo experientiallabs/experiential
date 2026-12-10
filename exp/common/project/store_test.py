@@ -470,34 +470,6 @@ def test_secret_boundary_review_draft_and_write_once_model_config_binding(tmp_pa
         store.initialize(
             ProjectConfig(project_id="support-project", redacted_field_names=("email",))
         )
-    manifest = store.artifacts.write_json(
-        artifact_id="sft-model-optimization-config-a",
-        artifact_type="sft-model-optimization-config",
-        envelope=_envelope(),
-        files={"config.json": {"config_id": "sft-model-optimization-config-a"}},
-    )
-    config_input = artifact_input(manifest)
-    assert store.bind_model_optimization_config(
-        config_input, artifact_type="sft-model-optimization-config"
-    ) == (
-        ProjectConfig(
-            project_id="support-project",
-            model_optimization_config=config_input,
-        )
-    )
-    assert store.bind_model_optimization_config(
-        config_input, artifact_type="sft-model-optimization-config"
-    ).project_id == ("support-project")
-    different_manifest = store.artifacts.write_json(
-        artifact_id="sft-model-optimization-config-b",
-        artifact_type="sft-model-optimization-config",
-        envelope=_envelope(),
-        files={"config.json": {"config_id": "sft-model-optimization-config-b"}},
-    )
-    with pytest.raises(ProjectStoreError, match="different immutable model optimization config"):
-        store.bind_model_optimization_config(
-            artifact_input(different_manifest), artifact_type="sft-model-optimization-config"
-        )
 
 
 def _count_payload_scans(monkeypatch: pytest.MonkeyPatch) -> list[BaseModel | JsonValue]:

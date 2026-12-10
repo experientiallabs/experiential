@@ -51,15 +51,6 @@ _ALLOWED_EVENT_PROPERTIES: dict[str, frozenset[str]] = {
             "cost_usd",
         }
     ),
-    "exp router completed": frozenset(
-        {
-            "success",
-            "fit_cell_count",
-            "heldout_cell_count",
-            "candidate_count",
-            "duration_seconds",
-        }
-    ),
     "exp simulation completed": frozenset(
         {
             "success",
@@ -67,16 +58,6 @@ _ALLOWED_EVENT_PROPERTIES: dict[str, frozenset[str]] = {
             "duration_seconds",
             "input_tokens",
             "output_tokens",
-            "cost_usd",
-        }
-    ),
-    "exp sft completed": frozenset(
-        {
-            "success",
-            "train_example_count",
-            "heldout_example_count",
-            "training_step_count",
-            "duration_seconds",
             "cost_usd",
         }
     ),
@@ -95,13 +76,7 @@ _COUNT_PROPERTIES = frozenset(
         "llm_call_count",
         "input_tokens",
         "output_tokens",
-        "fit_cell_count",
-        "heldout_cell_count",
-        "candidate_count",
         "rollout_count",
-        "train_example_count",
-        "heldout_example_count",
-        "training_step_count",
     }
 )
 _NONNEGATIVE_MEASUREMENTS = frozenset({"duration_seconds", "cost_usd"})

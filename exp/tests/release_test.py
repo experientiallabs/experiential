@@ -23,7 +23,6 @@ from unittest.mock import Mock
 
 from click import unstyle
 
-from exp.common.core.artifacts import canonical_json_bytes
 from exp.runtime.gateway.client_apps import CLIENT_APP_LABELS, ClientApp
 
 if sys.platform != "win32":
@@ -101,13 +100,10 @@ REQUIRED_WHEEL_MODULES = frozenset(
         "exp/simulation/reconstruction/prompts/reconstruct.txt",
         "exp/simulation/world_model/durable.py",
         "exp/simulation/engines/sandbox.py",
-        "exp/optimize/router/automatic/service.py",
-        "exp/optimize/router/composition.py",
-        "exp/optimize/router/evaluation/setup.py",
-        "exp/optimize/router/fit/workflow.py",
-        "exp/optimize/router/judging/service.py",
-        "exp/optimize/router/judging/review.py",
-        "exp/optimize/router/judgment_budget.py",
+        "exp/optimize/evaluation/grounding/setup.py",
+        "exp/optimize/evaluation/judging/service.py",
+        "exp/optimize/evaluation/judging/review.py",
+        "exp/optimize/evaluation/judgment_budget.py",
     }
 )
 REQUIRED_SDIST_MEMBERS = frozenset(
@@ -121,41 +117,13 @@ REQUIRED_SDIST_MEMBERS = frozenset(
         "docs/release-scope.md",
         "docs/usage.md",
         "pyproject.toml",
-        "exp/optimize/router/automatic/service.py",
-        "exp/optimize/router/composition.py",
-        "exp/optimize/router/evaluation/setup.py",
-        "exp/optimize/router/fit/workflow.py",
-        "exp/optimize/router/judging/service.py",
-        "exp/optimize/router/judging/review.py",
-        "exp/optimize/router/judgment_budget.py",
+        "exp/optimize/evaluation/grounding/setup.py",
+        "exp/optimize/evaluation/judging/service.py",
+        "exp/optimize/evaluation/judging/review.py",
+        "exp/optimize/evaluation/judgment_budget.py",
     }
 )
-FORBIDDEN_FLAT_ROUTER_MODULES = frozenset(
-    {
-        "exp/optimize/router/automatic_router.py",
-        "exp/optimize/router/automatic_router_artifacts.py",
-        "exp/optimize/router/automatic_router_judge.py",
-        "exp/optimize/router/automatic_router_preflight.py",
-        "exp/optimize/router/automatic_router_replay.py",
-        "exp/optimize/router/automatic_router_reservations.py",
-        "exp/optimize/router/completed_build.py",
-        "exp/optimize/router/manual_judge.py",
-        "exp/optimize/router/manual_judge_artifacts.py",
-        "exp/optimize/router/manual_judge_contracts.py",
-        "exp/optimize/router/manual_judge_protocol.py",
-        "exp/optimize/router/manual_judge_selection.py",
-        "exp/optimize/router/optimizer.py",
-        "exp/optimize/router/persistence.py",
-        "exp/optimize/router/report.py",
-        "exp/optimize/router/router_attribution.py",
-        "exp/optimize/router/router_execution_contract.py",
-        "exp/optimize/router/router_setup.py",
-        "exp/optimize/router/router_simulation_spec.py",
-        "exp/optimize/router/simulation_spend.py",
-        "exp/optimize/router/spec.py",
-        "exp/optimize/router/workflow.py",
-    }
-)
+FORBIDDEN_OPTIMIZER_PREFIXES = ("exp/cli/optimize/", "exp/optimize/router/", "exp/optimize/model/")
 _TEST_RELEASE_REVISION = "1" * 40
 
 
@@ -385,10 +353,10 @@ def _assert_current_archive_members(
     removed_package = PurePosixPath("exp", "workflow").as_posix() + "/"
     removed_members = sorted(name for name in file_names if name.startswith(removed_package))
     assert not removed_members, f"archive contains removed package: {removed_members}"
-    flat_router_members = sorted(file_names & FORBIDDEN_FLAT_ROUTER_MODULES)
-    assert not flat_router_members, (
-        f"archive contains flat router implementation modules: {flat_router_members}"
+    optimizer_members = sorted(
+        name for name in file_names if name.startswith(FORBIDDEN_OPTIMIZER_PREFIXES)
     )
+    assert not optimizer_members, f"archive contains removed optimizer modules: {optimizer_members}"
     assert required.issubset(file_names), (
         f"archive is missing current members: {required - file_names}"
     )
@@ -642,7 +610,6 @@ def _installed_release_driver() -> None:
     import numpy as np
     import openai
     from openai import AsyncOpenAI, OpenAI
-    from openai.types.responses import FunctionToolParam
 
     import exp
     from exp.cli.gateway.key_output import key_output_marker_path
@@ -674,8 +641,8 @@ def _installed_release_driver() -> None:
         bank_bytes,
     )
     from exp.common.routing.features import ROUTER_FEATURE_SCHEMA_SHA256
-    from exp.optimize.router.judging.contracts import ManualJudgeTraceReviewArtifact
-    from exp.optimize.router.judging.service import prepare_manual_judge_calibration
+    from exp.optimize.evaluation.judging.contracts import ManualJudgeTraceReviewArtifact
+    from exp.optimize.evaluation.judging.service import prepare_manual_judge_calibration
     from exp.runtime.gateway.catalog_authority import (
         apply_certified_pool_update,
         plan_certified_pool_update,
@@ -692,7 +659,7 @@ def _installed_release_driver() -> None:
         ResolvedModel,
         RuntimeModelCatalog,
     )
-    from exp.runtime.router import RouterRuntime, RuntimeInteractionJournal
+    from exp.runtime.router import RouterRuntime
 
     release_revision = os.environ["EXP_RELEASE_REVISION"]
     assert re.fullmatch(r"[0-9a-f]{40}", release_revision), release_revision
@@ -2895,261 +2862,6 @@ def _installed_release_driver() -> None:
             assert trace_review.provenance.decision_author == "human"
             assert trace_review.axes[0].human_correction is None
             assert trace_review.axes[0].final_accepted_label.score_source == "configured_judge"
-        optimize_arguments = [
-            "optimize",
-            "router",
-            "support-agent",
-            "--root",
-            str(root),
-            "--maximum-provider-cost-usd",
-            "0.000001",
-            "--maximum-judgments",
-            "100",
-            "--maximum-model-calls",
-            "1",
-            "--simulation-maximum-output-tokens",
-            "8000",
-            "--maximum-concurrency",
-            "1",
-            "--candidate",
-            "candidate-b",
-            "--candidate",
-            "core-model",
-            "--incumbent",
-            "core-model",
-            "--candidate-model",
-            json.dumps(
-                {
-                    "alias": "candidate-b",
-                    "connection": "azure",
-                    "model": "candidate-b-model",
-                    "capabilities": {
-                        "supports_completions": True,
-                        "supports_tools": True,
-                        "context_window_tokens": 128_000,
-                        "maximum_output_tokens": 32_000,
-                        "input_cost_per_million_tokens_usd": 0,
-                        "output_cost_per_million_tokens_usd": 0,
-                        "cached_input_cost_per_million_tokens_usd": 0,
-                        "cache_write_cost_per_million_tokens_usd": 0,
-                    },
-                }
-            ),
-            "--yes",
-        ]
-        # Router optimization runs every fit and held-out cell before its prompt; allow it
-        # the time that takes on a loaded machine instead of the short default.
-        optimization_output = run_tty(
-            optimize_arguments,
-            [("Save these router candidates?", "y")],
-            timeout=180,
-        )
-        assert "candidates: candidate-b, core-model" in optimization_output
-        assert "incumbent: core-model" in optimization_output
-        assert "Complete" in optimization_output
-        optimized_artifacts = tuple(
-            (artifact_id, support_store.artifacts.read(artifact_id))
-            for artifact_id in support_store.artifacts.list_ids()
-        )
-        optimized_catalog = (root / "models.toml").read_bytes()
-        optimized_project = canonical_json_bytes(support_store.load_project())
-        optimized_review = canonical_json_bytes(support_store.read_review())
-        optimized_provider_requests = state.snapshot()
-        replay_result = run_cli(
-            *optimize_arguments[:-1],
-            "--non-interactive",
-        )
-        assert "replay: verified completed optimization" in replay_result.stdout
-        assert state.snapshot() == optimized_provider_requests
-        assert (root / "models.toml").read_bytes() == optimized_catalog
-        assert canonical_json_bytes(support_store.load_project()) == optimized_project
-        assert canonical_json_bytes(support_store.read_review()) == optimized_review
-        assert (
-            tuple(
-                (artifact_id, support_store.artifacts.read(artifact_id))
-                for artifact_id in support_store.artifacts.list_ids()
-            )
-            == optimized_artifacts
-        )
-
-        router_port = unused_loopback_port()
-        provider_calls_before_run = state.snapshot()
-        router_process = subprocess.Popen(
-            [
-                str(executable),
-                "--project",
-                "support-agent",
-                "--root",
-                str(root),
-                "--port",
-                str(router_port),
-            ],
-            cwd=execution_root,
-            env=child_environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        try:
-            wait_for_loopback(router_port, router_process)
-            assert state.snapshot() == provider_calls_before_run
-            compatibility_key_directory = root / "gateway" / "compatibility-keys"
-            compatibility_key_files = tuple(compatibility_key_directory.glob("*.txt"))
-            assert len(compatibility_key_files) == 1
-            compatibility_key_file = compatibility_key_files[0]
-            compatibility_key = compatibility_key_file.read_text(encoding="utf-8").strip()
-            assert compatibility_key.startswith("exp_vk_")
-            assert stat.S_IMODE(compatibility_key_file.stat().st_mode) == 0o600
-            assert not key_output_marker_path(compatibility_key_file).exists()
-            assert (
-                tuple(compatibility_key_directory.glob(f".{compatibility_key_file.name}.*.reserve"))
-                == ()
-            )
-            client = OpenAI(
-                base_url=f"http://127.0.0.1:{router_port}/v1",
-                api_key=compatibility_key,
-            )
-            chat = client.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Look up ticket 42"}],
-                tools=[
-                    {
-                        "type": "function",
-                        "function": {
-                            "name": "lookup_ticket",
-                            "description": "Look up one support ticket.",
-                            "parameters": {
-                                "type": "object",
-                                "properties": {"ticket_id": {"type": "string"}},
-                                "required": ["ticket_id"],
-                                "additionalProperties": False,
-                            },
-                        },
-                    }
-                ],
-            )
-            assert chat.choices[0].message.tool_calls
-            response_calls_before = state.counts()
-            response_tool = FunctionToolParam(
-                type="function",
-                name="lookup_ticket",
-                description="Look up one support ticket.",
-                parameters={
-                    "type": "object",
-                    "properties": {"ticket_id": {"type": "string"}},
-                    "required": ["ticket_id"],
-                    "additionalProperties": False,
-                },
-                strict=None,
-            )
-            first_response = client.responses.create(
-                model="support-agent",
-                input="Look up ticket 42 through the Responses API",
-                tools=[response_tool],
-            )
-            function_call = next(
-                item for item in first_response.output if item.type == "function_call"
-            )
-            first_response_counts = state.counts()
-            second_response = client.responses.create(
-                model="support-agent",
-                previous_response_id=first_response.id,
-                input=[
-                    {
-                        "type": "function_call_output",
-                        "call_id": function_call.call_id,
-                        "output": "Ticket 42 is ready for reset.",
-                    }
-                ],
-                tools=[response_tool],
-            )
-            assert second_response.previous_response_id == first_response.id
-            second_response_counts = state.counts()
-            assert first_response_counts[provider_embeddings_path] == (
-                response_calls_before[provider_embeddings_path] + 1
-            )
-            assert (
-                second_response_counts[provider_embeddings_path]
-                == first_response_counts[provider_embeddings_path]
-            )
-            keyed_chat = client.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Durable keyed request"}],
-                extra_headers={"Idempotency-Key": "p17-durable-request"},
-            )
-            assert keyed_chat.id
-            client.close()
-        finally:
-            router_process.terminate()
-            try:
-                router_process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                router_process.kill()
-                router_process.wait(timeout=5)
-        journal = RuntimeInteractionJournal(support_store.paths)
-        events_before_public_replay = journal.read_events()
-        provider_before_public_replay = state.snapshot()
-        gateway_database = root / "gateway" / "gateway.db"
-        artifacts_before_public_replay = tuple(
-            (artifact_id, support_store.artifacts.read(artifact_id))
-            for artifact_id in support_store.artifacts.list_ids()
-        )
-        project_before_public_replay = canonical_json_bytes(support_store.load_project())
-        with sqlite3.connect(gateway_database) as connection:
-            gateway_requests_before_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_requests"
-            ).fetchone()[0]
-            gateway_attempts_before_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_attempts"
-            ).fetchone()[0]
-        with exp.load_router(
-            "support-agent",
-            root=root,
-            environment={"AZURE_OPENAI_API_KEY": "deterministic-loopback-placeholder"},
-        ) as loaded_router:
-            try:
-                loaded_router.chat.completions.create(
-                    model="support-agent",
-                    messages=[{"role": "user", "content": "Durable keyed request"}],
-                    extra_headers={"Idempotency-Key": "p17-durable-request"},
-                )
-            except openai.ConflictError as error:
-                assert error.status_code == 409
-                assert "idempotency_replay_unavailable" in str(error)
-            else:
-                raise AssertionError("restarted project gateway replay must fail closed")
-            assert state.snapshot() == provider_before_public_replay
-            public_response = loaded_router.responses.create(
-                model="support-agent",
-                input="Programmatic router response",
-            )
-            assert public_response.output
-            duplicate_first = loaded_router.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Duplicate routed example"}],
-            )
-            duplicate_second = loaded_router.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Duplicate routed example"}],
-            )
-            assert duplicate_first.choices[0].message.content == "Duplicate routed target"
-            assert duplicate_second.choices[0].message.content == "Duplicate routed target"
-        assert journal.read_events() == events_before_public_replay
-        assert state.snapshot() != provider_before_public_replay
-        assert canonical_json_bytes(support_store.load_project()) == project_before_public_replay
-        assert tuple(
-            (artifact_id, support_store.artifacts.read(artifact_id))
-            for artifact_id in support_store.artifacts.list_ids()
-        ) == (artifacts_before_public_replay)
-        with sqlite3.connect(gateway_database) as connection:
-            gateway_requests_after_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_requests"
-            ).fetchone()[0]
-            gateway_attempts_after_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_attempts"
-            ).fetchone()[0]
-        assert gateway_requests_after_public_replay == gateway_requests_before_public_replay + 3
-        assert gateway_attempts_after_public_replay == gateway_attempts_before_public_replay + 3
         one_result = run_cli(
             "build",
             "one-trace",
@@ -3673,15 +3385,13 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     assert not [path for path in indexed_paths if not (docs / path).is_file()]
 
     usage = (docs / "usage.md").read_text(encoding="utf-8")
-    assert "exp optimize router" in usage
-    assert "exp optimize model" in usage
+    assert "exp optimize" not in usage
     assert "exp config gateway" in usage
     assert "exp config gateway pool certify" in usage
     assert "exp --root ROOT" in usage
     assert "OpenAI `3.0.0`" in usage
     assert "schema-v3" in usage
     assert "by_billing_source" in usage
-    assert "exp optimize route" not in usage.replace("exp optimize router", "")
     assert "exp auth" not in usage
     assert "exp login" in usage
     assert "exp config credentials" not in usage
@@ -3692,9 +3402,7 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     assert "not_run_requires_credentials" in scope
     for exclusion in (
         "No paid E2B or Harbor cloud smoke ran",
-        "No real Tinker training ran",
-        "No trained-versus-base behavioral comparison ran",
-        "exactly $0.00 observed service spend",
+        "Model training and router fitting are not supported",
     ):
         assert exclusion in scope
 

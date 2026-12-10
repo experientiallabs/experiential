@@ -7,8 +7,11 @@ from exp.common.judging import CalibrationReport, JudgeCalibration, JudgeCalibra
 from exp.common.judging.provenance import read_artifact_json
 from exp.common.models import ModelSnapshot
 from exp.common.project import ProjectStore, artifact_input
-from exp.optimize.router.automatic.provisional import _persist_empty_label_set
-from exp.optimize.router.judging.contracts import JudgeSetupArtifact, ProvisionalJudgeSetupArtifact
+from exp.optimize.evaluation.judging.contracts import (
+    JudgeSetupArtifact,
+    ProvisionalJudgeSetupArtifact,
+)
+from exp.optimize.evaluation.judging.defaults import _persist_empty_label_set
 
 
 def select_judge_model(

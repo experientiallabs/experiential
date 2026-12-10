@@ -45,7 +45,6 @@ from exp.common.models import (
     ProviderModelSelection,
     ProviderSetup,
     ReasoningEffort,
-    RouterCandidateSelection,
     SetupRole,
     derive_model_alias,
     served_roles,
@@ -592,52 +591,6 @@ def _assign_candidates(
         effort_defaults=role_inputs.candidate_reasoning_efforts,
         console=console,
         required=False,
-    )
-
-
-def select_router_candidates(
-    models: tuple[AvailableModel, ...],
-    *,
-    preselected: tuple[str, ...] = (),
-    incumbent: str | None = None,
-    effort_defaults: Mapping[str, ReasoningEffort] | None = None,
-    console: Console,
-    declared_models: list[AvailableModel] | None = None,
-) -> RouterCandidateSelection | None:
-    """Choose at least two eligible completion models, their efforts, and one incumbent.
-
-    Args:
-        models: Configured and newly discovered models offered by provider setup.
-        preselected: Candidate aliases to retain in the multi-select screen.
-        incumbent: Explicit incumbent that skips the incumbent screen.
-        effort_defaults: Persisted per-candidate efforts accepted with an empty line.
-        console: Terminal used for the screens.
-        declared_models: Optional list that receives operator-declared candidate metadata.
-
-    Returns:
-        A confirmed candidate selection, or ``None`` when the caller should return to its
-        previous setup screen.
-
-    Raises:
-        SetupCancelled: The user cancelled interactive setup.
-        ValueError: An explicit candidate or incumbent is not eligible.
-    """
-    picked = _assign_router_candidates(
-        models,
-        preselected=preselected,
-        incumbent=incumbent,
-        effort_defaults={} if effort_defaults is None else effort_defaults,
-        console=console,
-        required=True,
-    )
-    if picked is None or picked[1] is None:
-        return None
-    if declared_models is not None:
-        declared_models.extend(picked[3])
-    return RouterCandidateSelection(
-        candidates=picked[0],
-        incumbent=picked[1],
-        candidate_reasoning_efforts=picked[2],
     )
 
 

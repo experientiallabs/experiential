@@ -12,14 +12,14 @@ from exp.cli.evaluation.continuations import ContinuationCommand
 from exp.common.project import artifact_input
 from exp.optimize.evaluation.continuations.job_test import job_fixture
 from exp.optimize.evaluation.continuations.observation_contrast_test import observation_fixture
-from exp.optimize.evaluation.equivalence.policy import policy_identity
-from exp.optimize.evaluation.equivalence.policy_test import fixture_policy
-from exp.optimize.model.sft.builder import (
+from exp.optimize.evaluation.datasets.builder import (
     SFTBuildError,
     load_sft_dataset,
     load_verified_sft_dataset,
 )
-from exp.optimize.model.sft.contracts import SFTBuildSpec
+from exp.optimize.evaluation.datasets.contracts import SFTBuildSpec
+from exp.optimize.evaluation.equivalence.policy import policy_identity
+from exp.optimize.evaluation.equivalence.policy_test import fixture_policy
 
 
 def test_cli_compares_saved_observations_and_replays_without_runtime(

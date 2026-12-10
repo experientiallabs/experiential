@@ -143,7 +143,7 @@ def config_providers(
     Catalog writes stay secret-free. Interactive setup pastes API keys into the user-data
     credential store and can replace or remove a stored key when that provider is edited.
     Environment variables remain the override. Repeatable ``--provider`` flags skip the
-    opening list. Router candidates remain untouched until ``exp optimize router``.
+    opening list. Evaluation models are selected when an evaluation is prepared.
     """
     options = ProviderSetupOptions(
         providers=tuple(provider or ()),

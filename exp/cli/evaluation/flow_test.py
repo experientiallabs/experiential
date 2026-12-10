@@ -11,7 +11,7 @@ from exp.cli.evaluation import flow
 from exp.cli.shared.picker import PickerOption, PickerResult
 from exp.optimize.evaluation.runs import EvaluationDefaults, prepare_run
 from exp.optimize.evaluation.runs_test import _twenty_scenarios
-from exp.optimize.router.automatic.service_test import _REVISION
+from exp.optimize.evaluation.tests.build_fixtures_test import _REVISION
 
 
 def test_project_home_only_offers_evaluation_actions(
