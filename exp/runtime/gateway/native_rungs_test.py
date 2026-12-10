@@ -165,18 +165,18 @@ def _dispatch(
 def test_openai_wire_identifies_the_org_across_callers(
     dialect: str, url: str, direct: bool
 ) -> None:
-    """Each direct OpenAI attempt receives the hash of the org UUID across keys and labels."""
+    """Each direct OpenAI attempt receives the hash of the authenticated org ID."""
     deployment = _deployment("one", "openai")
     route = _route((deployment,))
     profile = replace(_profile(dialect), url=url)
-    for org_uuid, key, label in (
-        ("00000000-0000-4000-8000-000000000001", "key-one", None),
-        ("00000000-0000-4000-8000-000000000001", "key-two", "customer-a"),
-        ("00000000-0000-4000-8000-000000000002", "key-two", "customer-a"),
+    for org_id, key, label in (
+        ("org-abcdef12-3456-4abc-8abc-000000000001", "key-one", None),
+        ("org-abcdef12-3456-4abc-8abc-000000000001", "key-two", "customer-a"),
+        ("abcdef12-3456-4abc-8abc-000000000001", "key-two", "customer-a"),
     ):
         request = _request().model_copy(update={"safety_identifier": label})
         authorization = _AUTHORIZATION.model_copy(
-            update={"organization_id": f"org-{org_uuid}", "virtual_key_id": key}
+            update={"organization_id": org_id, "virtual_key_id": key}
         )
         dispatch = build_rung_dispatch(
             route,
@@ -190,7 +190,7 @@ def test_openai_wire_identifies_the_org_across_callers(
         payload = dispatch.wire_entry["upstream_payload"]
         assert isinstance(payload, dict)
         assert payload.get("safety_identifier") == (
-            sha256_bytes(org_uuid.encode()) if direct else None
+            sha256_bytes(org_id.encode()) if direct else None
         )
         assert request.attribution_label == label
 

@@ -8,7 +8,6 @@ OpenAI-compatible Chat builders live here; ``dialect_stream_payload`` in
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
@@ -54,7 +53,6 @@ _INPUT_MESSAGE_ROLES = frozenset({"user", "system", "developer"})
 # 2026-09-07). Only this observed shape is treated as foreign.
 _FOREIGN_ITEM_ID_PREFIX = "item_"
 
-_ORG_UUID_ARTIFACT = re.compile(r"org-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
 _SAFETY_IDENTIFIER_PATHS = frozenset(
     {
         "/v1/chat/completions",
@@ -67,10 +65,8 @@ _SAFETY_IDENTIFIER_PATHS = frozenset(
 
 
 def openai_safety_identifier(organization_id: str) -> str:
-    """Hash the authorized organization ID as UTF-8, unwrapping UUID artifact IDs."""
-    match = _ORG_UUID_ARTIFACT.fullmatch(organization_id)
-    org_id = match[1] if match else organization_id
-    return sha256_bytes(org_id.encode("utf-8"))
+    """Hash the exact UTF-8 organization ID supplied by the gateway authority."""
+    return sha256_bytes(organization_id.encode("utf-8"))
 
 
 def add_openai_safety_identifier(payload: JsonObject, url: str, organization_id: str) -> None:
