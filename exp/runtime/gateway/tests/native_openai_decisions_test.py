@@ -26,7 +26,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.core.artifacts import JsonObject
 from exp.common.models import (
     ConnectionConfig,
     GatewayDeploymentCapabilities,
@@ -414,7 +414,6 @@ def test_answers_pass_through_with_alias_usage_and_input_only_settlement(
         assert _DecisionsUpstream.payloads[-1] == {
             **_body(),
             "model": "gpt-6-luna",
-            "safety_identifier": sha256_bytes(b"local"),
         }
         headers = {key.lower(): value for key, value in _DecisionsUpstream.headers_seen[-1].items()}
     assert headers["authorization"] == f"Bearer {_PROVIDER_KEY}"

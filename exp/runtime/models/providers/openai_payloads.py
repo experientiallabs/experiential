@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
-from exp.common.core.artifacts import JsonObject, JsonValue, sha256_bytes
+from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.common.models import ChatMaxTokensField
 from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
@@ -64,13 +64,10 @@ _SAFETY_IDENTIFIER_PATHS = frozenset(
 )
 
 
-def openai_safety_identifier(organization_id: str) -> str:
-    """Hash the exact UTF-8 organization ID supplied by the gateway authority."""
-    return sha256_bytes(organization_id.encode("utf-8"))
-
-
-def add_openai_safety_identifier(payload: JsonObject, url: str, organization_id: str) -> None:
-    """Stamp a supported inference payload when its destination is the direct OpenAI API."""
+def add_openai_safety_identifier(payload: JsonObject, url: str, identifier: str | None) -> None:
+    """Forward an explicit identifier only to a direct OpenAI inference endpoint."""
+    if identifier is None:
+        return
     endpoint = urlsplit(url)
     host = endpoint.hostname or ""
     if (
@@ -79,7 +76,7 @@ def add_openai_safety_identifier(payload: JsonObject, url: str, organization_id:
         and endpoint.netloc.lower() in (host, f"{host}:443")
         and endpoint.path.rstrip("/") in _SAFETY_IDENTIFIER_PATHS
     ):
-        payload["safety_identifier"] = openai_safety_identifier(organization_id)
+        payload["safety_identifier"] = identifier
 
 
 def _without_probability_metadata(item: JsonObject) -> JsonObject:

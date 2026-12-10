@@ -313,7 +313,11 @@ def build_rung_dispatch(
             deployment, profile, upstream_payload
         )
     request_headers = with_session_affinity(profile, rung_request, request_headers)
-    add_openai_safety_identifier(upstream_payload, profile.url, authorization.organization_id)
+    add_openai_safety_identifier(
+        upstream_payload,
+        profile.url,
+        authorization.openai_safety_identifier or public_request.safety_identifier,
+    )
     upstream_body, signer = frozen_dispatch(profile, client, upstream_payload)
     wire_entry = deployment_wire_entry(
         route,

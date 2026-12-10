@@ -353,7 +353,9 @@ def _admit_accepted(
         else:
             upstream_payload = request.provider_body(profile.model_id)
             add_openai_safety_identifier(
-                upstream_payload, decisions_url, authorization.organization_id
+                upstream_payload,
+                decisions_url,
+                authorization.openai_safety_identifier or request.safety_identifier,
             )
         wire_route.append(
             deployment_wire_entry(

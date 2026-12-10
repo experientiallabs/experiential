@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.core.artifacts import JsonObject
 from exp.common.models import ModelCapabilities
 from exp.common.models.catalog import (
     BillingSource,
@@ -162,22 +162,22 @@ def _dispatch(
         ("openai_compatible", "https://api.openai.com.example/v1/chat/completions", False),
     ],
 )
-def test_openai_wire_identifies_the_org_across_callers(
+def test_openai_wire_forwards_only_the_explicit_or_authorized_identifier(
     dialect: str, url: str, direct: bool
 ) -> None:
-    """Each direct OpenAI attempt receives the hash of the authenticated org ID."""
+    """Direct attempts preserve the caller's label unless the trusted authority supplies one."""
     deployment = _deployment("one", "openai")
     route = _route((deployment,))
     profile = replace(_profile(dialect), url=url)
-    for org_id, key, label in (
-        ("org-abcdef12-3456-4abc-8abc-000000000001", "key-one", None),
-        ("org-abcdef12-3456-4abc-8abc-000000000001", "key-two", "customer-a"),
-        ("abcdef12-3456-4abc-8abc-000000000001", "key-two", "customer-a"),
+    for label, override in (
+        (None, None),
+        ("customer-a", None),
+        ("customer-b", None),
+        (None, "authority-id"),
+        ("customer-a", "authority-id"),
     ):
-        request = _request().model_copy(update={"safety_identifier": label})
-        authorization = _AUTHORIZATION.model_copy(
-            update={"organization_id": org_id, "virtual_key_id": key}
-        )
+        request = _request().model_copy(update={"safety_identifier": label, "user": "legacy"})
+        authorization = _AUTHORIZATION.model_copy(update={"openai_safety_identifier": override})
         dispatch = build_rung_dispatch(
             route,
             deployment,
@@ -189,10 +189,12 @@ def test_openai_wire_identifies_the_org_across_callers(
         )
         payload = dispatch.wire_entry["upstream_payload"]
         assert isinstance(payload, dict)
-        assert payload.get("safety_identifier") == (
-            sha256_bytes(org_id.encode()) if direct else None
-        )
-        assert request.attribution_label == label
+        expected = override or label
+        if direct and expected is not None:
+            assert payload["safety_identifier"] == expected
+        else:
+            assert "safety_identifier" not in payload
+        assert request.attribution_label == (label or "legacy")
 
 
 @pytest.mark.parametrize("customer_managed", [False, True])

@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway.batch.contracts import (
     BatchCounts,
     BatchJob,
@@ -87,8 +87,13 @@ def test_openai_submit_uploads_jsonl_then_creates_the_batch() -> None:
         if request.url.path == "/v1/files":
             assert b'"url": "/v1/chat/completions"' in request.content
             assert b'"model": "prov/model:batch"' in request.content
-            assert request.content.count(sha256_bytes(b"org_a").encode()) == 2
-            assert b"caller-label" not in request.content
+            rows = [
+                json.loads(line)["body"]
+                for line in request.content.splitlines()
+                if line.startswith(b"{")
+            ]
+            assert rows[0]["safety_identifier"] == "caller-label"
+            assert "safety_identifier" not in rows[1]
             return httpx.Response(200, json={"id": "file_prov"})
         assert request.url.path == "/v1/batches"
         body = json.loads(request.content)

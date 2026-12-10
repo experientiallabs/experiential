@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.core.artifacts import JsonObject
 from exp.common.models import (
     ConnectionConfig,
     GatewayDeploymentCapabilities,
@@ -164,7 +164,7 @@ def test_admission_builds_the_openai_decisions_wire_with_input_only_reservation(
     assert wire["headers"]["Authorization"] == "Bearer openai-secret-canary"
     expected = _body()
     expected["model"] = "gpt-6-luna"
-    expected["safety_identifier"] = sha256_bytes(b"local")
+    expected["safety_identifier"] = "caller-label"
     assert wire["upstream_payload"] == expected
     assert admitted["wire"] == "openai"
     assert admitted["openai_questions"] == expected["questions"]

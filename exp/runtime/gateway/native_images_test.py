@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.core.artifacts import JsonObject
 from exp.common.models import ModelCapabilities
 from exp.common.models.catalog_prices import BilledUnitKind, GatewayTokenPrices, GatewayUnitPrices
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
@@ -182,6 +182,7 @@ def test_admit_drops_b64_json_for_a_gpt_image_model(tmp_path: Path) -> None:
         tmp_path,
         capabilities=ModelCapabilities(supports_image_generation=True),
         provider_model="chatgpt-image-latest",
+        base_url="https://api.openai.com/v1",
     )
     control = NativeControlPlane(
         load_gateway_components(
@@ -191,7 +192,12 @@ def test_admit_drops_b64_json_for_a_gpt_image_model(tmp_path: Path) -> None:
     admission = _admit(
         control,
         raw_key,
-        {"model": "coding", "prompt": "a cat", "response_format": "b64_json"},
+        {
+            "model": "coding",
+            "prompt": "a cat",
+            "response_format": "b64_json",
+            "safety_identifier": "image-user",
+        },
     )
     route = admission["route"]
     assert isinstance(route, list) and len(route) == 1
@@ -199,6 +205,7 @@ def test_admit_drops_b64_json_for_a_gpt_image_model(tmp_path: Path) -> None:
         "model": "chatgpt-image-latest",
         "prompt": "a cat",
         "n": 1,
+        "safety_identifier": "image-user",
     }
 
 
@@ -311,6 +318,7 @@ def test_a_gpt_image_edit_admits_the_multipart_wire_and_settles_image_tokens(
             "quality": "low",
             "input_fidelity": "high",
             "moderation": "low",
+            "safety_identifier": "image-caller",
             "response_format": "b64_json",
         },
         {"image[]": [_PNG, _PNG], "mask": _PNG},
@@ -326,7 +334,7 @@ def test_a_gpt_image_edit_admits_the_multipart_wire_and_settles_image_tokens(
         "quality": "low",
         "input_fidelity": "high",
         "moderation": "low",
-        "safety_identifier": sha256_bytes(b"local"),
+        "safety_identifier": "image-caller",
     }
     assert admission["wire_shapes"] == [{"shape": "openai", "multipart": True}]
     assert admission["unit_billing"] == [None]

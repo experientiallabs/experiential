@@ -732,7 +732,9 @@ def _admit_accepted(
                 dispatch_profile = replace(profile, url=wire.url or images_url)
                 payload = wire.payload
             add_openai_safety_identifier(
-                payload, dispatch_profile.url, authorization.organization_id
+                payload,
+                dispatch_profile.url,
+                authorization.openai_safety_identifier or request.safety_identifier,
             )
             upstream_body, signer = frozen_dispatch(dispatch_profile, client, payload)
             wire_route.append(
