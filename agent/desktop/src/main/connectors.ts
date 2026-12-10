@@ -2,7 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { connectorIds, type ConnectorId, type ConnectorSelection, type ConnectorStatus } from "../shared.js";
-import { authorizeConnector, isSlackAccount, refreshGrant, type Grant, type OpenSignIn } from "./connector-auth.js";
+import { authorizeConnector, isSlackAccount, refreshGrant, SlackIdentityError, type Grant, type OpenSignIn } from "./connector-auth.js";
 import { openConnectorSession, type ConnectorSession } from "./connector-tools.js";
 import { saveEncrypted, type CredentialEncryption } from "./credentials.js";
 
@@ -21,6 +21,8 @@ export function checkedConnector(id: unknown): ConnectorId {
 }
 interface Pending { controller: AbortController; code?: string }
 type Connection = Grant & { connectionId: string };
+interface SavedConnector { clientId: string; connection?: Connection }
+const slackReconnect = "Reconnect Slack in Settings to verify your account and workspace.";
 function expiresSoon(grant: Grant): boolean {
   return grant.expiresAt !== undefined && grant.expiresAt < Date.now() + 60_000;
 }
@@ -35,26 +37,28 @@ export class DesktopConnectors {
     if (this.disconnecting.has(id)) throw new Error("This connector is disconnecting. Wait for it to finish.");
   }
   private path(account: string, id: ConnectorId) { return join(this.options.directory, account, id + ".enc"); }
-  private async read(account: string, id: ConnectorId): Promise<Connection | null> {
+  private async read(account: string, id: ConnectorId): Promise<SavedConnector | null> {
     let bytes: Buffer;
     try { bytes = await readFile(this.path(account, id)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
     if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage to use your connectors.");
     try {
       const grant = JSON.parse(await this.options.encryption.decrypt(bytes)) as Connection;
-      if (!grant.accessToken || !grant.label || !grant.clientId || !grant.connectionId) throw new Error();
-      if (id === "slack" && !isSlackAccount(grant.slackAccount)) return null;
-      return grant;
+      if (typeof grant.clientId !== "string" || !grant.clientId) throw new Error();
+      if (id === "slack" && !isSlackAccount(grant.slackAccount)) return { clientId: grant.clientId };
+      if (!grant.accessToken || !grant.label || !grant.connectionId) throw new Error();
+      return { clientId: grant.clientId, connection: grant };
     } catch { throw new Error("Could not unlock this connector. Disconnect it and sign in again."); }
   }
   async statuses(): Promise<ConnectorStatus[]> {
     const account = await this.options.account();
     return Promise.all(connectorIds.map(async id => {
-      let grant: Connection | null;
-      try { grant = account ? await this.read(account, id) : null; }
+      let saved: SavedConnector | null;
+      try { saved = account ? await this.read(account, id) : null; }
       catch { return { id, configured: Boolean(this.options.clientIds[id]), problem: "Could not unlock this connection." }; }
       const pending = this.pending.get(id);
-      return { id, configured: Boolean(this.options.clientIds[id] || grant?.clientId), label: grant?.label, connectionId: grant?.connectionId, ...(pending ? { pending: { code: pending.code } } : {}) };
+      return { id, configured: Boolean(this.options.clientIds[id] || saved?.clientId), label: saved?.connection?.label, connectionId: saved?.connection?.connectionId,
+        ...(saved && !saved.connection ? { problem: slackReconnect } : {}), ...(pending ? { pending: { code: pending.code } } : {}) };
     }));
   }
   async connectedAccounts(): Promise<ConnectorSelection[]> {
@@ -93,8 +97,8 @@ export class DesktopConnectors {
     }
   }
   cancel(id: ConnectorId) { this.pending.get(checkedConnector(id))?.controller.abort(); }
-  private invalidate(id: ConnectorId) {
-    this.lifetimes.get(id)?.abort();
+  private invalidate(id: ConnectorId, reason?: Error) {
+    this.lifetimes.get(id)?.abort(reason);
     this.lifetimes.delete(id);
   }
   async reset() {
@@ -120,13 +124,28 @@ export class DesktopConnectors {
     const pending = this.refreshing.get(connectionId);
     if (pending) return pending;
     // Another session may already have rotated the refresh token saved on disk.
-    const renewal = this.read(account, id).then(async saved => {
+    const renewal = this.read(account, id).then(async stored => {
       signal.throwIfAborted();
+      const saved = stored?.connection;
+      if (stored && !saved) throw new SlackIdentityError(slackReconnect);
       if (!saved || saved.connectionId !== connectionId) throw new Error("This connection changed. Refresh connectors in the conversation menu.");
       if (!expiresSoon(saved)) return saved;
-      const renewed = { ...await refreshGrant(id, saved, signal, this.options.fetch), connectionId };
-      await saveEncrypted(this.path(account, id), this.options.encryption, renewed, signal);
-      return renewed;
+      const path = this.path(account, id);
+      try {
+        const renewed = { ...await refreshGrant(id, saved, signal, this.options.fetch), connectionId };
+        await saveEncrypted(path, this.options.encryption, renewed, signal);
+        return renewed;
+      } catch (error) {
+        if (error instanceof SlackIdentityError) {
+          // Slack consumed the previous refresh token. Retain only the public client ID for reconnect.
+          try { await saveEncrypted(path, this.options.encryption, { clientId: saved.clientId }, signal); }
+          finally {
+            if (this.lifetimes.get(id)?.signal === signal) this.invalidate(id, error);
+            this.options.changed();
+          }
+        }
+        throw error;
+      }
     }).finally(() => this.refreshing.delete(connectionId));
     this.refreshing.set(connectionId, renewal);
     return renewal;
@@ -151,7 +170,7 @@ export class DesktopConnectors {
       const active = AbortSignal.any([signal, lifetime.signal]);
       try {
         active.throwIfAborted();
-        const grant = await this.read(account, id);
+        const grant = (await this.read(account, id))?.connection;
         // Disconnected or replaced accounts immediately lose access to this chat.
         if (!grant || grant.connectionId !== connectionId) return null;
         let current = grant;

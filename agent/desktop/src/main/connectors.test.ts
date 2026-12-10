@@ -47,7 +47,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
   let challenge: string | null = null;
   let slackRefreshes = 0;
   let slackAccessToken = "fixture-slack-token";
-  const slack: { profileTeam?: string; profileUser?: string; tokenTeam?: string; tokenUser?: string; mcpStarts: number } = { profileTeam: workspaceA, profileUser: userA, mcpStarts: 0 };
+  const slack: { profileTeam?: string; profileUser?: string; tokenTeam?: string; tokenUser?: string; mcpStarts: number; clientIds: string[] } = { profileTeam: workspaceA, profileUser: userA, mcpStarts: 0, clientIds: [] };
   const calls: { id: ConnectorId; name: string; args: unknown }[] = [];
   const offline = new Set<ConnectorId>();
   const secrets = new Map<string, string>();
@@ -113,6 +113,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
       const url = new URL(href);
       if (url.href === "https://github.com/login/device") return;
       expect(url.origin + url.pathname).toBe("https://slack.com/oauth/v2_user/authorize");
+      slack.clientIds.push(url.searchParams.get("client_id")!);
       expect(url.searchParams.get("scope")?.split(",")).toEqual(slackApp.oauth_config.scopes.user);
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
       challenge = url.searchParams.get("code_challenge");
@@ -131,7 +132,7 @@ async function fixture(grantedSlackScopes = slackApp.oauth_config.scopes.user) {
     const saved = JSON.parse(secrets.get(key)!);
     secrets.set(key, JSON.stringify({ ...saved, slackAccount: teamId === undefined ? undefined : { ...saved.slackAccount, teamId } }));
   }
-  return { connectors, otherInstall, approvals, confirm, calls, readAccount, offline, slack, changeSavedSlackTeam, slackRefreshCount: () => slackRefreshes,
+  return { connectors, otherInstall, restart: () => new DesktopConnectors(options), approvals, confirm, calls, readAccount, offline, slack, changeSavedSlackTeam, slackRefreshCount: () => slackRefreshes,
     switchAccount: async () => { await connectors.reset(); account = "second"; } };
 }
 
@@ -190,33 +191,53 @@ it("keeps a workspace connection private to the desktop installation and EXP sig
   expect(await connectors.sessions(second, signal)).toEqual([]);
 });
 
-it("excludes unverified saved grants from new chats and previously selected connections", async () => {
+it("requires a fresh grant for an unverified connection and preserves its custom Slack client on reconnect", async () => {
   const { connectors, slack, changeSavedSlackTeam } = await fixture();
-  await connectors.connect("slack");
+  await connectors.connect("slack", "studio-client");
   const selected = await connectors.connectedAccounts();
   expect(selected).toHaveLength(1);
   for (const savedTeam of ["invalid", undefined]) {
     await changeSavedSlackTeam(savedTeam);
     await expect(connectors.connectedAccounts()).resolves.toEqual([]);
     await expect(connectors.sessions(selected, new AbortController().signal)).resolves.toEqual([]);
+    expect((await connectors.statuses()).find(row => row.id === "slack")).toMatchObject({ configured: true, label: undefined, problem: expect.stringContaining("Reconnect") });
   }
   expect(slack.mcpStarts).toBe(1);
+  await connectors.connect("slack");
+  expect(slack.clientIds).toEqual(["studio-client", "studio-client"]);
+  expect(await connectors.connectedAccounts()).toHaveLength(1);
+  await expect(connectors.sessions(selected, new AbortController().signal)).resolves.toEqual([]);
 });
 
 it.each([{ tokenTeam: workspaceB }, { tokenUser: userB }])("refuses to send if token rotation changes the authorized Slack identity (%o)", async identity => {
-  const { connectors, slack, approvals, confirm, calls } = await fixture();
-  await connectors.connect("slack");
+  const { connectors, restart, slack, approvals, confirm, calls, slackRefreshCount } = await fixture();
+  await connectors.connect("slack", "studio-client");
   const signal = new AbortController().signal;
-  const [session] = await connectors.sessions(await connectors.connectedAccounts(), signal);
-  const waiting = session!.call("slack_send_message", { channel_id: "C_TEST", content: "Do not send" }, signal, confirm);
+  const selected = await connectors.connectedAccounts();
+  const [session] = await connectors.sessions(selected, signal);
+  const [otherSession] = await connectors.sessions(selected, signal);
+  const args = { channel_id: "C_TEST", content: "Do not send" };
+  const waiting = session!.call("slack_send_message", args, signal, confirm);
   Object.assign(slack, identity);
   const expired = Date.now() + 61 * 60_000;
   const clock = vi.spyOn(Date, "now").mockReturnValue(expired);
   try {
     approvals.decide(approvals.current()!.id, "allow-once");
     await expect(waiting).rejects.toThrow("workspace changed");
+    await expect(otherSession!.call("slack_send_message", args, signal, confirm)).rejects.toThrow("Reconnect");
+    const reopened = restart();
+    expect(await reopened.connectedAccounts()).toEqual([]);
+    expect((await reopened.statuses()).find(row => row.id === "slack")?.problem).toContain("Reconnect");
+    expect(await reopened.sessions(selected, signal)).toEqual([]);
+    expect(slackRefreshCount()).toBe(1);
     expect(calls).toEqual([]);
-  } finally { clock.mockRestore(); await session!.close(); }
+    slack.tokenTeam = workspaceA;
+    slack.tokenUser = userA;
+    await reopened.connect("slack");
+    expect(slack.clientIds).toEqual(["studio-client", "studio-client"]);
+    expect(await reopened.connectedAccounts()).toHaveLength(1);
+    expect(await reopened.sessions(selected, signal)).toEqual([]);
+  } finally { clock.mockRestore(); await Promise.all([session!.close(), otherSession!.close()]); }
 });
 
 it("refreshes after approval and shares rotated tokens across open MCP sessions", async () => {

@@ -64,6 +64,7 @@ export async function openConnectorSession(id: ConnectorId, grant: { label: stri
       }
       active.throwIfAborted();
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
+        if (active.reason instanceof SlackIdentityError) throw active.reason;
         if (error instanceof SlackIdentityError) throw error;
         if (id === "github" && !tool.readOnly && error instanceof McpHttpError && error.status === 403) throw new Error("GitHub denied this write. " + githubWriteAccessHelp);
         if (error instanceof McpHttpError) throw new Error("The connector returned HTTP " + error.status + ". Check your access in Settings before retrying.");
