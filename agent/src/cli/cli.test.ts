@@ -39,6 +39,17 @@ afterAll(async () => {
 });
 
 describe("exp-code CLI", () => {
+  it("finishes a single prompt past 60 tool turns", async () => {
+    await writeFile(join(home, "example.txt"), "local file");
+    const read = { calls: [{ name: "read", arguments: { path: "example.txt" } }] };
+    const before = gateway.completions().length;
+    gateway.script([...Array.from({ length: 60 }, () => read), { text: "Finished." }]);
+    const result = await runCli(["-p", "--no-session", "Read the file until finished."], { EXP_GATEWAY_KEY: "local-key", EXP_CODE_BASE_URL: gateway.baseUrl });
+    expect(result.code).toBe(0);
+    expect(result.stdout.trim()).toBe("Finished.");
+    expect(gateway.completions().length - before).toBe(61);
+  });
+
   it("prints its version and help", async () => {
     expect(existsSync(cli)).toBe(true);
     const version = await runCli(["--version"]);

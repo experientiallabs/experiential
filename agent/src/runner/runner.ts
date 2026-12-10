@@ -65,6 +65,10 @@ export const INTERRUPTED_MODEL_CALL_LIMIT = 3;
 /** What the next run sees after the user stopped this one. */
 export const STOPPED_NOTE = "(I stopped the previous request before it finished. Do not continue it unless I ask again.)";
 
+type RunLimits = Pick<RunSpec, "maxTurns" | "deadline">;
+/** Common run inputs. A sandbox host also supplies the turn limit and deadline. */
+export type RunInput = Omit<RunSpec, keyof RunLimits>;
+
 export interface RunnerOptions {
   /** The session directory (protocol SESSION_DIR). */
   sessionDir: string;
@@ -77,6 +81,8 @@ export interface RunnerOptions {
   callbackToken?: string;
   /** Run the model's commands and file operations as this account (when the runner is root). */
   account?: SandboxAccount;
+  /** A desktop run follows its host's lifetime and can be stopped by the user. */
+  localDesktop?: boolean;
   /**
    * Where the bundled skills are written. It must be readable by the account the model's tools run
    * as (the private session directory is not); defaults to the session's agent directory.
@@ -109,7 +115,7 @@ export interface RunnerOptions {
  * stands in for it; otherwise the model is treated as not reasoning, so no reasoning parameter is
  * sent to a route that might refuse one.
  */
-async function modelReasons(spec: RunSpec, gateway: GatewayConfig, fetch: typeof globalThis.fetch | undefined, cacheDir: string): Promise<boolean> {
+async function modelReasons(spec: RunInput, gateway: GatewayConfig, fetch: typeof globalThis.fetch | undefined, cacheDir: string): Promise<boolean> {
   try {
     const listed = await fetchGatewayModels(gateway, { fetch, cacheDir });
     const model = listed.find((entry) => entry.id === spec.model);
@@ -163,7 +169,7 @@ function writeAtomic(path: string, value: unknown): void {
 }
 
 /** The runner's own tool set: built-ins on sandbox operations plus the exp-code tools. */
-function runnerTools(spec: RunSpec, options: RunnerOptions, gateway: GatewayConfig): Map<string, ToolDefinition> {
+function runnerTools(spec: RunInput, options: RunnerOptions, gateway: GatewayConfig): Map<string, ToolDefinition> {
   const account = options.account;
   const shell = account ? sandboxBashOperations(account) : createLocalBashOperations();
   const tools: ToolDefinition[] = [
@@ -185,7 +191,9 @@ function runnerTools(spec: RunSpec, options: RunnerOptions, gateway: GatewayConf
 export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const now = options.now ?? Date.now;
   const runDir = join(options.sessionDir, "runs", options.runId);
-  const spec = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as RunSpec;
+  const spec = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as RunInput & Partial<RunLimits>;
+  const maxTurns = options.localDesktop ? undefined : spec.maxTurns;
+  const deadlineAt = options.localDesktop ? undefined : spec.deadline;
   const eventsPath = join(runDir, "events.jsonl");
   const statePath = join(runDir, "runner.json");
   const statusPath = join(runDir, "status.json");
@@ -239,6 +247,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   writeStatus();
   if (!restarting) {
     emit({ type: "run_start", runId: spec.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: spec.restored });
+  }
+  if (!options.localDesktop && (!Number.isFinite(maxTurns) || !Number.isFinite(deadlineAt))) {
+    emit({ type: "error", message: "The run requires a finite turn limit and deadline.", code: "invalid_run_spec" });
+    return finish("error");
   }
   if (state.restarts > RESTART_LIMIT) {
     emit({ type: "error", message: RESTART_LIMIT_MESSAGE, code: "restart_limit" });
@@ -485,7 +497,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           stopReason: assistant.stopReason
         });
         if (assistant.stopReason === "error") pendingError = modelErrorEvent(assistant.errorMessage);
-        if (status.turns >= spec.maxTurns && assistant.stopReason === "toolUse") stop("limit");
+        if (maxTurns !== undefined && status.turns >= maxTurns && assistant.stopReason === "toolUse") stop("limit");
         writeStatus();
         break;
       }
@@ -520,7 +532,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }, HEARTBEAT_MS);
   const inbox = setInterval(pollInbox, INBOX_POLL_MS);
-  const deadline = setTimeout(() => stop("limit"), Math.max(1_000, spec.deadline - now()));
+  const deadline = deadlineAt === undefined ? undefined : setTimeout(() => stop("limit"), Math.max(1_000, deadlineAt - now()));
   const onSignal = () => stop("interrupted");
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
@@ -574,7 +586,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   return finish(endStatus);
 }
 
-async function reportEnd(spec: RunSpec, options: RunnerOptions, status: RunEndStatus): Promise<void> {
+async function reportEnd(spec: RunInput, options: RunnerOptions, status: RunEndStatus): Promise<void> {
   if (spec.callbackUrl === null || !options.callbackToken) return;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
