@@ -1,0 +1,12 @@
+**
+!exp/
+!exp/optimize/
+!exp/optimize/model/
+!exp/optimize/model/rl/
+!exp/optimize/model/rl/*.py
+exp/optimize/model/rl/*_test.py
+!exp/common/
+!exp/common/core/
+!exp/common/core/files.py
+!exp/common/core/host_scope.py
+!exp/common/core/locks.py
