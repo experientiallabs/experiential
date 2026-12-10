@@ -89,9 +89,13 @@ pub fn anthropic_overflow_message(error: &PublicError) -> Option<String> {
         (Some(prompt), Some(limit), Some(reserve)) if prompt <= limit => format!(
             "input length and `max_tokens` exceed context limit: {prompt} + {reserve} > {limit}, decrease input length or `max_tokens` and try again"
         ),
-        (Some(prompt), Some(limit), _) => {
+        (Some(prompt), Some(limit), _) if prompt > limit => {
             format!("prompt is too long: {prompt} tokens > {limit} maximum")
         }
+        // Counts that do not show the prompt past the window (no output
+        // reserve stated, or a window parsed from another sentence) are never
+        // restated as an overflow they do not prove; the bare head still
+        // reads as Anthropic's overflow.
         _ => "prompt is too long".to_string(),
     };
     Some(format!("{head}. {message}"))
@@ -126,6 +130,18 @@ mod tests {
         assert!(anthropic_overflow_message(&openai)
             .unwrap()
             .starts_with("prompt is too long: 130512 tokens > 128000 maximum."));
+    }
+
+    #[test]
+    fn counts_that_do_not_show_an_overflow_are_not_restated() {
+        // A stated window above the stated prompt with no output reserve: the
+        // head never claims "N tokens > M maximum" when N is not above M.
+        let error = overflow(
+            "provider rejected the request: the request does not fit in this model's context window of 393216 tokens; your prompt contains 300000 tokens.",
+        );
+        let message = anthropic_overflow_message(&error).unwrap();
+        assert!(message.starts_with("prompt is too long. provider rejected the request"));
+        assert!(!message.contains("tokens > 393216 maximum"));
     }
 
     #[test]
