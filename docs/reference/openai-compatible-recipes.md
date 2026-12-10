@@ -1,11 +1,12 @@
-# OpenAI-compatible connection recipes: Fireworks and Modal
+# OpenAI-compatible connection recipes: Fireworks, Modal, and Malibu
 
 The gateway's `openai-compatible` provider family serves every endpoint that speaks the
-OpenAI Chat Completions SSE protocol, selected purely by `base_url`. Fireworks and
-Modal-deployed endpoints are two such services. They are deliberately connection recipes
-rather than new provider names: the provider vocabulary is a frozen contract shared by
-catalog validation, provider setup, the certification matrix, and the CLI, so an endpoint
-that differs from the generic adapter only by its base URL never widens that vocabulary.
+OpenAI Chat Completions SSE protocol, selected purely by `base_url`. Fireworks,
+Modal-deployed endpoints, and Malibu are three such services. They are deliberately
+connection recipes rather than new provider names: the provider vocabulary is a frozen
+contract shared by catalog validation, provider setup, the certification matrix, and the
+CLI, so an endpoint that differs from the generic adapter only by its base URL never widens
+that vocabulary.
 
 Every command and constant below is verified against the current tree by
 `exp/cli/tests/openai_compatible_recipes_test.py`.
@@ -101,9 +102,45 @@ served endpoint reports a different model identity than the one requested, pin i
 `exp config providers` setup with `served_model_id` instead of authoring a mismatched
 alias.
 
+## Malibu
+
+Malibu serves its models at one fixed base URL:
+
+```text
+https://api.malibu.tech/v1
+```
+
+Authentication uses a bearer key (`mp_...`). Keep it in `MALIBU_API_KEY`. Model IDs are
+the `id` values from `GET https://api.malibu.tech/v1/models`, usually in `<org>/<model>` form.
+
+```bash
+export MALIBU_API_KEY=...      # from https://malibu.tech/console/keys/
+
+exp config gateway provider add malibu \
+  --provider openai-compatible \
+  --base-url https://api.malibu.tech/v1 \
+  --credential-env MALIBU_API_KEY \
+  --root ROOT --non-interactive --json
+
+exp config gateway alias create malibu-coding \
+  --deployment malibu:MODEL_ORG/MODEL_NAME \
+  --exact-model model-name \
+  --supports-tools --supports-streaming-tool-arguments \
+  --input-price INPUT_NANO_USD --output-price OUTPUT_NANO_USD \
+  --pricing-source "https://malibu.tech/models" \
+  --root ROOT --non-interactive --json
+```
+
+Capabilities and prices differ per model, so confirm the flags and the prices on the model's
+page at https://malibu.tech/models before authoring. That page lists prices per million tokens;
+the flags take nano-USD per million tokens, so $1.25 per million is `1250000000`. Drop
+`--supports-tools --supports-streaming-tool-arguments` for a model that does not serve
+tool calls. Then run `exp config gateway init` if the root has no gateway yet, and add the
+identity, grant, and key exactly as in the Fireworks recipe.
+
 ## Build-time equivalents
 
-The same two connections work for evidence builds and router optimization through
+The same connections work for evidence builds and router optimization through
 `exp config providers` by choosing the `openai-compatible` provider with the identical
 `base_url` and credential environment variable; see `reference/providers.md` for that
 flow.
