@@ -106,19 +106,23 @@ describe("runner", () => {
     expect(gateway.completions()).toHaveLength(0);
   });
 
-  it("continues a desktop run after a 31-minute tool approval even with limits in its saved spec", async () => {
+  it("continues a desktop run when a shell command crosses 30 minutes even with limits in its saved spec", async () => {
     const elapsed = 31 * 60_000;
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     try {
       writeSpec({ deadline: Date.now() + 30 * 60_000, maxTurns: 1 });
-      writeFileSync(join(workDir, "example.txt"), "local file");
-      const status = await run([{ calls: [{ name: "read", arguments: { path: "example.txt" } }] }, { text: "Done." }], {
-        localDesktop: true,
-        confirmLocalTool: async () => { await vi.advanceTimersByTimeAsync(elapsed); }
-      });
-      expect(status).toBe("complete");
+      const command = "touch started && while [ ! -f finish ]; do sleep 0.05; done && echo finished";
+      const done = run([{ calls: [{ name: "bash", arguments: { command } }] }, { text: "Done." }], { localDesktop: true });
+      try {
+        await vi.waitFor(() => expect(existsSync(join(workDir, "started"))).toBe(true), { timeout: 10_000 });
+        await vi.advanceTimersByTimeAsync(elapsed);
+      } finally {
+        writeFileSync(join(workDir, "finish"), "");
+        await done;
+      }
+      expect(events()).toContainEqual(expect.objectContaining({ type: "tool_end", name: "bash", isError: false, output: expect.stringContaining("finished") }));
       const end = events().at(-1);
-      expect(end).toMatchObject({ type: "run_end", turns: 2 });
+      expect(end).toMatchObject({ type: "run_end", status: "complete", turns: 2 });
       expect(end?.type === "run_end" && end.durationMs).toBeGreaterThanOrEqual(elapsed);
     } finally {
       vi.useRealTimers();
