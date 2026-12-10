@@ -92,8 +92,14 @@ data frame then `[DONE]`, Messages `event: error`, Responses `response.failed`),
 cut connection.
 
 A provider context-window refusal (`context_length_exceeded`, or a sentence such as vLLM's "maximum
-context length is N tokens") keeps the caller's `invalid_request` class and sentence, but a lane can
-serve less than the window the model advertises. The data plane files it with
+context length is N tokens", a relay's "does not fit in this model's context window of N tokens",
+Anthropic's "prompt is too long", Gemini's "input token count ... exceeds the maximum number of
+tokens allowed", or Bedrock's "Input is too long for requested model") keeps the caller's
+`invalid_request` class and sentence, but a lane can serve less than the window the model
+advertises. Only the dialect's error message field is read, whether the refusal arrives as a 4xx or
+as an error frame before the stream commits, and a sentence about a throughput window (tokens per
+minute, a rate limit, a quota) or about the output ceiling alone (`max_tokens`, output tokens) is
+never one (`context_window.rs`). The data plane files it with
 `context_window_rejected` (and the stated window in `context_window_limit_tokens`), never redials
 it, and keeps it failover-eligible once per request; the control plane advances only to an untried
 rung whose advertised window exceeds the stated one (else the failed rung's advertised window), or

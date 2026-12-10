@@ -852,7 +852,8 @@ fn responses_error_frames_classify_by_content_and_read_nested_envelopes() {
     match events.as_slice() {
         [Event::Failed(failure)] => {
             assert_eq!(failure.failure_class, FailureClass::InvalidRequest);
-            assert!(!failure.failover_eligible);
+            // A context-window verdict may move once to a wider rung.
+            assert!(failure.context_window_rejected && failure.failover_eligible);
             // The request's own model id is caller-known, so the sentence is kept.
             assert_eq!(
                 failure.provider_detail.as_deref(),
