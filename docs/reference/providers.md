@@ -802,9 +802,10 @@ the shared envelope reader (`crate::error_envelope`), all pinned in
 ## OpenAI safety identifiers
 
 Direct OpenAI Chat Completions, Responses, Decisions and Images requests forward the
-caller's `safety_identifier` when supplied. Omitting it leaves the field absent.
-A host can supply its own identifier at authorization while retaining the caller's
-value for local attribution. OpenAI Batch forwards the value in each input line.
+caller's `safety_identifier` when supplied. OpenAI accepts identifiers up to
+128 characters. Omitting the field leaves it absent. A host can supply its own
+identifier at authorization. The caller's original request remains available to
+the host. OpenAI Batch forwards the value in each input line.
 
 ## End-user policy blocks (OpenRouter, OpenAI)
 

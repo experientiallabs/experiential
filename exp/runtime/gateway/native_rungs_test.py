@@ -172,9 +172,10 @@ def test_openai_wire_forwards_only_the_explicit_or_authorized_identifier(
     for label, override in (
         (None, None),
         ("customer-a", None),
-        ("customer-b", None),
+        ("b" * 128, None),
         (None, "authority-id"),
         ("customer-a", "authority-id"),
+        ("b" * 129, "authority-id"),
     ):
         request = _request().model_copy(update={"safety_identifier": label, "user": "legacy"})
         authorization = _AUTHORIZATION.model_copy(update={"openai_safety_identifier": override})

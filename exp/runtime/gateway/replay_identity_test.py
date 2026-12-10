@@ -9,6 +9,7 @@ import pytest
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes, sha256_json
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
 from exp.runtime.gateway.decisions_contracts import ChoiceQuestion, DecisionRequest, NoulQuestion
+from exp.runtime.gateway.images_contracts import ImagesRequest
 from exp.runtime.gateway.replay_identity import caller_operation_sha256, canonical_request_sha256
 from exp.runtime.google_protocol.requests import decode_generate_content
 
@@ -24,6 +25,17 @@ def test_caller_operation_uses_only_the_standard_opt_in_key() -> None:
     assert (
         caller_operation_sha256(keyed)
         == hashlib.sha256(b"gateway-caller-operation-v1\0fixture-key").hexdigest()
+    )
+
+
+def test_an_unlabeled_image_keeps_its_original_identity() -> None:
+    """Adding an optional OpenAI identifier preserves older image request digests."""
+    request = ImagesRequest(prompt="hello")
+    historical_body = request.model_dump(mode="json", exclude={"safety_identifier"})
+    assert canonical_request_sha256(request) == sha256_json(historical_body)
+    labeled = ImagesRequest(prompt="hello", safety_identifier="caller")
+    assert canonical_request_sha256(labeled) == sha256_json(
+        {**historical_body, "safety_identifier": "caller"}
     )
 
 

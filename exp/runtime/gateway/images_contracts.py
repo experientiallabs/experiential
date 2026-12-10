@@ -135,7 +135,9 @@ class ImagesRequest(ContractModel):
     response_format: Literal["url", "b64_json"] | None = None
     style: Literal["vivid", "natural"] | None = None
     user: str | None = Field(default=None, max_length=1024)
-    safety_identifier: str | None = Field(default=None, max_length=128)
+    safety_identifier: str | None = Field(
+        default=None, max_length=128, exclude_if=lambda value: value is None
+    )
     edit: ImageEditInput | None = None
     edit_options: dict[str, EditOptionValue] | None = None
 
