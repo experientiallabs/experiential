@@ -12,6 +12,7 @@ const slackAuthorize = "https://slack.com/oauth/v2_user/authorize";
 const slackToken = "https://slack.com/api/oauth.v2.user.access";
 const githubToken = "https://github.com/login/oauth/access_token";
 
+interface SlackAccount { teamId: string; userId: string }
 export interface Grant {
   clientId: string;
   accessToken: string;
@@ -19,9 +20,31 @@ export interface Grant {
   expiresAt?: number;
   label: string;
   scopes?: string[];
+  slackAccount?: SlackAccount;
 }
 type Fields = Record<string, unknown>;
 export type OpenSignIn = (url: string) => Promise<void>;
+
+export function isSlackAccount(value: unknown): value is SlackAccount {
+  if (!value || typeof value !== "object") return false;
+  const { teamId, userId } = value as Partial<SlackAccount>;
+  return typeof teamId === "string" && /^T[A-Z0-9]+$/.test(teamId)
+    && typeof userId === "string" && /^[UW][A-Z0-9]+$/.test(userId);
+}
+
+export class SlackIdentityError extends Error {}
+
+function verifiedSlackAccount(value: unknown): SlackAccount {
+  if (!isSlackAccount(value)) throw new SlackIdentityError("Slack could not verify your account and workspace. Reconnect in Settings.");
+  return value;
+}
+
+function checkSlackTokenIdentity(fields: Fields, account: SlackAccount): void {
+  const team = fields.team as { id?: unknown } | null | undefined;
+  if ((team !== undefined && team?.id !== account.teamId) || (fields.user_id !== undefined && fields.user_id !== account.userId)) {
+    throw new SlackIdentityError("The Slack account or workspace changed. Reconnect in Settings.");
+  }
+}
 
 async function request(url: string, signal: AbortSignal, fetcher: typeof fetch, init: RequestInit): Promise<Fields> {
   const response = await fetcher(url, { ...init, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
@@ -81,7 +104,14 @@ async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSigna
       const missing = slackRequiredScopes.filter(scope => !approved.has(scope));
       if (missing.length) throw new Error("Slack did not grant these user scopes: " + missing.join(", ") + ".");
     }
-    return grant;
+    const headers = { Accept: "application/json", Authorization: "Bearer " + grant.accessToken };
+    const profile = await request("https://slack.com/api/auth.test", signal, fetcher, { method: "POST", headers });
+    if (profile.ok !== true || typeof profile.team !== "string" || typeof profile.user !== "string") {
+      throw new Error("Slack could not verify your account and workspace. Reconnect in Settings.");
+    }
+    const slackAccount = verifiedSlackAccount({ teamId: profile.team_id, userId: profile.user_id });
+    checkSlackTokenIdentity(fields, slackAccount);
+    return { ...grant, slackAccount, label: profile.team + " · " + profile.user };
   } finally {
     signal.removeEventListener("abort", close);
     await callback.close().catch(() => {});
@@ -89,17 +119,23 @@ async function slackLogin(clientId: string, open: OpenSignIn, signal: AbortSigna
 }
 
 export async function authorizeConnector(id: ConnectorId, clientId: string, open: OpenSignIn, showCode: (code: string) => void, signal: AbortSignal, fetcher = fetch): Promise<Grant> {
-  const grant = id === "github" ? await githubLogin(clientId, open, showCode, signal, fetcher) : await slackLogin(clientId, open, signal, fetcher);
+  if (id === "slack") return slackLogin(clientId, open, signal, fetcher);
+  const grant = await githubLogin(clientId, open, showCode, signal, fetcher);
   const headers = { Accept: "application/json", Authorization: "Bearer " + grant.accessToken };
-  const profile = await request(id === "github" ? "https://api.github.com/user" : "https://slack.com/api/auth.test", signal, fetcher, { method: id === "github" ? "GET" : "POST", headers });
-  if (id === "github" && typeof profile.login === "string") return { ...grant, label: "@" + profile.login };
-  if (id === "slack" && profile.ok === true && typeof profile.team === "string" && typeof profile.user === "string") return { ...grant, label: profile.team + " · " + profile.user };
-  throw new Error("The provider could not verify which account was connected.");
+  const profile = await request("https://api.github.com/user", signal, fetcher, { method: "GET", headers });
+  if (typeof profile.login === "string") return { ...grant, label: "@" + profile.login };
+  throw new Error("GitHub could not verify which account was connected.");
 }
 
 export async function refreshGrant(id: ConnectorId, grant: Grant, signal: AbortSignal, fetcher = fetch): Promise<Grant> {
   if (!grant.refreshToken) throw new Error("Your connector session expired. Reconnect in Settings.");
+  const slackAccount = id === "slack" ? verifiedSlackAccount(grant.slackAccount) : undefined;
   const fields = await post(id === "github" ? githubToken : slackToken, { client_id: grant.clientId, grant_type: "refresh_token", refresh_token: grant.refreshToken }, signal, fetcher);
   const renewed = readGrant(fields, grant.clientId, grant.label);
+  if (slackAccount) {
+    // Slack can omit identity fields when rotating the same user's refresh token.
+    checkSlackTokenIdentity(fields, slackAccount);
+    renewed.slackAccount = slackAccount;
+  }
   return { ...renewed, scopes: renewed.scopes ?? grant.scopes, refreshToken: renewed.refreshToken ?? grant.refreshToken };
 }
