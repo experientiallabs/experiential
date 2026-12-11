@@ -71,7 +71,8 @@ class StageCheckpoint(ArtifactEnvelope):
         schema_version: Checkpoint schema, fixed at one.
         stage: Stage that produced the saved output.
         upstream: Exact predecessor checkpoint, absent only for prepare.
-        output: Exact stage output artifact. Its domain schema belongs to that stage.
+        output: Exact stage output artifact, distinct from checkpoint artifacts.
+            Its domain schema belongs to that stage.
     """
 
     schema_version: Literal[1] = 1
@@ -84,6 +85,8 @@ class StageCheckpoint(ArtifactEnvelope):
         """Bind the checkpoint to its output and, for downstream stages, its predecessor."""
         if (self.stage == BuildStage.PREPARE) != (self.upstream is None):
             raise ValueError("only prepare checkpoints omit an upstream checkpoint")
+        if self.upstream is not None and self.output.artifact_id == self.upstream.artifact_id:
+            raise ValueError("stage output must be distinct from its upstream checkpoint")
         expected = (
             (self.output,)
             if self.upstream is None

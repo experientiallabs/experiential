@@ -39,6 +39,8 @@ def load_checkpoint(
     output = store.read(checkpoint.output.artifact_id)
     if artifact_input(output.manifest) != checkpoint.output:
         raise ValueError("build checkpoint output changed; select verified saved evidence")
+    if output.manifest.artifact_type == CHECKPOINT_TYPE:
+        raise ValueError("stage output must be a domain artifact, not another build checkpoint")
     if checkpoint.upstream is not None:
         previous = tuple(BuildStage)[tuple(BuildStage).index(stage) - 1]
         load_checkpoint(store, checkpoint.upstream, stage=previous)

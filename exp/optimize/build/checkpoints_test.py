@@ -127,3 +127,44 @@ def test_downstream_checkpoint_accepts_canonical_order_in_both_directions(
     loaded = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
     assert loaded.upstream == upstream
     assert loaded.inputs == sorted_unique_inputs(upstream, loaded.output)
+
+
+@pytest.mark.parametrize("stage", tuple(BuildStage)[1:])
+def test_checkpoint_cannot_use_its_predecessor_as_its_output(
+    tmp_path: Path, stage: BuildStage
+) -> None:
+    """Canonical input deduplication cannot collapse the two different lineage roles."""
+    _, upstream = checkpoint(tmp_path)
+    with pytest.raises(ValueError, match="distinct"):
+        StageCheckpoint(
+            stage=stage,
+            upstream=upstream,
+            output=upstream,
+            inputs=(upstream,),
+            created_at=datetime.now(UTC),
+            code_revision="fixture",
+        )
+
+
+def test_checkpoint_cannot_present_an_earlier_checkpoint_as_domain_output(tmp_path: Path) -> None:
+    """A distinct wrapper ID still cannot substitute a checkpoint for a stage's actual data."""
+    store, prepare = checkpoint(tmp_path)
+    analyze = save_stage_checkpoint(store, BuildStage.ANALYZE, prepare)
+    forged = StageCheckpoint(
+        stage=BuildStage.GROUND,
+        upstream=analyze,
+        output=prepare,
+        inputs=sorted_unique_inputs(analyze, prepare),
+        created_at=datetime.now(UTC),
+        code_revision="fixture",
+    )
+    reference = artifact_input(
+        store.artifacts.write_json(
+            artifact_id="forged-grounding",
+            artifact_type=CHECKPOINT_TYPE,
+            envelope=forged,
+            files={CHECKPOINT_PATH: forged.model_dump(mode="json")},
+        )
+    )
+    with pytest.raises(ValueError, match="domain artifact"):
+        load_checkpoint(store.artifacts, reference, stage=BuildStage.GROUND)
