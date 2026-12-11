@@ -95,7 +95,8 @@ def run_evaluation(
             )
             if not options:
                 raise ValueError(
-                    "no local projects; run exp build NAME --traces PATH --source chat-json"
+                    "no local projects; select a root containing a prepared project with --root. "
+                    "Build stage execution is unavailable; inspect exp build --help"
                 )
             picked = choose_one(_console, title="Evaluation project", options=options)
             if not picked.values:

@@ -59,7 +59,7 @@ def test_build_records_only_preexisting_claims_against_later_predictions(
     episodes = [episode(index) for index in range(2)]
     provider = ClaimReader(episodes, learnable=True)
     _, project, _ = build_project(
-        tmp_path, monkeypatch, provider, "--dream-every", "1", learn=True, episodes=episodes
+        tmp_path, monkeypatch, provider, dream_every=1, learn=True, episodes=episodes
     )
     ledgers = [
         MemoryOutcomeReport.model_validate_json(project.artifacts.read_bytes(key, "outcomes.json"))

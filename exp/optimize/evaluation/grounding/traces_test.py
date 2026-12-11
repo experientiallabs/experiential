@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from exp.cli.build.traces import load_build_traces
 from exp.common.project import ArtifactStore
 from exp.common.project.paths import ProjectPaths
 from exp.common.traces import load_trace_dataset
@@ -14,6 +13,7 @@ from exp.common.traces.ingest.persistence_test import _source
 from exp.common.traces.ingest.sources import load_trace_source
 from exp.common.traces.sqlite import SQLiteTraceStore
 from exp.common.traces.sqlite_schema import trace_database_path
+from exp.optimize.evaluation.grounding.traces import load_build_traces
 from exp.runtime.gateway.ingest import load_gateway_capture
 from exp.runtime.gateway.ingest.conversion_test import _database, _experience
 from exp.simulation.build import build_task_set

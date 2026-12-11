@@ -21,8 +21,6 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 from unittest.mock import Mock
 
-from click import unstyle
-
 from exp.runtime.gateway.client_apps import CLIENT_APP_LABELS, ClientApp
 
 if sys.platform != "win32":
@@ -77,6 +75,8 @@ REQUIRED_CAPTURE_REQUIREMENTS = frozenset(
 )
 REQUIRED_WHEEL_MODULES = frozenset(
     {
+        "exp/optimize/build/service.py",
+        "exp/cli/build/app.py",
         "exp/cli/gateway/app.py",
         "exp/cli/gateway/budget.py",
         "exp/common/judging/calibration.py",
@@ -2674,6 +2674,63 @@ def _installed_release_driver() -> None:
             timeout=timeout,
         )
 
+    def prepare_evidence(project_id: str, trace_file: Path) -> ProjectStore:
+        """Prepare loopback evaluation evidence through the installed library owners."""
+        from exp.common.project import ProjectConfig
+        from exp.optimize.evaluation.grounding.indexing import (
+            complete_grounded_build,
+            embedding_cost_ceiling,
+            selected_roles,
+            validated_role_snapshots,
+        )
+        from exp.optimize.evaluation.grounding.source import project_for_build
+        from exp.optimize.evaluation.grounding.traces import load_build_traces
+        from exp.simulation.build import build_project
+
+        catalog = load_model_catalog(root / "models.toml")
+        roles = selected_roles(catalog, world_model=None, judge=None, embedder=None)
+        runtime = RuntimeModelCatalog(
+            catalog, environment={"AZURE_OPENAI_API_KEY": "deterministic-loopback-placeholder"}
+        )
+        world, embedder, capabilities = validated_role_snapshots(runtime, roles)
+        normalized, import_id = load_build_traces(
+            project_id,
+            root=root,
+            path=trace_file,
+            source="otlp",
+        )
+        store = project_for_build(
+            root,
+            ProjectConfig(
+                project_id=project_id,
+                trace_source="otlp",
+                trace_import_id=import_id,
+                models=roles,
+            ),
+        )
+        built = build_project(
+            normalized,
+            store,
+            created_at=datetime.now(UTC),
+            code_revision=release_revision,
+        )
+        estimate = embedding_cost_ceiling(built, capabilities)
+        complete_grounded_build(
+            store,
+            built,
+            selected=roles,
+            runtime_catalog=runtime,
+            world_snapshot=world,
+            embedder_snapshot=embedder,
+            top_k=5,
+            estimate=estimate,
+            maximum_build_cost_usd=max(5.0, estimate or 0.0),
+            provider_spend_authorized=True,
+            trace_import_id=import_id,
+            trace_source="otlp",
+        )
+        return store
+
     down = "\x1b[B"
     enter = "\r"
     space = " "
@@ -2711,15 +2768,15 @@ def _installed_release_driver() -> None:
     ]
     try:
         assert not root.exists()
-        build_output = run_tty(
-            ["build", "support-agent", "--traces", str(traces), "--root", str(root)],
-            setup_answers,
-        )
-        plain_build_output = unstyle(build_output)
-        assert "Model setup is required" in plain_build_output
-        assert "Candidate aliases" not in plain_build_output
-        assert "Complete" in build_output
-        support_store = ProjectStore(root, "support-agent")
+        for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
+            result = run_cli(
+                "build", stage, "support-agent", "--root", str(root), "--dry-run", expected=1
+            )
+            assert "not implemented" in result.stdout
+            assert "Estimated cost: unavailable" in result.stdout
+            assert not root.exists()
+        run_tty(["config", "providers", "--root", str(root)], setup_answers)
+        support_store = prepare_evidence("support-agent", traces)
         support_project = support_store.load_project()
         assert support_project.build is not None
         assert support_project.models is not None
@@ -2730,49 +2787,24 @@ def _installed_release_driver() -> None:
         build_counts = state.counts()
         assert build_counts[provider_embeddings_path] > 0
         assert build_counts[provider_chat_path] == 0
-        for expected in (
-            "Build preflight",
-            "traces",
-            "split",
-            "world model  core-model (core-model)",
-            "embedder     core-model (core-model)",
-            "embedding    at most $0.000000",
-            "budget       $5.000000",
-        ):
-            assert expected in plain_build_output, build_output
-        assert "Proceed?" not in plain_build_output
         provider_after_build = state.snapshot()
         selected_build = support_project.build
-        replay_output = run_cli(
-            "build",
-            "support-agent",
-            "--traces",
-            str(traces),
-            "--root",
-            str(root),
-            "--no-interactive",
-        )
-        assert "reuse exact completed indexes, $0.000000 new spend" in replay_output.stdout
-        assert "Proceed?" not in replay_output.stdout
+        prepare_evidence("support-agent", traces)
         assert state.snapshot() == provider_after_build
         assert support_store.load_project().build == selected_build
+        dry_root = execution_root / "build-dry-run"
         dry_run_output = run_cli(
             "build",
+            "run",
             "dry-run-agent",
-            "--traces",
-            str(traces),
             "--root",
-            str(root),
+            str(dry_root),
             "--dry-run",
-            "--no-interactive",
+            expected=1,
         )
-        assert "Build preflight" in dry_run_output.stdout
-        assert "dry run complete" in dry_run_output.stdout
-        assert "Proceed?" not in dry_run_output.stdout
+        assert "Estimated cost: unavailable" in dry_run_output.stdout
         assert state.snapshot() == provider_after_build
-        dry_run_store = ProjectStore(root, "dry-run-agent")
-        assert dry_run_store.load_project().build is None
-        assert dry_run_store.read_review() is None
+        assert not dry_root.exists()
         world_model = exp.load_world_model(
             "support-agent",
             root=root,
@@ -2862,17 +2894,7 @@ def _installed_release_driver() -> None:
             assert trace_review.provenance.decision_author == "human"
             assert trace_review.axes[0].human_correction is None
             assert trace_review.axes[0].final_accepted_label.score_source == "configured_judge"
-        one_result = run_cli(
-            "build",
-            "one-trace",
-            "--traces",
-            str(one_trace),
-            "--root",
-            str(root),
-            "--no-interactive",
-        )
-        assert "100 to 1,000 traces is the usual starting range" in one_result.stdout
-        one_store = ProjectStore(root, "one-trace")
+        one_store = prepare_evidence("one-trace", one_trace)
         assert one_store.load_project().build is not None
         assert support_trace_ids
         for project_store in (support_store, one_store):
@@ -3386,6 +3408,9 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
 
     usage = (docs / "usage.md").read_text(encoding="utf-8")
     assert "exp optimize" not in usage
+    for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
+        assert f"exp build {stage} PROJECT" in usage
+    assert "stage implementations are unavailable" in usage
     assert "exp config gateway" in usage
     assert "exp config gateway pool certify" in usage
     assert "exp --root ROOT" in usage

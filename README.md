@@ -117,15 +117,21 @@ curl -L -o traces.otel.jsonl \
   https://huggingface.co/datasets/experiential-labs/wmo-terminal-tasks-traces/resolve/540883e451dc13d34fb50fdd36b143cb0f1fb0db/traces.otel.jsonl
 ```
 
-Then build a project. The build command walks you through providers,
-models, and budget, and asks for your trace file:
+The build pipeline exposes five stages: `prepare`, `analyze`, `ground`, `sample`, and
+`export`. Each stage accepts a project name, `--root`, and `--dry-run`; `run` previews or
+attempts the complete pipeline:
 
 ```bash
-# Build a simulation from your agent traces
-exp build support-agent
+exp build --help
+exp build prepare support-agent --dry-run
+exp build run support-agent --dry-run
 ```
 
-Compare configured models on the saved project scenarios:
+The stage implementations are unavailable in this checkout. Execution exits unsuccessfully;
+dry runs report unavailable cost estimates and write no checkpoints. The build refactor stack
+must be completed before these commands can create runnable environments.
+
+For an already prepared project, compare configured models on its saved scenarios:
 
 ```bash
 exp eval support-agent --models MODEL_A,MODEL_B

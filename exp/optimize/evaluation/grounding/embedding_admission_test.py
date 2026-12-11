@@ -11,15 +11,15 @@ from typing import cast
 import httpx
 import pytest
 
-from exp.cli.build.app import (
-    GroundedBuildCompletion,
-    _complete_grounded_build,
-    _embedding_cost_ceiling,
-)
 from exp.common.core.artifacts import JsonObject, sha256_bytes, sha256_json
 from exp.common.models import ModelCapabilities, write_model_catalog
 from exp.common.project import ProjectConfig, ProjectModelConfiguration, ProjectStore
 from exp.common.traces.ingest.sources import load_trace_source
+from exp.optimize.evaluation.grounding.indexing import (
+    GroundedBuildCompletion,
+    complete_grounded_build,
+    embedding_cost_ceiling,
+)
 from exp.optimize.evaluation.spending import operation_spend_ceiling
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.async_transport import HttpxAsyncJsonTransport
@@ -121,9 +121,9 @@ def run(
 ) -> GroundedBuildCompletion:
     """Invoke the exact CLI index seam with the exact retry-inclusive quote."""
     snapshot, caps = runtime.snapshot("fixture-model")
-    estimate = _embedding_cost_ceiling(completed, caps)
+    estimate = embedding_cost_ceiling(completed, caps)
     assert estimate is not None
-    return _complete_grounded_build(
+    return complete_grounded_build(
         store,
         completed,
         selected=ProjectModelConfiguration(
@@ -237,7 +237,7 @@ def test_partial_index_restart_reuses_vectors_without_another_send(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failure after both indexes retains admitted vectors and resumes under the same phase."""
-    from exp.cli.build import app as command
+    from exp.optimize.evaluation.grounding import indexing as command
 
     store, completed, runtime, inner = prepared(tmp_path)
     persist = command.persist_grounded_world_model
@@ -358,8 +358,8 @@ def test_explicit_unknown_consent_authorizes_only_finite_physical_schedule(tmp_p
     store, completed, runtime, inner = prepared(tmp_path)
     runtime = unknown_runtime(store, runtime)
     snapshot, caps = runtime.snapshot("fixture-model")
-    assert _embedding_cost_ceiling(completed, caps) is None
-    result = _complete_grounded_build(
+    assert embedding_cost_ceiling(completed, caps) is None
+    result = complete_grounded_build(
         store,
         completed,
         selected=ProjectModelConfiguration(
@@ -392,7 +392,7 @@ def test_unknown_without_consent_and_inherited_unpriced_zero_both_refuse(tmp_pat
     snapshot, _ = runtime.snapshot("fixture-model")
 
     def invoke(authorized: bool) -> GroundedBuildCompletion:
-        return _complete_grounded_build(
+        return complete_grounded_build(
             store,
             completed,
             selected=ProjectModelConfiguration(
@@ -418,85 +418,3 @@ def test_unknown_without_consent_and_inherited_unpriced_zero_both_refuse(tmp_pat
             invoke(True)
     assert not inner.requests and outer.summary().unpriced_attempt_ceiling == 0
     assert not outer.summary().roles
-
-
-@pytest.mark.parametrize("yes", [False, True])
-def test_actual_cli_unknown_quote_requires_manual_yes_before_wire(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, yes: bool
-) -> None:
-    """The real command retains unknown-price consent and then uses finite admitted HTTP."""
-    from typer.testing import CliRunner
-
-    from exp.cli.app import app
-    from exp.cli.build import app as command
-    from exp.common.models import load_model_catalog
-
-    store, _, runtime, inner = prepared(tmp_path)
-    unknown_runtime(store, runtime)
-    catalog = load_model_catalog(store.model_catalog_path)
-    from exp.common.models import ModelRoles
-
-    catalog = catalog.model_copy(
-        update={
-            "roles": ModelRoles(
-                world_model="fixture-model", judge="fixture-model", embedder="fixture-model"
-            )
-        }
-    )
-    model = catalog.models["fixture-model"]
-    assert model.capabilities is not None
-    catalog = catalog.model_copy(
-        update={
-            "models": {
-                "fixture-model": model.model_copy(
-                    update={
-                        "capabilities": model.capabilities.model_copy(
-                            update={"supports_structured_output": True}
-                        )
-                    }
-                )
-            }
-        }
-    )
-    write_model_catalog(store.model_catalog_path, catalog)
-    monkeypatch.setattr(
-        command,
-        "RuntimeModelCatalog",
-        lambda _catalog: RuntimeModelCatalog(
-            catalog, environment={"FIXTURE_API_KEY": "secret"}, transport_factory=lambda: inner
-        ),
-    )
-    monkeypatch.setattr(command, "capture_build_completed", lambda **_kwargs: None)
-    args = [
-        "build",
-        "cli-unknown",
-        "--root",
-        str(tmp_path),
-        "--traces",
-        str(tmp_path / "traces.json"),
-        "--source",
-        "chat-json",
-        "--world-model",
-        "fixture-model",
-        "--judge",
-        "fixture-model",
-        "--embedder",
-        "fixture-model",
-        "--non-interactive",
-    ]
-    if yes:
-        args.append("--yes")
-    result = CliRunner().invoke(app, args)
-    if not yes:
-        assert result.exit_code != 0 and not inner.requests
-        return
-    assert result.exit_code == 0, result.output
-    assert len(inner.requests) == 1
-    actual = ProjectStore(tmp_path, "cli-unknown")
-    assert actual.load_project().build is not None
-    receipt = json.loads(
-        next(
-            actual.paths.runtime_directory.glob("spend/build-embeddings-*/receipt.json")
-        ).read_text()
-    )
-    assert receipt["unpriced_attempt_ceiling"] == 3 and receipt["unpriced_attempts"] == 1

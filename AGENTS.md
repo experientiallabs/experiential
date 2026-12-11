@@ -69,17 +69,16 @@ uv run pytest -q
 - `exp/simulation/` owns representative-task mining, typed simulation specs, current engines,
   orchestration, artifact construction, and comparisons. New modules for those responsibilities
   go inside `exp/simulation/`, never at the flat `exp/` root.
-- `exp build PROJECT --traces TRACE_FILE --source SOURCE --root ROOT` imports canonical traces
-  into shared `<root>/gateway/traffic.db` SQLite storage, then mines scenarios from that exact
-  saved evidence. `--source gateway --identity ID` selects retained captures for one explicit
-  identity. Imports preserve source provenance, prompts, tools, results, normalization exclusions
-  and model identity; immutable import IDs and project associations are transactional and
-  idempotent. Ingestion remains a common Python operation, not a separate CLI command.
-  Build writes manifest-bound fit and held-out tasks plus
-  `proposals_pending` review state, builds both RAG indexes with cost-aware spend consent,
-  and binds the grounded world model without a completion or judge call. Route each corpus
-  through an explicit canonical source loader. The interactive wizard defaults to provider
-  configuration and build preparation; judge editing and calibration are optional.
+- `exp build` is a group locked to `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
+  Each command takes `PROJECT`, `--root`, and `--dry-run`. Stage planning and checkpoint
+  contracts live in `exp/optimize/build/`; CLI modules only declare commands and present results.
+  The stage implementations are unavailable: previews report unknown costs, and execution
+  fails without provider calls or completed checkpoints. `run` checks every stage before any
+  work starts. There is no flat `exp build PROJECT` route or interactive build wizard.
+  Canonical ingestion, mining, retrieval, and evaluation-grounding services remain available
+  to Python callers. Imports preserve source provenance, prompts, tools, results, exclusions,
+  and model identity in shared `<root>/gateway/traffic.db` storage. Each completed stage
+  checkpoint binds an exact output artifact and predecessor through manifest references.
 - New file trace sources belong in `exp/common/traces/ingest/`, normalize into the `Trace` and
   `TraceSpan` contracts in `exp/common/traces/`, and register with the explicit shared source table.
   Runtime-specific source adapters stay with their runtime owner. Common ingestion never imports
@@ -213,7 +212,8 @@ uv run pytest -q
 
 4. **Keep the structure coherent and the command surface intentional.** Agent execution is nested
    under `exp/runtime/`; evidence construction and simulation are nested under `exp/simulation/`;
-   evaluation application orchestration is nested under `exp/optimize/evaluation/`; shared
+   evaluation application orchestration is nested under `exp/optimize/evaluation/`, staged build
+   application orchestration under `exp/optimize/build/`; shared
    contracts, model metadata, minimal configuration, and product telemetry are under `exp/common/`.
    Provider execution belongs under `exp/runtime/models/providers/`. Common, runtime, and simulation
    must not import optimize. Keep the locked CLI small and do not return production modules to the
@@ -281,10 +281,10 @@ uv run pytest -q
    under Research). When such work matures, promote its durable output into a real surface:
    writeup → `docs/research/`, verified how-to → `docs/reference/`, reusable code → `exp/`.
 
-6. **Benchmark data is external input, not a repository directory.** Give `exp build` one explicit
-   local OTLP or PostHog export, then use only the locked `config` and `eval` surfaces plus the
-   default gateway home screen
-   for persisted project artifacts. Do not vendor benchmark data, gold dirs, or capture scripts.
+6. **Benchmark data is external input, not a repository directory.** Ingestion takes an explicit
+   local source export. Build stages remain unavailable; use the retained Python services for
+   evidence preparation and the locked `config` and `eval` surfaces for existing projects.
+   Do not vendor benchmark data, gold dirs, or capture scripts.
 
 7. **Give reusable workflows a clear owner.** A workflow has exactly one home, inside `exp/`.
    If a workflow is generally useful, implement it in `exp/` and expose it through the CLI. When a
@@ -370,7 +370,7 @@ uv run pytest -q
     | Executable evaluation cost inventory | `exp/optimize/evaluation/executable/costs.py`, `exp/optimize/evaluation/executable/model_costs.py` (runtime-free per-role pricing and fidelity runs) | Credential-free estimates for actors, simulator dependencies and review stages; unknown components remain explicit |
     | Provider-free continuation operator inputs | `exp/cli/evaluation/operator_inputs.py`, `exp/optimize/evaluation/executable/workbook_operator.py` | Print pinned model snapshots and artifact references, allowlisted review contents, native initial-workbook captures with evaluator-only answer verifiers, and classified rubric trajectories; never a provider call |
     | Temporary guidance from recorded originals | `exp/simulation/world_model/session_guidance.py` | `SessionGuidance` synthesizes bounded, source-cited notes for one session and saves replay evidence; never publishes the notes into learned memory or treats another instance's values as current facts |
-    | Build embedding dispatch | `exp/cli/build/embedding_admission.py`, `exp/runtime/models/providers/admitted_transport.py` | Both indexes reuse one input schedule and existing dispatch/spend owners; actual sync/async sends retain canonical request ancestry, physical receipts and unknown liabilities; completed vectors replay without redispatch |
+    | Grounding embedding dispatch | `exp/optimize/evaluation/grounding/embedding_admission.py`, `exp/runtime/models/providers/admitted_transport.py` | Both indexes reuse one input schedule and existing dispatch/spend owners; actual sync/async sends retain canonical request ancestry, physical receipts and unknown liabilities; completed vectors replay without redispatch |
     | Latency subprocess output lifetime | `exp/runtime/gateway/latency_measure.py` | `GatewayProcess`: keep one stdout reader; stop and wait for the process, join its reader, then close the pipe; startup failures use the same bounded owner |
     | Trusted runtime-file loading | `exp/optimize/evaluation/executable/loader.py` | `load_runtime_definition` returns a `ContinuationRuntime`; only operator-selected source at its reviewed digest executes, and a provider grant selects the trial_runtime factory; whoever loads a runtime closes it in a with block, and a factory that starts processes or composes runtimes passes their release hook, never a finalizer |
     | Deferred evaluation child execution | `exp/optimize/evaluation/executable/deferral.py` | Retain known lease contention separately from unknown dispatch; retry the same durable child only |

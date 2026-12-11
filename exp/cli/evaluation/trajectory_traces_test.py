@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from exp.cli.app import app
 from exp.cli.evaluation.continuations import ContinuationCommand
+from exp.cli.tests.project_fixture_test import prepare_fixture
 from exp.common.core.artifacts import JsonObject
 from exp.common.project import ProjectStore
 from exp.common.traces import Trace
@@ -78,21 +79,12 @@ def eval_command(root: Path, request: Path, *flags: str) -> tuple[int, str]:
 
 
 def build_command(root: Path, project: str, import_id: str) -> tuple[int, str]:
-    """Run ``exp build PROJECT --import-id ID`` and return its exit code and flattened output."""
-    result = CliRunner().invoke(
-        app,
-        [
-            "build",
-            project,
-            "--import-id",
-            import_id,
-            "--root",
-            str(root),
-            "--yes",
-            "--non-interactive",
-        ],
-    )
-    return result.exit_code, " ".join(result.output.split())
+    """Prepare a real evaluation fixture directly from the saved immutable import."""
+    try:
+        output = prepare_fixture(project, root=root, import_id=import_id, learn=True)
+    except ValueError as exc:
+        return 2, str(exc)
+    return 0, " ".join(output.split())
 
 
 def offline_provider(monkeypatch: pytest.MonkeyPatch, traces: tuple[Trace, ...]) -> None:
@@ -104,10 +96,9 @@ def offline_provider(monkeypatch: pytest.MonkeyPatch, traces: tuple[Trace, ...])
     monkeypatch.setenv("HELD_OUT_TEST_KEY", "fixture-only")
     monkeypatch.setenv("EXP_RELEASE_REVISION", REVISION)
     monkeypatch.setattr(
-        "exp.cli.build.app.RuntimeModelCatalog",
+        "exp.cli.tests.project_fixture_test.RuntimeModelCatalog",
         functools.partial(RuntimeModelCatalog, transport_factory=lambda: provider),
     )
-    monkeypatch.setattr("exp.cli.build.app.capture_build_completed", lambda **_kwargs: None)
     monkeypatch.setattr(fidelity, "HttpxJsonTransport", lambda: provider)
 
 
@@ -150,8 +141,8 @@ def test_export_traces_dry_runs_imports_and_exp_build_learns_with_forks_grouped(
 
     code, output = eval_command(root, request)
     assert code == 0, output
-    assert counts in output and "exp build refuses them as learning source" in output
-    learnable = re.search(r"exp build learner --import-id (import-[0-9a-f]+)", output)
+    assert counts in output and "they cannot supply simulator learning evidence" in output
+    learnable = re.search(r"Saved native import for learner: (import-[0-9a-f]+)", output)
     labelled = re.search(r"generated-simulated: (import-[0-9a-f]+)", output)
     assert learnable is not None and labelled is not None
     native_id, simulated_id = learnable.group(1), labelled.group(1)

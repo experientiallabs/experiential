@@ -5,7 +5,6 @@ from typing import cast
 
 import pytest
 
-from exp.cli.build.app import _build_grounded_artifacts
 from exp.common.core.artifacts import canonical_json_bytes
 from exp.common.models import ModelCatalog
 from exp.common.progress import ProgressEvent
@@ -15,6 +14,9 @@ from exp.common.tasks import ToolSchema
 from exp.common.traces.ingest.otlp import TraceNormalizationResult
 from exp.optimize.evaluation.contracts import EvaluationBudget
 from exp.optimize.evaluation.export import export_report, load_report_evidence
+from exp.optimize.evaluation.grounding.indexing import (
+    build_grounded_artifacts as _build_grounded_artifacts,
+)
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions
 from exp.optimize.evaluation.runs import (
     EvaluationDefaults,

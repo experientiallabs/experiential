@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from exp.cli.build.app import _build_grounded_artifacts
 from exp.common.core.artifacts import SourceIdentity
 from exp.common.models import (
     AssistantAction,
@@ -44,6 +43,9 @@ from exp.common.traces.ingest.model_identity import (
     normalized_model_identity_evidence,
 )
 from exp.common.traces.ingest.otlp import TraceNormalizationResult
+from exp.optimize.evaluation.grounding.indexing import (
+    build_grounded_artifacts as _build_grounded_artifacts,
+)
 from exp.optimize.evaluation.judging.artifacts import (
     read_review_state,
 )

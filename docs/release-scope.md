@@ -8,6 +8,12 @@ on the exact release checkout.
 
 - Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`; an invocation with no subcommand
   opens the default gateway home screen.
+- `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
+  These stage implementations are unavailable. Execution and dry-run previews exit nonzero;
+  previews report unavailable cost estimates, and neither path calls providers or writes
+  checkpoints. The full-pipeline command checks all stages before executing any work.
+  New project creation through the build CLI is unsupported until the stage implementations
+  are complete. The retained Python evidence and evaluation services remain usable.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is
@@ -122,7 +128,8 @@ reported usage, not account limits, price-invoice agreement, production availabi
 - Model training and router fitting are not supported. Automatic optimizer policies cannot be
   activated through the built-in gateway loader; configure a direct alias or a tag-rules policy.
   Project configurations containing the model-training configuration field are rejected.
-  Run `exp build NEW_PROJECT` to prepare a fresh project from the original traces.
+  Prepare a fresh project through the Python evidence services from the original traces;
+  the build CLI stages are unavailable.
 - Deterministic gateway certification uses a real loopback upstream and local SQLite. The
   conversational provider matrix's live cells did not run. Neither these fixtures nor the one
   direct TypeSafe smoke establishes hosted-gateway availability, account limits, or invoice accuracy.

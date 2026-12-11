@@ -14,6 +14,7 @@ from exp.cli.app import app
 from exp.common.core.host_scope import HostScopeError
 
 EXPECTED_SUBCOMMANDS = {
+    "build": {"prepare", "analyze", "ground", "sample", "export", "run"},
     "capture": set(),
     "config": {"budget", "gateway", "judge", "providers", "telemetry"},
 }

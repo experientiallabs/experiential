@@ -45,12 +45,13 @@ def handle_export_traces(context: ContinuationContext, spec: TrajectoryTraceExpo
         console.print(f"{row.authority}: {row.import_id} ({row.traces} traces)", markup=False)
         if row.authority == "generated-native":
             console.print(
-                f"Learn from it: exp build {summary.project} --import-id {row.import_id}",
+                f"Saved native import for {summary.project}: {row.import_id}. "
+                "Build stage execution is unavailable; use exp build --help for its interface.",
                 markup=False,
             )
         else:
             console.print(
                 "Labelled generated-simulated: a simulated owner produced these replies, so "
-                "exp build refuses them as learning source.",
+                "they cannot supply simulator learning evidence.",
                 markup=False,
             )

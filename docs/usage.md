@@ -13,7 +13,6 @@ The root surface is deliberately small:
 | `exp capture [--verbose] [--domain HOST ...]` | Capture supported OpenAI and Anthropic traffic across macOS apps until Ctrl+C, reusing `exp login`. | Cloud traces and bounded private retry batches. |
 | `exp run [PROJECT] [--root ROOT] [--check]` | Start the local gateway directly, optionally with one project-backed alias. | OpenAI-compatible endpoint, readiness routes, and content-free usage view. |
 | `exp eval [PROJECT] --models ALIAS,ALIAS` | Compare models on the project scenarios, simulated with the build's learned memory, or open the terminal project picker. | Saved resumable run, JSON evidence, and offline Pareto report. |
-| `exp build PROJECT [-t PATH] --source SOURCE --root ROOT [--provider NAME ...]` | Import file or gateway traces, mine scenarios, and prepare world-model grounding; omitting traces opens the guided build. | Canonical imports in `gateway/traffic.db`, versioned scenarios, serving RAG, fit RAG and a grounded world model. |
 | `exp --root ROOT [--check]` | Validate or start the initialized authenticated default gateway on loopback; the native data plane serves every route, including Chat Completions, Responses, Anthropic Messages, and Gemini generateContent. | OpenAI-compatible, Anthropic Messages and Gemini generateContent endpoints, readiness routes, and content-free usage view. |
 | `exp --project PROJECT --root ROOT [--ghost]` | Activate a frozen policy as one project-backed alias and launch the normal gateway. | The same authenticated OpenAI endpoint and SQLite accounting as the default gateway. |
 | `exp config gateway ...` | Author provider references, identities, virtual keys, grants, aliases, certified exact-model pools, monthly limits, status, and usage without optimizer roles. | Private SQLite authority, immutable catalog snapshots, and versioned receipts. |
@@ -24,6 +23,38 @@ The root surface is deliberately small:
 | `exp config providers [--provider NAME ...]` | Collect secret-free provider connections, model aliases, and build roles. `experiential-cloud` points at the hosted Platform gateway and reuses the credential from `exp login`; login already performs its provider/model synchronization. Setup also persists, replaces, or removes user-local provider keys. | Local `.exp/models.toml` plus optional records in the user-data credential file. |
 | `exp config budget [USD] --root ROOT` | Read or set the budget warning threshold for one paid command (default `$50.00`). | Local `.exp/settings.toml`. |
 | `exp config telemetry status\|enable\|disable` | Read or update aggregate product telemetry preference. | Local `.exp/settings.toml`. |
+
+
+## Staged environment build
+
+`exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
+The stage implementations are unavailable. Every execution and dry-run preview exits
+unsuccessfully, makes no provider call, and writes no checkpoint or spend authorization.
+Costs are reported as unavailable, never as a zero-dollar quote.
+
+| Command | Stage responsibility |
+| --- | --- |
+| `exp build prepare PROJECT` | Clean and normalize trace evidence. |
+| `exp build analyze PROJECT` | Tag traces and identify shared environments. |
+| `exp build ground PROJECT` | Construct grounded rules, memory, and context. |
+| `exp build sample PROJECT` | Construct and validate tasks and rubrics. |
+| `exp build export PROJECT` | Package runnable Harbor tasks. |
+| `exp build run PROJECT` | Check all stages before starting the complete pipeline. |
+
+Every command accepts `--root ROOT` and `--dry-run`. Input-selection and paid-execution
+options are unavailable. Existing prepared projects remain usable by `exp eval`; the retained
+Python ingestion, evidence, and grounding services can prepare evaluation fixtures.
+
+Python callers use the same provider-free planner:
+
+```python
+from pathlib import Path
+from exp.optimize.build.contracts import BuildStage
+from exp.optimize.build.service import plan_build
+
+preview = plan_build("support-agent", root=Path(".exp"), stage=BuildStage.ANALYZE)
+blockers = preview.stages[0].blockers
+```
 
 ## Direct provider capture on macOS
 
@@ -141,19 +172,19 @@ Capture checks the cloud API before starting interception. Live Codex and Claude
 compatibility remains part of local acceptance; existing open connections may need to be
 restarted to enter capture.
 
-`build`, `eval`, and judge calibration use the same cost authorization
+`eval` and judge calibration use the same cost authorization
 policy. An estimate at or below 50% of the budget runs automatically. A higher estimate
 requires a clear terminal confirmation or `--yes`. An estimate above the budget warns and offers
 "Proceed anyway?", defaulting to no. `--yes` also authorizes an over-budget estimate after the
 warning. Without a terminal or explicit consent, the command explains how to proceed and makes
-no provider calls. Set the warning budget with `exp config budget USD --root ROOT`. Build embedding
-and judge-calibration budgets use the same warning and confirmation flow.
+no provider calls. Set the warning budget with `exp config budget USD --root ROOT`. Judge-calibration budgets use the same warning and confirmation flow.
 Approval applies to this invocation; saved budgets stay unchanged. Exact completed replays report
 a zero-dollar estimate and do not prompt.
 
 Successful build and simulation operations preserve anonymous aggregate PostHog
 product telemetry, which may send unless disabled. Gateway startup makes no provider call.
-`build --dry-run` and exact completed-build replay make zero paid provider calls. Grounded builds create embedding indexes, then learn from the recorded traces.
+Build stage previews make no provider calls and expose unavailable estimates. Python grounding
+services construct retrieval indexes separately from the CLI stage stubs.
 Model evaluation separately executes the candidate, world-model, and judge schedule shown in its cost preflight.
 An authenticated gateway request is the explicit online model-call boundary. Project selectors
 remain frozen for the process lifetime and return only an exact model pool. `--ghost` disables
@@ -389,11 +420,7 @@ records. HTML reports remain generated exports. Copying a project folder alone i
 preserve a consistent SQLite backup and its referenced blobs together. Selected completed build
 graphs can also be moved with the project bundle API. The bundle excludes active run state.
 
-Build an imported corpus without rereading its source:
-
-```console
-exp build PROJECT --import-id IMPORT_ID --root ROOT
-```
+Python ingestion can read an exact saved import without reopening its source.
 
 Folder layouts containing `project.toml` or `artifacts/` fail closed. Preserve them with their matching
 release; export a verified project bundle there and restore it into a fresh root. No automatic
@@ -415,16 +442,14 @@ Completions plus Responses, and stream plus non-stream calls. Provider protocol 
 deterministic. Hosted-provider runs require credentials and are reported separately in
 [`release-scope.md`](release-scope.md); fixture success is not presented as a live-provider result.
 
-The guided build imports traces, mines scenarios, and creates separate serving and fit RAG
-indexes with world-model grounding. Judge editing and calibration are optional steps. Completed
-projects can compare configured models with `exp eval PROJECT --models ALIAS,ALIAS`.
+Existing prepared projects can compare models with `exp eval PROJECT --models ALIAS,ALIAS`.
 Applications can measure world-model quality with `build_fidelity_evaluation_plan` and
 `build_fidelity_report`. Fidelity reports contain measurements only, never an approval or denial.
 
 ### Learning from traces
 
-`exp build PROJECT -t PATH` learns the simulator from the traces as part of every build. After
-the index and simulator are built, it replays every trace once, in canonical dataset order (start time, then trace ID), on a hybrid
+The Python learning lifecycle can learn simulator memory from a prepared project. It replays
+each selected trace once, in canonical dataset order (start time, then trace ID), on a hybrid
 simulator: learned memory supplies behavioral rules, and the build's index supplies recorded facts
 (a trace never retrieves its own lineage). Every step in a trace is predicted before its recorded
 replies are disclosed and mismatches are investigated. Only investigations the investigator marks
@@ -433,10 +458,8 @@ investigation stays recallable as a record. Each trace is published as one memor
 the memory log is compressed. Memory records are recalled by a native decision model on the
 SystemOne decisions wire: the catalog's `memory_recall` role when set, otherwise the catalog's
 decision model, preferring Clef Flash (`cloudflare/clef-flash`), then Clef, then Jev. A catalog
-without a decision model builds the simulator without learning and says how to add one. The pass is
-resumable: completed traces replay without provider calls. Learning has no defined cost, so a
-build that learns asks for consent at a terminal and needs `--yes` in automation; without it,
-automation stops before any index is bought and prints the exact command to run again. The
+without a decision model cannot run memory learning. Completed traces replay without provider
+calls. Evaluation learning uses the shared spend-consent and operation-ceiling owners. The
 learning memory belongs to the exact protocol (prompts, re-asks, token limits, attempts): changing
 it learns a fresh memory trace by trace, while changing only the judge replays without calls.
 
@@ -484,7 +507,7 @@ execution plan; changing knowledge or the learning protocol starts a fresh bank.
 never re-predicts a consumed trace on later memory. Fit-only banks remain separate. Earlier bank
 contracts require a fresh project; they are not automatically migrated.
 
-The build ends by retesting every learned trace that had at least one inexact reply, against
+The shared retest service replays every learned trace that had at least one inexact reply, against
 the final memory checkpoint, and compares each turn before and after learning: fixed, still
 wrong, or regressed. The retest reads what memory learned from those
 traces, so it checks that the lessons of a miss stuck; it does not measure unlearned tasks.
@@ -655,7 +678,7 @@ adds every trace and turn. Run IDs are derived from the run's inputs, including 
 simulator sends, so a changed input starts a new run and an unchanged one replays without provider
 calls. A run interrupted before it saved a result (a killed process, a lost connection) is never
 bought again silently: the plain command stops on it, and `--retry-incomplete` (on
-`exp build` or `exp eval --audit`) resumes it in place. The same run continues from its first uncommitted step, with the same run ID and the
+the Python learning service or `exp eval --audit`) resumes it in place. The same run continues from its first uncommitted step, with the same run ID and the
 memory it pinned when it started, in a fresh three-hour window. Committed steps, saved
 investigations, a saved judge response and finished panel traces replay without provider calls;
 if only the judge is missing, only the judge runs. A request that left the process without a
@@ -701,7 +724,7 @@ A trace may also supply its instance facts, the starting world memory cannot kno
 cells, orders, tickets), under `instance_facts` in the same request context:
 `{"facts": [{"key": "input.xlsx/Sheet1/A2", "value": "PQTW1", "visibility": "conditioning",
 "provenance": {"adapter": "...", "source": "...", "validation": {"status": "validated",
-"method": "..."}, "state_version": 0}}]}`. `exp build` (learning and its retest) and
+"method": "..."}, "state_version": 0}}]}`. The shared learning and retest services and
 `exp eval --audit` then deliver that trace's facts to its own predictions in a
 separate `instance_facts` request channel, apart from memory and research history, and the
 facts are part of the content-addressed run ID. The conditioning facts a learning pass delivers
@@ -771,43 +794,13 @@ tier calibration. Native verifier calibration is required before qualification. 
 is a bounded artifact transformer; general executable applications still need their own selected
 `EnvironmentRuntime` and sandbox.
 
-### Build scenarios from traces
+### Trace preparation in Python
 
-```bash
-exp build powerset --traces rollouts.jsonl --source chat-json --root .exp
-exp build powerset --source gateway --identity default --root .exp
-```
-
-Build first stores canonical traces in `.exp/gateway/traffic.db`, alongside native gateway captures.
-It preserves initial system/developer instructions, declared tool schemas, paired tool results,
-source provenance, normalization exclusions and model identity evidence. The receipt identifies
-an immutable import associated with the project. Repeating an unchanged import reuses its records
-and association; changed source content produces a new import without overwriting earlier evidence.
-
-It then mines scenarios from that saved evidence, writes immutable task sets and prepares
-world-model grounding. Model roles belong to the project; embedding work uses the normal cost
-preflight. An unchanged completed build reuses its scenarios and indexes without new provider calls.
-`--dry-run` uses temporary SQLite for source ingestion and may checkpoint deterministic project
-evidence, but makes no provider calls, durable trace imports, or completed-build selection.
-The interactive build prompts for an explicit source file and detects chat JSON, native capture,
-and recognizable OpenTelemetry exports. Unknown or ambiguous files get a format question in the
-TUI. An explicit `--source` is always respected; automation supplies `--traces` and `--source`.
-OTel sources (`otlp`, `otel-genai`) and completed exported chat captures (`experiential`) use the
-same persistence path. See [trace input and storage](reference/ingest.md) for the Python API.
-
-Native capture exports must contain completed JSON Chat Completions responses. Export stream
-captures as reconstructed `chat-json`, or use `--source gateway` to consume the native database's
-JSON/SSE captures. Incomplete or refused exports appear as explicit exclusions. Chat exports
-without timestamps retain synthetic ordering markers and do not imply measured latency.
-There is no minimum or maximum import count; a build requires at least one valid trace.
-Source ingestion streams through disk-backed staging. Scenario mining and RAG preparation
-currently materialize the canonical corpus, so the whole build's memory grows with that corpus.
-
-### Local gateway traffic
-
-See [local traffic capture](reference/local_gateway_traffic.md) for default-on,
-identity-scoped collection. `--source gateway` reads every retained record for the required
-identity from one consistent snapshot, including corpora larger than one page.
+Canonical loaders preserve trace provenance, model identity, tool calls, and normalization
+exclusions. Shared ingestion writes immutable imports in `gateway/traffic.db`; unchanged
+imports replay without replacing earlier evidence. See [trace input and storage](reference/ingest.md)
+for the Python API and [local traffic capture](reference/local_gateway_traffic.md) for retained
+identity-scoped gateway evidence. The build CLI stages are unavailable.
 
 ### Evaluate a project
 
@@ -818,7 +811,7 @@ are reused by default. Choosing another judge model preserves the project rubric
 creates provisional calibration for that run, and leaves project defaults and previous runs intact.
 Without an authored judge, the task-success judge is explicitly provisional.
 
-`exp eval powerset` requires a completed `exp build powerset` first. It opens a small project
+`exp eval powerset` requires an already prepared project. It opens a small project
 screen: select models, runs per scenario, and judge; review the estimate; then choose Start
 evaluation. Provider connections, traces, scenarios, and world-model grounding come from build.
 Advanced rollout budgets are optional. Saved results show score, assistant cost, and latency;
@@ -884,8 +877,8 @@ response beside that total. Unpriceable assistant usage cannot create a known re
 
 ## Objective-driven investigation reading
 
-`exp build PROJECT --traces PATH --source SOURCE --root ROOT --evidence-reading` enables bounded
-evidence reading during learning investigations; see `reference/evidence-reading.md`.
+Learning plans can enable bounded evidence reading during investigations through the Python
+learning services; see `reference/evidence-reading.md`. Build stage execution is unavailable.
 
 ## Native and mixed-world continuations in Python
 
@@ -909,8 +902,7 @@ refuse unsupported features or changed retained cell types/formats. Write replie
 
 ### Dream consolidation and frozen execution
 
-Add `--dream-every N` to a learning build for bounded consolidation after every N traces and the
-last trace. Prediction and feedback precede consolidation and one memory-version publication.
+Python learning plans can request bounded consolidation after every N traces and the last trace. Prediction and feedback precede consolidation and one memory-version publication.
 Original observations get the first record slot; one prior wiki claim gets the next for revision, then remaining originals precede research context. Citations name only originals; page labels are optional. Checks include uncited counterexamples; hypotheses cannot support or veto claims.
 When individual citations are inconclusive, one bounded joint read may check a multi-record claim.
 Any local contradiction, malformed judgment or oversized reader request vetoes publication. Complete evidence is never truncated; support must cover every factual clause.

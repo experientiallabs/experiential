@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import cast
 
-from exp.cli.build.app import _lineage_bindings
 from exp.common.core.artifacts import (
     stable_id,
 )
@@ -52,6 +51,7 @@ from exp.common.rollouts import SimulationArtifactSet
 from exp.common.tasks import load_task_set
 from exp.common.traces.ingest.otlp import TraceNormalizationResult
 from exp.optimize.evaluation.contracts import EvaluationBudget, EvaluationJudge, EvaluationSetup
+from exp.optimize.evaluation.grounding.indexing import lineage_bindings as _lineage_bindings
 from exp.runtime.models import ResolvedModel
 from exp.runtime.models.providers.transport import ProviderTransportError
 from exp.simulation.build import ProjectBuild, build_project, select_completed_build
