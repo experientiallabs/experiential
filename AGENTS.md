@@ -366,6 +366,7 @@ uv run pytest -q
 
     | Concern | Owner | Use |
     | --- | --- | --- |
+    | Staged build planning and checkpoint handoffs | `exp/optimize/build/service.py`, `exp/optimize/build/contracts.py`, `exp/optimize/build/checkpoints.py` | `plan_build` previews one stage or all scheduled stages; `execute_build` preflights availability, then binds each actual predecessor before execution; `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests, and predecessor lineage. CLI handlers delegate to this owner. |
     | Progress of a long-running command | `exp/cli/shared/progress.py` | `progress_display` for one phase, `progress_phases` for several; services report through `exp/common/progress.py` `report` |
     | Executable evaluation cost inventory | `exp/optimize/evaluation/executable/costs.py`, `exp/optimize/evaluation/executable/model_costs.py` (runtime-free per-role pricing and fidelity runs) | Credential-free estimates for actors, simulator dependencies and review stages; unknown components remain explicit |
     | Provider-free continuation operator inputs | `exp/cli/evaluation/operator_inputs.py`, `exp/optimize/evaluation/executable/workbook_operator.py` | Print pinned model snapshots and artifact references, allowlisted review contents, native initial-workbook captures with evaluator-only answer verifiers, and classified rubric trajectories; never a provider call |
