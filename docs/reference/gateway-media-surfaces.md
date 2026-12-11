@@ -346,8 +346,8 @@ completion naming an ElevenLabs alias is refused before dispatch.
 
 - Speech posts `{text, model_id, voice_settings?}` to `/text-to-speech/{voice_id}`. `voice` is an
   ElevenLabs voice id (twenty alphanumerics) or one of the classic OpenAI names, mapped to
-  premade voices: alloy to River, echo to Eric, fable to George, onyx to Brian, nova to Bella,
-  shimmer to Sarah. `response_format` mp3, opus, pcm, and wav become `mp3_44100_128`,
+  premade voices: alloy to Elowen, echo to Eddie, fable to Eldrin, onyx to Sawyer, nova to Bella,
+  shimmer to Talia. `response_format` mp3, opus, pcm, and wav become `mp3_44100_128`,
   `opus_48000_64`, `pcm_24000`, and `wav_24000`; `speed` from 0.7 to 1.2 becomes
   `voice_settings.speed`.
 - Transcription uploads the audio as `file` beside `model_id` (and `language_code` from
