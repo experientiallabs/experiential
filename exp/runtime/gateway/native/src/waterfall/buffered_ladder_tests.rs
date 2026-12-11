@@ -321,6 +321,36 @@ fn a_context_window_rejection_advances_once_to_the_next_rung() {
     });
 }
 
+/// A relay's verdict in its own words: no "maximum context length" phrase.
+const RELAY_CONTEXT_WINDOW_BODY: &str = concat!(
+    "{\"error\":{\"message\":\"the request does not fit in this model's context window ",
+    "of 393216 tokens\",\"type\":\"invalid_request_error\"}}"
+);
+
+#[test]
+fn a_relays_own_context_window_wording_advances_to_the_next_rung() {
+    block_on(async {
+        let harness = Harness::new();
+        let rung_a = spawn_rung(vec![Answer::Rejected(RELAY_CONTEXT_WINDOW_BODY)]).await;
+        let rung_b = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [wire("a", &rung_a.url, 0), wire("b", &rung_b.url, 0)];
+        let (won, guard) = harness
+            .run_with_policy("key", None, &route, POLICY, Duration::from_secs(30))
+            .await;
+        let Won::Committed(committed) = &won else {
+            panic!("the wider rung serves");
+        };
+        assert_eq!(committed.depth, 1);
+        finish(guard, won).await;
+        let story = harness.story().await;
+        let failure = &story["starts"][1]["failure"];
+        assert_eq!(failure["failure_class"], "invalid_request");
+        assert_eq!(failure["failover_eligible"], true);
+        assert_eq!(failure["context_window_rejected"], true);
+        assert_eq!(failure["context_window_limit_tokens"], 393_216);
+    });
+}
+
 #[test]
 fn a_second_context_window_rejection_is_the_requests_answer() {
     block_on(async {
