@@ -59,7 +59,9 @@ def test_derive_facts_dry_run_then_writes_package_facts_and_report(tmp_path: Pat
     assert code == 0, text
     assert "No provider calls." in text
     squashed = text.replace(" ", "")
-    assert f"--traces{output}--sourcechat-json" in squashed
+    assert f"Savedchat-jsontracepackage:{output}." in squashed
+    assert "Build stage execution is unavailable" in text
+    assert "--traces" not in text
     assert "Report:" in text and "/facts.json" in squashed
     (trace,) = CHAT_JSON_SOURCE.load(output).traces
     facts = trace.instance_facts
