@@ -33,12 +33,12 @@ ELEVENLABS_AUDIO_DIALECT = "elevenlabs_audio"
 """Wire dialect naming an ElevenLabs audio rung to admission and the data plane."""
 
 ELEVENLABS_OPENAI_VOICES: dict[str, str] = {
-    "alloy": "dvbL7qkNGZY1IqPGZAjM",  # Elowen (Infinity replacement for River).
-    "echo": "l7kNoIfnJKPg7779LI2t",  # Eddie (Infinity replacement for Eric).
-    "fable": "6WwXjDDEMyNmFG95zycZ",  # Eldrin (Infinity replacement for George).
-    "onyx": "8dEUmyPMdDdK91vboYih",  # Sawyer (Infinity replacement for Brian).
+    "alloy": "dvbL7qkNGZY1IqPGZAjM",  # Elowen: balanced, neutral American.
+    "echo": "l7kNoIfnJKPg7779LI2t",  # Eddie: smooth, trustworthy American male.
+    "fable": "6WwXjDDEMyNmFG95zycZ",  # Eldrin: warm, resonant British storyteller.
+    "onyx": "8dEUmyPMdDdK91vboYih",  # Sawyer: deep, comforting American male.
     "nova": "hpp4J3VqNfWAUOO0d1Us",  # Bella: bright, warm, professional female.
-    "shimmer": "OZ0L6eISlOejga3XjDFt",  # Talia (Infinity replacement for Sarah).
+    "shimmer": "OZ0L6eISlOejga3XjDFt",  # Talia: warm, confident, soft American female.
 }
 """The classic OpenAI voice names mapped onto premade ElevenLabs voices
 (``GET /v1/voices``, category ``premade``), so an OpenAI SDK caller's voice
