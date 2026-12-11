@@ -5,7 +5,12 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from exp.common.core.artifacts import ArtifactEnvelope, ArtifactInput, ContractModel
+from exp.common.core.artifacts import (
+    ArtifactEnvelope,
+    ArtifactInput,
+    ContractModel,
+    sorted_unique_inputs,
+)
 
 
 class BuildStage(StrEnum):
@@ -26,6 +31,7 @@ class StagePlan(ContractModel):
         purpose: User-facing description of its output.
         prerequisite: Stage supplying its input, or None for trace preparation.
         input_checkpoint: Exact saved upstream checkpoint when explicitly supplied.
+        input_pending: Whether an earlier scheduled stage will supply the input during run.
         estimated_cost_usd: Estimated new provider spend, or None when unavailable.
         blockers: Reasons execution cannot start. An unavailable stage always supplies one.
     """
@@ -34,8 +40,16 @@ class StagePlan(ContractModel):
     purpose: str
     prerequisite: BuildStage | None
     input_checkpoint: ArtifactInput | None = None
+    input_pending: bool = False
     estimated_cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     blockers: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def require_coherent_input(self) -> "StagePlan":
+        """A pending dependency names a predecessor and cannot also be a saved checkpoint."""
+        if self.input_pending and (self.prerequisite is None or self.input_checkpoint is not None):
+            raise ValueError("pending stage inputs require a predecessor without a checkpoint")
+        return self
 
 
 class BuildPlan(ContractModel):
@@ -70,7 +84,11 @@ class StageCheckpoint(ArtifactEnvelope):
         """Bind the checkpoint to its output and, for downstream stages, its predecessor."""
         if (self.stage == BuildStage.PREPARE) != (self.upstream is None):
             raise ValueError("only prepare checkpoints omit an upstream checkpoint")
-        expected = (self.output,) if self.upstream is None else (self.upstream, self.output)
+        expected = (
+            (self.output,)
+            if self.upstream is None
+            else sorted_unique_inputs(self.upstream, self.output)
+        )
         if self.inputs != expected:
             raise ValueError("checkpoint inputs must bind its upstream checkpoint and output")
         return self

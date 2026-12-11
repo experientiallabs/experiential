@@ -39,6 +39,8 @@ def render_plan(plan: BuildPlan) -> None:
     _console.print(Text(f"Build preflight: {plan.project}", style="bold"))
     for item in plan.stages:
         _console.print(Text(f"  {item.stage.value}: {item.purpose}"))
+        if item.input_pending and item.prerequisite is not None:
+            _console.print(Text(f"    Input: planned {item.prerequisite.value} checkpoint"))
         estimate = (
             "unavailable" if item.estimated_cost_usd is None else f"${item.estimated_cost_usd:.6f}"
         )

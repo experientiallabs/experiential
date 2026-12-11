@@ -5,11 +5,51 @@ from pathlib import Path
 
 import pytest
 
-from exp.common.core.artifacts import ArtifactEnvelope, ArtifactInput
+from exp.common.core.artifacts import ArtifactEnvelope, ArtifactInput, sorted_unique_inputs
 from exp.common.project import ProjectConfig, ProjectStore, artifact_input
 from exp.optimize.build.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.optimize.build.contracts import BuildStage, StageCheckpoint
 from exp.optimize.build.service import plan_build
+
+
+def save_stage_checkpoint(
+    store: ProjectStore,
+    stage: BuildStage,
+    upstream: ArtifactInput | None = None,
+    *,
+    output_id: str | None = None,
+) -> ArtifactInput:
+    """Publish a real stage handoff for pipeline composition and lineage regressions."""
+    envelope = ArtifactEnvelope(
+        schema_version=1,
+        created_at=datetime.now(UTC),
+        code_revision="fixture",
+        inputs=() if upstream is None else (upstream,),
+    )
+    output = artifact_input(
+        store.artifacts.write_json(
+            artifact_id=output_id or f"{stage.value}-evidence",
+            artifact_type="stage-fixture",
+            envelope=envelope,
+            files={"output.json": {"stage": stage.value}},
+        )
+    )
+    saved = StageCheckpoint(
+        created_at=envelope.created_at,
+        code_revision="fixture",
+        inputs=sorted_unique_inputs(output, *(() if upstream is None else (upstream,))),
+        stage=stage,
+        upstream=upstream,
+        output=output,
+    )
+    return artifact_input(
+        store.artifacts.write_json(
+            artifact_id=f"checkpoint-{stage.value}-{output.artifact_id}",
+            artifact_type=CHECKPOINT_TYPE,
+            envelope=saved,
+            files={CHECKPOINT_PATH: saved.model_dump(mode="json")},
+        )
+    )
 
 
 def checkpoint(tmp_path: Path) -> tuple[ProjectStore, ArtifactInput]:
@@ -75,3 +115,15 @@ def test_trace_entry_points_do_not_accept_downstream_checkpoints(
     _, reference = checkpoint(tmp_path)
     with pytest.raises(ValueError, match="single downstream stage"):
         plan_build("support", root=tmp_path, stage=stage, input_checkpoint=reference)
+
+
+@pytest.mark.parametrize("output_id", ["aaa-analysis", "zzz-analysis"])
+def test_downstream_checkpoint_accepts_canonical_order_in_both_directions(
+    tmp_path: Path, output_id: str
+) -> None:
+    """Output identity ordering cannot prevent valid predecessor/output bindings."""
+    store, upstream = checkpoint(tmp_path)
+    reference = save_stage_checkpoint(store, BuildStage.ANALYZE, upstream, output_id=output_id)
+    loaded = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
+    assert loaded.upstream == upstream
+    assert loaded.inputs == sorted_unique_inputs(upstream, loaded.output)

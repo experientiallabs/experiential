@@ -53,7 +53,7 @@ def test_a_group_with_an_unresolved_member_is_ineligible(
     # include both classes: only six customers have an unresolved sibling, and six do not.
     held_out_target = USERS // 2 + 2
     monkeypatch.setattr(
-        "exp.cli.build.app.build_project",
+        "exp.cli.tests.project_fixture_test.build_project",
         partial(
             build_artifacts,
             mining_spec=MiningSpec(

@@ -4,7 +4,6 @@ from pathlib import Path
 
 from exp.common.core.artifacts import ArtifactInput
 from exp.common.project import ProjectStore
-from exp.common.project.paths import ProjectPaths
 from exp.optimize.build.checkpoints import load_checkpoint
 from exp.optimize.build.contracts import BuildPlan, BuildStage
 from exp.optimize.build.stages import STAGES, StageUnavailableError
@@ -31,7 +30,7 @@ def plan_build(
     Raises:
         ValueError: The project or supplied checkpoint is invalid.
     """
-    ProjectPaths(root, project)
+    store = ProjectStore(root, project)
     selected = tuple(item for item in STAGES if stage is None or item.name == stage)
     if not selected:
         raise ValueError("unknown build stage; use `exp build --help` to select a stage")
@@ -39,10 +38,17 @@ def plan_build(
         prerequisite = selected[0].prerequisite
         if stage is None or prerequisite is None:
             raise ValueError("only a single downstream stage accepts an input checkpoint")
-        load_checkpoint(ProjectStore(root, project).artifacts, input_checkpoint, stage=prerequisite)
+        load_checkpoint(store.artifacts, input_checkpoint, stage=prerequisite)
     return BuildPlan(
         project=project,
-        stages=tuple(item.plan(input_checkpoint) for item in selected),
+        stages=tuple(
+            item.plan(
+                store,
+                input_checkpoint=input_checkpoint,
+                predecessor_scheduled=stage is None and index > 0,
+            )
+            for index, item in enumerate(selected)
+        ),
     )
 
 
@@ -65,7 +71,8 @@ def execute_build(
         Completed checkpoint references in stage order when execution is available.
 
     Raises:
-        StageUnavailableError: Any selected stage is blocked. Nothing executes or saves.
+        StageUnavailableError: Initial preflight blocks all execution, or a stage's exact-input
+            preview blocks further work after earlier checkpoints have completed.
         ValueError: A supplied project or checkpoint is invalid.
     """
     plan = plan_build(project, root=root, stage=stage, input_checkpoint=input_checkpoint)
@@ -76,4 +83,25 @@ def execute_build(
             "No work was started. Use `exp build --help` to inspect the stage commands."
         )
     selected = {item.name: item for item in STAGES}
-    return tuple(selected[item.stage].execute(item) for item in plan.stages)
+    store = ProjectStore(root, project)
+    previous = input_checkpoint
+    completed: list[ArtifactInput] = []
+    for item in plan.stages:
+        handler = selected[item.stage]
+        # Downstream cost and readiness can only become exact once its input is saved.
+        current = handler.plan(store, input_checkpoint=previous)
+        if current.blockers:
+            raise StageUnavailableError(
+                f"Build stopped before {item.stage.value}: "
+                + "; ".join(current.blockers)
+                + ". Completed checkpoints remain available for reuse."
+            )
+        if current.input_pending or current.input_checkpoint != previous:
+            raise ValueError("stage execution requires its exact completed input checkpoint")
+        reference = handler.execute(store, current)
+        checkpoint = load_checkpoint(store.artifacts, reference, stage=item.stage)
+        if checkpoint.upstream != previous:
+            raise ValueError("stage output names a different upstream checkpoint")
+        completed.append(reference)
+        previous = reference
+    return tuple(completed)
