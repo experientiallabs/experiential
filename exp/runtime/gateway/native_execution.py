@@ -504,7 +504,7 @@ def next_route_candidate(
             Read only for a provider context-window rejection.
         rung_families: Each depth's family; a tight budget reaches an undialed
             one before any redial or sibling (``reserve_fresh_families``).
-        providers: Each depth's provider, for a content-filter refusal (``native_content_filter``).
+        providers: Each depth's upstream (``rung_upstream``), for a content-filter refusal.
 
     Returns:
         The claimed route index, or ``None`` when the ladder is exhausted.

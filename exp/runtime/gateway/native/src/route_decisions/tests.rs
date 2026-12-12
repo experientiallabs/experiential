@@ -627,7 +627,8 @@ fn rejected_http(status: u16) -> Failure {
 
 fn wire(customer_managed: bool) -> DeploymentWire {
     serde_json::from_value(json!({
-        "provider": "typesafe", "deployment_id": "typesafe-1", "dialect": "typesafe_systemone",
+        "provider": "typesafe", "upstream": "typesafe",
+        "deployment_id": "typesafe-1", "dialect": "typesafe_systemone",
         "url": "https://example.invalid/v1/systemone", "headers": {}, "timeout_seconds": 1.0,
         "idempotency_key": "attempt-1", "billing_customer_managed": customer_managed,
     }))

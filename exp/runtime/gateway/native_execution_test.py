@@ -692,6 +692,21 @@ def test_wire_entry_names_customer_managed_billing_for_the_data_plane() -> None:
     assert not deployment_wire_entry(route, route.deployment, house, {})["billing_customer_managed"]
 
 
+def test_wire_entry_names_each_rungs_content_filter_upstream() -> None:
+    """Each compatible rung sends its own connection as the data plane's ``upstream``."""
+    route = _route()
+    profile = GatewayWireProfile(dialect="openai_compatible", url="https://provider.test")
+    upstreams = [
+        deployment_wire_entry(route, deployment, profile, {})["upstream"]
+        for deployment in route.deployments
+    ]
+    assert upstreams == [
+        "openai-compatible/connection-one",
+        "openai-compatible/connection-two",
+        "openai-compatible/connection-three",
+    ]
+
+
 def test_wire_entry_names_a_tenant_origin_for_the_data_plane() -> None:
     """A tenant origin's entry says so, so the data plane answers it opaquely."""
     route = _route()

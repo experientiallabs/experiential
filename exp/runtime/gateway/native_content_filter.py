@@ -30,11 +30,6 @@ if TYPE_CHECKING:
     from exp.runtime.gateway.routing import GatewayRoute
 
 
-_ENDPOINT_PROVIDERS = frozenset({"openai-compatible"})
-"""Connection kinds that name a wire, not a provider: each connection of such a
-kind is its own upstream (two of them may be two unrelated companies)."""
-
-
 def rung_upstream(deployment: ExactModelDeployment) -> str:
     """Return the upstream whose content filter judged a rung's request.
 
@@ -50,7 +45,7 @@ def rung_upstream(deployment: ExactModelDeployment) -> str:
     Returns:
         The upstream identity compared by the content-filter walk.
     """
-    if deployment.provider in _ENDPOINT_PROVIDERS:
+    if deployment.provider == "openai-compatible":
         return f"{deployment.provider}/{deployment.connection}"
     return deployment.provider
 
@@ -87,15 +82,15 @@ def other_providers(
         depths: The untried depths the failure may advance to, in route order.
         failure: The failure that ended the previous dispatch.
         current_depth: Route position of the refusing rung.
-        providers: Each depth's provider, or empty when the route carries
-            no provider facts.
+        providers: Each depth's upstream (:func:`rung_upstream`), or empty
+            when the route carries no provider facts.
         refusal_failover: Whether the alias revision opted every typed
             refusal into failover.
         rules: Each depth's ``failover_only_on`` set (``None`` for an
             unrestricted rung); empty when no rung authored one.
 
     Returns:
-        The depths, in route order, served by a provider other than the
+        The depths, in route order, served by an upstream other than the
         refusing rung's; ``depths`` unchanged for any other failure.
     """
     if (

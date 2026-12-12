@@ -646,6 +646,7 @@ mod tests {
             "route_reason": "direct",
             "route": [{
                 "provider": "openrouter",
+                "upstream": "openrouter",
                 "deployment_id": "or-rung",
                 "dialect": "openai_compatible",
                 "url": "https://openrouter.ai/api/v1/chat/completions",

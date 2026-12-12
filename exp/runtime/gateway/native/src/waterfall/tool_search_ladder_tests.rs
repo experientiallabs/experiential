@@ -144,6 +144,7 @@ fn plane() -> Py<PyAny> {
 fn wire_json(url: &str) -> Value {
     json!({
         "provider": "openai",
+        "upstream": "openai",
         "deployment_id": "a",
         "dialect": "openai_compatible",
         "url": url,

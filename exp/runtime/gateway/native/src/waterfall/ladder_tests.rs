@@ -285,7 +285,7 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: "openai".to_string(),
-        upstream: String::new(),
+        upstream: "openai".to_string(),
         deployment_id: deployment_id.to_string(),
         exact_model_id: "fixture-model".into(),
         dialect: "openai_compatible".to_string(),
@@ -967,8 +967,7 @@ fn a_failover_only_rung_is_skipped_for_failures_its_set_does_not_name() {
 fn a_first_dial_reserved_on_a_failover_only_rung_fails_closed() {
     block_on(async {
         let harness = Harness::new();
-        // A control plane that violates the contract by answering the rule
-        // rung for the first dial.
+        // A control plane that violates the contract by answering the rule rung for the first dial.
         harness
             .configure(json!({"rules": [null, ["refusal:cyber_policy"]], "first_depth": 1}))
             .await;

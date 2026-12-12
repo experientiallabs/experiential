@@ -31,6 +31,7 @@ fn provider_wire(deployment_id: &str, url: &str, provider: &str) -> DeploymentWi
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: provider.to_string(),
+        upstream: provider.to_string(),
         ..wire(deployment_id, url, 0)
     }
 }
@@ -244,6 +245,7 @@ fn a_responses_stream_the_filter_cut_before_output_fails_over() {
         .await;
         let mut first = super::ladder_tests::responses_wire("azure", &azure.url, &[]);
         first.provider = "azure_openai".to_string();
+        first.upstream = "azure_openai".to_string();
         let second = super::ladder_tests::responses_wire("novita", &sibling.url, &[]);
         let route = [first, second];
         let (won, guard) = harness.run(&route, None, Duration::from_secs(30)).await;

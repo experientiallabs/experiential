@@ -22,9 +22,7 @@ pub struct DeploymentWire {
     pub provider: String,
     /// The upstream whose content filter judges this rung's requests: the
     /// provider kind, or the connection for a generic OpenAI-compatible wire
-    /// (python `native_content_filter.rung_upstream`). Absent (an older
-    /// host): `provider`.
-    #[serde(default)]
+    /// (python `native_content_filter.rung_upstream`). Required on every wire.
     pub upstream: String,
     pub deployment_id: String,
     /// Canonical identity of this actual stage, not the requested root model.
@@ -200,15 +198,6 @@ pub struct DeploymentWire {
 const MAXIMUM_PUBLIC_PROVIDER_BYTES: usize = 64;
 
 impl DeploymentWire {
-    /// The upstream a provider content-filter refusal is attributed to.
-    pub fn upstream(&self) -> &str {
-        if self.upstream.is_empty() {
-            &self.provider
-        } else {
-            &self.upstream
-        }
-    }
-
     /// The value of this rung's `x-gateway-provider` header, or None to omit it.
     pub fn header_provider(&self) -> Option<&str> {
         let Some(label) = self.public_provider.as_deref() else {
