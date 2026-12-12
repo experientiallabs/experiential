@@ -202,6 +202,16 @@ pub(crate) fn provider_refusal_verdict(code: Option<&str>, message: Option<&str>
     !shape_code && message.is_some_and(|text| names_provider_refusal(&text.to_ascii_lowercase()))
 }
 
+/// Where a relay's decode-failure sentence starts its embedded upstream body.
+const DECODE_RAW_MARKER: &str = "raw: ";
+
+/// Whether an embedded upstream error document names a caller parameter.
+fn names_parameter(document: Option<&Value>) -> bool {
+    document
+        .and_then(crate::error_envelope::openai_family_envelope)
+        .is_some_and(|envelope| envelope.param.is_some())
+}
+
 /// The refusal a 4xx body's worded provider verdict files ([`failure`]), or
 /// `None` when the body is not one. Only the dialect's message field is
 /// read, so request text echoed elsewhere in the body cannot change routing.
@@ -223,6 +233,14 @@ pub(crate) fn rejected_by_provider_refusal(
     if let Some((upstream_code, sentence)) =
         crate::rejection_shapes::relayed_decode_failure(message)
     {
+        // The embedded upstream error's own parameter vetoes it, as on a
+        // direct 4xx (a truncated document names none).
+        let embedded = message
+            .find(DECODE_RAW_MARKER)
+            .and_then(|start| parse_error_document(&message[start + DECODE_RAW_MARKER.len()..]));
+        if names_parameter(embedded.as_ref()) {
+            return None;
+        }
         return verdict(upstream_code.as_deref().or(code), &sentence);
     }
     if let Some(error) = document.get("error") {
@@ -237,16 +255,13 @@ pub(crate) fn rejected_by_provider_refusal(
                 Some(object @ Value::Object(_)) => Some(object.clone()),
                 _ => None,
             };
-            let upstream = parsed
-                .as_ref()
-                .and_then(crate::error_envelope::openai_family_envelope);
-            if upstream
-                .as_ref()
-                .is_some_and(|envelope| envelope.param.is_some())
-            {
+            if names_parameter(parsed.as_ref()) {
                 return None;
             }
-            let upstream_code = upstream.and_then(|envelope| envelope.code);
+            let upstream_code = parsed
+                .as_ref()
+                .and_then(crate::error_envelope::openai_family_envelope)
+                .and_then(|envelope| envelope.code);
             return verdict(upstream_code.as_deref().or(code), &sentence);
         }
     }

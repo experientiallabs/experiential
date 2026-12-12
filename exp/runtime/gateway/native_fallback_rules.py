@@ -347,9 +347,7 @@ def rule_fallback_reason(
         and failure.provider_content_filter
         and failure.failure_class is GatewayFailureClass.REFUSAL
     ):
-        return (
-            PROVIDER_REFUSAL_FALLBACK_REASON
-            if route.fallback_reason is None
-            else f"{route.fallback_reason},{PROVIDER_REFUSAL_FALLBACK_REASON}"
+        return ",".join(
+            token for token in (route.fallback_reason, PROVIDER_REFUSAL_FALLBACK_REASON) if token
         )
     return route.fallback_reason

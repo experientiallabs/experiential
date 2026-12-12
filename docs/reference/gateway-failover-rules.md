@@ -201,14 +201,16 @@ zero tokens. The full list:
 
 Shape vocabulary vetoes it, because that 400 is the caller's and every rung would answer the same.
 The veto words are json, parse/parsing, deserializ, decod, schema, parameter, argument, field,
-must be, must not, is required, missing, unrecognized, unsupported, not supported, invalid
-value/type/format, expected, out of range, `messages[`, `max_tokens`, temperature and `top_p`.
+must be, must not, is required, missing, unknown variant, unrecognized, unsupported, not supported,
+invalid value/type/format, expected, out of range, `messages[`, `max_tokens`, temperature and
+`top_p`.
 A throughput, account, credential or missing-model sentence also vetoes it, as do a context-window
 overflow and a shape code such as `invalid_parameter`, `invalid_json`, `unsupported_parameter`,
 `context_length_exceeded` or `value_error.*`. A genuinely malformed request therefore stays one 400
 and is never fanned out. A sentence naming no category is filed `content_policy`, while one naming a
-cyber or CBRN verdict keeps that category and its own ladder rules. Settlement carries the flag, so the failed attempt row tells
-the provider's filter from the model's refusal.
+cyber, CBRN, recitation or data-inspection verdict keeps that category and its own ladder rules.
+Settlement carries the flag, so the failed attempt row tells the provider's filter from the model's
+refusal.
 
 Such a refusal is never redialed, and the waterfall makes it failover-eligible once per request,
 only when an untried unrestricted rung of a different provider exists and only while nothing reached

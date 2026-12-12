@@ -732,12 +732,10 @@ async fn non_success_failure(
                 let code = upstream_code.as_deref();
                 let failure = if crate::content_filter::is_content_policy_code(code) {
                     crate::content_filter::mark(failure)
-                } else if crate::provider_refusal::provider_refusal_verdict(
-                    code,
-                    Some(&upstream_sentence),
-                ) {
-                    crate::provider_refusal::failure(code, Some(&upstream_sentence))
-                        .with_provider_detail(failure.provider_detail)
+                } else if let Some(refusal) = body.as_deref().and_then(|body| {
+                    crate::provider_refusal::rejected_by_provider_refusal(dialect, code, body)
+                }) {
+                    refusal.with_provider_detail(failure.provider_detail)
                 } else {
                     failure
                 };

@@ -110,3 +110,18 @@ async fn a_decode_wrapper_over_a_worded_filter_sentence_is_marked() {
     .await;
     assert!(is_provider_refusal(&failure), "{failure:?}");
 }
+
+#[tokio::test]
+async fn a_decode_wrappers_embedded_parameter_vetoes_the_refusal() {
+    let failure = open_against_body(
+        "400 Bad Request",
+        "{\"error\":{\"message\":\"failed to decode error response: json: cannot unmarshal \
+         number into Go struct field ResponseError.error.code of type string, raw: \
+         {\\\"error\\\":{\\\"code\\\":0,\\\"param\\\":\\\"temperature\\\",\
+         \\\"message\\\":\\\"the request was rejected by the model\\\"}} trace_id: t3\"}}",
+        "m",
+    )
+    .await;
+    assert!(!failure.provider_content_filter, "{failure:?}");
+    assert!(!failure.failover_eligible, "{failure:?}");
+}
