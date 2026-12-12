@@ -70,7 +70,7 @@ export function App() {
       const preserveThreads = revision !== threadRevision.current;
       setView((current) => reconcileSelection(current, preserveThreads
         ? { ...next, projects: current.state.projects, conversations: current.state.conversations } : next));
-      setModel((id) => next.models.some((entry) => entry.id === id) ? id : next.models.find((entry) => entry.id === "experiential-large-model")?.id ?? next.models[0]?.id ?? "");
+      setModel((id) => next.models.some((entry) => entry.id === id) ? id : next.models.find((entry) => entry.id === "experiential-large")?.id ?? next.models[0]?.id ?? "");
     } catch (failure) {
       if (request === refreshRequest.current) throw failure;
     } finally { if (request === refreshRequest.current) setChecking(false); }

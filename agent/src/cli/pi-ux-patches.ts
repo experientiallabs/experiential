@@ -17,7 +17,7 @@ export const STDIN_WAS_RAW_KEY = 'Symbol.for("exp-code.stdin-was-raw")';
 export const EARLY_SIGINT_KEY = 'Symbol.for("exp-code.early-sigint")';
 
 /** The models Ctrl+P cycles through when the gateway lists them, in this order. */
-export const CYCLE_MODEL_IDS = ["experiential-small-model", "experiential-medium-model", "experiential-large-model"] as const;
+export const CYCLE_MODEL_IDS = ["experiential-small", "experiential-medium", "experiential-large"] as const;
 
 const CYCLE_MODELS = `    /** exp-code: the Experiential models the gateway lists, which Ctrl+P cycles through with any scoped ones. */
     _expCycleModels() {
@@ -39,8 +39,8 @@ const CYCLE_MODELS = `    /** exp-code: the Experiential models the gateway list
  * again for the current text. A suggestion still completes when it was computed for the text as it
  * is (Tab, or Enter on a highlighted suggestion for the word being typed).
  *
- * An argument typed exactly (`/model experiential-small-model`, whose suggestion's label is that
- * id and whose value is `experiential/experiential-small-model`) is selected as the exact match and
+ * An argument typed exactly (`/model experiential-small`, whose suggestion's label is that
+ * id and whose value is `experiential/experiential-small`) is selected as the exact match and
  * runs on the first Enter, where Pi only completed it and waited for a second Enter.
  */
 export const EDITOR_PATCH: FilePatch = {

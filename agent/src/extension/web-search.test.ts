@@ -36,12 +36,12 @@ describe("web_search", () => {
     expect((none as { isError?: boolean }).isError).toBe(true);
   });
 
-  it("falls back to experiential-small-model when the gateway lists it", async () => {
+  it("falls back to experiential-small when the gateway lists it", async () => {
     const { fetch, seen } = reply({ choices: [{ message: { content: "ok" } }] });
-    const listed = (provider: string, id: string) => provider === "experiential" && id === "experiential-small-model";
+    const listed = (provider: string, id: string) => provider === "experiential" && id === "experiential-small";
     const withRegistry = { model: { provider: "anthropic", id: "x" }, modelRegistry: { find: (p: string, id: string) => (listed(p, id) ? {} : undefined) } } as never;
     await createWebSearchTool({ gateway, fetch }).execute("c", { query: "q" }, undefined, undefined, withRegistry);
-    expect(seen[0]?.body.model).toBe("experiential-small-model");
+    expect(seen[0]?.body.model).toBe("experiential-small");
   });
 
   it("reports gateway errors and an ignored search parameter as tool errors", async () => {

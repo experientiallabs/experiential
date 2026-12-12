@@ -16,8 +16,8 @@ let harness: StashHarness;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const models = [
-  { value: "experiential/experiential-small-model", label: "experiential-small-model", description: "experiential" },
-  { value: "experiential/experiential-small-model-2", label: "experiential-small-model-2", description: "experiential" }
+  { value: "experiential/experiential-small", label: "experiential-small", description: "experiential" },
+  { value: "experiential/experiential-small-2", label: "experiential-small-2", description: "experiential" }
 ];
 
 beforeEach(async () => {
@@ -82,15 +82,15 @@ describe("autocomplete in the prompt", () => {
   });
 
   it("runs an exactly typed argument on the first Enter", async () => {
-    await typeSlowly("/model experiential-small-model");
+    await typeSlowly("/model experiential-small");
     await harness.submit();
-    expect(harness.sent).toEqual(["/model experiential/experiential-small-model"]);
+    expect(harness.sent).toEqual(["/model experiential/experiential-small"]);
   });
 
   it("completes a partly typed argument first", async () => {
     await typeSlowly("/model experiential-sm");
     await harness.submit();
     expect(harness.sent).toEqual([]);
-    expect(harness.text()).toBe("/model experiential/experiential-small-model");
+    expect(harness.text()).toBe("/model experiential/experiential-small");
   });
 });

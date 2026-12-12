@@ -47,47 +47,47 @@ describe("default model", () => {
   });
 
   it("starts on EXP_CODE_MODEL for this run, else the saved model, else the default", () => {
-    const listed = ["gpt-6-luna", "experiential-large-model", "deepseek-v4-flash"];
+    const listed = ["gpt-6-luna", "experiential-large", "deepseek-v4-flash"];
     const saved = { provider: "experiential", id: "gpt-6-luna" };
     expect(startModel(listed, " deepseek-v4-flash ", saved)).toEqual({ id: "deepseek-v4-flash" });
     // The saved model is Pi's to select: no --model is injected, so nothing overrides it.
     expect(startModel(listed, undefined, saved)).toEqual({});
-    expect(startModel(listed, undefined, undefined)).toEqual({ id: "experiential-large-model" });
+    expect(startModel(listed, undefined, undefined)).toEqual({ id: "experiential-large" });
     expect(startModel(undefined, undefined, undefined)).toEqual({});
   });
 
   it("falls back to the default with a note when the gateway no longer lists the saved model", () => {
-    expect(startModel(["experiential-large-model", "a"], undefined, { provider: "experiential", id: "retired" })).toEqual({
-      id: "experiential-large-model",
-      note: "the gateway no longer lists retired, your saved model; using experiential-large-model"
+    expect(startModel(["experiential-large", "a"], undefined, { provider: "experiential", id: "retired" })).toEqual({
+      id: "experiential-large",
+      note: "the gateway no longer lists retired, your saved model; using experiential-large"
     });
     // A failed listing proves nothing: the saved model stays.
     expect(startModel(undefined, undefined, { provider: "experiential", id: "retired" })).toEqual({});
     // A model from a user's own extension provider is not the gateway's to judge.
-    expect(startModel(["experiential-large-model"], undefined, { provider: "my-ext", id: "x" })).toEqual({});
+    expect(startModel(["experiential-large"], undefined, { provider: "my-ext", id: "x" })).toEqual({});
   });
 
   it("passes over an EXP_CODE_MODEL the gateway does not list, with a note, as it does a saved model", () => {
-    const listed = ["experiential-large-model", "gpt-6-luna", "thinker"];
+    const listed = ["experiential-large", "gpt-6-luna", "thinker"];
     expect(startModel(listed, "thinker:high", undefined)).toEqual({ id: "thinker:high" });
     expect(startModel(listed, "experiential/gpt-6-luna", undefined)).toEqual({ id: "gpt-6-luna" });
-    expect(startModel(listed, "nope", undefined)).toEqual({ id: "experiential-large-model", note: "the gateway does not list nope (EXP_CODE_MODEL); using experiential-large-model" });
+    expect(startModel(listed, "nope", undefined)).toEqual({ id: "experiential-large", note: "the gateway does not list nope (EXP_CODE_MODEL); using experiential-large" });
     expect(startModel(listed, "nope", { provider: "experiential", id: "gpt-6-luna" })).toEqual({ note: "the gateway does not list nope (EXP_CODE_MODEL); using gpt-6-luna, your saved model" });
     expect(startModel(listed, "nope", { provider: "experiential", id: "retired" })).toEqual({
-      id: "experiential-large-model",
-      note: "the gateway does not list nope (EXP_CODE_MODEL), nor retired, your saved model; using experiential-large-model"
+      id: "experiential-large",
+      note: "the gateway does not list nope (EXP_CODE_MODEL), nor retired, your saved model; using experiential-large"
     });
     // A failed listing proves nothing: EXP_CODE_MODEL is used as set.
     expect(startModel(undefined, "nope", undefined)).toEqual({ id: "nope" });
     // Nor is an unlisted EXP_CODE_MODEL the fallback for a moved direct-provider model.
-    expect(gatewayFallback("gemini-4-neon", listed, "nope")).toBe("experiential-large-model");
+    expect(gatewayFallback("gemini-4-neon", listed, "nope")).toBe("experiential-large");
     expect(gatewayFallback("gemini-4-neon", listed, "gpt-6-luna")).toBe("gpt-6-luna");
   });
 
-  it("prefers EXP_CODE_MODEL, else experiential-large-model when listed, else the first listed alias", () => {
+  it("prefers EXP_CODE_MODEL, else experiential-large when listed, else the first listed alias", () => {
     expect(defaultModelId(["a", "b"], undefined)).toBe("a");
-    expect(defaultModelId(["a", "experiential-small-model", "experiential-large-model"], undefined)).toBe("experiential-large-model");
-    expect(defaultModelId(["a", "experiential-large-model"], "a")).toBe("a");
+    expect(defaultModelId(["a", "experiential-small", "experiential-large"], undefined)).toBe("experiential-large");
+    expect(defaultModelId(["a", "experiential-large"], "a")).toBe("a");
     expect(defaultModelId(["a", "b"], " b ")).toBe("b");
     expect(defaultModelId([], undefined)).toBeUndefined();
     expect(modelArgs("a")).toEqual(["--model", "experiential/a"]);
@@ -96,7 +96,7 @@ describe("default model", () => {
 
 describe("selections that name a direct provider", () => {
   const direct = directProviderIds();
-  const listed = ["gemini-4-neon", "experiential-large-model"];
+  const listed = ["gemini-4-neon", "experiential-large"];
 
   it("covers Pi's direct providers and never the gateway", () => {
     for (const id of ["google", "openai", "anthropic", "openrouter", "groq", "xai", "mistral", "amazon-bedrock", "google-vertex", "llama.cpp"]) expect(direct.has(id), id).toBe(true);
@@ -106,7 +106,7 @@ describe("selections that name a direct provider", () => {
   it("move to the gateway model of the same id, or the default model", () => {
     expect(gatewayFallback("gemini-4-neon", listed, undefined)).toBe("gemini-4-neon");
     expect(gatewayFallback("gemini-4-neon:high", listed, undefined)).toBe("gemini-4-neon:high");
-    expect(gatewayFallback("gemini-2.5-pro", listed, undefined)).toBe("experiential-large-model");
+    expect(gatewayFallback("gemini-2.5-pro", listed, undefined)).toBe("experiential-large");
     expect(gatewayFallback("gemini-2.5-pro", listed, "gemini-4-neon")).toBe("gemini-4-neon");
     expect(gatewayFallback("gemini-2.5-pro", undefined, undefined)).toBe("gemini-2.5-pro");
   });
@@ -117,7 +117,7 @@ describe("selections that name a direct provider", () => {
       args: ["--model", "experiential/gemini-4-neon", "-p", "hi"],
       moved: [{ from: "google/gemini-4-neon", to: "experiential/gemini-4-neon" }]
     });
-    expect(gatewayModelArgs(["--model=openai/gpt-4o"], direct, resolve).args).toEqual(["--model=experiential/experiential-large-model"]);
+    expect(gatewayModelArgs(["--model=openai/gpt-4o"], direct, resolve).args).toEqual(["--model=experiential/experiential-large"]);
     expect(gatewayModelArgs(["--provider", "google", "--model", "gemini-4-neon"], direct, resolve).args).toEqual(["--provider", "experiential", "--model", "gemini-4-neon"]);
     expect(gatewayModelArgs(["--models", "google/gemini-4-neon,experiential/x"], direct, resolve).args).toEqual(["--models", "experiential/gemini-4-neon,experiential/x"]);
     expect(gatewayModelArgs(["--model", "experiential/x", "--", "--model", "google/y"], direct, resolve)).toEqual({ args: ["--model", "experiential/x", "--", "--model", "google/y"], moved: [] });

@@ -63,7 +63,7 @@ describe("renderUsageReport", () => {
         totals,
         modelTimeMs: 814,
         models: [
-          { ...big, label: "experiential-large-model", provider: "experiential", model: "experiential-large-model" },
+          { ...big, label: "experiential-large", provider: "experiential", model: "experiential-large" },
           { ...fast, label: "fast-model", provider: "experiential", model: "fast-model" }
         ]
       }),
@@ -76,11 +76,11 @@ describe("renderUsageReport", () => {
     expect(out).toContain("7,300 input (3,800 cached) · 420 output (180 reasoning) · 7,720 total");
     expect(out).toContain("$0.0533 charged · $0.0042 on your own provider key (list value, not charged) · $0.000912 free (list value, not charged)");
     expect(out).toContain("History and per-request detail: https://platform.example/spend");
-    const table = lines.filter((line) => line.style === "header" || /model\s+1\s/.test(line.text)).map((line) => line.text);
+    const table = lines.filter((line) => line.style === "header" || /(model|large)\s+1\s/.test(line.text)).map((line) => line.text);
     expect(table).toEqual([
-      "  Model                     Calls  Input  Cached  Output     Cost  Out tok/s",
-      "  experiential-large-model      1  3,100       0     240  $0.0533      586.8",
-      "  fast-model                    1  4,200   3,800     180     free      444.4"
+      "  Model               Calls  Input  Cached  Output     Cost  Out tok/s",
+      "  experiential-large      1  3,100       0     240  $0.0533      586.8",
+      "  fast-model              1  4,200   3,800     180     free      444.4"
     ]);
   });
 

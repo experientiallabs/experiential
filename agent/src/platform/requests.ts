@@ -233,7 +233,7 @@ export function requestRow(item: RequestItem): string[] {
 
 /**
  * Why a search that filters by model found nothing, when the likely reason is the name: the log
- * records the model that served a call, so a global name (experiential-large-model) never matches.
+ * records the model that served a call, so a global name (experiential-large) never matches.
  */
 function emptyModelHint(query: Query): string | undefined {
   if (typeof query.model !== "string" || !(GLOBAL_MODEL_NAMES as readonly string[]).includes(query.model)) return undefined;

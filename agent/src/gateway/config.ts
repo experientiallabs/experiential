@@ -10,9 +10,9 @@
 export const GATEWAY_PROVIDER_ID = "experiential";
 
 /** The gateway's global alias for its best general model; new sessions start on it when listed. */
-export const LARGE_MODEL_ALIAS = "experiential-large-model";
+export const LARGE_MODEL_ALIAS = "experiential-large";
 /** The gateway's global alias for its fast, inexpensive model; helper calls use it when listed. */
-export const SMALL_MODEL_ALIAS = "experiential-small-model";
+export const SMALL_MODEL_ALIAS = "experiential-small";
 
 /** The hosted gateway's OpenAI-compatible root. */
 export const HOSTED_GATEWAY_BASE_URL = "https://api.experientiallabs.ai/v1";

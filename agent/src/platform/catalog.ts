@@ -2,7 +2,7 @@
  * `experiential_models`: the models this organization can call, with prices and context windows.
  *
  * Two reads, in parallel: `GET /v1/models` (exactly what this key can call, including the global
- * names `experiential-small-model`, `experiential-medium-model` and `experiential-large-model`)
+ * names `experiential-small`, `experiential-medium` and `experiential-large`)
  * and the platform catalog `GET /api/models` (display names, context and output limits, and the
  * default route's provider and token prices). Either alone is enough to answer.
  */
@@ -15,7 +15,7 @@ import type { PlatformClient } from "./client.js";
 import { count, failure, failureFrom, NANO_PER_USD, ratePerMillion, result, table , literalUnion } from "./format.js";
 
 /** The gateway's global model names: request-time names for the platform's default model per role. */
-export const GLOBAL_MODEL_NAMES = [SMALL_MODEL_ALIAS, "experiential-medium-model", LARGE_MODEL_ALIAS] as const;
+export const GLOBAL_MODEL_NAMES = [SMALL_MODEL_ALIAS, "experiential-medium", LARGE_MODEL_ALIAS] as const;
 export const MODEL_SORTS = ["preferred", "price", "context"] as const;
 export const DEFAULT_MODEL_ROWS = 30;
 export const MAX_MODEL_ROWS = 100;
@@ -140,7 +140,7 @@ export function createModelsTool(client: PlatformClient) {
     name: "experiential_models",
     label: "Experiential models",
     description:
-      "List and search the models available through the Experiential gateway for this organization, with each model's default provider, context window and input/output limits, and token prices (dollars per million input, cached input and output tokens), marking which ones this key can call. Includes the global names experiential-small-model, experiential-medium-model and experiential-large-model (they always mean the platform's current default for that role). Use it to pick a model (\"cheapest model with a 200k context\": sort=price, min_context=200000), check a price, or explain a request's cost.",
+      "List and search the models available through the Experiential gateway for this organization, with each model's default provider, context window and input/output limits, and token prices (dollars per million input, cached input and output tokens), marking which ones this key can call. Includes the global names experiential-small, experiential-medium and experiential-large (they always mean the platform's current default for that role). Use it to pick a model (\"cheapest model with a 200k context\": sort=price, min_context=200000), check a price, or explain a request's cost.",
     promptSnippet: "List Experiential models with prices, context windows and callability",
     parameters: modelsSchema,
     annotations: { readOnlyHint: true, openWorldHint: true },

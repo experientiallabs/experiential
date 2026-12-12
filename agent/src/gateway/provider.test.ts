@@ -64,15 +64,15 @@ describe("the model a gateway message names", () => {
   async function handlers(): Promise<Map<string, (event: unknown) => unknown>> {
     const on = new Map<string, (event: unknown) => unknown>();
     const pi = { registerProvider() {}, on: (name: string, handler: (event: unknown) => unknown) => on.set(name, handler) };
-    await registerGatewayProvider(pi as never, local, { models: [{ id: "experiential-small-model" }] });
+    await registerGatewayProvider(pi as never, local, { models: [{ id: "experiential-small" }] });
     return on;
   }
-  const answer = { role: "assistant", provider: "experiential", model: "experiential-small-model", responseModel: "experiential/gpt-6-luna", usage: { cost: { total: 0 } } };
+  const answer = { role: "assistant", provider: "experiential", model: "experiential-small", responseModel: "experiential/gpt-6-luna", usage: { cost: { total: 0 } } };
 
   it("is the model the user chose, not the one the gateway routed it to", async () => {
     const on = await handlers();
     const ended = on.get("message_end")!({ message: answer }) as { message: Record<string, unknown> };
-    expect(ended.message.model).toBe("experiential-small-model");
+    expect(ended.message.model).toBe("experiential-small");
     expect(ended.message).not.toHaveProperty("responseModel");
   });
 

@@ -39,7 +39,7 @@ describe("gateway models", () => {
       data: [
         { id: "plain", object: "model", created: 0, owned_by: "exp" },
         {
-          id: "experiential-large-model",
+          id: "experiential-large",
           context_window_tokens: 1_050_000,
           maximum_output_tokens: 128_000,
           supports_reasoning: false,
@@ -61,7 +61,7 @@ describe("gateway models", () => {
     });
     expect(listed).toEqual([
       { id: "plain" },
-      { id: "experiential-large-model", contextWindow: 1_050_000, maxTokens: 128_000, reasoning: false },
+      { id: "experiential-large", contextWindow: 1_050_000, maxTokens: 128_000, reasoning: false },
       { id: "gpt-6-luna", contextWindow: 1_050_000, maxTokens: 128_000, vision: true, reasoning: true, reasoningEfforts: ["none", "low", "medium", "high", "xhigh", "max"] },
       { id: "bad-limits" }
     ]);
@@ -103,7 +103,7 @@ describe("gateway models", () => {
   });
 
   it("states the gateway's window and output reservation on the Pi model", () => {
-    const [large] = parseModelListing({ data: [{ id: "experiential-large-model", context_window_tokens: 1_050_000, maximum_output_tokens: 128_000, supports_reasoning: false, supported_reasoning_efforts: [] }] });
+    const [large] = parseModelListing({ data: [{ id: "experiential-large", context_window_tokens: 1_050_000, maximum_output_tokens: 128_000, supports_reasoning: false, supported_reasoning_efforts: [] }] });
     expect(toProviderModel(large!, hosted)).toMatchObject({ contextWindow: 1_050_000, maxTokens: 128_000, reasoning: false });
     expect(toProviderModel(large!, hosted)).not.toHaveProperty("thinkingLevelMap");
   });
