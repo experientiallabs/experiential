@@ -7,7 +7,7 @@ import binascii
 from collections.abc import Callable
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from exp.common.models.content import (
     GEMINI_FILE_URI_PREFIX,
@@ -487,7 +487,7 @@ def _inline_parts() -> tuple[
 def test_every_inline_kind_still_refuses_non_strict_base64(
     build: Callable[[str], object], noun: str, data: str
 ) -> None:
-    """The base64 check moved to the data field; built from raw input, it still refuses."""
+    """Built from raw input, every kind still refuses a non-strict payload by name."""
     with pytest.raises(ValueError, match=f"inline {noun} data must be base64"):
         build(data)
 
@@ -495,7 +495,7 @@ def test_every_inline_kind_still_refuses_non_strict_base64(
 def test_placing_a_part_in_another_model_does_not_decode_it_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Nesting re-runs ``after`` model validators; the payload decode is no longer one of them."""
+    """Nesting re-runs ``after`` model validators; a payload already proved is not decoded again."""
     parts = _inline_parts()
     decodes: list[int] = []
     original = binascii.a2b_base64
@@ -512,3 +512,39 @@ def test_placing_a_part_in_another_model_does_not_decode_it_again(
 
     Holder(parts=(parts[0], parts[1], parts[3]), audio=parts[2])
     assert decodes == []
+
+
+def test_refusal_precedence_and_location_are_unchanged() -> None:
+    """A part invalid two ways reports what it always did, at the model level."""
+    with pytest.raises(ValidationError) as both:
+        ImageContentPart(data="not base64!", url="https://example.com/a.png")
+    assert "needs exactly one of inline data" in str(both.value)
+    assert both.value.errors()[0]["loc"] == ()
+    with pytest.raises(ValidationError) as typeless:
+        ImageContentPart(data="not base64!")
+    assert "needs its media type" in str(typeless.value)
+    with pytest.raises(ValidationError) as audio:
+        AudioContentPart(media_type="audio/wav", data="AAA")
+    assert len(audio.value.errors()) == 1
+
+
+def test_the_proof_marker_never_changes_equality_hashing_or_serialization() -> None:
+    """Two equal parts stay equal whether or not one has been nested."""
+    first = ImageContentPart(media_type="image/png", data=_PNG_BASE64)
+    second = ImageContentPart.model_construct(media_type="image/png", data=_PNG_BASE64)
+    assert first == second
+    assert hash(first) == hash(ImageContentPart(media_type="image/png", data=_PNG_BASE64))
+    assert "_exp_base64_checked" not in first.model_dump()
+    assert "_exp_base64_checked" not in first.model_dump_json()
+
+
+def test_a_copy_with_another_payload_is_checked_again() -> None:
+    """The marker is the proved payload object itself, so a swapped payload is re-validated."""
+    proved = ImageContentPart(media_type="image/png", data=_PNG_BASE64)
+    swapped = proved.model_copy(update={"data": "not base64!"})
+
+    class Holder(BaseModel):
+        part: MessageContentPart
+
+    with pytest.raises(ValidationError, match="inline image data must be base64"):
+        Holder(part=swapped)
