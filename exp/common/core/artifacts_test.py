@@ -449,3 +449,18 @@ def test_values_the_reference_refuses_are_still_refused(value: object) -> None:
         canonical_json_bytes(cast("JsonValue", value))
     with pytest.raises((ValueError, UnicodeEncodeError)):
         _reference_json_bytes(value)
+
+
+def test_a_self_referencing_container_still_raises_the_reference_error() -> None:
+    """A cycle falls back to json.dumps, which refuses it instead of hanging."""
+    looped: list[object] = [1]
+    looped.append(looped)
+    with pytest.raises(ValueError, match="Circular reference detected"):
+        canonical_json_bytes(cast("JsonValue", {"x": looped}))
+
+
+def test_a_shared_sub_object_renders_like_the_reference() -> None:
+    """A container reached twice without a cycle is still rendered (by the reference)."""
+    shared: JsonValue = {"b": [1, 2]}
+    value: JsonValue = {"one": shared, "two": shared}
+    assert canonical_json_bytes(value) == _reference_json_bytes(value)

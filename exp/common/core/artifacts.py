@@ -278,12 +278,19 @@ def _orjson_renders_exactly(payload: object) -> bool:
     numbers only; string contents are never scanned.
     """
     pending: list[object] = [payload]
+    # A container seen twice (shared or self-referencing) keeps the reference
+    # path, so a cycle still raises its "Circular reference detected".
+    seen: set[int] = set()
     while pending:
         value = pending.pop()
         match value:
+            case dict() | list() | tuple() if id(value) in seen:
+                return False
             case dict() if type(value) is dict:
+                seen.add(id(value))
                 pending.extend(value.values())
             case list() | tuple() if type(value) in (list, tuple):
+                seen.add(id(value))
                 pending.extend(value)
             case float() if type(value) is float:
                 if not math.isfinite(value) or "e" in repr(value):
