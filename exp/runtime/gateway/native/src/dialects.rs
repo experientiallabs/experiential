@@ -303,6 +303,11 @@ impl Normalizer {
     ) -> Failure {
         let words: Vec<&str> = self.request_words.iter().map(String::as_str).collect();
         let message = relayed_message.or(raw_message);
+        let parameter = parameter.or_else(|| {
+            message
+                .filter(|text| crate::provider_refusal::decode_wrapper_names_parameter(text))
+                .map(|_| "embedded")
+        });
         let unwrapped = message.and_then(crate::rejection_shapes::relayed_decode_failure);
         let (code, message): (Option<&str>, Option<&str>) = match &unwrapped {
             Some((upstream_code, upstream_sentence)) => (

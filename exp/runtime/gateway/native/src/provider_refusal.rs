@@ -224,6 +224,17 @@ fn names_parameter(document: Option<&Value>) -> bool {
         .is_some_and(|envelope| envelope.param.is_some())
 }
 
+/// Whether a relay's decode-failure sentence embeds an upstream error that
+/// names a caller parameter (`param`): that error is the caller's, whatever
+/// its words, on the 4xx and the stream path alike.
+pub(crate) fn decode_wrapper_names_parameter(message: &str) -> bool {
+    let marker = crate::rejection_shapes::DECODE_FAILURE_RAW_MARKER;
+    let embedded = message
+        .find(marker)
+        .and_then(|start| parse_error_document(&message[start + marker.len()..]));
+    names_parameter(embedded.as_ref())
+}
+
 /// The refusal a 4xx body's worded provider verdict files ([`failure`]), or
 /// `None` when the body is not one. Only the dialect's message field is
 /// read, so request text echoed elsewhere in the body cannot change routing.
@@ -256,14 +267,7 @@ pub(crate) fn rejected_by_provider_refusal(
     {
         // The embedded upstream error's own parameter vetoes it, as on a
         // direct 4xx (a truncated document names none).
-        let embedded = message
-            .find(crate::rejection_shapes::DECODE_FAILURE_RAW_MARKER)
-            .and_then(|start| {
-                parse_error_document(
-                    &message[start + crate::rejection_shapes::DECODE_FAILURE_RAW_MARKER.len()..],
-                )
-            });
-        if names_parameter(embedded.as_ref()) {
+        if decode_wrapper_names_parameter(message) {
             return None;
         }
         return verdict(upstream_code.as_deref().or(code), &sentence);
@@ -282,9 +286,7 @@ pub(crate) fn rejected_by_provider_refusal(
                 Some(object @ Value::Object(_)) => Some(object.clone()),
                 _ => None,
             };
-            if parsed.is_none() {
-                return None;
-            }
+            parsed.as_ref()?;
             if names_parameter(parsed.as_ref()) {
                 return None;
             }

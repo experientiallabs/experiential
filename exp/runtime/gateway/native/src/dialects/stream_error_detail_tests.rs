@@ -260,4 +260,14 @@ fn an_in_stream_worded_refusal_keeps_the_4xx_guards() {
     }));
     assert!(!named.provider_content_filter);
     assert_ne!(named.failure_class, FailureClass::Refusal);
+    // So is a decode-failure wrapper whose embedded upstream error names one.
+    let wrapped = failed(serde_json::json!({
+        "error": {
+            "message": "failed to decode error response: json: cannot unmarshal number into Go \
+                        struct field ResponseError.error.code of type string, raw: \
+                        {\"error\":{\"code\":0,\"param\":\"temperature\",\
+                        \"message\":\"the request was rejected by the model\"}} trace_id: t4",
+        },
+    }));
+    assert!(!wrapped.provider_content_filter);
 }
