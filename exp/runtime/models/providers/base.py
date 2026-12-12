@@ -126,6 +126,10 @@ class GatewayWireProfile:
             Vertex AI (Google managed) and on Azure AI Foundry speak the same
             Messages wire without it, so their clients set this false and the
             route drops or refuses the advisor instead of forwarding it.
+        reasoning_mandatory: Whether the catalog declares this model always
+            reasons (it has no off switch); default False. Only a mandatory rung
+            may serve a caller's ``none`` at a thinking tier; on any other rung
+            admission never raises ``none``.
     """
 
     dialect: str
@@ -300,9 +304,6 @@ class GatewayWireProfile:
     """Whether dispatch must put an explicit reasoning effort on this wire."""
 
     reasoning_mandatory: bool = False
-    """Whether the catalog declares this model always reasons (no off switch).
-
-    Only a mandatory rung may serve a caller's ``none`` at a thinking tier."""
 
     sampling_requires_reasoning_none: bool = False
     """Whether sampling controls require an exact ``none`` reasoning effort."""

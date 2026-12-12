@@ -42,15 +42,19 @@ class GatewayReasoningSettlement(ContractModel):
 
 
 def requested_reasoning_effort(request: GatewayRequest) -> ReasoningEffort | None:
-    """Return the effort a caller asked for, reading a ``thinking`` off switch as ``none``."""
+    """Return the effort a caller asked for, reading a ``thinking`` off switch as ``none``.
+
+    The off switch wins over a pinned effort sent beside it, as it does at
+    admission (which narrows to rungs that can stop reasoning) and on the wire.
+    """
+    config = request.provider_thinking_config
+    if config is not None and config.get("type") == "disabled":
+        return "none"
     if request.reasoning_effort is not None:
         return request.reasoning_effort
     output_effort = (request.provider_output_config or {}).get("effort")
     if isinstance(output_effort, str) and output_effort in REASONING_EFFORTS:
         return cast("ReasoningEffort", output_effort)
-    config = request.provider_thinking_config
-    if config is not None and config.get("type") == "disabled":
-        return "none"
     return None
 
 

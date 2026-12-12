@@ -73,6 +73,26 @@ def test_a_thinking_off_switch_reads_as_none() -> None:
     assert requested_reasoning_effort(request) == "none"
 
 
+def test_a_thinking_off_switch_wins_over_a_pinned_effort() -> None:
+    """An off switch beside ``high`` or an output-config effort settles as ``none``."""
+    reasoning = _profile(supports_reasoning=True, reasoning_wire_format="reasoning_effort")
+    for request in (
+        _request(reasoning_effort="high", provider_thinking_config={"type": "disabled"}),
+        _request(
+            surface=GatewayApiSurface.MESSAGES,
+            provider_output_config={"effort": "high"},
+            provider_thinking_config={"type": "disabled"},
+        ),
+    ):
+        assert requested_reasoning_effort(request) == "none"
+        (settled,) = reasoning_settlements(request, request, (reasoning,))
+        assert (settled.requested, settled.effective, settled.substituted) == (
+            "none",
+            "none",
+            False,
+        )
+
+
 def test_first_content_at_parses_the_native_wire_and_tolerates_absence() -> None:
     """The data plane's RFC 3339 string parses; absent or malformed is ``None``."""
     assert first_content_at_from_settlement(
