@@ -1,9 +1,16 @@
 """User history, role isolation, heuristic budgets and deterministic truncation tests."""
 
+import json
+import random
+from dataclasses import dataclass
+
 import pytest
 
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
-from exp.runtime.gateway.guardrails.user_conversation import UserConversationWindow
+from exp.runtime.gateway.guardrails.user_conversation import (
+    UserConversationWindow,
+    render_user_turns,
+)
 
 
 def _request(*messages: GatewayMessage) -> GatewayRequest:
@@ -244,3 +251,104 @@ def test_blank_padding_cannot_evict_prior_user_requests(current: str) -> None:
     assert "harmful original request" in state
     assert state.endswith(', "please"]}' if current.strip() else ', ""]}')
     assert len(state.encode()) <= 200
+
+
+_TRICKY = (
+    '"',
+    "\\",
+    "\n",
+    "\t",
+    "\x00",
+    "\x1f",
+    "\x7f",
+    "\u0085",
+    "\u2028",
+    "\u2029",
+    "/",
+    "\u00e9",
+    "\u20ac",
+    "\U0001f600",
+    "\U0010fffd",
+    "[latest user]",
+)
+
+
+def _random_text(rng: random.Random, length: int) -> str:
+    """Text mixing ASCII with every character the render escapes or widens."""
+    return "".join(
+        rng.choice(_TRICKY) if rng.random() < 0.2 else chr(rng.randint(0x20, 0x7E))
+        for _ in range(length)
+    )
+
+
+@dataclass(frozen=True)
+class _RenderEveryProbe(UserConversationWindow):
+    """The packer before the bound: every candidate is rendered and judged."""
+
+    def _beyond_budget(self, characters: int) -> bool:
+        return False
+
+
+@dataclass(frozen=True)
+class _CountingWindow(UserConversationWindow):
+    """Counts the characters each probe renders (the work the bound saves)."""
+
+    rendered: list[int] | None = None
+
+    def _fits(self, turns: tuple[str, ...]) -> bool:
+        assert self.rendered is not None
+        self.rendered.append(sum(len(text) for text in turns))
+        return super()._fits(turns)
+
+
+def test_the_render_is_never_shorter_than_its_turns() -> None:
+    """The refusal-only bound: rendered bytes, and their JSON, cover every turn character."""
+    rng = random.Random(3)  # noqa: S311 - reproducible inputs, not a secret
+    for _ in range(3_000):
+        turns = tuple(_random_text(rng, rng.randint(0, 60)) for _ in range(rng.randint(0, 6)))
+        characters = sum(len(text) for text in turns)
+        state = render_user_turns(turns)
+        assert len(state.encode("utf-8")) >= characters
+        assert len(json.dumps(state, ensure_ascii=False).encode("utf-8")) >= characters
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_bound_keeps_exactly_the_turns_a_full_render_keeps(seed: int) -> None:
+    """Random sessions, budgets and oversized turns pack identically with and without the bound."""
+    rng = random.Random(seed)  # noqa: S311 - reproducible inputs, not a secret
+    tokens = rng.choice([200, 1_000, 5_000, 40])
+    wire = rng.choice([300, 2_000, 20_000, 60])
+    turns = [
+        GatewayMessage(
+            role=rng.choice(["user", "user", "assistant"]),
+            content=_random_text(rng, rng.choice([0, 3, 40, 500, 5_000, 40_000])),
+        )
+        for _ in range(rng.randint(1, 30))
+    ]
+    request = _request(*turns)
+    try:
+        bounded = UserConversationWindow(tokens, wire, f"w:{seed}", bytes_per_token=1)
+    except ValueError:
+        with pytest.raises(ValueError, match="cannot hold"):
+            _RenderEveryProbe(tokens, wire, f"w:{seed}", bytes_per_token=1)
+        return
+    full = _RenderEveryProbe(tokens, wire, f"w:{seed}", bytes_per_token=1)
+    assert bounded.project_input(request) == full.project_input(request)
+    assert bounded.state(request) == full.state(request)
+
+
+def test_a_giant_session_renders_only_candidates_near_the_budget() -> None:
+    """An 800k-token-sized history no longer renders megabytes per probe."""
+    rng = random.Random(5)  # noqa: S311 - reproducible inputs, not a secret
+    history = [
+        GatewayMessage(role="user" if index % 2 == 0 else "assistant", content="x" * 40_000)
+        for index in range(80)
+    ]
+    history.append(GatewayMessage(role="user", content=_random_text(rng, 2_000_000)))
+    request = _request(*history)
+    rendered: list[int] = []
+    window = _CountingWindow(8_000, 20_000, "giant", bytes_per_token=1, rendered=rendered)
+    reference = _RenderEveryProbe(8_000, 20_000, "giant", bytes_per_token=1)
+    assert window.project_input(request) == reference.project_input(request)
+    assert rendered, "the candidates near the budget are still judged by a render"
+    assert max(rendered) <= 20_000
