@@ -198,8 +198,6 @@ class InflightRequest:
             absent unless a host provides explicit cache spending authority.
         guardrails: The single request-owned policy and response-release lifecycle.
         pending_capture: Public context awaiting the same session's input approval, or None.
-        accepted_monotonic: When the request's accept became durable, or None.
-        admit_replied_monotonic: When admit handed its reply back, or None.
     """
 
     authorization: AuthorizationSnapshot
@@ -208,10 +206,6 @@ class InflightRequest:
     deadline_monotonic: float
     no_paid_prework: bool = field(default=False, kw_only=True)
     web_search_requests: int = field(default=0, kw_only=True)
-    # Monotonic stage marks for the accept-to-first-attempt breakdown
-    # (native_components.AdmissionTiming): the durable accept and the admit reply.
-    accepted_monotonic: float | None = field(default=None, kw_only=True)
-    admit_replied_monotonic: float | None = field(default=None, kw_only=True)
     attempt_counts: list[int] = field(default_factory=list)
     ordinary_attempt_counts: list[int] = field(default_factory=list)
     attempt_policy: RequestAttemptPolicy = field(default_factory=RequestAttemptPolicy)

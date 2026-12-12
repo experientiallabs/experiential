@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway import signature_affinity
+from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
 from exp.runtime.gateway.attempt_tokens import counted_input_tokens
 from exp.runtime.gateway.class_throttles import admission_priority_class, tier_authorization
 from exp.runtime.gateway.client_apps import with_client_identity
@@ -431,7 +432,6 @@ class NativeControlPlane(
             self._write_ledger.accept_request(authorization=authorization)
         except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
             raise _authority_error(exc) from exc
-        accepted_monotonic = time.monotonic()
 
         pending_capture = prepare_admission_capture(
             self,
@@ -759,7 +759,6 @@ class NativeControlPlane(
                 signers=tuple(signers),
                 dispatch_bindings=tuple(dispatch_bindings),
                 reasoning_carrier_authorities=tuple(carrier_authorities),
-                accepted_monotonic=accepted_monotonic,
                 tier_forwarded_by_depth=tuple(
                     profile.forwards_tier(provider_request.service_tier)
                     for profile, _client in resolved_wires
@@ -833,9 +832,7 @@ class NativeControlPlane(
         if request.surface == GatewayApiSurface.RESPONSES:
             response["surface"] = "responses"
             response["envelope"] = responses_envelope(public_request)
-        reply = json.dumps(response, separators=(",", ":"))
-        self._accounting.mark_admit_replied(rung_authorization.request_id)
-        return reply
+        return json.dumps(response, separators=(",", ":"))
 
     def start_attempt(self, argument: str) -> str:
         """Reserve one physical dispatch through the accounting registry.
@@ -849,7 +846,7 @@ class NativeControlPlane(
         Raises:
             NativeBridgeError: Reservation failed after finalizing the request.
         """
-        return self._accounting.start_attempt(argument)
+        return self._accounting.start_attempt(ADMISSION_QUEUEING.note(argument))
 
     def settle(self, argument: str) -> str:
         """Durably settle one reserved attempt through the accounting registry.

@@ -49,7 +49,7 @@ from exp.runtime.gateway.native_accounting import (
     NativeBridgeError,
 )
 from exp.runtime.gateway.native_accounting_recovery import settle_swept
-from exp.runtime.gateway.native_components import AdmissionTiming, SyncWriteLedger
+from exp.runtime.gateway.native_components import SyncWriteLedger
 from exp.runtime.gateway.native_execution import (
     InflightRequest,
     deployment_health_key,
@@ -5852,110 +5852,3 @@ class TestStrictLaneShare:
         assert flood["exhausted"] is True
         assert cast("JsonObject", flood["failure"])["failure_class"] == "throttled"
         assert len(ledger.started) == 5
-
-
-class _TimingLedger(_RecordingLedger):
-    """A recording ledger that also takes each request's admission stages."""
-
-    def __init__(self, *, raises: bool = False) -> None:
-        super().__init__()
-        self.timings: list[tuple[str, AdmissionTiming]] = []
-        self._raises = raises
-
-    def note_admission_timing(self, *, attempt_id: str, timing: AdmissionTiming) -> None:
-        self.timings.append((attempt_id, timing))
-        if self._raises:
-            raise RuntimeError("recorder down")
-
-
-def _timed_registry(
-    ledger: _TimingLedger,
-) -> tuple[NativeAttemptAccounting, InflightRequest]:
-    """Compose the two-deployment registry over a timing ledger, accepted 50 ms ago."""
-    registry = NativeAttemptAccounting(ledger, background_recovery=True)  # type: ignore[arg-type]
-    route = _route(
-        (
-            _deployment("deployment-a", connection_sha256="b" * 64),
-            _deployment("deployment-b", connection_sha256="c" * 64),
-        )
-    )
-    entry = InflightRequest(
-        authorization=route.snapshot.authorization,
-        route=route,
-        request=_request(),
-        deadline_monotonic=time.monotonic() + 30,
-        accepted_monotonic=time.monotonic() - 0.05,
-    )
-    registry.register(entry)
-    registry.mark_admit_replied("request-one")
-    return registry, entry
-
-
-def _start_with_permit_wait(
-    registry: NativeAttemptAccounting, *, ordinal: int, permit_wait_ms: object, **rest: object
-) -> JsonObject:
-    """Call start_attempt the way a data plane that reports its permit wait does."""
-    payload: JsonObject = {
-        "request_id": "request-one",
-        "attempt_ordinal": ordinal,
-        "current_depth": None,
-        "failure": None,
-        "throttle_backoff": False,
-        "tool_search_round": False,
-        "permit_wait_ms": permit_wait_ms,
-    }
-    payload.update(rest)  # type: ignore[arg-type]
-    return json.loads(registry.start_attempt(json.dumps(payload)))
-
-
-def test_a_recording_ledger_learns_the_first_attempts_admission_stages_once() -> None:
-    """Only the first attempt reports the accept-to-dispatch stages; retries never do."""
-    ledger = _TimingLedger()
-    registry, entry = _timed_registry(ledger)
-    assert entry.admit_replied_monotonic is not None
-    assert (
-        _start_with_permit_wait(registry, ordinal=0, permit_wait_ms=7)["attempt_id"] == "attempt-1"
-    )
-    _settle(
-        registry,
-        attempt_id="attempt-1",
-        outcome="failed",
-        finalize=False,
-        failure=_retryable_failure(),
-    )
-    _start_with_permit_wait(
-        registry, ordinal=1, permit_wait_ms=None, current_depth=0, failure=_retryable_failure()
-    )
-    assert len(ledger.timings) == 1
-    attempt_id, timing = ledger.timings[0]
-    assert attempt_id == "attempt-1"
-    assert timing.permit_wait_ms == 7
-    assert timing.admit_tail_ms is not None and timing.admit_tail_ms >= 50
-    assert timing.handoff_ms is not None and timing.handoff_ms >= 0
-    assert timing.selection_ms >= 0
-    # The breakdown is observation only: the reservation itself is unchanged.
-    assert [row["attempt_ordinal"] for row in ledger.started] == [0, 1]
-
-
-@pytest.mark.parametrize("permit_wait_ms", [None, -1, True, "7", 1.5])
-def test_an_absent_or_malformed_permit_wait_is_reported_as_unknown(permit_wait_ms: object) -> None:
-    """An older data plane (no field) or a malformed value never fails the dispatch."""
-    ledger = _TimingLedger()
-    registry, _entry = _timed_registry(ledger)
-    assert _start_with_permit_wait(registry, ordinal=0, permit_wait_ms=permit_wait_ms) == {
-        "attempt_id": "attempt-1",
-        "route_depth": 0,
-    }
-    assert ledger.timings[0][1].permit_wait_ms is None
-
-
-def test_a_failing_timing_recorder_never_fails_the_dispatch() -> None:
-    """The recorder is observation: its failure leaves the reserved attempt intact."""
-    ledger = _TimingLedger(raises=True)
-    registry, _entry = _timed_registry(ledger)
-    assert _start_with_permit_wait(registry, ordinal=0, permit_wait_ms=0) == {
-        "attempt_id": "attempt-1",
-        "route_depth": 0,
-    }
-    assert len(ledger.timings) == 1
-    assert [row["attempt_ordinal"] for row in ledger.started] == [0]

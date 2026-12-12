@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
@@ -154,90 +152,6 @@ class SettlementPricer(Protocol):
         data plane then settles before any terminal byte.
         """
         ...
-
-
-@dataclass(frozen=True)
-class AdmissionTiming:
-    """Where one request spent its accept-to-first-attempt interval.
-
-    The four stages tile the interval from the durable accept to the first
-    ``start_attempt`` ledger call; the ledger's own reservation follows it.
-    A stage is ``None`` when its mark is unavailable (a data plane too old to
-    send the permit wait, or an admit path that did not stamp its reply).
-
-    Attributes:
-        admit_tail_ms: Accept durable to admit's reply: capture, routing and
-            reply encoding on the admitting bridge thread.
-        handoff_ms: Admit's reply to the first ``start_attempt`` entering
-            Python: the data plane, its dispatch permit, the bridge queue and
-            interpreter acquisition.
-        permit_wait_ms: The part of ``handoff_ms`` spent waiting for the
-            active-dispatch permit, as the data plane measured it.
-        selection_ms: ``start_attempt`` entry to the ledger reservation call:
-            payload decode, rung selection and the input-token estimate.
-    """
-
-    admit_tail_ms: float | None
-    handoff_ms: float | None
-    permit_wait_ms: int | None
-    selection_ms: float
-
-
-@runtime_checkable
-class AdmissionTimingRecorder(Protocol):
-    """Optional ledger capability: learn a request's accept-to-first-attempt stages.
-
-    A host that reports accept-to-first-attempt as a routing cost implements
-    this to split queueing from its own work. Called once per request, right
-    after its first attempt is reserved, on a data-plane thread: it must
-    neither write nor block (carry the value into the host's own later
-    settlement). Raising is safe and is ignored.
-    """
-
-    def note_admission_timing(self, *, attempt_id: AttemptId, timing: AdmissionTiming) -> None:
-        """Remember the stages of the request whose first attempt this is."""
-        ...
-
-
-def admission_timing(
-    *,
-    accepted: float | None,
-    replied: float | None,
-    entered: float,
-    reserving: float,
-    permit_wait_ms: object,
-) -> AdmissionTiming:
-    """Build the stage breakdown from monotonic marks and the boundary permit wait."""
-    permit = (
-        permit_wait_ms
-        if isinstance(permit_wait_ms, int)
-        and not isinstance(permit_wait_ms, bool)
-        and permit_wait_ms >= 0
-        else None
-    )
-    return AdmissionTiming(
-        admit_tail_ms=None if accepted is None or replied is None else _ms(replied - accepted),
-        handoff_ms=None if replied is None else _ms(entered - replied),
-        permit_wait_ms=permit,
-        selection_ms=_ms(reserving - entered),
-    )
-
-
-def _ms(seconds: float) -> float:
-    """Non-negative milliseconds, rounded to microseconds."""
-    return round(max(seconds, 0.0) * 1000, 3)
-
-
-def note_admission_timing(ledger: object, attempt_id: AttemptId, timing: AdmissionTiming) -> None:
-    """Hand a first attempt's stage breakdown to a ledger that records it.
-
-    A ledger without the capability is a no-op, and a recorder failure never
-    fails the dispatch.
-    """
-    if not isinstance(ledger, AdmissionTimingRecorder):
-        return
-    with contextlib.suppress(Exception):
-        ledger.note_admission_timing(attempt_id=attempt_id, timing=timing)
 
 
 @runtime_checkable

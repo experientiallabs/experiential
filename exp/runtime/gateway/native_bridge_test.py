@@ -8799,3 +8799,31 @@ def test_count_tokens_counts_a_tool_change_turn(tmp_path: Path) -> None:
     )
     assert isinstance(counted["input_tokens"], int)
     assert counted["input_tokens"] > 0
+
+
+def test_start_attempt_hands_the_first_attempts_queueing_to_an_enabled_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge notes the data plane's first-attempt figures; the reservation is unchanged."""
+    from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
+
+    monkeypatch.setattr(ADMISSION_QUEUEING, "enabled", True)
+    control, raw_key = _control_plane(tmp_path)
+    admission = _admit(control, raw_key, _chat_body())
+    started = json.loads(
+        control.start_attempt(
+            json.dumps(
+                {
+                    "request_id": admission["request_id"],
+                    "attempt_ordinal": 0,
+                    "permit_wait_ms": 2,
+                    "handoff_ms": 9,
+                },
+                separators=(",", ":"),
+            )
+        )
+    )
+    assert started["route_depth"] == 0
+    record = ADMISSION_QUEUEING.take(str(admission["request_id"]))
+    assert record is not None
+    assert (record.permit_wait_ms, record.handoff_ms) == (2, 9)

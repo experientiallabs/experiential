@@ -54,11 +54,7 @@ from exp.runtime.gateway.native_accounting_recovery import (
     recovery_drained,
 )
 from exp.runtime.gateway.native_attempt_pricing import deployment_priced_at, priced_attempt
-from exp.runtime.gateway.native_components import (
-    SyncWriteLedger,
-    admission_timing,
-    note_admission_timing,
-)
+from exp.runtime.gateway.native_components import SyncWriteLedger
 from exp.runtime.gateway.native_execution import (
     THROTTLE_BACKOFF,
     THROTTLE_FAILOVER_COLD,
@@ -376,14 +372,6 @@ class NativeAttemptAccounting:
             self._fence.drop(self._inflight, entry.authorization.request_id)
             self._inflight[entry.authorization.request_id] = entry
 
-    def mark_admit_replied(self, request_id: str) -> None:
-        """Stamp the moment admit hands its reply to the data plane."""
-        replied = time.monotonic()
-        with self._lock:
-            entry = self._inflight.get(request_id)
-            if entry is not None:
-                entry.admit_replied_monotonic = replied
-
     def entry(self, request_id: str) -> InflightRequest | None:
         """Return one live request, or None after settlement."""
         with self._lock:
@@ -415,9 +403,7 @@ class NativeAttemptAccounting:
 
     def _start_attempt(self, argument: str) -> str:
         """Select and reserve one ordinal under its request-local execution gate."""
-        entered = time.monotonic()
         data = json.loads(argument)
-        attempt_ordinal = int(data["attempt_ordinal"])
         request_id = str(data["request_id"])
         with self._lock:
             entry = self._inflight.get(request_id)
@@ -633,7 +619,6 @@ class NativeAttemptAccounting:
                     candidate,
                     (dispatch_reason, preferred_deployment),
                 )
-            reserving = time.monotonic()
             try:
                 attempt_id = self._write_ledger.start_attempt(
                     snapshot=route.snapshot,
@@ -711,18 +696,6 @@ class NativeAttemptAccounting:
                 raise error from exc
             if ticket is not None:
                 self._loads.bind(ticket, attempt_id)
-            if attempt_ordinal == 0:
-                note_admission_timing(
-                    self._write_ledger,
-                    attempt_id,
-                    admission_timing(
-                        accepted=entry.accepted_monotonic,
-                        replied=entry.admit_replied_monotonic,
-                        entered=entered,
-                        reserving=reserving,
-                        permit_wait_ms=data.get("permit_wait_ms"),
-                    ),
-                )
             if disposition == THROTTLE_FAILOVER_COLD:
                 # Real only now: an exhausted ladder is a plain exhausted throttle.
                 self._count_throttle_disposition(disposition)
