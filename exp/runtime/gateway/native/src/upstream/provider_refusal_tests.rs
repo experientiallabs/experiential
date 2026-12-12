@@ -135,6 +135,10 @@ async fn an_aggregators_wrapped_typed_refusal_code_takes_its_rules() {
     };
     let filtered = open_against_body("400 Bad Request", &wrapped("content_filter"), "m").await;
     assert!(is_provider_refusal(&filtered), "{filtered:?}");
+    // Azure's filter names `param: prompt`; the typed code still decides.
+    let with_param = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"code\":\"content_filter\",\"param\":\"prompt\",\"message\":\"blocked\"}}","provider_name":"Relay"}}}"#;
+    let azure = open_against_body("400 Bad Request", with_param, "m").await;
+    assert!(is_provider_refusal(&azure), "{azure:?}");
     let generic = open_against_body("400 Bad Request", &wrapped("refusal"), "m").await;
     assert_eq!(generic.failure_class, FailureClass::Refusal);
     assert!(!generic.provider_content_filter);

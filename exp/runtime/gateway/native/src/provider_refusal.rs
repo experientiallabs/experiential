@@ -306,11 +306,9 @@ pub(crate) fn rejected_by_provider_refusal(
     if let Some(error) = document.get("error") {
         if let Some(sentence) = crate::rejection_shapes::upstream_relayed_message(error, message) {
             let upstream = aggregator_upstream(error)?;
-            if upstream.parameter {
-                return None;
-            }
-            // A wrapped typed refusal code takes the typed-code rules: the
-            // refusal, marked the provider's filter only for content policy.
+            // A wrapped typed refusal code takes the typed-code rules first,
+            // whatever `param` it names (Azure's filter sets `param: prompt`):
+            // the refusal, marked the provider's filter only for content policy.
             if crate::stream_errors::is_refusal_code(upstream.code.as_deref()) {
                 let code = upstream.code.as_deref();
                 let typed = Failure::refusal(crate::stream_errors::refusal_reason(code, None));
@@ -319,6 +317,10 @@ pub(crate) fn rejected_by_provider_refusal(
                 } else {
                     typed
                 });
+            }
+            // Only then does a named caller parameter veto the worded verdict.
+            if upstream.parameter {
+                return None;
             }
             return verdict(upstream.code.as_deref().or(code), &sentence);
         }
