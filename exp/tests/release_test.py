@@ -64,6 +64,7 @@ REQUIRED_CORE_REQUIREMENTS = frozenset(
         "jsonschema",
         "numpy",
         "openai",
+        "orjson",
         "posthog",
         "pydantic",
         "rich",
