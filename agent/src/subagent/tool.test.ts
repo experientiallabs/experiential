@@ -131,6 +131,16 @@ describe("subagent", () => {
     expect(JSON.stringify(last.messages[0]!.content)).toContain("Review it.");
   });
 
+  it("gives an agent definition with an empty tool list no tools", async () => {
+    const agents = join(root, "home", "agents");
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, "thinker.md"), "---\nname: thinker\ndescription: Thinks\ntools: []\n---\nThink.\n");
+    gateway.script([{ text: "thought" }]);
+    const outcome = await run({ tasks: [{ task: "x", agent: "thinker" }] });
+    expect(outcome.details.results[0]).toMatchObject({ status: "done", output: "thought" });
+    expect((gateway.completions()[0] as { tools?: unknown[] }).tools ?? []).toEqual([]);
+  });
+
   it("refuses an unknown agent definition, and a project one in an untrusted project without a UI", async () => {
     expect(text(await run({ tasks: [{ task: "x", agent: "nobody" }] }))).toMatch(/Task 1: no agent definition "nobody"\. Available: none\./);
     const project = join(cwd, PROJECT_AGENTS_DIR);

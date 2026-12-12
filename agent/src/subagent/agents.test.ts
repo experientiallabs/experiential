@@ -38,8 +38,12 @@ describe("agent definitions", () => {
   it("parses either tool list spelling and ignores anything else", () => {
     expect(parseToolList("read, bash ,")).toEqual(["read", "bash"]);
     expect(parseToolList(["read", 3, " edit "])).toEqual(["read", "edit"]);
-    expect(parseToolList(42)).toBeUndefined();
-    expect(parseToolList("")).toBeUndefined();
+    // A present field always narrows: an empty or unreadable list means no tools, not all of them.
+    expect(parseToolList([])).toEqual([]);
+    expect(parseToolList("")).toEqual([]);
+    expect(parseToolList(42)).toEqual([]);
+    expect(parseToolList(undefined)).toBeUndefined();
+    expect(parseToolList(null)).toBeUndefined();
   });
 
   it("lets the nearest project definition replace a user one of the same name", () => {

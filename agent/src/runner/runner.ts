@@ -224,6 +224,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const status: RunStatus = { runId: spec.runId, state: "running", heartbeatAt: startedAt, startedAt, endedAt: null, turns: 0, costUsd: 0, lastSeq: log.seq };
   if (restarting) {
     for (const event of previous.events) if (event.type === "turn") ((status.turns += 1), (status.costUsd += event.costUsd ?? 0));
+    status.costUsd += state.subagentCostUsd;
   }
   const writeStatus = () => {
     status.heartbeatAt = now();
@@ -302,12 +303,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const runnerToolsExtension: ExtensionFactory = (pi) => {
     if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
     for (const tool of options.hostTools ?? []) pi.registerTool(tool);
+    if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);
-    if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // The run's own reasoning parameters: the chosen effort, and for a reasoning model the request
     // to stream its reasoning text (Chat Completions returns it as `reasoning`/`reasoning_content`
     // only when asked, except on routes that always send it), which the log records as thinking.
@@ -454,7 +455,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         // Subagents bill on the run's key; their settled cost is the run's cost too.
         if (event.toolName === "subagent") {
           const spent = (event.result as { details?: { totalCostUsd?: unknown } } | undefined)?.details?.totalCostUsd;
-          if (typeof spent === "number" && Number.isFinite(spent) && spent > 0) status.costUsd += spent;
+          if (typeof spent === "number" && Number.isFinite(spent) && spent > 0) {
+            status.costUsd += spent;
+            // Kept in the recovery state: a restarted runner recounts the cost from `turn` events.
+            state.subagentCostUsd += spent;
+          }
         }
         state.toolsInFlight = state.toolsInFlight.filter((tool) => tool.id !== event.toolCallId);
         saveState(statePath, state);

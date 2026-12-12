@@ -109,6 +109,9 @@ describe("runner", () => {
     expect(runEnd.type).toBe("run_end");
     // Two run turns at the fake's default $0.001, two subagent calls ($0.001 and $0.01).
     expect(runEnd.costUsd).toBeCloseTo(0.013, 6);
+    // Kept for a restarted runner, which recounts the run's cost from its turn events.
+    const saved = JSON.parse(readFileSync(join(runDir(), "runner.json"), "utf8")) as { subagentCostUsd: number };
+    expect(saved.subagentCostUsd).toBeCloseTo(0.011, 6);
   });
 
   it("stops at the supplied turn limit before asking the model again", async () => {

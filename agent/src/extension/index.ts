@@ -57,7 +57,9 @@ export interface ExpCodeExtensionOptions {
 }
 
 /** What a host decides about its subagents; the gateway, wire and fetch come from the extension's own options. */
-export type SubagentsOptions = Omit<SubagentToolOptions, "host"> & { host: Omit<SubagentToolOptions["host"], "gateway" | "wire" | "fetch"> };
+export type SubagentsOptions = Omit<SubagentToolOptions, "host"> & {
+  host: Omit<SubagentToolOptions["host"], "gateway" | "wire" | "fetch" | "mediaFiles" | "mediaCwd" | "platformTools">;
+};
 
 /** Tool names this extension registers. */
 export const EXP_CODE_TOOL_NAMES = ["todo_write", "ask_user", "web_fetch", "web_search", "subagent"] as const;
@@ -79,7 +81,16 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
       const gateway = options.gateway;
       const subagents = options.subagents;
       const listModels = () => fetchGatewayModels(gateway, { fetch: options.provider?.fetch, cacheDir: subagents.cacheDir });
-      const host = { ...subagents.host, gateway, wire: options.provider?.wire, fetch: options.provider?.fetch, shell: subagents.host.shell ?? options.shell };
+      const host = {
+        ...subagents.host,
+        gateway,
+        wire: options.provider?.wire,
+        fetch: options.provider?.fetch,
+        shell: subagents.host.shell ?? options.shell,
+        mediaFiles: options.mediaFiles,
+        mediaCwd: options.mediaCwd,
+        platformTools: options.platformTools === true
+      };
       pi.registerTool(createSubagentTool(pi, { ...subagents, host, listModels }));
       if (subagents.settingsDir !== undefined) registerSubagentModelCommand(pi, { settingsDir: subagents.settingsDir, listModels, env: subagents.env });
     }

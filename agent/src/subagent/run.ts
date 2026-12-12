@@ -13,7 +13,10 @@
  * The session is in memory only: no session file, no settings written, an in-memory credential
  * store and model list holding the one gateway model it runs on, with the parent's gateway key,
  * base URL and trace headers. It cannot spawn subagents itself and has no `ask_user` (nobody
- * is there to answer); its other tools are the parent's, narrowed by its agent definition.
+ * is there to answer); its other tools are the parent's, narrowed by its agent definition. Tools
+ * exp-code and the host register are recreated with the parent's operations (the sandbox
+ * account's files and shell, the platform tools when the parent has them); tools from user
+ * extensions and MCP servers are not loaded in a subagent.
  */
 
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -32,6 +35,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { createExpCodeExtension, createIdentityExtension } from "../extension/index.js";
 import { GATEWAY_PROVIDER_ID, type GatewayConfig } from "../gateway/config.js";
 import type { GatewayWireApi, ListedModel } from "../gateway/models.js";
+import type { MediaFileOperations } from "../media/index.js";
 import { gatewayProviderConfig, gatewayProviderModels } from "../gateway/provider.js";
 
 /** Tools a subagent never gets, whatever its definition says. */
@@ -58,6 +62,12 @@ export interface SubagentHost {
   fetch?: typeof globalThis.fetch;
   /** Shell operations for `web_fetch` (the sandbox account's in the runner). */
   shell?: BashOperations;
+  /** File operations of the media tools (the sandbox account's in the runner), as the parent's. */
+  mediaFiles?: MediaFileOperations;
+  /** The directory the media tools save under, as the parent's. */
+  mediaCwd?: string;
+  /** Whether the parent has the read-only platform tools; a subagent gets them only then. */
+  platformTools?: boolean;
   /**
    * Extensions every subagent loads after exp-code's own: the runner replaces the file and shell
    * tools with the sandbox account's and adds the desktop host's approval check, exactly as for
@@ -160,6 +170,9 @@ export async function runSubagent(
           factory: createExpCodeExtension({
             gateway: host.gateway,
             shell: host.shell,
+            mediaFiles: host.mediaFiles,
+            mediaCwd: host.mediaCwd,
+            platformTools: host.platformTools,
             searchModel: spec.model.id,
             provider: { fetch: host.fetch, wire: host.wire, models: [spec.model] }
           })

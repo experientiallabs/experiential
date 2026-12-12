@@ -41,14 +41,18 @@ export interface AgentDefinition {
 /** Frontmatter values are whatever YAML parsed; a type alias so it satisfies `Record<string, unknown>`. */
 type AgentFrontmatter = { name?: unknown; description?: unknown; model?: unknown; tools?: unknown };
 
-/** `tools: read, bash` and `tools: [read, bash]` are both in use; anything else is no list. */
+/**
+ * `tools: read, bash` and `tools: [read, bash]` are both in use. Without a `tools` field the agent
+ * gets the parent's tools (undefined); a field that is present always narrows them, so an empty
+ * list (`tools: []`) or a value that is not a list means no tools, never all of them.
+ */
 export function parseToolList(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
   const raw = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
-  const tools = raw
+  return raw
     .filter((tool): tool is string => typeof tool === "string")
     .map((tool) => tool.trim())
     .filter(Boolean);
-  return tools.length > 0 ? tools : undefined;
 }
 
 /** The definitions in one directory; a file that cannot be read or parsed is skipped. */
