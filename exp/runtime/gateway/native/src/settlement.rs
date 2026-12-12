@@ -309,6 +309,10 @@ pub struct AttemptGuard {
     /// reported in the finalizing settlement so the control plane can derive
     /// time-to-first-token. `None` until an attempt observes a first token.
     first_token_at: Option<SystemTime>,
+    /// Post-admission permit wait (ms), sent on the first `start_attempt` only.
+    pub(crate) permit_wait_ms: Option<u64>,
+    /// Made right after admit replied: where the first attempt's handoff starts.
+    pub(crate) admitted: Instant,
     /// Allowlisted rate-limit headers of the active attempt's OPENED provider
     /// response, recorded once per attempt at open and settled alongside the
     /// outcome. An attempt that failed at open instead carries them on its
@@ -387,6 +391,8 @@ impl AttemptGuard {
             priced: false,
             started,
             first_token_at: None,
+            permit_wait_ms: None,
+            admitted: Instant::now(),
             rate_limit_headers: None,
             upstream_provider: None,
             web_search: WebSearchMeter::default(),
