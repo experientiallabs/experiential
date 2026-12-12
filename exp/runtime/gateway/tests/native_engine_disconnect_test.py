@@ -100,10 +100,10 @@ _DRIVER_SOURCE = textwrap.dedent(
     class ObservedControlPlane(NativeControlPlane):
         """Record content-free callback evidence and choose a loopback wire."""
 
-        def admit(self, argument: str) -> str:
+        def admit(self, argument: str, body: bytes | None = None) -> str:
             """Use Messages wire only for the hidden-thinking socket fixtures."""
-            admission = json.loads(super().admit(argument))
-            request = json.loads(json.loads(argument)["body"])
+            admission = json.loads(super().admit(argument, body))
+            request = json.loads(json.loads(argument)["body"] if body is None else body)
             prompt = request["messages"][-1]["content"]
             if prompt.startswith("anthro-") and "route" in admission:
                 admission["route"][0]["dialect"] = "anthropic_messages"

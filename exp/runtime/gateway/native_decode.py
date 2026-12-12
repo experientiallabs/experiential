@@ -215,18 +215,31 @@ def _load_object_body(body: str) -> JsonObject:
     return payload
 
 
+def body_text(body: str | bytes) -> str:
+    """Return a raw request body as text, refusing bytes that are not UTF-8 as invalid JSON."""
+    if isinstance(body, str):
+        return body
+    try:
+        return body.decode()
+    except UnicodeDecodeError as exc:
+        raise NativeDecodeError(_invalid_json()) from exc
+
+
+def _invalid_json() -> OpenAIProtocolError:
+    """The public error for a body that is not valid JSON."""
+    return OpenAIProtocolError(
+        status_code=400,
+        code="invalid_json",
+        message=("Request body must contain valid JSON. Re-encode the payload and resend."),
+    )
+
+
 def _parse_object_body(body: str) -> JsonObject:
     """Parse one raw request body into a JSON object or raise the public error."""
     try:
         payload = json.loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise NativeDecodeError(
-            OpenAIProtocolError(
-                status_code=400,
-                code="invalid_json",
-                message=("Request body must contain valid JSON. Re-encode the payload and resend."),
-            )
-        ) from exc
+        raise NativeDecodeError(_invalid_json()) from exc
     if not isinstance(payload, dict):
         raise NativeDecodeError(
             OpenAIProtocolError(

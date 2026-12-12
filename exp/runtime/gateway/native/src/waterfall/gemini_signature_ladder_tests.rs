@@ -72,7 +72,7 @@ fn google_wire(provider: &str, deployment_id: &str, url: &str, signature: &str) 
     let mut rung = wire(deployment_id, url, 0);
     rung.provider = provider.to_string();
     rung.dialect = "gemini_generate_content".to_string();
-    rung.upstream_payload = json!({"contents": [
+    *std::sync::Arc::make_mut(&mut rung.upstream_payload) = json!({"contents": [
         {"role": "user", "parts": [{"text": "look it up"}]},
         {"role": "model", "parts": [
             {"functionCall": {"name": "lookup", "args": {}}, "thoughtSignature": signature},
@@ -196,7 +196,7 @@ fn a_cache_overlay_refusal_strips_the_whole_history_and_later_dials_plain() {
     // live suffix rides the dialed payload.
     let mut overlay = plain.clone();
     overlay.automatic_cache = true;
-    overlay.upstream_payload = json!({
+    *std::sync::Arc::make_mut(&mut overlay.upstream_payload) = json!({
         "cachedContent": "cachedContents/prefix",
         "contents": [plain.upstream_payload["contents"][2].clone()],
     });

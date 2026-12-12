@@ -1,6 +1,7 @@
 """Tests for the shared native Bedrock Converse payload builders."""
 
 import base64
+import json
 from typing import cast
 
 import pytest
@@ -614,7 +615,7 @@ def test_cache_ordering_counts_a_declared_rung_only_where_a_marker_lands() -> No
 def test_the_gateway_breakpoint_is_dropped_where_a_declared_rung_refuses_it() -> None:
     """Automatic caching's checkpoint after an assistant turn is removed on such a rung."""
     from exp.runtime.gateway.automatic_prompt_caching import with_automatic_prompt_caching
-    from exp.runtime.models.providers.bedrock_requests import drop_unaccepted_cache_points
+    from exp.runtime.models.providers.bedrock_requests import without_unaccepted_cache_points
 
     payload: JsonObject = {
         "messages": [
@@ -623,5 +624,7 @@ def test_the_gateway_breakpoint_is_dropped_where_a_declared_rung_refuses_it() ->
         ]
     }
     marked = with_automatic_prompt_caching(payload, "bedrock_converse_stream")
-    drop_unaccepted_cache_points(marked, frozenset({"user_text"}))
-    assert marked["messages"] == payload["messages"]
+    frozen = json.dumps(marked)
+    kept = without_unaccepted_cache_points(marked, frozenset({"user_text"}))
+    assert kept["messages"] == payload["messages"]
+    assert json.dumps(marked) == frozen  # a payload several rungs share is never mutated

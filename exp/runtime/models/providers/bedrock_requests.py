@@ -13,7 +13,7 @@ import json
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, cast
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.common.models import CachePointPosition, ModelMessage, ModelRequest, ToolChoice
 from exp.runtime.gateway.contracts import (
     TOOL_ERROR_TEXT_PREFIX,
@@ -257,7 +257,7 @@ def converse_body(
             if "cachePoint" not in last_content[-1]:
                 _append_cache_point(last_content, request.provider_cache_control)
     if cache_point_positions is not None:
-        drop_unaccepted_cache_points(payload, frozenset(cache_point_positions))
+        payload = without_unaccepted_cache_points(payload, frozenset(cache_point_positions))
     _require_inline_media_within_payload(request, payload)
     return payload
 
@@ -318,16 +318,22 @@ def _kept_checkpoints(
     return kept
 
 
-def drop_unaccepted_cache_points(
+def without_unaccepted_cache_points(
     payload: JsonObject, accepted: frozenset[CachePointPosition]
-) -> None:
-    """Remove every ``cachePoint`` block outside the rung's accepted positions, in place.
+) -> JsonObject:
+    """Return ``payload`` without any ``cachePoint`` block outside the rung's accepted positions.
 
     A checkpoint with nothing to cache before it is dropped on any declared rung.
+    The input is never mutated: the containers that hold checkpoints (the top
+    level, ``system``, ``toolConfig`` and every message) are copied, and every
+    other value is shared, so a payload several rungs share stays intact.
 
     Args:
         payload: The assembled Converse body.
         accepted: Positions the rung accepts.
+
+    Returns:
+        The body with only accepted checkpoints.
     """
 
     def leading(
@@ -338,22 +344,34 @@ def drop_unaccepted_cache_points(
             position if preceding is not None and "cachePoint" not in preceding else None
         )
 
+    kept: JsonObject = dict(payload)
     system = payload.get("system")
     if isinstance(system, list):
-        payload["system"] = _kept_checkpoints(
+        kept["system"] = _kept_checkpoints(
             cast("list[JsonObject]", system), accepted, leading("system")
         )
     tool_config = payload.get("toolConfig")
     if isinstance(tool_config, dict):
         tools = cast("list[JsonObject]", tool_config["tools"])
-        tool_config["tools"] = _kept_checkpoints(tools, accepted, leading("tools"))
+        kept["toolConfig"] = {
+            **tool_config,
+            "tools": _kept_checkpoints(tools, accepted, leading("tools")),
+        }
+    messages: list[JsonValue] = []
     for message in cast("list[JsonObject]", payload["messages"]):
         role = cast(str, message["role"])
-        message["content"] = _kept_checkpoints(
-            cast("list[JsonObject]", message["content"]),
-            accepted,
-            lambda preceding, role=role: _checkpoint_position(role, preceding),
+        messages.append(
+            {
+                **message,
+                "content": _kept_checkpoints(
+                    cast("list[JsonObject]", message["content"]),
+                    accepted,
+                    lambda preceding, role=role: _checkpoint_position(role, preceding),
+                ),
+            }
         )
+    kept["messages"] = messages
+    return kept
 
 
 def payload_cache_point_positions(payload: JsonObject) -> frozenset[CachePointPosition]:

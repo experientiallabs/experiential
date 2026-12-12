@@ -120,7 +120,7 @@ from exp.runtime.models.providers.openai_compatible import (
     openai_images_request,
     returns_base64_images_only,
 )
-from exp.runtime.models.providers.openai_payloads import add_openai_safety_identifier
+from exp.runtime.models.providers.openai_payloads import with_openai_safety_identifier
 from exp.runtime.models.providers.protocol import GatewayDispatchSigner, NativeWireClient
 from exp.runtime.models.providers.xai import is_xai_images_url
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
@@ -731,7 +731,7 @@ def _admit_accepted(
             else:
                 dispatch_profile = replace(profile, url=wire.url or images_url)
                 payload = wire.payload
-            add_openai_safety_identifier(
+            payload = with_openai_safety_identifier(
                 payload,
                 dispatch_profile.url,
                 authorization.openai_safety_identifier or request.safety_identifier,

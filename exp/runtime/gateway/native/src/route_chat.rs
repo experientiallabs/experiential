@@ -15,6 +15,7 @@ use crate::admission::{
     acquire_permit, apply_output_guardrail, new_guard, served_headers, wire_drift_response,
     Admission,
 };
+use crate::admission_reply::{parse_admission, ParsedAdmission};
 use crate::capture::reasoning::{checkpoint_winner, observe_winner};
 use crate::encode::{
     compact_json, completed_chat_body_with_carrier, completed_chat_body_with_ignored,
@@ -61,7 +62,7 @@ pub(crate) async fn chat(
         return error_response(&error);
     }
 
-    let body_text = match String::from_utf8(body.to_vec()) {
+    let body_text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(_) => return error_response(&PublicError::invalid_json()),
     };
@@ -120,7 +121,6 @@ pub(crate) async fn chat(
 
     let mut admit_value = json!({
         "raw_key": raw_key,
-        "body": body_text,
         "idempotency_key": idempotency_key,
         "client_request_id": client_request_id,
         "client_ip": client_ip(&headers),
@@ -131,7 +131,7 @@ pub(crate) async fn chat(
     }
     with_app_identity(&mut admit_value, &headers);
     let admit_argument = compact_json(&admit_value);
-    let admission_reply = match state.bridge.admit(admit_argument).await {
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => {
             // A failed keyed admission abandons ownership so waiting
@@ -142,31 +142,33 @@ pub(crate) async fn chat(
             return error_response(&error);
         }
     };
-    let admission_value: Value = match serde_json::from_str(&admission_reply.text) {
-        Ok(value) => value,
-        Err(_) => return error_response(&PublicError::internal()),
-    };
-    if let Some(reason) = admission_value.get("escalate") {
-        METRICS.record_escalation(classify_escalation(reason.as_str().unwrap_or_default()));
-        // No ledger row exists; startup validation guarantees native
-        // servability, so an escalation disposition fails closed here.
-        if let Some(mut owner) = lease.take() {
-            owner.abandon().await;
+    let parsed = match parse_admission(&admission_reply.text) {
+        ParsedAdmission::Admitted(admission) if !admission.preserves_chat_probabilities() => {
+            ParsedAdmission::Drift(json!({"request_id": admission.request_id}))
         }
-        return error_response(&escalation_error(reason.as_str().unwrap_or_default()));
-    }
-    let mut admission: Admission =
-        match serde_json::from_value::<Admission>(admission_value.clone()) {
-            Ok(admission) if admission.preserves_chat_probabilities() => admission,
-            _ => {
-                // The request is durably accepted; abandon it before failing so
-                // wire-contract drift cannot leak an open request row.
-                if let Some(mut owner) = lease.take() {
-                    owner.abandon().await;
-                }
-                return wire_drift_response(&state, &admission_value, started).await;
+        parsed => parsed,
+    };
+    let mut admission: Admission = match parsed {
+        ParsedAdmission::Admitted(admission) => *admission,
+        ParsedAdmission::Malformed => return error_response(&PublicError::internal()),
+        ParsedAdmission::Escalated(reason) => {
+            METRICS.record_escalation(classify_escalation(&reason));
+            // No ledger row exists; startup validation guarantees native
+            // servability, so an escalation disposition fails closed here.
+            if let Some(mut owner) = lease.take() {
+                owner.abandon().await;
             }
-        };
+            return error_response(&escalation_error(&reason));
+        }
+        ParsedAdmission::Drift(admission_value) => {
+            // The request is durably accepted; abandon it before failing so
+            // wire-contract drift cannot leak an open request row.
+            if let Some(mut owner) = lease.take() {
+                owner.abandon().await;
+            }
+            return wire_drift_response(&state, &admission_value, started).await;
+        }
+    };
     let mut guard = new_guard(&state, admission.request_id.clone(), started);
     guard.input_latch = admission_reply.input;
     guard.record_web_search(admission.web_search_meter());
@@ -218,14 +220,14 @@ pub(crate) async fn chat(
         route: &admission.route,
         policy: admission.policy(),
         deadline,
-        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, &body_text),
+        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, body_text),
         time_to_first_byte: state.time_to_first_byte,
         time_to_first_byte_slope_seconds_per_million_input_tokens: state
             .time_to_first_byte_slope_seconds_per_million_input_tokens,
         time_to_first_token: state.time_to_first_token,
         // Bytes over four, base64 media left out: a timeout heuristic only,
         // never a billing quantity (shared with the budget floor).
-        approximate_input_tokens: crate::waterfall::approximate_input_tokens(&body_text),
+        approximate_input_tokens: crate::waterfall::approximate_input_tokens(body_text),
         chat_logprobs: true,
         // A guardrail may rewrite the output the probabilities describe; it is
         // checked first so a guarded request never reserves a sidecar.

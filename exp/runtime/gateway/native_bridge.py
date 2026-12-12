@@ -10,13 +10,12 @@ from collections.abc import Callable
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway import signature_affinity
 from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
-from exp.runtime.gateway.attempt_tokens import counted_input_tokens
-from exp.runtime.gateway.class_throttles import admission_priority_class, tier_authorization
+from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
+from exp.runtime.gateway.class_throttles import tier_authorization
 from exp.runtime.gateway.client_apps import with_client_identity
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     DirectTarget,
-    GatewayApiSurface,
     GatewayFailure,
     GatewayFailureClass,
     GatewayRequest,
@@ -32,7 +31,6 @@ from exp.runtime.gateway.guardrails.native import (
     NativeGuardrailsMixin,
     inspect_admission_input,
     inspect_new_admission,
-    native_output_mode,
     prepare_admission_capture,
     prepare_admitted_input,
     reject_admitted_input,
@@ -55,6 +53,7 @@ from exp.runtime.gateway.native_admission import (
     resolve_admission_route,
     select_single_route_before_search,
 )
+from exp.runtime.gateway.native_admission_reply import admission_reply
 from exp.runtime.gateway.native_audio import NativeAudioMixin
 from exp.runtime.gateway.native_authentication import NativeAuthenticationMixin
 from exp.runtime.gateway.native_batches import NativeBatchRelayMixin
@@ -119,7 +118,6 @@ from exp.runtime.gateway.native_responses import (
     ContinuationContext,
     admit_continuation,
     continuation_route_binding,
-    responses_envelope,
 )
 from exp.runtime.gateway.native_rung_policy import throttle_redial_budgets
 from exp.runtime.gateway.native_rungs import build_rung_dispatch
@@ -134,9 +132,9 @@ from exp.runtime.gateway.provider_preferences import route_by_provider_preferenc
 from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
 from exp.runtime.gateway.recovery import RecoveryHost
 from exp.runtime.gateway.recovery_binding import validated_recovery_binding
-from exp.runtime.gateway.request_policy import attempt_policy
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
+from exp.runtime.gateway.rung_probe import AdmissionMemo
 from exp.runtime.gateway.surfaces import reasoning_carrier_parameter
 from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
@@ -301,11 +299,14 @@ class NativeControlPlane(
         """Return the compiled deterministic rules the data plane enforces."""
         return dict(self._guardrail_detectors)
 
-    def admit(self, argument: str) -> str:
+    def admit(self, argument: str, body: bytes | None = None) -> str:
         """Decode, authorize, inspect, route, and durably accept one request.
 
         Args:
-            argument: JSON with raw_key, body, surface (see decode_native_body), model, app headers.
+            argument: JSON with raw_key, surface (see decode_native_body), model, app headers,
+                and the body as text when ``body`` is omitted.
+            body: The raw UTF-8 request body. The data plane passes it here, so a
+                multi-megabyte prompt is never escaped into ``argument``.
 
         Returns:
             The ordered certified ``route`` with dispatch and retry configuration,
@@ -319,7 +320,7 @@ class NativeControlPlane(
         data = json.loads(argument)
         surface = str(data.get("surface", "chat"))
         decoded = self._decode_body(
-            data["body"],
+            data["body"] if body is None else body,
             surface=surface,
             idempotency_key=optional_text(data.get("idempotency_key")),
             client_request_id=optional_text(data.get("client_request_id")),
@@ -410,8 +411,8 @@ class NativeControlPlane(
                     "for this route.",
                 )
             )
+        # Unsealing already stripped the stale state and changes only later turns.
         pinned_reasoning_route = verified_reasoning_route
-        request = strip_stale_reasoning_history(request)
         if request != captured_request and guardrails is not None:
             request = inspect_admission_input(
                 self,
@@ -559,6 +560,7 @@ class NativeControlPlane(
         # Admission returns the full ordered route; no attempt row before `start_attempt`.
         public_request = request
         provider_request = request.model_copy(update={"stream": True, "include_usage": True})
+        rung_memo = AdmissionMemo()
         try:
             if probe_failure is not None or route is None or resolved_wires is None:
                 raise probe_failure or GatewayRoutingError("authorized route did not resolve")
@@ -570,6 +572,7 @@ class NativeControlPlane(
                     accounting=self._accounting,
                     authorization=authorization,
                     continuation=continuation_context,
+                    memo=rung_memo,
                 )
             )
             placement = selected_placement or placement
@@ -611,6 +614,7 @@ class NativeControlPlane(
                     public_request=public_request,
                     authorization=rung_authorization,
                     throttle_redial_budget=budget,
+                    memo=rung_memo,
                 )
                 parallel_disclosures.update(dispatch.disclosures)
                 output_bounds.append(dispatch.reserved_output_tokens)
@@ -742,6 +746,7 @@ class NativeControlPlane(
             require_capture(self._capture, self._accounting, authorization, pending_capture)
             pending_capture = None
         plan = None if guardrails is None else guardrails.output_plan()
+        prompt_tokens = PromptTokenMemo()
         self._accounting.register(
             InflightRequest(
                 authorization=rung_authorization,
@@ -787,52 +792,22 @@ class NativeControlPlane(
                 public_request=None if tool_search_state is None else public_request,
                 tool_search=tool_search_state,
                 explicit_cache_state=cache_state,
+                prompt_tokens=prompt_tokens,
             )
         )
         select_capture_model(self._capture, authorization.request_id, route.snapshot.exact_model_id)
-        response: JsonObject = {
-            "request_id": authorization.request_id,
-            "alias": authorization.alias,
-            "alias_revision_id": authorization.alias_revision_id,
-            "stream": request.stream,
-            "include_usage": request.include_usage,
-            "exact_model_id": route.snapshot.exact_model_id,
-            "route_reason": route.route_reason,
-            "route": wire_route,
-            "ignored_parameters": list(public_request.ignored_parameters),
-            **attempt_policy(request.gateway).model_dump(mode="json"),
-            "refusal_failover": authorization.refusal_failover,
-            "guardrail_input_pending": guardrails is not None and guardrails.input_pending,
-            "guardrail_input_native": guardrails is not None
-            and guardrails.native_input is not None,
-            "output_guardrail": native_output_mode(
-                guardrails,
-                public_request,
-                wire_route=wire_route,
-            ).value,
-            "caller_scope": f"{authorization.organization_id}:{authorization.identity_id}",
-        }
-        if route.snapshot.throttle_redial is not None:
-            # Absent (not null) on failover-only pools: their admission is byte-identical.
-            response["throttle_redial"] = route.snapshot.throttle_redial.model_dump(mode="json")
-        if plan is not None:
-            response["guardrail_output_plan"] = plan
-        if web_search_admission is not None:
-            response["web_search"] = web_search_admission
-        if tool_search_admission is not None:
-            response["tool_search"] = tool_search_admission
-        if request.surface == GatewayApiSurface.MESSAGES:  # display-only message_start input
-            response["input_token_estimate"] = counted_input_tokens(public_request)
-        response["include_thoughts"] = request.include_thoughts
-        if public_request.maximum_output_tokens is not None:
-            # The caller's cap: classifies an output-less, usage-less `stop` (capped -> length).
-            response["maximum_output_tokens"] = public_request.maximum_output_tokens
-        if (permit_class := admission_priority_class(authorization)) is not None:
-            response["priority_class"] = permit_class  # the permit queue's order
-        if request.surface == GatewayApiSurface.RESPONSES:
-            response["surface"] = "responses"
-            response["envelope"] = responses_envelope(public_request)
-        return json.dumps(response, separators=(",", ":"))
+        return admission_reply(
+            authorization=authorization,
+            route=route,
+            request=request,
+            public_request=public_request,
+            wire_route=wire_route,
+            guardrails=guardrails,
+            plan=plan,
+            web_search=web_search_admission,
+            tool_search=tool_search_admission,
+            prompt_tokens=prompt_tokens,
+        )
 
     def start_attempt(self, argument: str) -> str:
         """Reserve one physical dispatch through the accounting registry.
