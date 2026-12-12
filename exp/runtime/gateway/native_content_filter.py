@@ -10,7 +10,10 @@ never marked. The control plane then admits only an untried rung served by a
 DIFFERENT provider: the same provider's filter (another deployment of it
 included) would refuse the same content, so it is never dialed for it, and
 the caller receives the refusal unchanged when no other provider serves the
-alias. The walk stays inside the request's own route, so it can never move a
+alias. A provider is the rung's upstream (:func:`rung_upstream`): a named
+provider kind, or the connection itself for a generic OpenAI-compatible wire,
+so two compatible endpoints run by different companies are two providers.
+The walk stays inside the request's own route, so it can never move a
 request to another model.
 """
 
@@ -23,19 +26,45 @@ from exp.runtime.gateway.contracts import GatewayFailure, GatewayFailureClass
 from exp.runtime.gateway.native_fallback_rules import FallbackRules
 
 if TYPE_CHECKING:
+    from exp.common.models.gateway_catalog import ExactModelDeployment
     from exp.runtime.gateway.routing import GatewayRoute
 
 
+_ENDPOINT_PROVIDERS = frozenset({"openai-compatible"})
+"""Connection kinds that name a wire, not a provider: each connection of such a
+kind is its own upstream (two of them may be two unrelated companies)."""
+
+
+def rung_upstream(deployment: ExactModelDeployment) -> str:
+    """Return the upstream whose content filter judged a rung's request.
+
+    A named provider kind (``azure``, ``bedrock``, ``openai``, ...) is one
+    provider whatever connection serves it, so a second deployment of it is
+    the same filter. An ``openai-compatible`` connection is only a wire shape:
+    every such connection points at its own endpoint, so the connection is
+    the upstream, and two of them in one route are two providers.
+
+    Args:
+        deployment: One route deployment.
+
+    Returns:
+        The upstream identity compared by the content-filter walk.
+    """
+    if deployment.provider in _ENDPOINT_PROVIDERS:
+        return f"{deployment.provider}/{deployment.connection}"
+    return deployment.provider
+
+
 def route_providers(route: GatewayRoute) -> tuple[str, ...]:
-    """Return each depth's provider, in route order.
+    """Return each depth's upstream (:func:`rung_upstream`), in route order.
 
     Args:
         route: The admitted route.
 
     Returns:
-        One provider id per route depth.
+        One upstream identity per route depth.
     """
-    return tuple(deployment.provider for deployment in route.deployments)
+    return tuple(rung_upstream(deployment) for deployment in route.deployments)
 
 
 def other_providers(

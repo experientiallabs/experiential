@@ -285,6 +285,7 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: "openai".to_string(),
+        upstream: String::new(),
         deployment_id: deployment_id.to_string(),
         exact_model_id: "fixture-model".into(),
         dialect: "openai_compatible".to_string(),
