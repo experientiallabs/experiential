@@ -325,11 +325,8 @@ async fn generate(
         "capture_session_id": crate::capture::session_id(&headers),
     });
     with_app_identity(&mut admit_value, &headers);
-    let admission_reply = match state
-        .bridge
-        .admit(compact_json(&admit_value), body.clone())
-        .await
-    {
+    let admit_argument = compact_json(&admit_value);
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => return google_error_response(&error),
     };
@@ -340,9 +337,7 @@ async fn generate(
             METRICS.record_escalation(classify_escalation(&reason));
             return google_error_response(&escalation_error(&reason));
         }
-        ParsedAdmission::Drift(admission_value) => {
-            return wire_drift_response(&state, &admission_value, started).await
-        }
+        ParsedAdmission::Drift(value) => return wire_drift_response(&state, &value, started).await,
     };
     let mut guard = new_guard(&state, admission.request_id.clone(), started);
     guard.input_latch = admission_reply.input;

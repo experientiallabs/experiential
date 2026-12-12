@@ -36,13 +36,14 @@ from exp.runtime.gateway.catalog_authority import (
     upsert_connection,
     upsert_singleton_deployment,
 )
-from exp.runtime.gateway.contracts import GatewayRequest
+from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayRequest
 from exp.runtime.gateway.lifecycle import load_gateway_components
 from exp.runtime.gateway.lifecycle_test import _configured_gateway
 from exp.runtime.gateway.management import GatewayManagement
 from exp.runtime.gateway.native_accounting import NativeBridgeError
 from exp.runtime.gateway.native_admission_reply import UPSTREAM_PAYLOAD_FROM
 from exp.runtime.gateway.native_bridge import NativeControlPlane
+from exp.runtime.gateway.native_components import NativeGatewayComponents
 from exp.runtime.gateway.native_bridge_test import (
     _admit_started,
     _carrier_tool_turn,
@@ -51,6 +52,7 @@ from exp.runtime.gateway.native_bridge_test import (
 )
 from exp.runtime.gateway.native_image_output import image_aware_stream_payload
 from exp.runtime.gateway.reservation_tokenizer import reservation_token_bound
+from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.tests.certified_pool_fixture_test import upsert_certified_pool
 from exp.runtime.models.providers import preflight_gateway_request
 from exp.runtime.models.providers.base import GatewayWireProfile
@@ -214,10 +216,14 @@ def reference_admission(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[int]]:
             passes.append(len(text))
             return reservation_token_bound(text)
 
-        def unseal(*args: object) -> tuple[GatewayRequest, object]:
+        def unseal(
+            components: NativeGatewayComponents,
+            authorization: AuthorizationSnapshot,
+            request: GatewayRequest,
+        ) -> tuple[GatewayRequest, GatewayRoute | None]:
             """Unseal, then strip again as the third historical pass did."""
-            request, route = original_unseal(*args)  # type: ignore[arg-type]
-            return _stale_strip(request), route
+            unsealed, route = original_unseal(components, authorization, request)
+            return _stale_strip(unsealed), route
 
         original_unseal = native_bridge_module.unseal_reasoning_history
         patch.setattr(rung_probe.AdmissionMemo, "stream_payload", build)
@@ -507,7 +513,8 @@ def test_a_refusal_is_the_same_refusal(
     with reference_admission(monkeypatch):
         reference = _outcome(control, lambda: admit_inline(control, raw_key, text, surface))
     reused = _outcome(control, lambda: admit_bytes(control, raw_key, text, surface))
-    assert reference[0][0] == "refused"  # type: ignore[index]
+    refusal = reference[0]
+    assert isinstance(refusal, tuple) and refusal[0] == "refused"
     assert reused == reference
 
 

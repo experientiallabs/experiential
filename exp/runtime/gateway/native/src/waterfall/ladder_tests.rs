@@ -298,9 +298,7 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
         automatic_cache_written_tokens: None,
         timeout_seconds: 10.0,
         upstream_payload: std::sync::Arc::new(json!({
-            "model": "gpt-test",
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": true,
+            "model": "gpt-test", "messages": [{"role": "user", "content": "hi"}], "stream": true,
         })),
         upstream_body: None,
         upstream_payload_from: None,
