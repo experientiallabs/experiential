@@ -11,6 +11,9 @@ import type { GatewayConfig } from "../gateway/config.js";
 import { type GatewayProviderOptions, registerGatewayProvider } from "../gateway/provider.js";
 import { createMediaTools, type MediaFileOperations } from "../media/index.js";
 import { createPlatformTools, tracesSkillDir } from "../platform/index.js";
+import { registerSubagentModelCommand } from "../subagent/command.js";
+import { createSubagentTool, type SubagentToolOptions } from "../subagent/tool.js";
+import { fetchGatewayModels } from "../gateway/models.js";
 import { createAskUserTool } from "./ask-user.js";
 import { addCoworkSection, addDocsSection, withExpCodePreamble } from "./prompt.js";
 import { registerUsageCommand } from "../usage/command.js";
@@ -46,10 +49,18 @@ export interface ExpCodeExtensionOptions {
   mediaFiles?: MediaFileOperations;
   /** The working directory the media tools save under; defaults to the session's. */
   mediaCwd?: string;
+  /**
+   * The `subagent` tool (and `/subagent-model` when `settingsDir` is set), on a gateway. Every
+   * host turns it on; a subagent's own session leaves it unset, so subagents spawn none.
+   */
+  subagents?: SubagentsOptions;
 }
 
+/** What a host decides about its subagents; the gateway, wire and fetch come from the extension's own options. */
+export type SubagentsOptions = Omit<SubagentToolOptions, "host"> & { host: Omit<SubagentToolOptions["host"], "gateway" | "wire" | "fetch"> };
+
 /** Tool names this extension registers. */
-export const EXP_CODE_TOOL_NAMES = ["todo_write", "ask_user", "web_fetch", "web_search"] as const;
+export const EXP_CODE_TOOL_NAMES = ["todo_write", "ask_user", "web_fetch", "web_search", "subagent"] as const;
 
 export function createExpCodeExtension(options: ExpCodeExtensionOptions): ExtensionFactory {
   return async (pi) => {
@@ -63,6 +74,14 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
     // The platform's image, speech, transcription and video models, on a hosted gateway.
     if (options.gateway !== null) {
       for (const tool of createMediaTools(options.gateway, { fetch: options.provider?.fetch, files: options.mediaFiles, cwd: options.mediaCwd })) pi.registerTool(tool);
+    }
+    if (options.gateway !== null && options.subagents !== undefined) {
+      const gateway = options.gateway;
+      const subagents = options.subagents;
+      const listModels = () => fetchGatewayModels(gateway, { fetch: options.provider?.fetch, cacheDir: subagents.cacheDir });
+      const host = { ...subagents.host, gateway, wire: options.provider?.wire, fetch: options.provider?.fetch, shell: subagents.host.shell ?? options.shell };
+      pi.registerTool(createSubagentTool(pi, { ...subagents, host, listModels }));
+      if (subagents.settingsDir !== undefined) registerSubagentModelCommand(pi, { settingsDir: subagents.settingsDir, listModels, env: subagents.env });
     }
     const platformTools = options.platformTools === true && options.gateway !== null ? createPlatformTools(options.gateway, { fetch: options.provider?.fetch }) : [];
     for (const tool of platformTools) pi.registerTool(tool);
