@@ -235,6 +235,8 @@ def build_rung_dispatch(
     # Auto-mode safeguards ride only an attempt on Anthropic's own API; the
     # payload and the beta header below both read this per-rung request.
     rung_request = safeguards_for_upstream(profile.url, rung_request)
+    # Rungs that shaped the request alike hold one object, so they share the build.
+    rung_request = memo.shaped_request(provider_request, rung_request)
     upstream_payload = memo.stream_payload(profile, rung_request, capabilities, deployment.provider)
     zdr_constrained = deployment.deployment_id in route.snapshot.zdr_constrained_deployment_ids
     if automatic_prompt_caching_applies(

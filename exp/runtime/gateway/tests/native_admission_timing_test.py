@@ -119,7 +119,8 @@ def _admission_cpu(control: NativeControlPlane, admit: Callable[[], str]) -> tup
     """Return the CPU seconds of one admission plus its first reservation, and the reply."""
     started = time.thread_time()
     reply = admit()
-    request_id = json.loads(reply)["request_id"]
+    # The reply leads with its request id; parsing a 70 MB reference reply would dominate.
+    request_id = json.loads(reply[: reply.index(",")] + "}")["request_id"]
     control.start_attempt(json.dumps({"request_id": request_id, "attempt_ordinal": 0}))
     elapsed = time.thread_time() - started
     control.abandon(json.dumps({"request_id": request_id}))
@@ -139,8 +140,11 @@ def test_admission_cpu_on_a_long_repeated_route(
     with reference_admission(monkeypatch):
         _admission_cpu(control, lambda: admit_inline(control, raw_key, body, "messages"))
         reference = [
-            _admission_cpu(control, lambda: admit_inline(control, raw_key, body, "messages"))
-            for _ in range(3)
+            (seconds, len(reply))
+            for seconds, reply in (
+                _admission_cpu(control, lambda: admit_inline(control, raw_key, body, "messages"))
+                for _ in range(3)
+            )
         ]
     passes: list[int] = []
     original = attempt_tokens.reservation_token_bound
@@ -160,7 +164,7 @@ def test_admission_cpu_on_a_long_repeated_route(
     route = cast("list[JsonObject]", reply["route"])
     assert len(route) == RUNGS
     assert sum(UPSTREAM_PAYLOAD_FROM in entry for entry in route) == RUNGS - 1
-    reference_cpu = statistics.median(seconds for seconds, _reply in reference)
+    reference_cpu = statistics.median(seconds for seconds, _size in reference)
     reused_cpu = statistics.median(seconds for seconds, _reply in reused)
     _logger.info(
         "admission CPU for a %d-token body on %d rungs: reference %.0f ms "
@@ -168,7 +172,7 @@ def test_admission_cpu_on_a_long_repeated_route(
         tokens,
         RUNGS,
         reference_cpu * 1000,
-        len(reference[0][1]) / 1e6,
+        reference[0][1] / 1e6,
         reused_cpu * 1000,
         len(reused[0][1]) / 1e6,
     )

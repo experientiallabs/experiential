@@ -43,13 +43,13 @@ from exp.runtime.gateway.management import GatewayManagement
 from exp.runtime.gateway.native_accounting import NativeBridgeError
 from exp.runtime.gateway.native_admission_reply import UPSTREAM_PAYLOAD_FROM
 from exp.runtime.gateway.native_bridge import NativeControlPlane
-from exp.runtime.gateway.native_components import NativeGatewayComponents
 from exp.runtime.gateway.native_bridge_test import (
     _admit_started,
     _carrier_tool_turn,
     _chat_body,
     _seal_settled_tool_turn,
 )
+from exp.runtime.gateway.native_components import NativeGatewayComponents
 from exp.runtime.gateway.native_image_output import image_aware_stream_payload
 from exp.runtime.gateway.reservation_tokenizer import reservation_token_bound
 from exp.runtime.gateway.routing import GatewayRoute

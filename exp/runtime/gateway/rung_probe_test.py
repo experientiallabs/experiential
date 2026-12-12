@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from exp.common.core.artifacts import JsonObject
 from exp.common.models import ModelCapabilities
 from exp.common.models.catalog import GatewayDeploymentCapabilities
 from exp.runtime.gateway import rung_probe
@@ -15,6 +16,7 @@ from exp.runtime.gateway.native_image_output import image_aware_stream_payload
 from exp.runtime.gateway.rung_probe import AdmissionMemo, wire_semantics
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderCapabilityError
+from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
 
 _ANTHROPIC = GatewayWireProfile(
     dialect="anthropic_messages",
@@ -166,3 +168,23 @@ def test_preflight_runs_once_per_inputs_and_refuses_every_time(
         with pytest.raises(ProviderCapabilityError):
             check(False)
     assert calls == [True, True, False, False]
+
+
+def test_rungs_that_shape_one_request_alike_share_the_copy_and_the_build() -> None:
+    """An uncapped request bounded per rung still shares one payload across equal rungs."""
+    memo = AdmissionMemo()
+    source = _request().model_copy(update={"maximum_output_tokens": None})
+    second = replace(_ANTHROPIC, headers={"x-api-key": "second"})
+    payloads: list[JsonObject] = []
+    for profile in (_ANTHROPIC, second):
+        bounded, _bound = bounded_output_request(
+            profile, source, model_maximum_output_tokens=_CAPABILITIES.maximum_output_tokens
+        )
+        assert bounded is not source  # the bound copies the request on every rung
+        shaped = memo.shaped_request(source, bounded)
+        payloads.append(memo.stream_payload(profile, shaped, _CAPABILITIES, "anthropic"))
+    assert payloads[0] is payloads[1]
+    assert memo.builds == 1
+    smaller = source.model_copy(update={"maximum_output_tokens": 16})
+    assert memo.shaped_request(source, smaller) is smaller  # a different shape stays its own
+    assert memo.shaped_request(source, source) is source

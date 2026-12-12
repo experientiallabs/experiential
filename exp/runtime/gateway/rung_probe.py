@@ -3,14 +3,18 @@
 A route usually repeats one wire: the same provider model on several
 credentials, or several lanes of one pool. Admission probes every rung
 (capability preflight and a trial payload build, once per selection pass)
-and then builds every rung's dispatch payload, so on a long prompt the same
-whole-history walk ran once per rung and pass. :class:`AdmissionMemo` keeps
-each outcome for the admission that computed it and hands the same result to
-every later rung whose inputs are equal.
+and then builds every rung's dispatch payload, so on a long prompt each of
+those whole-history walks would repeat once per rung and pass.
+:class:`AdmissionMemo` keeps each outcome for the admission that computed it
+and hands the same result to every later rung whose inputs are equal.
 
-Equal means: the very same request object (never an equal copy, so a reshaped
-request is always rebuilt), and an equal wire profile once its credential-only
-fields are cleared (:func:`wire_semantics`). Payload builders and preflight
+Equal means: the very same request object (never an equal copy built
+elsewhere), and an equal wire profile once its credential-only fields are
+cleared (:func:`wire_semantics`). Per-rung shaping (the output bound, the
+parallel-tool-call control, Anthropic safeguards) copies the request it
+changes, so :meth:`AdmissionMemo.shaped_request` hands every rung whose shaping
+of one source request produced an equal copy that one copy, and those rungs
+then share their checks and build. Payload builders and preflight
 never read those fields: the credential travels in the rung's own headers, and
 the receipt and recovery binding are dispatch and recovery evidence. A
 payload is therefore exactly what an uncached build returns, and rungs that
@@ -136,12 +140,41 @@ class AdmissionMemo:
     Attributes:
         payloads: Built stream payloads with the inputs that produced them.
         preflights: Inputs whose capability preflight passed.
-        builds: Payload builds actually run (the rest were reused).
+        shaped: Per-rung shaped copies, each with the source request it was shaped from.
     """
 
     payloads: list[tuple[_PayloadKey, JsonObject]] = field(default_factory=list)
     preflights: list[_PreflightKey] = field(default_factory=list)
-    builds: int = 0
+    shaped: list[tuple[GatewayRequest, GatewayRequest]] = field(default_factory=list)
+
+    @property
+    def builds(self) -> int:
+        """Payload builds actually run (every other request for one was reused)."""
+        return len(self.payloads)
+
+    def shaped_request(self, source: GatewayRequest, shaped: GatewayRequest) -> GatewayRequest:
+        """Return one rung's shaped request, as the very object an equal earlier shaping returned.
+
+        Per-rung shaping copies ``source`` whenever it changes a field, so two
+        rungs that shape it the same way would hold equal but distinct requests
+        and never share a check or a payload build. Comparing such copies is
+        cheap: a copy shares every unchanged field's value with ``source``.
+
+        Args:
+            source: The request the rung's shaping started from.
+            shaped: The request that shaping returned for this rung.
+
+        Returns:
+            ``shaped`` itself when it is ``source`` or new, else the earlier,
+            equal copy of the same ``source``.
+        """
+        if shaped is source:
+            return shaped
+        for known_source, known in self.shaped:
+            if known_source is source and known == shaped:
+                return known
+        self.shaped.append((source, shaped))
+        return shaped
 
     def stream_payload(
         self,
@@ -172,7 +205,6 @@ class AdmissionMemo:
             if known.matches(key):
                 return payload
         payload = image_aware_stream_payload(profile, request, capabilities, provider)
-        self.builds += 1
         self.payloads.append((key, payload))
         return payload
 
@@ -261,7 +293,7 @@ def protocol_compatible_indexes(
         # pinned provider's sealed reasoning, exactly as the dispatch build
         # shapes it, so the builder's foreign-block rejection never narrows a
         # legitimate failover rung out of the ladder.
-        rung_request = rung_provider_request(route, deployment, provider_request)
+        source = rung_request = rung_provider_request(route, deployment, provider_request)
         try:
             capabilities = deployment.capabilities
             rung_request, _bound = bounded_output_request(
@@ -274,6 +306,7 @@ def protocol_compatible_indexes(
                     capabilities.context_window_tokens if capabilities is not None else None
                 ),
             )
+            rung_request = memo.shaped_request(source, rung_request)
             memo.preflight(
                 rung_request,
                 deployment.gateway.capabilities,
