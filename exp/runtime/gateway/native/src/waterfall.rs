@@ -305,6 +305,9 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
             "raw_key": ctx.raw_key,
             "attempt_ordinal": total_attempts,
             "current_depth": current_depth,
+            // The post-admission permit wait, on the first attempt only: it is
+            // the request's queueing between accept and its first dispatch.
+            "permit_wait_ms": if total_attempts == 0 { guard.permit_wait_ms() } else { None },
             // A post-backoff redial of the throttled rung: the control plane
             // claims the same depth through its own throttle window and
             // discloses the attempt as `throttle_backoff`.

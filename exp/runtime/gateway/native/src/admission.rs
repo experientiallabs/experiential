@@ -473,7 +473,9 @@ pub(crate) async fn acquire_permit_with(
     );
     match tokio::time::timeout_at(deadline.into(), acquire).await {
         Ok(Ok(permit)) => {
-            METRICS.permit_wait_ms.record(permit_wait_started.elapsed());
+            let waited = permit_wait_started.elapsed();
+            METRICS.permit_wait_ms.record(waited);
+            guard.record_permit_wait(waited);
             guard.hold_dispatch(permit.clone());
             Ok(permit)
         }

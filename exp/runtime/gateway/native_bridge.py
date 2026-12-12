@@ -431,6 +431,7 @@ class NativeControlPlane(
             self._write_ledger.accept_request(authorization=authorization)
         except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
             raise _authority_error(exc) from exc
+        accepted_monotonic = time.monotonic()
 
         pending_capture = prepare_admission_capture(
             self,
@@ -758,6 +759,7 @@ class NativeControlPlane(
                 signers=tuple(signers),
                 dispatch_bindings=tuple(dispatch_bindings),
                 reasoning_carrier_authorities=tuple(carrier_authorities),
+                accepted_monotonic=accepted_monotonic,
                 tier_forwarded_by_depth=tuple(
                     profile.forwards_tier(provider_request.service_tier)
                     for profile, _client in resolved_wires
@@ -831,7 +833,9 @@ class NativeControlPlane(
         if request.surface == GatewayApiSurface.RESPONSES:
             response["surface"] = "responses"
             response["envelope"] = responses_envelope(public_request)
-        return json.dumps(response, separators=(",", ":"))
+        reply = json.dumps(response, separators=(",", ":"))
+        self._accounting.mark_admit_replied(rung_authorization.request_id)
+        return reply
 
     def start_attempt(self, argument: str) -> str:
         """Reserve one physical dispatch through the accounting registry.

@@ -469,12 +469,30 @@ impl Harness {
         policy: RoutePolicy,
         deadline: Duration,
     ) -> (Won, AttemptGuard) {
+        self.run_after_permit_wait(raw_key, caller_scope, route, policy, deadline, None)
+            .await
+    }
+
+    /// [`Self::run_with_policy`] for a request that waited `permit_wait` for
+    /// its active-dispatch permit before the ladder, as admission records it.
+    pub(super) async fn run_after_permit_wait(
+        &self,
+        raw_key: &str,
+        caller_scope: Option<&str>,
+        route: &[DeploymentWire],
+        policy: RoutePolicy,
+        deadline: Duration,
+        permit_wait: Option<Duration>,
+    ) -> (Won, AttemptGuard) {
         let mut guard = AttemptGuard::new(
             self.bridge.clone(),
             Arc::new(AtomicUsize::new(0)),
             "request-throttle".to_string(),
             Instant::now(),
         );
+        if let Some(waited) = permit_wait {
+            guard.record_permit_wait(waited);
+        }
         let context = WaterfallContext {
             pre_first_byte_deadline: None,
             bridge: &self.bridge,
@@ -997,3 +1015,56 @@ mod gemini_image_tests;
 mod logprobs_tests;
 mod pre_first_byte_tests;
 mod responses_logprobs_tests;
+
+#[test]
+fn only_the_first_reservation_reports_the_admission_permit_wait() {
+    block_on(async {
+        let harness = Harness::new();
+        let rung_a = spawn_rung(vec![Answer::Throttle(None), Answer::Stream(&[TEXT_FRAME])]).await;
+        let rung_b = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [wire("a", &rung_a.url, 2), wire("b", &rung_b.url, 0)];
+        let (won, guard) = harness
+            .run_after_permit_wait(
+                "key",
+                Some("org:key-holder"),
+                &route,
+                RoutePolicy {
+                    maximum_total_attempts: 8,
+                    maximum_same_deployment_attempts: 2,
+                    refusal_failover: false,
+                    throttle_redial: Some(SCHEDULE),
+                    physical_route_cap: None,
+                    backoff: None,
+                },
+                Duration::from_secs(60),
+                Some(Duration::from_millis(12)),
+            )
+            .await;
+        assert!(matches!(finish(guard, won).await, Won::Committed(_)));
+        let story = harness.story().await;
+        let starts = story["starts"].as_array().expect("starts");
+        assert!(
+            starts.len() >= 2,
+            "the throttle forces a second reservation"
+        );
+        // The wait is the request's queueing before its first dispatch, so it
+        // rides the first reservation only; a redial never repeats it.
+        assert_eq!(starts[0]["permit_wait_ms"], 12);
+        for start in &starts[1..] {
+            assert_eq!(start["permit_wait_ms"], Value::Null);
+        }
+    });
+}
+
+#[test]
+fn a_route_that_took_no_permit_reports_no_permit_wait() {
+    block_on(async {
+        let harness = Harness::new();
+        let rung_a = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [wire("a", &rung_a.url, 0)];
+        let (won, guard) = harness.run(&route, None, Duration::from_secs(60)).await;
+        assert!(matches!(finish(guard, won).await, Won::Committed(_)));
+        let story = harness.story().await;
+        assert_eq!(story["starts"][0]["permit_wait_ms"], Value::Null);
+    });
+}

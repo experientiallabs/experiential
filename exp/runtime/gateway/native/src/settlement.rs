@@ -309,6 +309,11 @@ pub struct AttemptGuard {
     /// reported in the finalizing settlement so the control plane can derive
     /// time-to-first-token. `None` until an attempt observes a first token.
     first_token_at: Option<SystemTime>,
+    /// Milliseconds this request waited for its active-dispatch permit after
+    /// admission, reported on its first `start_attempt` so the control plane
+    /// can separate queueing from its own admission work. `None` on routes
+    /// that take no post-admission permit.
+    permit_wait_ms: Option<u64>,
     /// Allowlisted rate-limit headers of the active attempt's OPENED provider
     /// response, recorded once per attempt at open and settled alongside the
     /// outcome. An attempt that failed at open instead carries them on its
@@ -359,6 +364,14 @@ impl AttemptGuard {
     pub(crate) fn hold_dispatch(&mut self, permit: crate::dispatch_capacity::DispatchPermit) {
         self.dispatch = Some(permit);
     }
+    /// Record how long the request waited for its post-admission permit.
+    pub(crate) fn record_permit_wait(&mut self, waited: std::time::Duration) {
+        self.permit_wait_ms = Some(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX));
+    }
+    /// The recorded post-admission permit wait, if this route took a permit.
+    pub(crate) fn permit_wait_ms(&self) -> Option<u64> {
+        self.permit_wait_ms
+    }
     /// Count the owning detached task against graceful-shutdown draining.
     pub fn hold_task(&self) -> SettlementTask {
         SettlementTask::hold(self.pending.clone())
@@ -387,6 +400,7 @@ impl AttemptGuard {
             priced: false,
             started,
             first_token_at: None,
+            permit_wait_ms: None,
             rate_limit_headers: None,
             upstream_provider: None,
             web_search: WebSearchMeter::default(),
