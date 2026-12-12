@@ -11,16 +11,26 @@
  * through `npx`, the `exp code` launcher (which pins exp-code to the installed `experiential`
  * Python package and says how that package was installed in `EXP_CODE_LAUNCHER`), or a source
  * checkout.
+ *
+ * exp-code is on npm under two names. `@experiential-labs/exp-code` is the program and its version
+ * is the release, so the check always reads that package's `latest`. `exp-code` (agent/alias) is the
+ * short name people type: it depends on the scoped package and starts its binary, and the release
+ * workflow republishes it at every release version. Commands we print name `exp-code`; a global
+ * install of the scoped package itself keeps its own name, since installing the alias beside it
+ * would collide on the shared `exp-code` binary.
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { trimTrailingSlashes } from "../gateway/config.js";
 import { envFlag } from "./environment.js";
 
+/** The package exp-code is published as; its version is the exp-code release. */
 export const PACKAGE_NAME = "@experiential-labs/exp-code";
+/** The short alias package (agent/alias): depends on {@link PACKAGE_NAME} and runs its binary. */
+export const ALIAS_PACKAGE_NAME = "exp-code";
 export const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 3000;
@@ -74,10 +84,11 @@ export function isNewer(latest: string, current: string): boolean {
 // Install method
 // ---------------------------------------------------------------------------
 
+/** A global package-manager install; `alias` when it was installed under the short name `exp-code`. */
 export type InstallMethod =
-  | { kind: "npm-global"; prefix?: string }
-  | { kind: "pnpm-global" }
-  | { kind: "bun-global" }
+  | { kind: "npm-global"; prefix?: string; alias?: true }
+  | { kind: "pnpm-global"; alias?: true }
+  | { kind: "bun-global"; alias?: true }
   | { kind: "npx" }
   | { kind: "launcher"; tool: "uv-tool" | "pipx" | "pip" }
   | { kind: "source"; dir: string }
@@ -88,20 +99,42 @@ export function packageDir(): string {
   return fileURLToPath(new URL("../..", import.meta.url));
 }
 
-/** How this copy of exp-code was installed, from the launcher's variable and the package path. */
-export function detectInstallMethod(env: NodeJS.ProcessEnv, dir: string = packageDir()): InstallMethod {
+/** The real path of the script this process started from (the alias's `cli.js` under `npx exp-code`). */
+export function entryScript(): string | undefined {
+  const script = process.argv[1];
+  if (script === undefined) return undefined;
+  try {
+    return realpathSync(script);
+  } catch {
+    return script;
+  }
+}
+
+/** Whether this run started through the alias package's binary (`<...>/node_modules/exp-code/cli.js`). */
+export function startedFromAlias(entry: string | undefined): boolean {
+  return entry !== undefined && entry.replaceAll("\\", "/").endsWith(`/node_modules/${ALIAS_PACKAGE_NAME}/cli.js`);
+}
+
+/**
+ * How this copy of exp-code was installed, from the launcher's variable, the package path and the
+ * script the process started from. npm installs a global alias's dependency inside it
+ * (`<prefix>/lib/node_modules/exp-code/node_modules/@experiential-labs/exp-code`), so the path alone
+ * says so; pnpm and bun lay the two packages out side by side, so the alias shows in `entry`.
+ */
+export function detectInstallMethod(env: NodeJS.ProcessEnv, dir: string = packageDir(), entry: string | undefined = entryScript()): InstallMethod {
   const launcher = env.EXP_CODE_LAUNCHER;
   if (launcher === "uv-tool" || launcher === "pipx" || launcher === "pip") return { kind: "launcher", tool: launcher };
   const path = dir.replaceAll("\\", "/").replace(/\/+$/, "");
   if (!path.endsWith("/node_modules/@experiential-labs/exp-code")) return { kind: "source", dir };
+  const viaAlias = startedFromAlias(entry) ? ({ alias: true } as const) : {};
   if (path.includes("/_npx/")) return { kind: "npx" };
-  if (path.includes("/pnpm/global/") || path.includes("/.pnpm/")) return { kind: "pnpm-global" };
-  if (path.includes("/.bun/install/global/")) return { kind: "bun-global" };
+  if (path.includes("/pnpm/global/") || path.includes("/.pnpm/")) return { kind: "pnpm-global", ...viaAlias };
+  if (path.includes("/.bun/install/global/")) return { kind: "bun-global", ...viaAlias };
   // npm's global prefix: <prefix>/lib/node_modules on Unix, <prefix>/node_modules on Windows.
-  const unix = /^(.*)\/lib\/node_modules\/@experiential-labs\/exp-code$/.exec(path);
-  if (unix !== null) return { kind: "npm-global", prefix: unix[1] };
-  const windows = /^(.*\/npm)\/node_modules\/@experiential-labs\/exp-code$/.exec(path);
-  if (windows !== null) return { kind: "npm-global", prefix: windows[1] };
+  const unix = /^(.*)\/lib\/node_modules\/(exp-code\/node_modules\/)?@experiential-labs\/exp-code$/.exec(path);
+  const windows = unix === null ? /^(.*\/npm)\/node_modules\/(exp-code\/node_modules\/)?@experiential-labs\/exp-code$/.exec(path) : null;
+  const global = unix ?? windows;
+  if (global !== null) return { kind: "npm-global", prefix: global[1], ...(global[2] !== undefined ? { alias: true } : viaAlias) };
   return { kind: "unknown" };
 }
 
@@ -119,9 +152,13 @@ function command(argv: string[], runnable: boolean): UpdateCommand {
   return { argv, display: argv.join(" "), runnable };
 }
 
-/** The command that updates exp-code for an install method. */
+/**
+ * The command that updates exp-code for an install method. It names the short `exp-code` package,
+ * except for a global install of the scoped package, which updates under its own name.
+ */
 export function updateCommand(method: InstallMethod): UpdateCommand {
-  const latest = `${PACKAGE_NAME}@latest`;
+  const scopedGlobal = (method.kind === "npm-global" || method.kind === "pnpm-global" || method.kind === "bun-global") && method.alias !== true;
+  const latest = `${scopedGlobal ? PACKAGE_NAME : ALIAS_PACKAGE_NAME}@latest`;
   switch (method.kind) {
     case "npm-global": {
       const shown = command(["npm", "install", "-g", latest], true);
@@ -183,7 +220,7 @@ function writeCache(path: string, cache: CheckCache): void {
   }
 }
 
-/** The registry's `latest` version of exp-code. */
+/** The registry's `latest` version of exp-code: always the scoped package, whose version is the release. */
 export async function fetchLatestVersion(registry: string, fetchImpl: typeof fetch = fetch, timeoutMs = CHECK_TIMEOUT_MS): Promise<string | undefined> {
   const url = `${trimTrailingSlashes(registry)}/-/package/${PACKAGE_NAME.replaceAll("/", "%2F")}/dist-tags`;
   const response = await fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
@@ -202,6 +239,8 @@ export interface UpdateCheckOptions {
   fetch?: typeof fetch;
   now?: () => number;
   dir?: string;
+  /** The script the process started from (defaults to {@link entryScript}). */
+  entry?: string;
 }
 
 /** Whether this run may check for a newer release at all. */
@@ -244,7 +283,7 @@ export async function checkForUpdate(options: UpdateCheckOptions): Promise<strin
     }
     const latest = cache.latest;
     if (latest === undefined || !isNewer(latest, options.currentVersion)) return undefined;
-    return updateNotice(latest, options.currentVersion, detectInstallMethod(options.env, options.dir));
+    return updateNotice(latest, options.currentVersion, detectInstallMethod(options.env, options.dir, options.entry ?? entryScript()));
   } catch {
     return undefined;
   }
@@ -292,7 +331,8 @@ Options:
   -na, --no-approve       Ignore project-local files for this command
 
 exp-code updates itself the way it was installed: npm, pnpm or bun global installs run the
-package manager, \`exp code\` upgrades the experiential Python package (which pins exp-code), and
+package manager (\`exp-code@latest\`, or \`@experiential-labs/exp-code@latest\` for a global install
+of that package), \`exp code\` upgrades the experiential Python package (which pins exp-code), and
 npx runs and source checkouts print what to do.
 `;
 
@@ -300,6 +340,7 @@ export interface SelfUpdateOptions {
   env: NodeJS.ProcessEnv;
   currentVersion: string;
   dir?: string;
+  entry?: string;
   fetch?: typeof fetch;
   run?: (argv: string[]) => number;
   log?: (line: string) => void;
@@ -315,7 +356,7 @@ function runCommand(argv: string[]): number {
 /** Update exp-code itself; resolves to the exit code. */
 export async function selfUpdate(options: SelfUpdateOptions): Promise<number> {
   const log = options.log ?? ((line) => console.log(line));
-  const method = detectInstallMethod(options.env, options.dir);
+  const method = detectInstallMethod(options.env, options.dir, options.entry ?? entryScript());
   const update = updateCommand(method);
   let latest: string | undefined;
   try {

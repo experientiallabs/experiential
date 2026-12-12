@@ -6,7 +6,8 @@ name: agent-release
 #   exp-code-runner.mjs.sha256  its digest
 #   exp-code-protocol.ts        the runner's file and push protocol (RunSpec, RunEvent, ...)
 # Consumers pin a version and verify the digest. When the NPM_TOKEN secret exists, the same
-# build is also published to npm as `@experiential-labs/exp-code`.
+# build is also published to npm as `@experiential-labs/exp-code`, and the short alias package
+# `exp-code` (agent/alias) at the same version, depending on that exact release line.
 on:
   push:
     tags: ["exp-code-v*"]
@@ -73,3 +74,17 @@ jobs:
         run: |
           if [ -z "${NODE_AUTH_TOKEN}" ]; then echo "NPM_TOKEN is not configured; skipping npm."; exit 0; fi
           npm publish --access public
+      - name: Publish the exp-code alias at the same version (when configured)
+        # exp-code's update notice reads the scoped package's version and tells alias installs to
+        # run `npm install -g exp-code@latest`, which only moves the scoped copy inside the alias
+        # when a newer alias depends on the new release. So the alias follows every release.
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then echo "NPM_TOKEN is not configured; skipping the alias."; exit 0; fi
+          version="$(node -p "require('./package.json').version")"
+          if npm view "exp-code@${version}" version >/dev/null 2>&1; then echo "exp-code@${version} is already published."; exit 0; fi
+          out="$(mktemp -d)"
+          cp alias/package.json alias/cli.js alias/README.md "$out/"
+          (cd "$out" && npm pkg set "version=${version}" "dependencies.@experiential-labs/exp-code=^${version}" && npm publish --access public)
