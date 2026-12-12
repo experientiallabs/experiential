@@ -131,6 +131,7 @@ from exp.runtime.gateway.native_videos import NativeVideosMixin
 from exp.runtime.gateway.provider_preferences import reorder_admitted_route as _reorder
 from exp.runtime.gateway.provider_preferences import route_by_provider_preferences
 from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
+from exp.runtime.gateway.reasoning_settlement import reasoning_settlements
 from exp.runtime.gateway.recovery import RecoveryHost
 from exp.runtime.gateway.recovery_binding import validated_recovery_binding
 from exp.runtime.gateway.request_policy import attempt_policy
@@ -741,6 +742,8 @@ class NativeControlPlane(
             require_capture(self._capture, self._accounting, authorization, pending_capture)
             pending_capture = None
         plan = None if guardrails is None else guardrails.output_plan()
+        profiles = tuple(profile for profile, _client in resolved_wires)
+        tier_forwarded = tuple(p.forwards_tier(provider_request.service_tier) for p in profiles)
         self._accounting.register(
             InflightRequest(
                 authorization=rung_authorization,
@@ -758,11 +761,9 @@ class NativeControlPlane(
                 signers=tuple(signers),
                 dispatch_bindings=tuple(dispatch_bindings),
                 reasoning_carrier_authorities=tuple(carrier_authorities),
-                tier_forwarded_by_depth=tuple(
-                    profile.forwards_tier(provider_request.service_tier)
-                    for profile, _client in resolved_wires
-                ),
+                tier_forwarded_by_depth=tier_forwarded,
                 reserved_output_tokens_by_depth=tuple(output_bounds),
+                reasoning_by_depth=reasoning_settlements(request, provider_request, profiles),
                 affinity_fingerprint=placement.fingerprint,
                 verified_warm_deployment_id=placement.verified_warm_deployment_id,
                 verified_warm_until_monotonic=placement.verified_warm_until_monotonic,

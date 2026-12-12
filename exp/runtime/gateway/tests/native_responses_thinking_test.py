@@ -37,21 +37,20 @@ def _last_upstream_payload() -> JsonObject:
     ("kind", "route_disclosure"),
     (
         # The seeded route has no reasoning rung: the level-less enable drops
-        # with disclosure, and the off switch's ``none`` effort is unsent.
+        # with disclosure, and the off switch's ``none`` is served as it is.
         ("enabled", "enable_thinking->dropped(no_reasoning_rung)"),
-        ("disabled", "reasoning_effort"),
+        ("disabled", None),
     ),
 )
 def test_responses_thinking_is_served_and_never_forwarded(
-    engine: _ServingEngine, kind: str, route_disclosure: str
+    engine: _ServingEngine, kind: str, route_disclosure: str | None
 ) -> None:
     """A Responses call carrying DeepSeek's ``thinking`` serves; no provider sees the field."""
     response = _post(engine, {"model": "coding", "input": "hello", "thinking": {"type": kind}})
     assert response.status_code == 200, response.text
-    assert response.json()["x-experiential-ignored-parameters"] == [
-        "thinking->translated(reasoning.effort)",
-        route_disclosure,
-    ]
+    disclosures = response.json()["x-experiential-ignored-parameters"]
+    expected = ["thinking->translated(reasoning.effort)"]
+    assert disclosures == (expected if route_disclosure is None else [*expected, route_disclosure])
     sent = _last_upstream_payload()
     assert "thinking" not in sent
     assert '"hello"' in json.dumps(sent)
