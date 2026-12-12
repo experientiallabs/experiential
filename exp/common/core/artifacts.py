@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
+import orjson
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 JsonObject = dict[str, JsonValue]
@@ -241,6 +243,13 @@ def canonical_json_bytes(value: BaseModel | JsonValue) -> bytes:
         payload = value.model_dump(mode="json", by_alias=True, exclude_none=False)
     else:
         payload = value
+    if _orjson_renders_exactly(payload):
+        try:
+            return orjson.dumps(payload, option=orjson.OPT_SORT_KEYS)
+        except TypeError:
+            # Lone surrogates, integers past 64 bits, non-string keys: the
+            # reference encoder below decides (and raises) exactly as before.
+            pass
     return json.dumps(
         payload,
         allow_nan=False,
@@ -248,6 +257,42 @@ def canonical_json_bytes(value: BaseModel | JsonValue) -> bytes:
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
+
+
+_PLAIN_SCALARS: tuple[type, ...] = (str, int, bool, type(None))
+
+
+def _orjson_renders_exactly(payload: object) -> bool:
+    """Whether ``orjson`` renders ``payload`` byte-identically to the reference encoder.
+
+    The reference is ``json.dumps(ensure_ascii=False, separators=(",", ":"),
+    sort_keys=True)`` encoded as UTF-8. ``orjson`` with ``OPT_SORT_KEYS``
+    writes the same bytes for every string (raw UTF-8, the same escapes for
+    ``"``, ``\\`` and controls, no ``/`` escape), the same code-point key
+    order, and the same integers. They differ only on floats whose ``repr``
+    uses an exponent (``1e-05`` against ``0.00001``) and on non-finite floats
+    (``null`` against a refusal), so any such float, and any value that is not
+    exactly a plain JSON type, keeps the reference path. Values ``orjson``
+    refuses (lone surrogates, integers past 64 bits, non-string keys) raise
+    ``TypeError`` and fall back in the caller. The walk visits containers and
+    numbers only; string contents are never scanned.
+    """
+    pending: list[object] = [payload]
+    while pending:
+        value = pending.pop()
+        match value:
+            case dict() if type(value) is dict:
+                pending.extend(value.values())
+            case list() | tuple() if type(value) in (list, tuple):
+                pending.extend(value)
+            case float() if type(value) is float:
+                if not math.isfinite(value) or "e" in repr(value):
+                    return False
+            case _ if type(value) in _PLAIN_SCALARS:
+                pass
+            case _:
+                return False
+    return True
 
 
 def canonical_jsonl_bytes(records: Sequence[BaseModel | JsonValue]) -> bytes:
