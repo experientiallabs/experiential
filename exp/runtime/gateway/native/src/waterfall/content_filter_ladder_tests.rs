@@ -396,3 +396,134 @@ fn a_relayed_gemini_other_block_is_the_requests_refusal_not_a_provider_failure()
         );
     });
 }
+
+/// OpenRelay's exact answer on DeepSeek-V4.1-Flash-1017 (live 2026-12-11):
+/// HTTP 400, zero tokens, no content-policy code, only the sentence.
+const OPENRELAY_REJECTED_BODY: &str = concat!(
+    "{\"error\":{\"message\":\"the request was rejected by the model\",",
+    "\"type\":\"invalid_request_error\"}}"
+);
+
+/// A genuinely malformed request: every rung would answer the same 400.
+const MALFORMED_JSON_BODY: &str = concat!(
+    "{\"error\":{\"message\":\"Failed to parse the request body as JSON: ",
+    "expected value at line 1 column 1\",\"type\":\"invalid_request_error\"}}"
+);
+
+#[test]
+fn openrelays_worded_refusal_is_served_by_another_providers_rung() {
+    block_on(async {
+        let harness = Harness::new();
+        let openrelay = spawn_rung(vec![Answer::Rejected(OPENRELAY_REJECTED_BODY)]).await;
+        let novita = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [
+            provider_wire("openrelay", &openrelay.url, "openrelay"),
+            provider_wire("novita", &novita.url, "novita"),
+        ];
+        let (won, guard) = harness.run(&route, None, Duration::from_secs(30)).await;
+        let won = finish(guard, won).await;
+        let Won::Committed(committed) = won else {
+            panic!("another provider serves the request OpenRelay refused");
+        };
+        assert_eq!(committed.depth, 1);
+        drop(committed);
+        assert_eq!(openrelay.accepted.lock().expect("lock").len(), 1);
+        assert_eq!(novita.accepted.lock().expect("lock").len(), 1);
+        let story = harness.story().await;
+        let starts = story["starts"].as_array().expect("starts");
+        assert_eq!(starts.len(), 2);
+        let failure = &starts[1]["failure"];
+        assert_eq!(failure["failure_class"], "refusal");
+        assert_eq!(failure["refusal_reason"], "content_policy");
+        assert_eq!(failure["provider_content_filter"], true);
+        assert_eq!(failure["failover_eligible"], true);
+        assert_eq!(failure["retryable_same_deployment"], false);
+        assert_eq!(
+            failure["provider_detail"],
+            "the request was rejected by the model"
+        );
+        let settles = story["settles"].as_array().expect("settles");
+        assert_eq!(settles.len(), 2);
+        assert_eq!(settles[0]["outcome"], "failed");
+        assert_eq!(settles[0]["finalize"], false);
+        assert_eq!(settles[1]["outcome"], "completed");
+    });
+}
+
+#[test]
+fn a_malformed_request_is_one_400_and_never_fans_out() {
+    block_on(async {
+        let harness = Harness::new();
+        let openrelay = spawn_rung(vec![Answer::Rejected(MALFORMED_JSON_BODY)]).await;
+        let novita = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let azure = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [
+            provider_wire("openrelay", &openrelay.url, "openrelay"),
+            provider_wire("novita", &novita.url, "novita"),
+            provider_wire("azure", &azure.url, "azure_openai"),
+        ];
+        let (won, _guard) = harness.run(&route, None, Duration::from_secs(30)).await;
+        let Won::Failed(error) = won else {
+            panic!("a malformed request is the caller's 400 on the first rung");
+        };
+        assert_eq!(error.status_code, 400);
+        assert_ne!(error.code, "refusal");
+        assert_eq!(openrelay.accepted.lock().expect("lock").len(), 1);
+        assert!(novita.accepted.lock().expect("lock").is_empty());
+        assert!(azure.accepted.lock().expect("lock").is_empty());
+        let story = harness.story().await;
+        assert_eq!(story["starts"].as_array().expect("starts").len(), 1);
+        let settles = story["settles"].as_array().expect("settles");
+        assert_eq!(settles.len(), 1);
+        assert_eq!(settles[0]["finalize"], true);
+        assert_eq!(settles[0]["failure"]["failure_class"], "invalid_request");
+        assert_ne!(settles[0]["failure"]["provider_content_filter"], true);
+    });
+}
+
+#[test]
+fn a_worded_refusal_never_moves_to_a_rung_of_the_same_provider() {
+    block_on(async {
+        let harness = Harness::new();
+        let first = spawn_rung(vec![Answer::Rejected(OPENRELAY_REJECTED_BODY)]).await;
+        let second = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [
+            provider_wire("openrelay-a", &first.url, "openrelay"),
+            provider_wire("openrelay-b", &second.url, "openrelay"),
+        ];
+        let (won, _guard) = harness.run(&route, None, Duration::from_secs(30)).await;
+        let Won::Failed(error) = won else {
+            panic!("the same provider would refuse again: the refusal is the answer");
+        };
+        assert_eq!(error.status_code, 400);
+        assert_eq!(error.code, "refusal");
+        assert!(second.accepted.lock().expect("lock").is_empty());
+    });
+}
+
+#[test]
+fn a_worded_refusal_in_an_error_frame_before_output_fails_over() {
+    block_on(async {
+        let harness = Harness::new();
+        let openrelay = spawn_rung(vec![Answer::Stream(&[
+            "{\"error\":{\"message\":\"the request was rejected by the model\",\"type\":\"invalid_request_error\"}}",
+        ])])
+        .await;
+        let novita = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [
+            provider_wire("openrelay", &openrelay.url, "openrelay"),
+            provider_wire("novita", &novita.url, "novita"),
+        ];
+        let (won, guard) = harness.run(&route, None, Duration::from_secs(30)).await;
+        let won = finish(guard, won).await;
+        let Won::Committed(committed) = won else {
+            panic!("another provider serves the request the error frame refused");
+        };
+        assert_eq!(committed.depth, 1);
+        drop(committed);
+        let story = harness.story().await;
+        let failure = &story["starts"][1]["failure"];
+        assert_eq!(failure["failure_class"], "refusal");
+        assert_eq!(failure["provider_content_filter"], true);
+    });
+}

@@ -201,7 +201,7 @@ pub fn rejected_by_account_quota(dialect: Dialect, body: &str) -> bool {
 /// sentence says nothing; the UPSTREAM document after `raw: ` carries the
 /// real code and sentence (a caller's image limit here, a 429 elsewhere).
 const DECODE_FAILURE_HEAD: &str = "failed to decode error response:";
-const DECODE_FAILURE_RAW_MARKER: &str = "raw: ";
+pub(crate) const DECODE_FAILURE_RAW_MARKER: &str = "raw: ";
 
 /// The upstream `(code, sentence)` a relay's decode-failure sentence embeds,
 /// or `None` for any other sentence. The embedded text is parsed as its first

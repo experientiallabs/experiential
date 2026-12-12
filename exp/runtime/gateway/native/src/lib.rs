@@ -43,6 +43,7 @@ mod metrics;
 mod output_pacing;
 mod param_attribution;
 mod permit_queue;
+mod provider_refusal;
 mod rate_limit_headers;
 mod reasoning_display;
 mod reasoning_estimate;

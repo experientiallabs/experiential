@@ -299,9 +299,15 @@ impl Normalizer {
         code: Option<&str>,
         raw_message: Option<&str>,
         relayed_message: Option<&str>,
+        parameter: Option<&str>,
     ) -> Failure {
         let words: Vec<&str> = self.request_words.iter().map(String::as_str).collect();
         let message = relayed_message.or(raw_message);
+        let parameter = parameter.or_else(|| {
+            message
+                .filter(|text| crate::provider_refusal::decode_wrapper_names_parameter(text))
+                .map(|_| "embedded")
+        });
         let unwrapped = message.and_then(crate::rejection_shapes::relayed_decode_failure);
         let (code, message): (Option<&str>, Option<&str>) = match &unwrapped {
             Some((upstream_code, upstream_sentence)) => (
@@ -329,8 +335,9 @@ impl Normalizer {
             || (dialect == crate::thought_signature_repair::GEMINI_DIALECT
                 && message.is_some_and(crate::thought_signature_repair::refuses_thought_signature));
         // A typed content-policy code (or the relayed Gemini verdict) is the
-        // provider's filter; a refusal read only from the sentence, or one
-        // ending a turn the model already refused in its own words, is not.
+        // provider's filter; a refusal read only from the sentence (save the
+        // worded verdicts `provider_refusal` lists, below), or one ending a
+        // turn the model already refused in its own words, is not.
         let typed_verdict = !self.model_refusal_seen
             && (crate::content_filter::is_content_policy_code(code)
                 || crate::relayed_gemini_block::relayed_gemini_refusal(code, raw_message)
@@ -351,10 +358,35 @@ impl Normalizer {
             _ => failure,
         };
         if typed_verdict {
-            crate::content_filter::mark(failure)
-        } else {
-            failure
+            return crate::content_filter::mark(failure);
         }
+        // A worded provider refusal in an error frame (a relay answering 200,
+        // then "the request was rejected by the model") is the same verdict
+        // as the pre-stream 4xx (`provider_refusal`), unless the model
+        // already refused in its own words this turn. Only a frame the
+        // classifier filed as a caller error, a provider fault or a
+        // sentence-read refusal is re-read, with the 4xx path's guards: a
+        // typed refusal code keeps its own verdict (`provider_refusal_verdict`),
+        // and a frame naming a caller parameter (`param`), a context window or a replayed-reasoning repair
+        // keeps its class, as does a throttle, quota, credential or
+        // missing-model frame.
+        let rereadable = matches!(
+            kind,
+            crate::stream_errors::StreamErrorKind::InvalidRequest
+                | crate::stream_errors::StreamErrorKind::ProviderInternal
+                | crate::stream_errors::StreamErrorKind::Refusal(_)
+        );
+        if rereadable
+            && !self.model_refusal_seen
+            && !failure.context_window_rejected
+            && !failure.encrypted_reasoning_rejected
+            && parameter.is_none()
+            && crate::provider_refusal::provider_refusal_verdict(code, message)
+        {
+            return crate::provider_refusal::failure(code, message)
+                .with_provider_detail(failure.provider_detail);
+        }
+        failure
     }
 }
 

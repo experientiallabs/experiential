@@ -220,3 +220,83 @@ fn unparsable_stream_frames_name_size_and_parse_position() {
         failure.safe_message
     );
 }
+
+#[test]
+fn an_in_stream_worded_refusal_keeps_the_4xx_guards() {
+    let failed = |payload: serde_json::Value| {
+        let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+        let events = normalizer
+            .feed(&frame(payload))
+            .expect("error frame normalizes");
+        match events.last() {
+            Some(Event::Failed(failure)) => failure.clone(),
+            other => panic!("expected a failed terminal, got {other:?}"),
+        }
+    };
+    let worded = failed(serde_json::json!({
+        "error": {"message": "the request was rejected by the model", "type": "invalid_request_error"},
+    }));
+    assert_eq!(worded.failure_class, FailureClass::Refusal);
+    assert!(worded.provider_content_filter);
+    // A typed generic `refusal` code keeps its own unmarked verdict.
+    let typed = failed(serde_json::json!({
+        "error": {"message": "the request was rejected by the model", "code": "refusal"},
+    }));
+    assert_eq!(typed.failure_class, FailureClass::Refusal);
+    assert!(!typed.provider_content_filter);
+    // A shape sentence or code in the frame keeps the caller's class.
+    let shape = failed(serde_json::json!({
+        "error": {"message": "the request was rejected by the model", "code": "invalid_parameter"},
+    }));
+    assert!(!shape.provider_content_filter);
+    assert_ne!(shape.failure_class, FailureClass::Refusal);
+    // A frame naming a caller parameter is the caller's, whatever its words.
+    let named = failed(serde_json::json!({
+        "error": {
+            "message": "the request was rejected by the model",
+            "type": "invalid_request_error",
+            "param": "temperature",
+        },
+    }));
+    assert!(!named.provider_content_filter);
+    assert_ne!(named.failure_class, FailureClass::Refusal);
+    // So is a decode-failure wrapper whose embedded upstream error names one.
+    let wrapped = failed(serde_json::json!({
+        "error": {
+            "message": "failed to decode error response: json: cannot unmarshal number into Go \
+                        struct field ResponseError.error.code of type string, raw: \
+                        {\"error\":{\"code\":0,\"param\":\"temperature\",\
+                        \"message\":\"the request was rejected by the model\"}} trace_id: t4",
+        },
+    }));
+    assert!(!wrapped.provider_content_filter);
+    // An aggregator frame decides on its upstream envelope's code and param.
+    for raw in [
+        r#"{"error":{"code":"invalid_parameter","message":"the request was rejected by the model"}}"#,
+        r#"{"error":{"param":"temperature","message":"the request was rejected by the model"}}"#,
+        "the request was rejected by the model",
+    ] {
+        let aggregated = failed(serde_json::json!({
+            "error": {"message": "Provider returned error", "code": 400, "metadata": {"raw": raw}},
+        }));
+        assert!(!aggregated.provider_content_filter, "{raw}");
+    }
+    let aggregated = failed(serde_json::json!({
+        "error": {
+            "message": "Provider returned error",
+            "code": 400,
+            "metadata": {"raw": r#"{"error":{"message":"the request was rejected by the model"}}"#},
+        },
+    }));
+    assert!(aggregated.provider_content_filter);
+    // A wrapped typed content-policy code is the provider's filter.
+    let typed = failed(serde_json::json!({
+        "error": {
+            "message": "Provider returned error",
+            "code": 400,
+            "metadata": {"raw": r#"{"error":{"code":"content_filter","message":"blocked"}}"#},
+        },
+    }));
+    assert_eq!(typed.failure_class, FailureClass::Refusal);
+    assert!(typed.provider_content_filter);
+}

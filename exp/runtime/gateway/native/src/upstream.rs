@@ -727,13 +727,20 @@ async fn non_success_failure(
                 let ledger_detail =
                     sanitized.map(|text| format!("{}: {text}", status_detail(status)));
                 let failure = crate::stream_errors::stream_failure(kind, ledger_detail);
-                // A relayed content-policy CODE is the upstream provider's filter.
-                let failure =
-                    if crate::content_filter::is_content_policy_code(upstream_code.as_deref()) {
+                // A relayed content-policy CODE, or a refusal's worded verdict
+                // (`provider_refusal`), is the upstream provider's filter.
+                let code = upstream_code.as_deref();
+                let refused = matches!(kind, crate::stream_errors::StreamErrorKind::Refusal(_));
+                let worded = body.as_deref().filter(|_| refused).and_then(|body| {
+                    crate::provider_refusal::rejected_by_provider_refusal(dialect, code, body)
+                });
+                let failure = match worded {
+                    _ if crate::content_filter::is_content_policy_code(code) => {
                         crate::content_filter::mark(failure)
-                    } else {
-                        failure
-                    };
+                    }
+                    Some(refusal) => refusal.with_provider_detail(failure.provider_detail),
+                    None => failure,
+                };
                 return failure.with_rate_limit_facts(rate_limit.clone(), retry_after);
             }
             (upstream_code, sanitized)
@@ -775,6 +782,22 @@ async fn non_success_failure(
             failure
         };
         return failure
+            .with_provider_detail(detail)
+            .with_rate_limit_facts(rate_limit.clone(), retry_after);
+    }
+    // A worded provider refusal with no content-policy code (OpenRelay `400
+    // "the request was rejected by the model"`), directly or behind a relay's
+    // wrapper, files the provider filter refusal a typed code does, so it may
+    // move once to another provider (`provider_refusal`). A parameter the
+    // attribution pinned on the caller vetoes it.
+    let worded_refusal = body
+        .as_deref()
+        .filter(|_| parameter.is_none())
+        .and_then(|body| {
+            crate::provider_refusal::rejected_by_provider_refusal(dialect, code.as_deref(), body)
+        });
+    if let Some(refusal) = worded_refusal {
+        return refusal
             .with_provider_detail(detail)
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
@@ -960,6 +983,9 @@ mod gemini_block_tests;
 #[cfg(test)]
 #[path = "upstream/gemini_decision_tests.rs"]
 mod gemini_decision_tests;
+#[cfg(test)]
+#[path = "upstream/provider_refusal_tests.rs"]
+mod provider_refusal_tests;
 #[cfg(test)]
 mod tests;
 

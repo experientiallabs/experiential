@@ -443,6 +443,7 @@ impl Normalizer {
                     code,
                     message,
                     None,
+                    None,
                 )));
             }
             "ping" => {}
