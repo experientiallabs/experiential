@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import random
 from datetime import UTC, datetime
+from typing import cast
 
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from exp.common.core.artifacts import (
     SECRET_REDACTION_PLACEHOLDER,
@@ -343,3 +346,121 @@ def test_structured_failures_preserve_runtime_attribution() -> None:
     )
 
     assert StructuredFailure.model_validate_json(failure.model_dump_json()) == failure
+
+
+def _reference_json_bytes(value: object) -> bytes:
+    """The encoder canonical_json_bytes promised before its fast path, verbatim."""
+    return json.dumps(
+        value, allow_nan=False, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+
+
+def test_canonical_json_is_byte_identical_to_the_reference_for_every_code_point() -> None:
+    """Every non-surrogate code point (controls, '/', U+2028, astral, emoji) renders identically."""
+    code_points = [*range(0xD800), *range(0xE000, 0x110000)]
+    for start in range(0, len(code_points), 4096):
+        text = "".join(chr(point) for point in code_points[start : start + 4096])
+        value = {"text": text, "single": [chr(point) for point in code_points[start : start + 64]]}
+        assert canonical_json_bytes(value) == _reference_json_bytes(value)
+
+
+def test_canonical_json_orders_keys_by_code_point_like_the_reference() -> None:
+    """Astral keys sort after high-BMP keys (code-point order, never UTF-16 order)."""
+    rng = random.Random(7)
+    for _ in range(2_000):
+        value = {
+            "".join(
+                chr(
+                    rng.choice(
+                        [
+                            rng.randint(0, 0x7F),
+                            rng.randint(0x80, 0xD7FF),
+                            rng.randint(0xE000, 0xFFFF),
+                            rng.randint(0x10000, 0x10FFFF),
+                        ]
+                    )
+                )
+                for _ in range(rng.randint(0, 4))
+            ): rng.randint(-3, 3)
+            for _ in range(rng.randint(0, 6))
+        }
+        assert canonical_json_bytes(value) == _reference_json_bytes(value)
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        0.0,
+        -0.0,
+        0.1,
+        0.7,
+        1.5,
+        1e15,
+        1e16,
+        1e22,
+        1e-4,
+        1e-5,
+        1e-7,
+        5e-324,
+        1.7976931348623157e308,
+        2**63 - 1,
+        2**63,
+        2**64 - 1,
+        -(2**63),
+        True,
+        False,
+        None,
+    ],
+)
+def test_canonical_json_renders_numbers_exactly_like_the_reference(number: JsonValue) -> None:
+    """Exponent floats and 64-bit edges take whichever path matches the reference bytes."""
+    value: JsonValue = {"n": number, "list": [number, {"x": number}]}
+    assert canonical_json_bytes(value) == _reference_json_bytes(value)
+
+
+def test_canonical_json_random_floats_match_the_reference() -> None:
+    """Shortest-repr floats across magnitudes render identically."""
+    rng = random.Random(11)
+    values = [
+        rng.random() * 10 ** rng.randint(-30, 30) * rng.choice([-1, 1]) for _ in range(20_000)
+    ]
+    assert canonical_json_bytes({"v": values}) == _reference_json_bytes({"v": values})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"n": 2**64},
+        {"n": -(2**63) - 1},
+        {1: "int key"},
+        {"t": (1, "a", (2.5, None))},
+    ],
+)
+def test_values_orjson_refuses_or_reshapes_still_render_like_the_reference(value: object) -> None:
+    """Big integers, non-string keys and tuples fall back to (or match) the reference."""
+    # Deliberately outside JsonValue (int keys, tuples): the boundary must still match.
+    assert canonical_json_bytes(cast("JsonValue", value)) == _reference_json_bytes(value)
+
+
+@pytest.mark.parametrize("value", [{"x": float("nan")}, {"x": float("inf")}, {"s": "a\ud800"}])
+def test_values_the_reference_refuses_are_still_refused(value: object) -> None:
+    """Non-finite floats and lone surrogates fail exactly as before instead of becoming null."""
+    with pytest.raises((ValueError, UnicodeEncodeError)):
+        canonical_json_bytes(cast("JsonValue", value))
+    with pytest.raises((ValueError, UnicodeEncodeError)):
+        _reference_json_bytes(value)
+
+
+def test_a_self_referencing_container_still_raises_the_reference_error() -> None:
+    """A cycle falls back to json.dumps, which refuses it instead of hanging."""
+    looped: list[object] = [1]
+    looped.append(looped)
+    with pytest.raises(ValueError, match="Circular reference detected"):
+        canonical_json_bytes(cast("JsonValue", {"x": looped}))
+
+
+def test_a_shared_sub_object_renders_like_the_reference() -> None:
+    """A container reached twice without a cycle is still rendered (by the reference)."""
+    shared: JsonValue = {"b": [1, 2]}
+    value: JsonValue = {"one": shared, "two": shared}
+    assert canonical_json_bytes(value) == _reference_json_bytes(value)
