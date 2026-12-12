@@ -389,6 +389,51 @@ Without a key, `/stash` does the same:
 The extension is also a library export (`createExpCodeExtension`) for SDK hosts. It registers the
 platform tools below only when given `platformTools: true`.
 
+## Subagents
+
+The `subagent` tool runs 1 to 8 subagents at the same time. Each one starts with an empty
+context, works on its own task with the session's tools, and hands back only its final answer,
+with its model calls, tokens and the gateway's settled cost. Ask for them in plain words:
+
+```
+spawn 3 neon subagents to review src/auth, src/gateway and src/runner
+```
+
+That is three tasks, each on `gemini-4-neon`. A task's model takes the spellings `/model` does:
+the slug (`gemini-4-neon`), with a prefix (`experiential/gemini-4-neon`, `google/gemini-4-neon`),
+a display name (`Gemini 4 Neon`), or a short name that picks out one listed model (`neon`). A
+name that matches several models (`flash`) or none fails the call with the close matches, before
+any subagent starts.
+
+A task that names no model runs on, in order: its agent definition's `model`; the saved default
+(`/subagent-model <model>` sets it, `/subagent-model` shows it, `/subagent-model default` clears
+it; it is kept as `subagentModel` in `~/.exp-code/agent/settings.json`); `EXP_CODE_SUBAGENT_MODEL`;
+else the session's own model.
+
+Agent definitions are Markdown files with frontmatter, in `~/.exp-code/agents/` (yours) and in
+the nearest `.exp-code/agents/` of the project (the repository's, which win on a name clash):
+
+```markdown
+---
+name: reviewer
+description: Reviews a change for bugs
+model: neon
+tools: read, bash
+---
+Review the change you are given. List each bug with its file and line.
+```
+
+A task runs one with `"agent": "reviewer"`: its text is added to the subagent's system prompt,
+`tools` narrows the parent's tools, and `model` is its default. A project definition runs only in
+a trusted project, or after you confirm it in the terminal UI; without a UI it is refused.
+
+Subagents run inside the exp-code process as separate in-memory sessions, with the same gateway
+key, base URL and trace headers as the session that started them. They write no session file, cannot
+ask questions or start subagents of their own, stop when the call is aborted (Esc), and stop after
+40 model calls each. The headless runner has them too: they use the run's sandboxed tools and
+approval check, the run's turn limit bounds each one, their cost is added to the run's
+`costUsd`, and agent definitions are not read there.
+
 ## Working with your Experiential data
 
 With a hosted gateway key, exp-code can read the organization the key belongs to: its gateway
