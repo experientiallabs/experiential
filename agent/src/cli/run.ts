@@ -44,7 +44,7 @@ const HELP_PREFACE = `exp-code ${EXP_CODE_VERSION}: Experiential's coding and co
 Models come from the Experiential gateway. \`exp-code login\` signs in through your browser and
 saves a key (\`exp-code login --status\` shows it, \`exp-code logout\` forgets it); EXP_API_KEY (hosted)
 or EXP_GATEWAY_KEY (a local \`exp\` gateway) in the environment take precedence. EXP_CODE_MODEL picks the start model for a run
-(otherwise the model you last chose, else experiential-large-model when the gateway lists it), EXP_CODE_SUBAGENT_MODEL the default model of subagents when /subagent-model saved none, EXP_CODE_WIRE (completions, responses, messages) forces the wire API, and EXP_CODE_HOME moves the
+(otherwise the model you last chose, else experiential-large when the gateway lists it), EXP_CODE_SUBAGENT_MODEL the default model of subagents when /subagent-model saved none, EXP_CODE_WIRE (completions, responses, messages) forces the wire API, and EXP_CODE_HOME moves the
 configuration directory (default ~/.exp-code), and EXP_CODE_PLATFORM_TOOLS=0 turns off the tools that read
 your organization's Experiential data (request log, usage, models, evals). Every model runs through the
 gateway. \`exp-code update\` updates exp-code. Documentation: ${DOCS_URL}

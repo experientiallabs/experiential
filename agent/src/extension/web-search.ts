@@ -15,7 +15,7 @@ export interface WebSearchOptions {
   gateway: GatewayConfig;
   /**
    * Alias the search runs on when the session's model is not a gateway model. Without one, the
-   * search uses `experiential-small-model` when the gateway lists it.
+   * search uses `experiential-small` when the gateway lists it.
    */
   model?: string;
   fetch?: typeof globalThis.fetch;

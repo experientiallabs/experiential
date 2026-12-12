@@ -98,7 +98,7 @@ describe("settings, footer and model list", () => {
   it("move the model to its own footer line rather than cut its name", async () => {
     const { FooterComponent, initTheme } = await import("@earendil-works/pi-coding-agent");
     initTheme("dark");
-    const model = { provider: "experiential", id: "experiential-small-model", reasoning: true, contextWindow: 1_050_000 };
+    const model = { provider: "experiential", id: "experiential-small", reasoning: true, contextWindow: 1_050_000 };
     const session = {
       state: { model, thinkingLevel: "low", messages: [] },
       model,
@@ -118,11 +118,11 @@ describe("settings, footer and model list", () => {
     const footer = new FooterComponent(session as never, data as never);
     const strip = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "");
     const narrow = footer.render(40).map(strip);
-    expect(narrow.some((line) => line.endsWith("experiential-small-model • low"))).toBe(true);
+    expect(narrow.some((line) => line.endsWith("experiential-small • low"))).toBe(true);
     expect(narrow.every((line) => line.length <= 40)).toBe(true);
     const wide = footer.render(100).map(strip);
     expect(wide).toHaveLength(2);
-    expect(wide[1]).toMatch(/\(auto\)\s+experiential-small-model • low$/);
+    expect(wide[1]).toMatch(/\(auto\)\s+experiential-small • low$/);
   });
 });
 
@@ -144,7 +144,7 @@ describe("Pi as tests load it", () => {
 
 describe("context window and compaction", () => {
   // A gateway model as toProviderModel builds it: the whole window, and the output reservation.
-  const sol = { provider: "experiential", id: "experiential-large-model", contextWindow: 1_050_000, maxTokens: 128_000 };
+  const sol = { provider: "experiential", id: "experiential-large", contextWindow: 1_050_000, maxTokens: 128_000 };
 
   it("compacts before the prompt reaches the window less the model's output reservation", async () => {
     const { SettingsManager, shouldCompact } = await import("@earendil-works/pi-coding-agent");

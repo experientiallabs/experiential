@@ -152,12 +152,12 @@ describe.skipIf(python === undefined)("the terminal UI", () => {
   }, 90_000);
 
   it("cycles Ctrl+P through the Experiential models and estimates the context after a compaction", async () => {
-    gateway.setModels([model("aaa"), model("experiential-large-model"), model("zzz"), model("experiential-small-model"), model("experiential-medium-model")]);
+    gateway.setModels([model("aaa"), model("experiential-large"), model("zzz"), model("experiential-small"), model("experiential-medium")]);
     const summary = { text: "## Goal\nThe user said hi and then more, and the assistant answered both. Nothing else happened in this conversation." };
     gateway.script([{ text: "ok there, a longer answer." }, { text: "fine" }, summary, summary, summary, summary]);
     const { terminal } = start({ compaction: { keepRecentTokens: 1 } });
     try {
-      await terminal.waitForText("experiential-large-model");
+      await terminal.waitForText("experiential-large");
       await pause(1500);
       const switched: string[] = [];
       for (let i = 0; i < 3; i++) {
@@ -167,7 +167,7 @@ describe.skipIf(python === undefined)("the terminal UI", () => {
         await pause(300);
         switched.push(/Switched to ([\w-]+)/.exec(after(terminal, seen))![1]!);
       }
-      expect(switched).toEqual(["experiential-small-model", "experiential-medium-model", "experiential-large-model"]);
+      expect(switched).toEqual(["experiential-small", "experiential-medium", "experiential-large"]);
 
       await terminal.type("hi\r");
       await terminal.waitFor(() => userMessages().at(-1) === "hi", "hi");

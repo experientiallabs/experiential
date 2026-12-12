@@ -4,7 +4,7 @@
  * When the user names no model and is not resuming a session, the start model is, in order:
  * `EXP_CODE_MODEL` when set and listed (for this run only, never saved); else the model saved in exp-code's
  * settings, which every explicit choice in the terminal UI writes (`/model`, Ctrl+P, see
- * pi-patches.ts); else `experiential-large-model` when the gateway lists it; else the first alias
+ * pi-patches.ts); else `experiential-large` when the gateway lists it; else the first alias
  * it lists. A saved gateway model the gateway no longer lists falls back to that default with a
  * one-line note, and stays saved so it is used again once it is listed; an `EXP_CODE_MODEL` the
  * gateway does not list is passed over the same way, with a note. `--model` always wins and is

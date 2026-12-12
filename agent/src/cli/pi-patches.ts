@@ -326,19 +326,19 @@ const CLAIM_SESSION_REPLACE = `    const expSessionLock = process[Symbol.for("ex
 
 /** The model examples of `exp-code --help`, with gateway aliases. */
 const HELP_MODEL_EXAMPLES = `  # Use another model (exp-code --list-models lists them)
-  \${APP_NAME} --model experiential-small-model "Help me refactor this code"
+  \${APP_NAME} --model experiential-small "Help me refactor this code"
 
   # Use a model with a thinking level
-  \${APP_NAME} --model experiential-medium-model:high "Solve this complex problem"
+  \${APP_NAME} --model experiential-medium:high "Solve this complex problem"
 
   # Limit Ctrl+P model cycling to some models
-  \${APP_NAME} --models experiential-small-model,experiential-medium-model,experiential-large-model
+  \${APP_NAME} --models experiential-small,experiential-medium,experiential-large
 
   # Cycle models matching a pattern
   \${APP_NAME} --models "experiential-*"
 
   # Cycle models with fixed thinking levels
-  \${APP_NAME} --models experiential-medium-model:high,experiential-small-model:low
+  \${APP_NAME} --models experiential-medium:high,experiential-small:low
 
 `;
 

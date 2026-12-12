@@ -65,7 +65,7 @@ describe("exp-code CLI", () => {
     expect(help.stdout).not.toContain("GEMINI_API_KEY");
     // Examples and commands name the gateway's models and exp-code's sign-in, not Pi's providers.
     expect(help.stdout).not.toMatch(/openai|github-copilot|sonnet|haiku|gpt-4o|radius|auth <command>|print-api-key/);
-    expect(help.stdout).toContain("--model experiential-medium-model:high");
+    expect(help.stdout).toContain("--model experiential-medium:high");
     expect(help.stdout).toContain("exp-code login --status, whoami");
     const update = await runCli(["update", "--help"]);
     expect(update.stdout).toContain("Update exp-code, installed extensions, or model catalogs.");
@@ -123,7 +123,7 @@ describe("exp-code CLI", () => {
     const cache = join(home, ".exp-code", "cache");
     await rm(cache, { recursive: true, force: true });
     gateway.setModels([
-      { id: "experiential-large-model", object: "model", created: 0, owned_by: "exp" },
+      { id: "experiential-large", object: "model", created: 0, owned_by: "exp" },
       { id: "gemini-4-neon", object: "model", created: 0, owned_by: "exp" }
     ]);
     try {
@@ -154,7 +154,7 @@ describe("exp-code CLI", () => {
     await rm(cache, { recursive: true, force: true });
     const model = (id: string) => ({ id, object: "model", created: 0, owned_by: "exp", context_window_tokens: 1_050_000, maximum_output_tokens: 128_000 });
     const thinker = { ...model("thinker"), supports_reasoning: true, supported_reasoning_efforts: ["none", "high", "max"] };
-    gateway.setModels([model("experiential-large-model"), model("other"), thinker]);
+    gateway.setModels([model("experiential-large"), model("other"), thinker]);
     const env = { EXP_GATEWAY_KEY: "local-key", EXP_CODE_BASE_URL: gateway.baseUrl };
     const ask = async (args: string[], extra: NodeJS.ProcessEnv = {}) => {
       gateway.script([{ text: "ok" }]);
@@ -173,10 +173,10 @@ describe("exp-code CLI", () => {
       // The gateway stops listing the saved model: the default model, with a note, and the saved
       // choice is kept for when it is listed again.
       await rm(cache, { recursive: true, force: true });
-      gateway.setModels([model("experiential-large-model"), model("other")]);
+      gateway.setModels([model("experiential-large"), model("other")]);
       const gone = await ask([]);
-      expect(gone.body.model).toBe("experiential-large-model");
-      expect(gone.stderr).toContain("exp-code: the gateway no longer lists thinker, your saved model; using experiential-large-model");
+      expect(gone.body.model).toBe("experiential-large");
+      expect(gone.stderr).toContain("exp-code: the gateway no longer lists thinker, your saved model; using experiential-large");
       expect(JSON.parse(await readFile(settings, "utf8"))).toMatchObject(saved);
     } finally {
       await rm(settings, { force: true });

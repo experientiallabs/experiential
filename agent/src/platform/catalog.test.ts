@@ -15,7 +15,7 @@ const price = (input: number, output: number) => ({ input_nano_usd_per_million_t
 const LISTING = {
   object: "list",
   data: [
-    { id: "experiential-large-model", object: "model", context_window: 400000, pricing: price(1.25, 10) },
+    { id: "experiential-large", object: "model", context_window: 400000, pricing: price(1.25, 10) },
     { id: "gpt-6-luna", object: "model", context_window: 400000, pricing: price(1.25, 10) },
     { id: "cheap-coder", object: "model", context_window: 128000, pricing: price(0.1, 0.4) }
   ]
@@ -48,12 +48,12 @@ async function tool(routes: Parameters<typeof startFakePlatform>[0]) {
 
 describe("experiential_models", () => {
   it("parses both listings and takes the default route's price", () => {
-    expect(listedModelRow(LISTING.data[0])).toMatchObject({ id: "experiential-large-model", global: true, callable: true, inputPrice: 1.25e9, contextWindow: 400000 });
+    expect(listedModelRow(LISTING.data[0])).toMatchObject({ id: "experiential-large", global: true, callable: true, inputPrice: 1.25e9, contextWindow: 400000 });
     expect(listedModelRow({ id: "" })).toBeUndefined();
     expect(catalogModelRow(CATALOG.models[1])).toMatchObject({ id: "cheap-coder", provider: "fireworks", inputPrice: 0.1e9, outputPrice: 0.4e9, maxInputTokens: 127000 });
     const merged = mergeModels([listedModelRow(LISTING.data[0])!, listedModelRow(LISTING.data[1])!], [catalogModelRow(CATALOG.models[0])!, catalogModelRow(CATALOG.models[2])!]);
     expect(merged.map((row) => [row.id, row.callable])).toEqual([
-      ["experiential-large-model", true],
+      ["experiential-large", true],
       ["gpt-6-luna", true],
       ["listed-only", false]
     ]);
@@ -65,7 +65,7 @@ describe("experiential_models", () => {
     const result = await exec(models, {});
     const output = text(result);
     expect(output).toContain("3 models match.");
-    expect(output).toContain("| experiential-large-model (global name) | - | - | 400,000 | $1.25 / $0.13 / $10.00 | yes |");
+    expect(output).toContain("| experiential-large (global name) | - | - | 400,000 | $1.25 / $0.13 / $10.00 | yes |");
     expect(output).toContain("| cheap-coder | Cheap Coder | fireworks | 128,000 (in 127,000, out 1,000) | $0.10 / $0.010 / $0.40 | yes |");
     expect(output).not.toContain("listed-only");
     expect(platform!.calls("/api/models")[0]?.query).toEqual({ limit: "500", sort: "preferred" });

@@ -110,7 +110,7 @@ saved when neither key variable is set:
 | `EXP_GATEWAY_KEY` | Local gateway key. Selects the local gateway when no hosted key is set. |
 | `EXP_CODE_GATEWAY` | `hosted` or `local`, to choose explicitly. |
 | `EXP_CODE_BASE_URL` | Another base URL for the chosen gateway. |
-| `EXP_CODE_MODEL` | Default model alias (otherwise `experiential-large-model` when listed, else the first alias the gateway lists). An alias the gateway does not list is passed over with a one-line note, for your saved model or the default, as `--model` refuses it; when the listing cannot be read it is used as set. |
+| `EXP_CODE_MODEL` | Default model alias (otherwise `experiential-large` when listed, else the first alias the gateway lists). An alias the gateway does not list is passed over with a one-line note, for your saved model or the default, as `--model` refuses it; when the listing cannot be read it is used as set. |
 | `EXP_CODE_WIRE` | Force one wire API: `completions`, `responses`, or `messages`. |
 | `EXP_CODE_HOME` | Configuration directory (default `~/.exp-code`). |
 | `EXP_CODE_PLATFORM_TOOLS` | `0` (or `false`, `off`, `no`) turns off the tools that read your organization's Experiential data. See [Working with your Experiential data](#working-with-your-experiential-data). |
@@ -221,16 +221,16 @@ exp-code remembers your choices. A model you pick (with `/model`, `/model <name>
 the one the next session starts on, and a thinking level you pick (Shift+Tab or `/thinking`) is
 kept for that model and used again whenever you select it. Settings changed in `/settings` are
 saved as you change them. `--model` and `EXP_CODE_MODEL` choose the model for one run and are
-never saved. With no saved choice, new sessions start on `experiential-large-model` when the
+never saved. With no saved choice, new sessions start on `experiential-large` when the
 gateway lists it (otherwise the first alias it lists). When the gateway no longer lists your saved
 model, the session starts on that default with a one-line note, and your choice is used again once
 the model is listed.
 
-Ctrl+P (Shift+Ctrl+P backwards) cycles through `experiential-small-model`,
-`experiential-medium-model` and `experiential-large-model` when the gateway lists them, then any
+Ctrl+P (Shift+Ctrl+P backwards) cycles through `experiential-small`,
+`experiential-medium` and `experiential-large` when the gateway lists them, then any
 models you scoped with `/scoped-models`; with none of those it cycles through every listed model.
 Every model is shown and billed under the name you chose: the gateway's routing to the model that
-served a call (`experiential-small-model` answered by `experiential/gpt-6-luna`) appears nowhere,
+served a call (`experiential-small` answered by `experiential/gpt-6-luna`) appears nowhere,
 `/session` included.
 
 Each model's context window and output limit come from the gateway listing
@@ -242,7 +242,7 @@ that output (about 906K tokens of prompt on a 1.05M window with 128K output). Af
 the footer shows an estimate of the compacted context until the next reply reports it. Models
 whose window is under 16K tokens are not offered: exp-code's own prompt and tools would leave them
 no room to answer. When a session's model is not a gateway model, `web_search` runs on
-`experiential-small-model` if the gateway lists it.
+`experiential-small` if the gateway lists it.
 
 Every model that reasons starts at `medium` thinking, or at the closest level its route accepts
 (the next one up, else the next one down: a route offering `none`, `low` and `high` starts at
@@ -292,7 +292,7 @@ command it may have meant, and leaves the line in the editor. A line starting wi
 
 Enter on a line with a typed argument runs it as typed: a suggestion completes the line only when
 it was shown for the word you are typing (Tab, or Enter on the highlighted one), and an argument
-typed exactly (`/model experiential-small-model`) runs on the first Enter. Keys typed while
+typed exactly (`/model experiential-small`) runs on the first Enter. Keys typed while
 exp-code starts are kept and run once the prompt is ready, so a command typed early is a command,
 not part of a message. On the command line, a first word that is not a command
 (`exp-code frobnicate`) is refused with the list of commands, so it never reaches the model as a
@@ -315,7 +315,7 @@ Usage · session 01a21fa5, started 2026-11-28 00:54Z
   Context       4,380 / 128,000 tokens (3%) on fast-model
 
   Model                     Calls  Input  Cached  Output     Cost  Out tok/s
-  experiential-large-model      1  3,100       0     240  $0.0533      586.8
+  experiential-large      1  3,100       0     240  $0.0533      586.8
   fast-model                    1  4,200   3,800     180     free      444.4
 
   Organization  Acme Labs · 1,734.57 credits left ($17.35) · today (UTC) $1.235 charged over 42 requests
@@ -447,7 +447,7 @@ tools only read; they never change anything.
 | `experiential_search_requests` | The request log (`GET /api/orgs/{org}/usage/requests`): filters for time (`since` such as `1h`, or `start`/`end`), model, status (`error` means anything not completed), error class, conversation, API key, lane (`platform` or `byok`), end-user label, and cache hits, sorted newest first or by cost, latency or tokens. One compact row per request (time, model, outcome, tokens, cost, latency, conversation, request id), at most 50 per call, with an opaque cursor for the next page. Default: the last 24 hours. |
 | `experiential_get_request` | One request (`.../usage/requests/{id}?include_body=true` and `.../attempts`): the cost breakdown, every provider attempt with its error, and the stored prompt and response, cut to `max_chars` (default 12,000) with a visible marker. When the organization does not store prompt content, it says so. |
 | `experiential_usage` | Spend and usage over 24h, 7d or 30d (`.../usage/timeseries`, `by-provider`, `by-label`, `by-key`, `latency`), grouped by model, provider, API key, end-user label or time, with p50/p95 latency and time to first token; `group_by=day` reads daily history (`GET /api/gateway/usage/daily`). |
-| `experiential_models` | The models this key can call (`GET /v1/models`, including `experiential-small-model`, `experiential-medium-model` and `experiential-large-model`) joined with the catalog (`GET /api/models`): default provider, context window and limits, and list prices per million tokens. Search by words, filter by provider, context or input price, sort by price or context. |
+| `experiential_models` | The models this key can call (`GET /v1/models`, including `experiential-small`, `experiential-medium` and `experiential-large`) joined with the catalog (`GET /api/models`): default provider, context window and limits, and list prices per million tokens. Search by words, filter by provider, context or input price, sort by price or context. |
 | `experiential_evals` | Imported eval results and A/B tests (`.../evaluations/results`, `.../evaluations/ab-tests`). |
 
 The org is found once per session with `GET /api/whoami`. A bundled `experiential-traces` skill

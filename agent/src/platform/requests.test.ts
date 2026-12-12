@@ -164,8 +164,8 @@ describe("experiential_search_requests", () => {
     expect(rows).not.toContain("across every key");
     expect(rows).toContain("| (deleted key) | 0123456789ab | req_1 |");
     expect(rows).toContain("| - | 0123456789ab | req_2 |");
-    const global = text(await exec(search, { model: "experiential-medium-model" }));
-    expect(global).toContain("experiential-medium-model is a global name: the log records the model each call resolved to");
+    const global = text(await exec(search, { model: "experiential-medium" }));
+    expect(global).toContain("experiential-medium is a global name: the log records the model each call resolved to");
     expect(text(await exec(search, { model: "gpt-6-luna" }))).toContain("No requests matched. Widen the time range or drop a filter.");
   });
 

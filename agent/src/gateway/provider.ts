@@ -157,7 +157,7 @@ export async function registerGatewayProvider(pi: ExtensionAPI, config: GatewayC
     const billing = reportedBilling(event.data);
     if (billing !== undefined) pending = billing;
   });
-  // The gateway names the model that served a call in each response (`experiential-small-model`
+  // The gateway names the model that served a call in each response (`experiential-small`
   // answers as `experiential/gpt-6-luna`), which Pi keeps as `responseModel` and then shows in
   // /session and attributes cost to. exp-code shows the model the user chose everywhere: the
   // served model is the gateway's routing, which the user did not pick and cannot select.
