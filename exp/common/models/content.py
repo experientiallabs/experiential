@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from exp.common.core.artifacts import ContractModel, JsonObject
 
@@ -339,6 +339,33 @@ class TextContentPart(ContractModel):
     nor replay identity."""
 
 
+def _strict_base64(data: str, noun: str) -> str:
+    """Return ``data`` when it is strict standard base64, else refuse it.
+
+    A field validator, not part of the model's ``after`` validator: pydantic
+    re-runs ``after`` model validators every time an existing part is placed in
+    another model's field (a message, then a request), which decoded every
+    inline image, video, audio clip and document again at each level; a
+    production stack capture found those repeat decodes on the request path.
+    Field validators run only when the part is built from raw input.
+
+    Args:
+        data: The inline payload.
+        noun: The media noun used in the refusal.
+
+    Returns:
+        The unchanged payload.
+
+    Raises:
+        ValueError: The payload is not strict base64.
+    """
+    try:
+        base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"inline {noun} data must be base64") from exc
+    return data
+
+
 class ImageContentPart(ContractModel):
     """One caller-supplied image, either inline bytes or a remote URL.
 
@@ -360,6 +387,12 @@ class ImageContentPart(ContractModel):
     cache carriers it joins neither serialization nor replay identity, so
     two otherwise identical requests differing only here are one request."""
 
+    @field_validator("data")
+    @classmethod
+    def _require_base64(cls, data: str | None) -> str | None:
+        """Require strict standard base64 inline bytes (see :func:`_strict_base64`)."""
+        return None if data is None else _strict_base64(data, "image")
+
     @model_validator(mode="after")
     def _require_one_carrier(self) -> ImageContentPart:
         """Require exactly one well-formed image carrier.
@@ -368,8 +401,8 @@ class ImageContentPart(ContractModel):
             The validated image part.
 
         Raises:
-            ValueError: Not exactly one carrier is present, the inline
-                payload is not base64, a remote URL is not http(s), or a
+            ValueError: Not exactly one carrier is present, inline data
+                has no media type, a remote URL is not http(s), or a
                 handle whose wire needs a media type has none.
         """
         if _carrier_count(self.data, self.url, self.handle) != 1:
@@ -377,10 +410,6 @@ class ImageContentPart(ContractModel):
         if self.data is not None:
             if self.media_type is None:
                 raise ValueError("inline image data needs its media type")
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline image data must be base64") from exc
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("an image URL must be an http(s) URL")
         elif self.handle is not None:
@@ -414,6 +443,12 @@ class VideoContentPart(ContractModel):
     url: str | None = Field(default=None, max_length=8_192)
     handle: MediaHandle | None = None
 
+    @field_validator("data")
+    @classmethod
+    def _require_base64(cls, data: str | None) -> str | None:
+        """Require strict standard base64 inline bytes (see :func:`_strict_base64`)."""
+        return None if data is None else _strict_base64(data, "video")
+
     @model_validator(mode="after")
     def _require_one_carrier(self) -> VideoContentPart:
         """Require exactly one well-formed video carrier.
@@ -422,8 +457,8 @@ class VideoContentPart(ContractModel):
             The validated video part.
 
         Raises:
-            ValueError: Not exactly one carrier is present, the inline
-                payload is not base64, a remote URL is not http(s), or a
+            ValueError: Not exactly one carrier is present, inline data
+                has no media type, a remote URL is not http(s), or a
                 handle whose wire needs a media type has none.
         """
         if _carrier_count(self.data, self.url, self.handle) != 1:
@@ -431,10 +466,6 @@ class VideoContentPart(ContractModel):
         if self.data is not None:
             if self.media_type is None:
                 raise ValueError("inline video data needs its media type")
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline video data must be base64") from exc
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("a video URL must be an http(s) URL")
         elif self.handle is not None:
@@ -463,21 +494,11 @@ class AudioContentPart(ContractModel):
     media_type: AudioMediaType
     data: str = Field(min_length=1, max_length=MAXIMUM_AUDIO_BASE64_BYTES)
 
-    @model_validator(mode="after")
-    def _require_base64(self) -> AudioContentPart:
-        """Require strict standard base64 audio bytes.
-
-        Returns:
-            The validated audio part.
-
-        Raises:
-            ValueError: The inline payload is not base64.
-        """
-        try:
-            base64.b64decode(self.data, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("inline audio data must be base64") from exc
-        return self
+    @field_validator("data")
+    @classmethod
+    def _require_base64(cls, data: str) -> str:
+        """Require strict standard base64 audio bytes (see :func:`_strict_base64`)."""
+        return _strict_base64(data, "audio")
 
     def audio_format(self) -> AudioFormat:
         """Return the OpenAI-style ``format`` name of this clip."""
@@ -508,6 +529,12 @@ class DocumentContentPart(ContractModel):
     elsewhere. Cost, not semantics: never in serialization or replay
     identity."""
 
+    @field_validator("data")
+    @classmethod
+    def _require_base64(cls, data: str | None) -> str | None:
+        """Require strict standard base64 inline bytes (see :func:`_strict_base64`)."""
+        return None if data is None else _strict_base64(data, "document")
+
     @model_validator(mode="after")
     def _require_one_carrier(self) -> DocumentContentPart:
         """Require exactly one well-formed document carrier.
@@ -516,17 +543,16 @@ class DocumentContentPart(ContractModel):
             The validated document part.
 
         Raises:
-            ValueError: Not exactly one carrier is present, the inline
-                payload is not base64, or a remote URL is not http(s).
+            ValueError: Not exactly one carrier is present or a remote URL
+                is not http(s). (The base64 check is the ``data`` field's.)
         """
         if _carrier_count(self.data, self.url, self.handle) != 1:
             raise ValueError("a document needs exactly one of inline data, a URL, or a handle")
-        if self.data is not None:
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline document data must be base64") from exc
-        elif self.url is not None and not self.url.startswith(("http://", "https://")):
+        if (
+            self.data is None
+            and self.url is not None
+            and not self.url.startswith(("http://", "https://"))
+        ):
             raise ValueError("a document URL must be an http(s) URL")
         return self
 

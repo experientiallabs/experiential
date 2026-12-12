@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+from collections.abc import Callable
+
 import pytest
+from pydantic import BaseModel
 
 from exp.common.models.content import (
     GEMINI_FILE_URI_PREFIX,
@@ -16,6 +21,7 @@ from exp.common.models.content import (
     DocumentContentPart,
     ImageContentPart,
     MediaHandle,
+    MessageContentPart,
     VideoContentPart,
     audio_part_from_input_audio,
     document_part_from_file_data,
@@ -451,3 +457,58 @@ def test_audio_clips_share_one_request_wide_encoded_budget() -> None:
     require_attachment_ceilings([clip, clip])
     with pytest.raises(ValueError, match="together exceed"):
         require_attachment_ceilings([clip, clip, clip])
+
+
+_PNG_BASE64 = base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes(64)).decode()
+
+
+def _inline_parts() -> tuple[
+    ImageContentPart, VideoContentPart, AudioContentPart, DocumentContentPart
+]:
+    """One inline part of every media kind."""
+    return (
+        ImageContentPart(media_type="image/png", data=_PNG_BASE64),
+        VideoContentPart(media_type="video/mp4", data=_PNG_BASE64),
+        AudioContentPart(media_type="audio/wav", data=_WAV_BASE64),
+        DocumentContentPart(media_type="application/pdf", data=_PNG_BASE64),
+    )
+
+
+@pytest.mark.parametrize(
+    ("build", "noun"),
+    [
+        (lambda data: ImageContentPart(media_type="image/png", data=data), "image"),
+        (lambda data: VideoContentPart(media_type="video/mp4", data=data), "video"),
+        (lambda data: AudioContentPart(media_type="audio/wav", data=data), "audio"),
+        (lambda data: DocumentContentPart(media_type="application/pdf", data=data), "document"),
+    ],
+)
+@pytest.mark.parametrize("data", ["not base64!", "AAA", "AA=A", "A===", "QUJD\n"])
+def test_every_inline_kind_still_refuses_non_strict_base64(
+    build: Callable[[str], object], noun: str, data: str
+) -> None:
+    """The base64 check moved to the data field; built from raw input, it still refuses."""
+    with pytest.raises(ValueError, match=f"inline {noun} data must be base64"):
+        build(data)
+
+
+def test_placing_a_part_in_another_model_does_not_decode_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nesting re-runs ``after`` model validators; the payload decode is no longer one of them."""
+    parts = _inline_parts()
+    decodes: list[int] = []
+    original = binascii.a2b_base64
+
+    def counted(data: str | bytes, /, *, strict_mode: bool = False) -> bytes:
+        decodes.append(1)
+        return original(data, strict_mode=strict_mode)
+
+    monkeypatch.setattr(binascii, "a2b_base64", counted)
+
+    class Holder(BaseModel):
+        parts: tuple[MessageContentPart, ...]
+        audio: AudioContentPart
+
+    Holder(parts=(parts[0], parts[1], parts[3]), audio=parts[2])
+    assert decodes == []
