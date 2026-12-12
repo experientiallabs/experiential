@@ -46,7 +46,7 @@ const INVALID_REQUEST_CODES: &[&str] = &[
 ];
 /// pydantic/FastAPI validation tokens (`value_error.missing`, `type_error.integer`,
 /// `validation_error`): the origin refused the request's shape.
-fn is_validation_code(code: &str) -> bool {
+pub(crate) fn is_validation_code(code: &str) -> bool {
     ["value_error", "type_error", "validation_error"]
         .iter()
         .any(|prefix| code == *prefix || code.starts_with(&format!("{prefix}.")))

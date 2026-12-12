@@ -140,3 +140,41 @@ fn a_named_cyber_or_cbrn_verdict_keeps_its_own_ladder_rules() {
     assert_eq!(cbrn.refusal_reason, Some(RefusalReason::Cbrn));
     assert!(!cbrn.provider_content_filter);
 }
+
+#[test]
+fn a_provider_fault_or_repair_sentence_is_never_a_provider_refusal() {
+    for message in [
+        "content safety service unavailable",
+        "The moderation service timed out; please try again",
+        "Internal error in the safety filter",
+        "Encrypted content could not be verified; the request was rejected by the model",
+        "Invalid thought signature: request rejected by the model",
+        "system message must be at the beginning; the request was rejected by the model",
+    ] {
+        assert!(!provider_refusal_verdict(None, Some(message)), "{message}");
+    }
+}
+
+#[test]
+fn a_short_plain_text_body_is_its_own_message() {
+    let plain = rejected_by_provider_refusal(
+        Dialect::OpenAiCompatible,
+        None,
+        "the request was rejected by the model",
+    )
+    .expect("a plain-text refusal");
+    assert!(plain.provider_content_filter);
+    // Markup or a long body is never read.
+    let html = "<html><body>Bad request. See our Content Policy.</body></html>";
+    assert!(rejected_by_provider_refusal(Dialect::OpenAiCompatible, None, html).is_none());
+    let long = format!("the request was rejected by the model {}", "x".repeat(400));
+    assert!(rejected_by_provider_refusal(Dialect::OpenAiCompatible, None, &long).is_none());
+}
+
+#[test]
+fn an_aggregators_plain_text_raw_never_routes() {
+    // A plain-text raw (an upstream HTML page, an echo) is not an envelope.
+    let body = r#"{"error":{"message":"Provider returned error","code":400,
+        "metadata":{"raw":"the request was rejected by the model","provider_name":"Relay"}}}"#;
+    assert!(rejected_by_provider_refusal(Dialect::OpenAiCompatible, None, body).is_none());
+}

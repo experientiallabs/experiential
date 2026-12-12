@@ -59,8 +59,7 @@ const MODERATION_PHRASES: &[&str] = &[
     "content safety",
     // DeepSeek's own API: "Content Exists Risk".
     "content exists risk",
-    // Alibaba DashScope (`DataInspectionFailed` worded only): "Input data
-    // may contain inappropriate content."
+    // "Input data may contain inappropriate content."
     "inappropriate content",
     "sensitive content",
     "unsafe content",
@@ -115,6 +114,13 @@ const MALFORMED_TERMS: &[&str] = &[
     "max_tokens",
     "temperature",
     "top_p",
+    // A replayed-reasoning, thought-signature or tool-pairing verdict, or a
+    // serving stack's chat-template limit, has its own repair or failover.
+    "encrypted",
+    "signature",
+    "tool_use",
+    "tool_result",
+    "system message",
 ];
 
 /// Throughput, account, credential and catalog sentences: each has its own
@@ -140,6 +146,15 @@ const OTHER_CLASS_TERMS: &[&str] = &[
     "does not exist",
     "not found",
     "no such model",
+    // A provider fault that merely names its moderation service ("content
+    // safety service unavailable") keeps its retryable class.
+    "unavailable",
+    "temporar",
+    "timed out",
+    "timeout",
+    "internal error",
+    "internal server",
+    "try again",
 ];
 
 /// Provider codes that name the request's shape (or another class): a
@@ -163,6 +178,9 @@ const SHAPE_CODES: &[&str] = &[
     "rate_limit_exceeded",
     "insufficient_quota",
 ];
+
+/// The longest plain-text (non-JSON) error body read as a sentence.
+const PLAIN_TEXT_MAX_BYTES: usize = 300;
 
 fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| haystack.contains(needle))
@@ -194,16 +212,10 @@ pub(crate) fn provider_refusal_verdict(code: Option<&str>, message: Option<&str>
     }
     let shape_code = code.is_some_and(|code| {
         let code = code.trim().to_ascii_lowercase();
-        SHAPE_CODES.contains(&code.as_str())
-            || ["value_error", "type_error", "validation_error"]
-                .iter()
-                .any(|prefix| code == *prefix || code.starts_with(&format!("{prefix}.")))
+        SHAPE_CODES.contains(&code.as_str()) || crate::stream_errors::is_validation_code(&code)
     });
     !shape_code && message.is_some_and(|text| names_provider_refusal(&text.to_ascii_lowercase()))
 }
-
-/// Where a relay's decode-failure sentence starts its embedded upstream body.
-const DECODE_RAW_MARKER: &str = "raw: ";
 
 /// Whether an embedded upstream error document names a caller parameter.
 fn names_parameter(document: Option<&Value>) -> bool {
@@ -225,7 +237,16 @@ pub(crate) fn rejected_by_provider_refusal(
     code: Option<&str>,
     body: &str,
 ) -> Option<Failure> {
-    let document = parse_error_document(body)?;
+    let Some(document) = parse_error_document(body) else {
+        // A short plain-text body (a relay answering text/plain) is its own
+        // message; markup or a long body is never read.
+        let text = body.trim();
+        let plain = !text.is_empty() && text.len() <= PLAIN_TEXT_MAX_BYTES;
+        let plain = plain && !text.contains(['<', '{']);
+        return plain
+            .then(|| provider_refusal_verdict(code, Some(text)).then(|| failure(code, Some(text))))
+            .flatten();
+    };
     let message = error_message_field(dialect, &document)?;
     let verdict = |code: Option<&str>, text: &str| {
         provider_refusal_verdict(code, Some(text)).then(|| failure(code, Some(text)))
@@ -236,8 +257,12 @@ pub(crate) fn rejected_by_provider_refusal(
         // The embedded upstream error's own parameter vetoes it, as on a
         // direct 4xx (a truncated document names none).
         let embedded = message
-            .find(DECODE_RAW_MARKER)
-            .and_then(|start| parse_error_document(&message[start + DECODE_RAW_MARKER.len()..]));
+            .find(crate::rejection_shapes::DECODE_FAILURE_RAW_MARKER)
+            .and_then(|start| {
+                parse_error_document(
+                    &message[start + crate::rejection_shapes::DECODE_FAILURE_RAW_MARKER.len()..],
+                )
+            });
         if names_parameter(embedded.as_ref()) {
             return None;
         }
@@ -246,15 +271,20 @@ pub(crate) fn rejected_by_provider_refusal(
     if let Some(error) = document.get("error") {
         if let Some(sentence) = crate::rejection_shapes::upstream_relayed_message(error, message) {
             // The upstream body's own code and parameter decide, as they
-            // would on a direct 4xx; a plain-text raw has neither.
+            // would on a direct 4xx.
             let raw = error
                 .get("metadata")
                 .and_then(|metadata| metadata.get("raw"));
+            // Only a JSON envelope's message is read: a plain-text raw (an
+            // HTML page, an echo of the request) never routes.
             let parsed = match raw {
                 Some(Value::String(text)) => parse_error_document(text),
                 Some(object @ Value::Object(_)) => Some(object.clone()),
                 _ => None,
             };
+            if parsed.is_none() {
+                return None;
+            }
             if names_parameter(parsed.as_ref()) {
                 return None;
             }

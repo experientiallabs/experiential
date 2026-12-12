@@ -180,10 +180,12 @@ set for the model declining in its own words (a Chat `refusal` delta, a refusal 
 cyber, CBRN, recitation or data-inspection verdict, or for the gateway's own `guardrail` class.
 
 A refusal read from a sentence alone marks a filter only when the sentence is in the closed
-vocabulary of `provider_refusal.rs`. That covers a 4xx message field (read past a relay's
-decode-failure wrapper or an aggregator's "Provider returned error" over `metadata.raw`) or an
-in-stream error frame (before the model refused in its own words, and not under a typed refusal
-code, a caller parameter or a replayed-reasoning repair) that says the provider rejected the request. One
+vocabulary of `provider_refusal.rs`. That covers a 4xx message field, a short (at most 300 bytes)
+plain-text 4xx body without markup, or an in-stream error frame (before the model refused in its
+own words) that says the provider rejected the request. A relay's decode-failure wrapper and an
+aggregator's "Provider returned error" are read past to the upstream envelope, whose own code and
+parameter decide; a plain-text `metadata.raw` is never read. A typed refusal code, a named caller
+parameter (`param`) or a replayed-reasoning repair always keeps its own rules. One
 example is OpenRelay's `400 "the request was rejected by the model"`, which carries no code and
 zero tokens. The full list:
 
@@ -202,9 +204,10 @@ zero tokens. The full list:
 Shape vocabulary vetoes it, because that 400 is the caller's and every rung would answer the same.
 The veto words are json, parse/parsing, deserializ, decod, schema, parameter, argument, field,
 must be, must not, is required, missing, unknown variant, unrecognized, unsupported, not supported,
-invalid value/type/format, expected, out of range, `messages[`, `max_tokens`, temperature and
-`top_p`.
-A throughput, account, credential or missing-model sentence also vetoes it, as do a context-window
+invalid value/type/format, expected, out of range, `messages[`, `max_tokens`, temperature,
+`top_p`, encrypted, signature, `tool_use`, `tool_result` and system message.
+A throughput, account, credential, missing-model or transient-fault sentence (unavailable,
+temporar, timed out, timeout, internal error, internal server, try again) also vetoes it, as do a context-window
 overflow and a shape code such as `invalid_parameter`, `invalid_json`, `unsupported_parameter`,
 `context_length_exceeded` or `value_error.*`. A genuinely malformed request therefore stays one 400
 and is never fanned out. A sentence naming no category is filed `content_policy`, while one naming a
