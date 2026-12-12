@@ -30,6 +30,33 @@ from exp.common.tasks import ToolSchema
 
 ModelAlias = ArtifactId
 _JSON_OBJECT_ADAPTER = TypeAdapter(JsonObject)
+_RAW_ARGUMENTS_PARSED = "_exp_raw_arguments_parsed"
+"""Private instance key holding ``(raw text object, its parsed object)`` once proved."""
+
+
+def _parsed_raw_arguments(call: ContractModel, raw: str) -> JsonObject:
+    """Parse ``raw`` tool arguments, decoding each raw text object once per call.
+
+    Pydantic re-runs a model's ``after`` validators every time an existing call
+    is placed in another model's field (a message, then a request), which parsed
+    the same raw JSON again at each level on the request path. The call
+    remembers the parse of the very string object it proved, outside its fields
+    (so equality, hashing and serialization never see it); the comparison with
+    ``arguments`` still runs on every pass, so nothing it refuses changes.
+
+    Raises:
+        ValueError: ``raw`` is not one JSON object.
+    """
+    memo = call.__dict__.get(_RAW_ARGUMENTS_PARSED)
+    if memo is not None and memo[0] is raw:
+        return memo[1]
+    try:
+        parsed = _JSON_OBJECT_ADAPTER.validate_json(raw)
+    except ValidationError as exc:
+        raise ValueError("raw tool arguments must encode one JSON object") from exc
+    call.__dict__[_RAW_ARGUMENTS_PARSED] = (raw, parsed)
+    return parsed
+
 
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "ultra", "max"]
 ChatMaxTokensField = Literal["max_tokens", "max_completion_tokens"]
@@ -412,10 +439,7 @@ class ToolCall(ContractModel):
                     "a tool arguments treatment requires the raw text it stands in for"
                 )
         elif self.raw_arguments is not None:
-            try:
-                parsed = _JSON_OBJECT_ADAPTER.validate_json(self.raw_arguments)
-            except ValidationError as exc:
-                raise ValueError("raw tool arguments must encode one JSON object") from exc
+            parsed = _parsed_raw_arguments(self, self.raw_arguments)
             if parsed != self.arguments:
                 raise ValueError("raw tool arguments must match parsed tool arguments")
         if self.provider_item_id is not None and self.provider_output_index is None:
