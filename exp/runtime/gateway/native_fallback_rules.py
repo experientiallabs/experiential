@@ -38,6 +38,15 @@ RungFamilies = tuple[RungFamily | None, ...]
 FALLBACK_REASON_PREFIX = "failover_only_on:"
 """Prefix of the ledger ``fallback_reason`` an attempt on a rule-matched rung records."""
 
+PROVIDER_REFUSAL_FALLBACK_REASON = "provider_refusal"
+"""The ledger ``fallback_reason`` of an attempt that follows a provider's own refusal.
+
+A refusal the data plane marked ``provider_content_filter`` (a typed
+``content_filter`` code, or a worded verdict such as OpenRelay's "the request
+was rejected by the model") moves once to a rung of another provider; the
+successor attempt names why it was dialed.
+"""
+
 
 class FailoverRulesError(RuntimeError):
     """The admitted route carries no rung that may take the first dial.
@@ -325,9 +334,22 @@ def rule_fallback_reason(
     ``failover_only_on:<token>`` so the platform can show why that rung (a
     customer's own key, typically) served; a first dial (``current_depth`` is
     not a depth), a same-rung redial, and any unrestricted rung keep the
-    route's own reason.
+    route's own reason, except that a successor of a provider's own refusal
+    (``provider_content_filter``) appends ``provider_refusal`` to it.
     """
     if not isinstance(current_depth, int) or candidate == current_depth:
         return route.fallback_reason
     token = matched_token(rung_rules(route.deployments[candidate]), failure)
-    return route.fallback_reason if token is None else f"{FALLBACK_REASON_PREFIX}{token}"
+    if token is not None:
+        return f"{FALLBACK_REASON_PREFIX}{token}"
+    if (
+        failure is not None
+        and failure.provider_content_filter
+        and failure.failure_class is GatewayFailureClass.REFUSAL
+    ):
+        return (
+            PROVIDER_REFUSAL_FALLBACK_REASON
+            if route.fallback_reason is None
+            else f"{route.fallback_reason},{PROVIDER_REFUSAL_FALLBACK_REASON}"
+        )
+    return route.fallback_reason

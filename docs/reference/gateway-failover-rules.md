@@ -177,8 +177,35 @@ content-policy code (directly or relayed inside a decode-failure 400), the relay
 closed with a `content_filter`/`safety` finish, a Responses stream ending `incomplete` for
 `content_filter`/`safety`, or a Bedrock `content_filtered`/`guardrail_intervened` stop. It is never
 set for the model declining in its own words (a Chat `refusal` delta, a refusal stop reason), for a
-refusal read only from a sentence, for a cyber, CBRN, recitation or data-inspection verdict, or for
-the gateway's own `guardrail` class. Settlement carries the flag, so the failed attempt row tells
+cyber, CBRN, recitation or data-inspection verdict, or for the gateway's own `guardrail` class.
+
+A refusal read from a sentence alone marks a filter only when the sentence is in the closed
+vocabulary of `provider_refusal.rs`. That covers a 4xx message field or an in-stream error frame
+(before the model refused in its own words) that says the provider rejected the request. One
+example is OpenRelay's `400 "the request was rejected by the model"`, which carries no code and
+zero tokens. The full list:
+
+- "rejected / refused / declined / blocked by the model", "the model refused / declined",
+  "the model rejected the request", "model refused to process";
+- "content filter(ing)", "filtered due to the prompt", "content management policy",
+  "content policy", "content safety";
+- DeepSeek's "Content Exists Risk";
+- "inappropriate / sensitive / unsafe / prohibited / harmful content";
+- "considered high risk";
+- "flagged as potentially", "flagged by our";
+- "safety system / filter / policy", "for safety reasons", "guardrail intervened";
+- "moderation", "usage polic(y/ies)" or "acceptable use", together with
+  reject/refus/block/flag/violat/denied.
+
+Shape vocabulary vetoes it, because that 400 is the caller's and every rung would answer the same.
+The veto words are json, parse/parsing, deserializ, decod, schema, parameter, argument, field,
+must be, must not, is required, missing, unrecognized, unsupported, not supported, invalid
+value/type/format, expected, out of range, `messages[`, `max_tokens`, temperature and `top_p`.
+A throughput, account, credential or missing-model sentence also vetoes it, as do a context-window
+overflow and a shape code such as `invalid_parameter`, `invalid_json`, `unsupported_parameter`,
+`context_length_exceeded` or `value_error.*`. A genuinely malformed request therefore stays one 400
+and is never fanned out. A sentence naming no category is filed `content_policy`, while one naming a
+cyber or CBRN verdict keeps that category and its own ladder rules. Settlement carries the flag, so the failed attempt row tells
 the provider's filter from the model's refusal.
 
 Such a refusal is never redialed, and the waterfall makes it failover-eligible once per request,
@@ -189,8 +216,10 @@ uncommitted while some rung may still take the refusal (the one-shot gate, a `fa
 naming it, or the alias revision's refusal failover). Only a content-policy CODE marks a filter: a
 generic `refusal` code whose category comes from the sentence does not. The control plane then admits only an untried rung whose provider
 differs from the refusing rung's (`native_content_filter.py`); another deployment of the same provider
-would apply the same filter. The refused dial keeps its own failed attempt row, and the served attempt
-is recorded at its own route depth like any failover, taking the cache miss. With no such rung, on a
+would apply the same filter. The refused dial keeps its own failed attempt row. The served attempt is recorded at its own route
+depth like any failover and takes the cache miss. It records `fallback_reason = provider_refusal`,
+appended to the route's own disclosure, unless a `failover_only_on` rung's token names it
+(`native_fallback_rules.rule_fallback_reason`). With no such rung, on a
 second filter refusal, or once a live stream sent the caller a delta, the caller receives the refusal
 exactly as before. An alias revision that opted into refusal failover keeps its own unrestricted walk,
 and a `failover_only_on` rung that names `refusal` or `refusal:content_policy` keeps taking such a

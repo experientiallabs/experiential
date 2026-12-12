@@ -24,6 +24,7 @@ from exp.runtime.gateway.native_execution import (
 )
 from exp.runtime.gateway.native_fallback_rules import (
     FALLBACK_REASON_PREFIX,
+    PROVIDER_REFUSAL_FALLBACK_REASON,
     FailoverRulesError,
     coercible_rejections,
     dialable_rejections,
@@ -216,6 +217,42 @@ def test_rule_fallback_reason_names_the_token_only_for_a_matched_successor() -> 
     assert rule_fallback_reason(route, 2, 0, _THROTTLE) == "route_default"
     # A non-depth `current_depth` from the wire is a first dial.
     assert rule_fallback_reason(route, 1, "0", _CYBER) == "route_default"
+
+
+_PROVIDER_REFUSAL = GatewayFailure(
+    failure_class=GatewayFailureClass.REFUSAL,
+    safe_message="provider refused the request: content policy",
+    refusal_reason=GatewayRefusalReason.CONTENT_POLICY,
+    failover_eligible=True,
+    provider_content_filter=True,
+)
+
+
+def test_a_provider_refusal_successor_records_provider_refusal() -> None:
+    """OpenRelay's "the request was rejected by the model" moved to the next rung says so."""
+    route = _route(
+        _deployment("openrelay"), _deployment("novita"), _deployment("byok", ("refusal",))
+    )
+    assert rule_fallback_reason(route, 1, 0, _PROVIDER_REFUSAL) == PROVIDER_REFUSAL_FALLBACK_REASON
+    assert PROVIDER_REFUSAL_FALLBACK_REASON == "provider_refusal"
+    # The route's own disclosure is kept beside it.
+    disclosed = _route(
+        _deployment("openrelay"), _deployment("novita"), fallback_reason="lane_latency"
+    )
+    assert (
+        rule_fallback_reason(disclosed, 1, 0, _PROVIDER_REFUSAL) == "lane_latency,provider_refusal"
+    )
+    # A rule rung's own opt-in names its token instead.
+    assert (
+        rule_fallback_reason(route, 2, 0, _PROVIDER_REFUSAL)
+        == f"{FALLBACK_REASON_PREFIX}refusal:content_policy"
+    )
+    # The first dial, a same-rung redial, an unmarked refusal and a caller's
+    # 400 never record it.
+    assert rule_fallback_reason(route, 0, None, None) is None
+    assert rule_fallback_reason(route, 0, 0, _PROVIDER_REFUSAL) is None
+    assert rule_fallback_reason(route, 1, 0, _UNNAMED_REFUSAL) is None
+    assert rule_fallback_reason(route, 1, 0, _INVALID) is None
 
 
 def test_every_rung_restricted_fails_closed_at_admission() -> None:

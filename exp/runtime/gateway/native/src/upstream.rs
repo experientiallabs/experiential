@@ -778,6 +778,25 @@ async fn non_success_failure(
             .with_provider_detail(detail)
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
+    // A provider refusing the request in words, with no content-policy code
+    // (OpenRelay `400 "the request was rejected by the model"`), is the
+    // provider's verdict on the content, not a request-shape error: it files
+    // the same provider content-filter refusal a typed code does, so the
+    // waterfall may take it once to a rung of another provider before the
+    // caller sees it (`provider_refusal`). A sentence about the request's
+    // shape, or one the parameter attribution already pinned on a caller
+    // field, is never read this way.
+    if let Some(refusal) = body
+        .as_deref()
+        .filter(|_| parameter.is_none())
+        .and_then(|body| {
+            crate::provider_refusal::rejected_by_provider_refusal(dialect, code.as_deref(), body)
+        })
+    {
+        return refusal
+            .with_provider_detail(detail)
+            .with_rate_limit_facts(rate_limit.clone(), retry_after);
+    }
     // A sentence naming a limitation of THIS lane's serving stack (a chat
     // template that rejects a mid-conversation system turn the OpenAI
     // contract allows) keeps the caller's class and detail but fails over:

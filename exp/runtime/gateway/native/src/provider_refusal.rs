@@ -1,0 +1,228 @@
+//! A provider refusing a request in words, with no content-policy code.
+//!
+//! Some lanes answer a content or moderation verdict with an ordinary 4xx
+//! (or an in-stream error frame) whose only signal is the sentence: OpenRelay
+//! answers `400 "the request was rejected by the model"` with zero tokens on
+//! DeepSeek-V4.1-Flash prompts other providers serve (2026-12-11). Read as a
+//! caller error, that sentence ended the request with its 400 on the first
+//! rung although later rungs could have answered it.
+//!
+//! Such a verdict is the provider's own (its moderation layer, its relay, its
+//! deployment), not the caller's request: another provider serving the same
+//! model may apply none. Recognised here, it is filed as the provider
+//! content-filter refusal a typed `content_filter` code already is
+//! (`content_filter`), so the waterfall may take it ONCE per request, before
+//! anything reached the caller, to an untried rung of ANOTHER provider
+//! (python `native_content_filter`), and the successor attempt records
+//! `fallback_reason = provider_refusal`. Only a route with no such rung
+//! surfaces the refusal, still a 400.
+//!
+//! Recognition is a small closed vocabulary over the lowercased message
+//! field, and precision matters as much as recall: a refusal recognised here
+//! fans one request out to a second provider, so a sentence about the
+//! request's shape (bad JSON, a parameter, a field, a schema), a throughput
+//! or account sentence, a context-window overflow, or a missing model must
+//! never match. A genuinely malformed request stays one 400.
+
+use crate::dialects::Dialect;
+use crate::error_envelope::parse_error_document;
+use crate::errors::{Failure, RefusalReason};
+use crate::param_attribution::error_message_field;
+
+/// Sentences that say the model (as the provider serves it) rejected the
+/// request outright, with no reason given: OpenRelay's "the request was
+/// rejected by the model" and its close relatives.
+const MODEL_REJECTION_PHRASES: &[&str] = &[
+    "rejected by the model",
+    "refused by the model",
+    "declined by the model",
+    "blocked by the model",
+    "the model refused",
+    "the model declined",
+    "the model rejected the request",
+    "model refused to process",
+];
+
+/// Sentences that name a provider's content or moderation verdict on the
+/// request or its output.
+const MODERATION_PHRASES: &[&str] = &[
+    // Azure OpenAI / Foundry without the typed code: "The response was
+    // filtered due to the prompt triggering Azure OpenAI's content
+    // management policy."
+    "content filter",
+    "content_filter",
+    "content filtering",
+    "filtered due to the prompt",
+    "content management policy",
+    "content policy",
+    "content safety",
+    // DeepSeek's own API: "Content Exists Risk".
+    "content exists risk",
+    // Alibaba DashScope (`DataInspectionFailed` worded only): "Input data
+    // may contain inappropriate content."
+    "inappropriate content",
+    "sensitive content",
+    "unsafe content",
+    "prohibited content",
+    "harmful content",
+    // Moonshot: "The request was rejected because it was considered high
+    // risk".
+    "considered high risk",
+    // OpenAI: "Your request was flagged as potentially violating our usage
+    // policy".
+    "flagged as potentially",
+    "flagged by our",
+    "safety system",
+    "safety filter",
+    "safety policy",
+    "for safety reasons",
+    "guardrail intervened",
+];
+
+/// A word naming moderation, paired with a verdict word below ("rejected by
+/// moderation", "flagged by the moderation endpoint", "violates our usage
+/// policies").
+const MODERATION_TERMS: &[&str] = &["moderation", "usage polic", "acceptable use"];
+const VERDICT_WORDS: &[&str] = &["reject", "refus", "block", "flag", "violat", "denied"];
+
+/// Vocabulary that marks a sentence about the request's SHAPE: a caller
+/// error every rung would answer the same, so it never fails over.
+const MALFORMED_TERMS: &[&str] = &[
+    "json",
+    "parse",
+    "parsing",
+    "deserializ",
+    "decod",
+    "schema",
+    "parameter",
+    "argument",
+    "field",
+    "must be",
+    "must not",
+    "is required",
+    "missing",
+    "unknown variant",
+    "unrecognized",
+    "unsupported",
+    "not supported",
+    "invalid value",
+    "invalid type",
+    "invalid format",
+    "expected",
+    "out of range",
+    "messages[",
+    "max_tokens",
+    "temperature",
+    "top_p",
+];
+
+/// Throughput, account, credential and catalog sentences: each has its own
+/// class and its own rules.
+const OTHER_CLASS_TERMS: &[&str] = &[
+    "rate limit",
+    "rate-limit",
+    "too many requests",
+    "per minute",
+    "quota",
+    "throttl",
+    "try again in",
+    "overloaded",
+    "capacity",
+    "balance",
+    "billing",
+    "insufficient",
+    "api key",
+    "api_key",
+    "authenticat",
+    "unauthori",
+    "credential",
+    "does not exist",
+    "not found",
+    "no such model",
+];
+
+/// Provider codes that name the request's shape (or another class): a
+/// sentence under one of them is never read as a refusal.
+const SHAPE_CODES: &[&str] = &[
+    "invalid_value",
+    "invalid_params",
+    "invalid_parameter",
+    "invalid_argument",
+    "invalid_type",
+    "invalid_json",
+    "json_invalid",
+    "missing_required_parameter",
+    "unknown_parameter",
+    "unsupported_parameter",
+    "unsupported_value",
+    "string_above_max_length",
+    "out_of_range",
+    "context_length_exceeded",
+    "model_not_found",
+    "rate_limit_exceeded",
+    "insufficient_quota",
+];
+
+fn contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| haystack.contains(needle))
+}
+
+/// Whether a lowercased provider message is a provider's refusal of the
+/// request: a model-rejection or moderation sentence, with nothing about the
+/// request's shape, throughput, account, model, or context window.
+pub(crate) fn names_provider_refusal(message: &str) -> bool {
+    if contains_any(message, MALFORMED_TERMS)
+        || contains_any(message, OTHER_CLASS_TERMS)
+        || crate::context_window::names_context_window_overflow(message)
+    {
+        return false;
+    }
+    contains_any(message, MODEL_REJECTION_PHRASES)
+        || contains_any(message, MODERATION_PHRASES)
+        || (contains_any(message, MODERATION_TERMS) && contains_any(message, VERDICT_WORDS))
+}
+
+/// Whether a provider's code and (any-case) message are a worded refusal.
+/// A code that names the request's shape or another class vetoes it.
+pub(crate) fn provider_refusal_verdict(code: Option<&str>, message: Option<&str>) -> bool {
+    let shape_code = code.is_some_and(|code| {
+        let code = code.trim().to_ascii_lowercase();
+        SHAPE_CODES.contains(&code.as_str())
+            || ["value_error", "type_error", "validation_error"]
+                .iter()
+                .any(|prefix| code == *prefix || code.starts_with(&format!("{prefix}.")))
+    });
+    !shape_code && message.is_some_and(|text| names_provider_refusal(&text.to_ascii_lowercase()))
+}
+
+/// The refusal a 4xx body's worded provider verdict files ([`failure`]), or
+/// `None` when the body is not one. Only the dialect's message field is
+/// read, so request text echoed elsewhere in the body cannot change routing.
+pub(crate) fn rejected_by_provider_refusal(
+    dialect: Dialect,
+    code: Option<&str>,
+    body: &str,
+) -> Option<Failure> {
+    let document = parse_error_document(body);
+    let message = document
+        .as_ref()
+        .and_then(|value| error_message_field(dialect, value));
+    provider_refusal_verdict(code, message).then(|| failure(code, message))
+}
+
+/// The refusal a worded provider verdict files: its bounded category read
+/// from the code and sentence, a sentence naming none (OpenRelay's) taken as
+/// the provider's content policy. A content-policy refusal is marked the
+/// provider's filter (`content_filter::mark`); a cyber or CBRN verdict keeps
+/// its own ladder rules, as it does under a typed code.
+pub(crate) fn failure(code: Option<&str>, message: Option<&str>) -> Failure {
+    let reason = match crate::stream_errors::refusal_reason(code, message) {
+        RefusalReason::Unspecified => RefusalReason::ContentPolicy,
+        reason => reason,
+    };
+    crate::content_filter::mark(Failure::refusal(reason))
+}
+
+#[cfg(test)]
+#[path = "provider_refusal_tests.rs"]
+mod tests;
