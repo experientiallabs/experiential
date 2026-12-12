@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway import signature_affinity
+from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
 from exp.runtime.gateway.attempt_tokens import counted_input_tokens
 from exp.runtime.gateway.class_throttles import admission_priority_class, tier_authorization
 from exp.runtime.gateway.client_apps import with_client_identity
@@ -845,7 +846,7 @@ class NativeControlPlane(
         Raises:
             NativeBridgeError: Reservation failed after finalizing the request.
         """
-        return self._accounting.start_attempt(argument)
+        return self._accounting.start_attempt(ADMISSION_QUEUEING.note(argument))
 
     def settle(self, argument: str) -> str:
         """Durably settle one reserved attempt through the accounting registry.

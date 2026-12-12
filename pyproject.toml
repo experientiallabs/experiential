@@ -1,6 +1,6 @@
 [project]
 name = "experiential"
-version = "0.7.278"
+version = "0.7.279"
 description = "Build simulations and optimize model routing from agent traces."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -45,6 +45,11 @@ dependencies = [
     # Realistic input-token estimates for per-attempt reservations (free-tier windows and the
     # paid worst-case ceiling) count the prompt with the o200k BPE instead of a byte bound.
     "tiktoken==0.14.0",
+    # Canonical JSON for content digests (replay identity, sha256_json): byte-identical to the
+    # json.dumps reference on plain values and ~10x faster, so a 20 MB prompt hashes in
+    # milliseconds instead of ~70 ms of GIL. exp.common.core.artifacts falls back to json.dumps
+    # wherever the two could differ. Already resolved transitively at this version.
+    "orjson==3.11.9",
     "google-re2==1.1.20251105",
 ]
 

@@ -46,6 +46,21 @@ class UserConversationWindow:
             and len(json.dumps(state, ensure_ascii=False).encode("utf-8")) <= self.max_bytes
         )
 
+    def _beyond_budget(self, characters: int) -> bool:
+        """Whether turns holding ``characters`` characters in total certainly do not fit.
+
+        A refusal-only shortcut for :meth:`_fits`, never an acceptance: the
+        rendered state contains every turn's characters verbatim or escaped
+        into longer sequences (JSON escapes, the three line separators), and
+        each character is at least one UTF-8 byte, so both the state's bytes
+        and its JSON-encoded bytes are at least ``characters``. Over either
+        budget, :meth:`_fits` (and a subclass that only adds conditions to it)
+        is False, so the render it would build can be skipped. On a 800k-token
+        session that is the difference between rendering megabytes per probe
+        and rendering only candidates near the budget.
+        """
+        return characters > min(self.max_tokens * self.bytes_per_token, self.max_bytes)
+
     def project_input(self, request: GatewayRequest) -> GatewayRequest:
         """Keep the latest user turn and the newest preceding user text that fits.
 
@@ -67,9 +82,14 @@ class UserConversationWindow:
             turns = tuple(text for text in turns[:-1] if text.strip()) + (
                 turns[-1] if turns[-1].strip() else "",
             )
+        # Characters in the newest `n` turns, so a candidate far over budget is
+        # refused without rendering it (see _beyond_budget).
+        suffix_chars = [0]
+        for text in reversed(turns):
+            suffix_chars.append(suffix_chars[-1] + len(text))
         # Most conversations fit. Check once instead of repeatedly serializing
         # each growing suffix, which would be quadratic in the number of turns.
-        if turns and self._fits(turns):
+        if turns and not self._beyond_budget(suffix_chars[-1]) and self._fits(turns):
             return self._request(request, turns)
         # Find the largest whole-turn suffix in logarithmically many byte
         # checks. This bounds preparation for thousands of short old turns.
@@ -78,12 +98,13 @@ class UserConversationWindow:
         while low <= high:
             middle = (low + high) // 2
             candidate = turns[-middle:] if middle else ()
-            if self._fits(candidate):
+            if not self._beyond_budget(suffix_chars[middle]) and self._fits(candidate):
                 count = middle
                 low = middle + 1
             else:
                 high = middle - 1
         kept = turns[-count:] if count else ()
+        kept_chars = suffix_chars[count]
         if count < len(turns):
             text = turns[-count - 1]
             current = not kept
@@ -99,6 +120,11 @@ class UserConversationWindow:
             best = kept
             while low <= high:
                 size = (low + high) // 2
+                # The excerpt carries `size` characters of the turn, so it is at
+                # least that long; a size far over budget is refused unrendered.
+                if self._beyond_budget(size + kept_chars):
+                    high = size - 1
+                    continue
                 candidate = (excerpt(size), *kept)
                 if self._fits(candidate):
                     best = candidate

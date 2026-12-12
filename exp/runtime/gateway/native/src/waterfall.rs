@@ -305,6 +305,12 @@ pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut Att
             "raw_key": ctx.raw_key,
             "attempt_ordinal": total_attempts,
             "current_depth": current_depth,
+            // The request's queueing before its first dispatch, on that attempt only:
+            // the post-admission permit wait, and admit's reply to this call.
+            "permit_wait_ms": if total_attempts == 0 { guard.permit_wait_ms } else { None },
+            "handoff_ms": (total_attempts == 0)
+                .then(|| u64::try_from(guard.admitted.elapsed().as_millis()).ok())
+                .flatten(),
             // A post-backoff redial of the throttled rung: the control plane
             // claims the same depth through its own throttle window and
             // discloses the attempt as `throttle_backoff`.
@@ -910,6 +916,8 @@ mod validated_tools;
 
 mod search_round;
 
+#[cfg(test)]
+mod admission_timing_tests;
 #[cfg(test)]
 mod buffered_ladder_tests;
 #[cfg(test)]

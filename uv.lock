@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "experiential"
-version = "0.7.278"
+version = "0.7.279"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
@@ -1004,6 +1004,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "numpy" },
     { name = "openai" },
+    { name = "orjson" },
     { name = "posthog" },
     { name = "pydantic" },
     { name = "rich" },
@@ -1068,6 +1069,7 @@ requires-dist = [
     { name = "numpy", specifier = "==2.5.1" },
     { name = "openai", specifier = ">=3.0,<4" },
     { name = "openpyxl", marker = "extra == 'artifact-edits'", specifier = "==3.1.5" },
+    { name = "orjson", specifier = "==3.11.9" },
     { name = "packaging", marker = "extra == 'dev'", specifier = "==26.2" },
     { name = "posthog", specifier = "==7.21.3" },
     { name = "pydantic", specifier = "==2.13.4" },
