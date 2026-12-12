@@ -331,6 +331,9 @@ def _model_spans(
 ) -> tuple[_SpanEmission, ...]:
     """Map one model observation to one span per requested tool call, or one completion span.
 
+    Record the observation's usage on its first span. Additional tool-call spans have no
+    independently metered usage.
+
     Args:
         observation: Declared model observation.
         trace_id: Canonical trace identity.
@@ -388,7 +391,7 @@ def _model_spans(
             attributes=attributes,
             suffix=f"tool-{index}",
             model=model,
-            usage=usage,
+            usage=usage if index == 0 else None,
             paired_call_id=call_id,
         )
         emissions.append(emission)
