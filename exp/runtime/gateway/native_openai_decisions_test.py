@@ -154,7 +154,7 @@ def test_admission_builds_the_openai_decisions_wire_with_input_only_reservation(
 ) -> None:
     """The admitted wire targets OpenAI's own /decisions endpoint on the decisions surface."""
     control, raw_key = _control_plane(tmp_path)
-    admitted = _admit(control, raw_key)
+    admitted = _admit(control, raw_key, {**_body(), "safety_identifier": "caller-label"})
     route = admitted["route"]
     assert isinstance(route, list) and len(route) == 1
     wire = route[0]
@@ -164,6 +164,7 @@ def test_admission_builds_the_openai_decisions_wire_with_input_only_reservation(
     assert wire["headers"]["Authorization"] == "Bearer openai-secret-canary"
     expected = _body()
     expected["model"] = "gpt-6-luna"
+    expected["safety_identifier"] = "caller-label"
     assert wire["upstream_payload"] == expected
     assert admitted["wire"] == "openai"
     assert admitted["openai_questions"] == expected["questions"]

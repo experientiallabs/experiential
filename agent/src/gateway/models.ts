@@ -9,17 +9,19 @@
  * cache directory is given, on disk, so startup does not wait on the network every time.
  */
 
-import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { expCodeUserAgent } from "../user-agent.js";
+import { listedTokenPrices, type TokenPrices } from "./token-prices.js";
 import type { GatewayConfig, GatewayKind } from "./config.js";
 
 /** One callable alias and whatever limits its listing states. */
 export interface ListedModel {
   id: string;
+  prices?: TokenPrices;
   /** The whole window: prompt plus the model's maximum output (`context_window_tokens`). */
   contextWindow?: number;
   /** The model's maximum output (`maximum_output_tokens`). */
@@ -100,6 +102,8 @@ export function parseListedModel(entry: unknown): ListedModel | undefined {
   const object = record(entry);
   if (object === undefined || typeof object.id !== "string" || object.id.trim() === "") return undefined;
   const model: ListedModel = { id: object.id };
+  const prices = listedTokenPrices(object.pricing);
+  if (prices) model.prices = prices;
   const contextWindow = positiveInteger(object.context_window_tokens);
   const maxTokens = positiveInteger(object.maximum_output_tokens);
   if (contextWindow !== undefined) model.contextWindow = contextWindow;
@@ -242,10 +246,11 @@ async function readDiskCache(path: string): Promise<CachedListing | undefined> {
   }
 }
 
-async function writeDiskCache(dir: string, path: string, listing: CachedListing): Promise<void> {
+async function writeDiskCache(dir: string, path: string, listing: CachedListing, generation: number): Promise<void> {
+  if (generation !== cacheGeneration) return;
+  const temp = `${path}.${randomUUID()}.tmp`;
   try {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const temp = `${path}.${process.pid}.tmp`;
     // Stored in the parsed shape so a later read goes through the same validation.
     const models = listing.models.map((model) => ({
       id: model.id,
@@ -253,12 +258,20 @@ async function writeDiskCache(dir: string, path: string, listing: CachedListing)
       maximum_output_tokens: model.maxTokens,
       supports_image_input: model.vision,
       supports_reasoning: model.reasoning,
-      supported_reasoning_efforts: model.reasoningEfforts
+      supported_reasoning_efforts: model.reasoningEfforts,
+      pricing: model.prices && {
+        input_nano_usd_per_million_tokens: model.prices.input,
+        output_nano_usd_per_million_tokens: model.prices.output,
+        cached_input_nano_usd_per_million_tokens: model.prices.cacheRead,
+        cache_creation_input_nano_usd_per_million_tokens: model.prices.cacheWrite
+      }
     }));
     await writeFile(temp, JSON.stringify({ fetchedAt: listing.fetchedAt, models }), { mode: 0o600 });
-    await rename(temp, path);
+    if (generation === cacheGeneration) await rename(temp, path);
   } catch {
     // The cache is an optimization; a read-only home directory must not break startup.
+  } finally {
+    await rm(temp, { force: true }).catch(() => {});
   }
 }
 
@@ -312,6 +325,8 @@ function unreachable(error: unknown, config: GatewayConfig): ListingError {
 const FAILURE_MEMO_MS = 15_000;
 const failures = new Map<string, { at: number; error: ListingError }>();
 const inFlight = new Map<string, Promise<CachedListing>>();
+const diskWrites = new Map<string, Promise<void>>();
+let cacheGeneration = 0;
 
 async function requestListing(config: GatewayConfig, options: FetchModelsOptions, now: () => number): Promise<CachedListing> {
   let response: Response;
@@ -348,6 +363,7 @@ async function requestListing(config: GatewayConfig, options: FetchModelsOptions
  * several callers of one start share one request and one error.
  */
 export async function fetchGatewayModels(config: GatewayConfig, options: FetchModelsOptions = {}): Promise<ListedModel[]> {
+  const generation = cacheGeneration;
   const now = options.now ?? Date.now;
   const ttl = options.ttlMs ?? MODEL_CACHE_TTL_MS;
   const key = cacheKey(config);
@@ -356,6 +372,7 @@ export async function fetchGatewayModels(config: GatewayConfig, options: FetchMo
   if (fresh(memory)) return memory!.models;
   const diskPath = options.cacheDir === undefined ? undefined : join(options.cacheDir, `models-${LISTING_CACHE_VERSION}-${key}.json`);
   const disk = diskPath === undefined ? undefined : await readDiskCache(diskPath);
+  if (generation !== cacheGeneration) return fetchGatewayModels(config, options);
   if (fresh(disk)) {
     memoryCache.set(key, disk!);
     return disk!.models;
@@ -370,7 +387,9 @@ export async function fetchGatewayModels(config: GatewayConfig, options: FetchMo
   if (failed !== undefined && now() - failed.at < FAILURE_MEMO_MS) return fallback(failed.error);
   let pending = inFlight.get(key);
   if (pending === undefined) {
-    pending = requestListing(config, options, now).finally(() => inFlight.delete(key));
+    pending = requestListing(config, options, now).finally(() => {
+      if (inFlight.get(key) === pending) inFlight.delete(key);
+    });
     inFlight.set(key, pending);
   }
   let listing: CachedListing;
@@ -378,17 +397,26 @@ export async function fetchGatewayModels(config: GatewayConfig, options: FetchMo
     listing = await pending;
   } catch (error) {
     const failure = error instanceof ListingError ? error : new ListingError((error as Error).message, true);
-    failures.set(key, { at: now(), error: failure });
+    if (generation === cacheGeneration) failures.set(key, { at: now(), error: failure });
     return fallback(failure);
   }
+  if (generation !== cacheGeneration) return listing.models;
   failures.delete(key);
   memoryCache.set(key, listing);
-  if (diskPath !== undefined && options.cacheDir !== undefined) await writeDiskCache(options.cacheDir, diskPath, listing);
+  if (diskPath !== undefined && options.cacheDir !== undefined) {
+    // Serialize renames so a write already underway cannot overtake a newer generation.
+    const dir = options.cacheDir;
+    const writing = (diskWrites.get(diskPath) ?? Promise.resolve()).then(() => writeDiskCache(dir, diskPath, listing, generation));
+    diskWrites.set(diskPath, writing);
+    await writing;
+    if (diskWrites.get(diskPath) === writing) diskWrites.delete(diskPath);
+  }
   return listing.models;
 }
 
 /** Forget in-memory listings (tests and explicit refreshes). */
 export function clearModelCache(): void {
+  cacheGeneration += 1;
   memoryCache.clear();
   failures.clear();
   inFlight.clear();

@@ -294,6 +294,8 @@ uv run pytest -q
      (`exp-code`) built on an exact-pinned Pi coding agent. It is the only non-Python code outside
      `exp/`; its tests, lockfile (`package-lock.json`), and bundle script live inside it, and
      `exp code` launches its pinned release.
+     `agent/desktop/` is its private Electron application package, with a separate lockfile;
+     it bundles this same runner and does not publish an additional npm distribution.
    - `.github/`: the gate, gateway-latency, python-package, and agent workflows.
    - `.gitlab/`: GitLab CI. `.gitlab/ci/` holds one file per pipeline area, included by the
      root `.gitlab-ci.yml`; its `osv-scanner.toml` is the shared advisory policy for both CI
@@ -374,8 +376,11 @@ uv run pytest -q
     - Ink (text/titles): `#0a0a0a` · Grid/hairlines: `#ececec` · Background: white
     - Accents, in order of use: `#0070f3` (primary blue), `#7928ca` purple, `#f5a623` amber,
       `#ee0000` red, `#50e3c2` teal
-    The palette above is the contract. Rendering scripts for one-off visuals do not belong in the
-    repository (rule 5).
+    - exp-code desktop follows the Experiential website. Use green (`#168a49`) on light
+      surfaces and mint (`#b6f7c8`) on charcoal in dark mode. Error text uses `#dc3c3c`
+      in light mode and `#f87171` in dark mode. Keep these theme tokens in
+      `agent/desktop/src/renderer/style.css`.
+    Rendering scripts for one-off visuals do not belong in the repository (rule 5).
 
 16. **Follow prior art; one mechanism per concern.** Before building anything, find how the
     codebase already does it and do it that way, even when the existing mechanism is less
@@ -386,6 +391,7 @@ uv run pytest -q
 
     | Concern | Owner | Use |
     | --- | --- | --- |
+    | OpenAI safety identifiers | `exp/runtime/models/providers/openai_payloads.py` | Forward the explicit caller or authority-supplied value to direct OpenAI inference endpoints. |
     | Progress of a long-running command | `exp/cli/shared/progress.py` | `progress_display` for one phase, `progress_phases` for several; services report through `exp/common/progress.py` `report` |
     | Executable evaluation cost inventory | `exp/optimize/evaluation/executable/costs.py`, `exp/optimize/evaluation/executable/model_costs.py` (runtime-free per-role pricing and fidelity runs) | Credential-free estimates for actors, simulator dependencies and review stages; unknown components remain explicit |
     | Provider-free continuation operator inputs | `exp/cli/evaluation/operator_inputs.py`, `exp/optimize/evaluation/executable/workbook_operator.py` | Print pinned model snapshots and artifact references, allowlisted review contents, native initial-workbook captures with evaluator-only answer verifiers, and classified rubric trajectories; never a provider call |
@@ -426,6 +432,11 @@ uv run pytest -q
     | Local identifiers in paths | `exp/common/project/paths.py` | `validate_local_id` |
     | Atomic file writes | `exp/common/core/files.py` | `write_text_atomic` |
     | Launching exp-code | `exp/cli/code/launcher.py` | `launch`; the agent itself lives in `agent/` |
+    | Local exp-code desktop | `agent/desktop/src/main/service.ts`, `agent/desktop/src/main/storage.ts`, `agent/desktop/src/main/host-browser-access.ts` | `DesktopService` owns runner lifecycle; `ConversationStore` owns local history and bounded file previews. `HostBrowserAccess` owns per-chat grants for tabs in the user's Chrome browser. The sandboxed renderer uses the narrow preload API. |
+    | exp-code desktop skills | `agent/desktop/src/main/skills.ts` | `DesktopSkills` owns the built-in and user-authored skill catalog, chat and application scopes, and selection of native skills for each local run. |
+    | exp-code desktop connectors | `agent/desktop/src/main/connectors.ts`, `agent/desktop/src/main/connector-tools.ts` | `DesktopConnectors` owns account-scoped provider grants, token refresh and connection lifetimes. `DesktopService` opens the selected MCP sessions and the runner calls their tools through the host. |
+    | exp-code desktop tool approvals | `agent/desktop/src/main/tool-approvals.ts` | Local and connector calls go through `ToolApprovals.confirm`. The trusted desktop window decides whether to deny, allow once, or allow the tool for this chat and connection. |
+    | exp-code desktop installers and release drafts | `agent/desktop/scripts/package.mjs`, `agent/desktop/scripts/release.mjs` | Stage only built public assets; package Apple Silicon macOS and Linux x64. The manual desktop-release workflow verifies a main-reachable version tag and creates a draft only. Publication requires explicit human approval. |
     | Reusable SQLite connections and lock contention | `exp/common/sqlite/connection.py`, `exp/common/project/database.py` | `persistent_connection` keeps one connection per thread, path and configuration, forgets inherited handles after fork and reopens a replaced file; project state goes through `project_connection`, which validates once per connection and schema change and retries only uncommitted lock refusals with bounded jittered backoff before `ProjectDatabaseBusyError` |
     | Cross-process locks, leases and the single-host assumption | `exp/common/core/locks.py`, `exp/common/core/host_scope.py` | `CoordinationLock` or `file_write_lock`, never a bare filelock lock; each checks `require_host_scope` (the directory's owning machine, network filesystems refused unless `EXP_SINGLE_WRITER=1`; the machine is `EXP_MACHINE_ID=<id>` when set, else the platform machine-id, else an EXP-generated id created once at the account home's `.local/state/exp/machine-id`, so a container whose project outlives it pins `EXP_MACHINE_ID=<id>`); a lease records `current_host` and is judged stale only on that machine (`require_same_host`) |
 | Local process containment | `exp/runtime/environments/containment/host.py` | `host_containment` selects the host backend; its `ContainmentReport` (`exp/common/rollouts/containment.py`) is enforced per session or refused, and sandbox bindings record its `ContainmentLevel` |
@@ -515,6 +526,12 @@ Rules of the road:
   npm lockfile. `exp/cli/code/launcher.py` pins the release `exp code` runs, and
   `launcher_test.py` keeps that pin equal to `agent/package.json`, so a release bumps both in one
   change. `.github/workflows/agent.yml` installs, typechecks, tests, and bundles it.
+  Its private `agent/desktop/` application has exact pins and its own npm lockfile. Desktop
+  builds include the public runner and copied presentation components; no hosted application
+  package is required. PR CI tests unsigned macOS and Linux installers without signing secrets.
+  The separate manual desktop-release workflow builds a main-reachable desktop version tag,
+  requires signed and notarized macOS artifacts, and creates a draft GitHub release only.
+  Publishing that draft requires explicit human approval.
 
 ## Docs
 

@@ -48,6 +48,7 @@ class _ImagesRequest(_WireModel):
     response_format: Literal["url", "b64_json"] | None = None
     style: Literal["vivid", "natural"] | None = None
     user: str | None = Field(default=None, max_length=1024)
+    safety_identifier: str | None = Field(default=None, max_length=128)
 
 
 _IMAGES_OFFICIAL: TypeAdapter[object] = TypeAdapter[object](ImageGenerateParamsNonStreaming)
@@ -91,6 +92,7 @@ def decode_images(payload: JsonObject) -> DecodedImagesRequest:
             response_format=request.response_format,
             style=request.style,
             user=request.user,
+            safety_identifier=request.safety_identifier,
         )
     except ValidationError as exc:
         raise validation_protocol_error(exc) from exc

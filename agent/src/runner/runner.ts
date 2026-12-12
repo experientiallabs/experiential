@@ -23,6 +23,7 @@ import {
   createWriteToolDefinition,
   DefaultResourceLoader,
   type ExtensionFactory,
+  loadSkills,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -43,6 +44,7 @@ import { conversationTraceHeaders } from "../gateway/trace.js";
 import { INTERRUPTED_LIMIT_MESSAGE, modelErrorEvent, RESTART_LIMIT_MESSAGE, RUN_LIMIT_MESSAGE } from "./errors.js";
 import { currentRun, EventLog, readEventLog } from "./event-log.js";
 import { listWorkFiles } from "./files.js";
+import { createHostBrowserTool } from "./host-browser.js";
 import { readInbox } from "./inbox.js";
 import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE, type ToolMedia, type ToolProgress } from "./protocol.js";
 import { EventPusher } from "./push.js";
@@ -63,6 +65,10 @@ export const INTERRUPTED_MODEL_CALL_LIMIT = 3;
 /** What the next run sees after the user stopped this one. */
 export const STOPPED_NOTE = "(I stopped the previous request before it finished. Do not continue it unless I ask again.)";
 
+type RunLimits = Pick<RunSpec, "maxTurns" | "deadline">;
+/** Common run inputs. A sandbox host also supplies the turn limit and deadline. */
+export type RunInput = Omit<RunSpec, keyof RunLimits>;
+
 export interface RunnerOptions {
   /** The session directory (protocol SESSION_DIR). */
   sessionDir: string;
@@ -75,11 +81,15 @@ export interface RunnerOptions {
   callbackToken?: string;
   /** Run the model's commands and file operations as this account (when the runner is root). */
   account?: SandboxAccount;
+  /** A desktop run follows its host's lifetime and can be stopped by the user. */
+  localDesktop?: boolean;
   /**
    * Where the bundled skills are written. It must be readable by the account the model's tools run
    * as (the private session directory is not); defaults to the session's agent directory.
    */
   skillsRoot?: string;
+  /** Explicit skill files chosen by the local host, in priority order. */
+  skillPaths?: string[];
   /**
    * Give the model the read-only Experiential platform tools (the organization's request log,
    * usage, models and evals) for the run's key. Off by default: a run reads untrusted pages and
@@ -88,6 +98,11 @@ export interface RunnerOptions {
    * make that acceptable.
    */
   platformTools?: boolean;
+  hostTools?: ToolDefinition[];
+  /** Desktop host permission check. Connector tools enforce their own approval at dispatch. */
+  confirmLocalTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
+  /** Advertise the approval-gated browser tool when launched by its desktop host. */
+  hostBrowser?: boolean;
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -100,7 +115,7 @@ export interface RunnerOptions {
  * stands in for it; otherwise the model is treated as not reasoning, so no reasoning parameter is
  * sent to a route that might refuse one.
  */
-async function modelReasons(spec: RunSpec, gateway: GatewayConfig, fetch: typeof globalThis.fetch | undefined, cacheDir: string): Promise<boolean> {
+async function modelReasons(spec: RunInput, gateway: GatewayConfig, fetch: typeof globalThis.fetch | undefined, cacheDir: string): Promise<boolean> {
   try {
     const listed = await fetchGatewayModels(gateway, { fetch, cacheDir });
     const model = listed.find((entry) => entry.id === spec.model);
@@ -154,7 +169,7 @@ function writeAtomic(path: string, value: unknown): void {
 }
 
 /** The runner's own tool set: built-ins on sandbox operations plus the exp-code tools. */
-function runnerTools(spec: RunSpec, options: RunnerOptions, gateway: GatewayConfig): Map<string, ToolDefinition> {
+function runnerTools(spec: RunInput, options: RunnerOptions, gateway: GatewayConfig): Map<string, ToolDefinition> {
   const account = options.account;
   const shell = account ? sandboxBashOperations(account) : createLocalBashOperations();
   const tools: ToolDefinition[] = [
@@ -169,14 +184,16 @@ function runnerTools(spec: RunSpec, options: RunnerOptions, gateway: GatewayConf
       createEditToolDefinition(options.workDir, { operations: sandboxEditOperations(account) }) as ToolDefinition
     );
   }
-  return new Map(tools.map((tool) => [tool.name, tool]));
+  return new Map([...tools, ...(options.hostTools ?? [])].map((tool) => [tool.name, tool]));
 }
 
 /** Run one RunSpec to its end. Resolves with the end status; never throws for agent failures. */
 export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const now = options.now ?? Date.now;
   const runDir = join(options.sessionDir, "runs", options.runId);
-  const spec = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as RunSpec;
+  const spec = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as RunInput & Partial<RunLimits>;
+  const maxTurns = options.localDesktop ? undefined : spec.maxTurns;
+  const deadlineAt = options.localDesktop ? undefined : spec.deadline;
   const eventsPath = join(runDir, "events.jsonl");
   const statePath = join(runDir, "runner.json");
   const statusPath = join(runDir, "status.json");
@@ -231,6 +248,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   if (!restarting) {
     emit({ type: "run_start", runId: spec.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: spec.restored });
   }
+  if (!options.localDesktop && (!Number.isFinite(maxTurns) || !Number.isFinite(deadlineAt))) {
+    emit({ type: "error", message: "The run requires a finite turn limit and deadline.", code: "invalid_run_spec" });
+    return finish("error");
+  }
   if (state.restarts > RESTART_LIMIT) {
     emit({ type: "error", message: RESTART_LIMIT_MESSAGE, code: "restart_limit" });
     return finish("error");
@@ -253,11 +274,16 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     headers: conversationTraceHeaders({ conversationId: spec.sessionId, turnId: spec.runId })
   };
   const tools = runnerTools(spec, options, gateway);
+  const remoteTools = new Set(options.hostTools?.map(tool => tool.name));
+  const beforeTool = options.confirmLocalTool;
+  const checkLocalTool = beforeTool && (async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+    if (!remoteTools.has(name)) await beforeTool(name, args, signal);
+  });
   const sessionManager = SessionManager.open(join(options.sessionDir, SESSION_FILE), options.sessionDir, options.workDir);
   // A restarted run whose agent had already finished its answer has nothing left to ask for.
   let answered = false;
   if (restarting) {
-    await repairDanglingToolCalls({ sessionManager, state, tools, replayLimit: RESTART_LIMIT, now });
+    await repairDanglingToolCalls({ sessionManager, state, tools, replayLimit: RESTART_LIMIT, now, beforeReplay: checkLocalTool });
     state.toolsInFlight = [];
     saveState(statePath, state);
     const last = sessionManager.buildSessionContext().messages.at(-1);
@@ -272,6 +298,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     { projectTrusted: false }
   );
   const runnerExtension: ExtensionFactory = (pi) => {
+    if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
+    for (const tool of options.hostTools ?? []) pi.registerTool(tool);
+    if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
     // The run's own reasoning parameters: the chosen effort, and for a reasoning model the request
@@ -285,6 +314,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
   };
+  const hostSkills = options.skillPaths?.length
+    ? loadSkills({ cwd: options.workDir, agentDir, skillPaths: options.skillPaths, includeDefaults: false })
+    : undefined;
+  const hostNames = new Set(hostSkills?.skills.map((skill) => skill.name));
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.workDir,
     agentDir,
@@ -293,6 +326,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,
+    // An explicit host selection wins collisions while normal discovery stays available.
+    skillsOverride: hostSkills ? (discovered) => ({
+      skills: [...hostSkills.skills, ...discovered.skills.filter((skill) => !hostNames.has(skill.name))],
+      diagnostics: [...hostSkills.diagnostics, ...discovered.diagnostics],
+    }) : undefined,
     additionalSkillPaths: [
       resolveSkillsDir(options.skillsRoot ?? agentDir),
       // The traces skill describes the platform tools, so it ships only with them.
@@ -342,6 +380,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       thinkingLevel: "off",
       excludeTools: spec.webSearch ? [] : ["web_search"]
     }));
+    // A resumed transcript can remember a tool disappearing during a connector outage.
+    // Restore tools the desktop host made available again for this turn.
+    if (remoteTools.size) {
+      const active = session.getActiveToolNames();
+      if ([...remoteTools].some(name => !active.includes(name))) session.setActiveToolsByName([...active, ...remoteTools]);
+    }
   } catch (error) {
     emit({ type: "error", message: `The agent could not start: ${(error as Error).message}` });
     return finish("error");
@@ -383,7 +427,6 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         const args = (event.args ?? {}) as Record<string, unknown>;
         state.toolsInFlight.push({ id: event.toolCallId, name: event.toolName, args });
         saveState(statePath, state);
-        if (event.toolName === "todo_write") emit({ type: "todo", items: normalizeTodos(args.todos) });
         emit({ type: "tool_start", id: event.toolCallId, name: event.toolName, args });
         break;
       }
@@ -396,6 +439,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         break;
       }
       case "tool_execution_end": {
+        if (event.toolName === "todo_write" && !event.isError) {
+          const details = (event.result as { details?: { todos?: unknown } }).details;
+          emit({ type: "todo", items: normalizeTodos(details?.todos) });
+        }
         state.toolsInFlight = state.toolsInFlight.filter((tool) => tool.id !== event.toolCallId);
         saveState(statePath, state);
         emit({
@@ -450,7 +497,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           stopReason: assistant.stopReason
         });
         if (assistant.stopReason === "error") pendingError = modelErrorEvent(assistant.errorMessage);
-        if (status.turns >= spec.maxTurns && assistant.stopReason === "toolUse") stop("limit");
+        if (maxTurns !== undefined && status.turns >= maxTurns && assistant.stopReason === "toolUse") stop("limit");
         writeStatus();
         break;
       }
@@ -485,7 +532,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }, HEARTBEAT_MS);
   const inbox = setInterval(pollInbox, INBOX_POLL_MS);
-  const deadline = setTimeout(() => stop("limit"), Math.max(1_000, spec.deadline - now()));
+  const deadline = deadlineAt === undefined ? undefined : setTimeout(() => stop("limit"), Math.max(1_000, deadlineAt - now()));
   const onSignal = () => stop("interrupted");
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
@@ -539,7 +586,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   return finish(endStatus);
 }
 
-async function reportEnd(spec: RunSpec, options: RunnerOptions, status: RunEndStatus): Promise<void> {
+async function reportEnd(spec: RunInput, options: RunnerOptions, status: RunEndStatus): Promise<void> {
   if (spec.callbackUrl === null || !options.callbackToken) return;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {

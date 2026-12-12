@@ -1,0 +1,376 @@
+# exp-code desktop
+
+The exp-code desktop app runs the open-source coding agent locally. Start a chat in a
+temporary folder or open a project, select a model, and ask the agent to read files, edit code, run commands, or create
+documents. The app streams responses and tool activity, previews workspace files, and saves
+conversations for continuation after restarting.
+
+The initial desktop release targets Apple Silicon macOS and Linux x64. The app runs one
+conversation at a time and includes the agent and its Node runtime.
+
+## Download and install
+
+**[Browse desktop releases](https://github.com/experientiallabs/experiential/releases?q=desktop&expanded=true)**
+
+Choose a desktop release and use its platform download table:
+
+| Platform | Recommended download | Alternative |
+| --- | --- | --- |
+| macOS, Apple Silicon | Disk image (`.dmg`) | `.zip` |
+| Linux, Debian/Ubuntu x64 | Debian package (`.deb`) | `.AppImage` |
+| Other Linux x64 desktops | `.AppImage` | See the requirements below. |
+
+You do not need to clone the repository or install Node.js or Python to launch the app.
+Download the installer and its matching `.sha256` file. Desktop releases are tagged
+`exp-code-desktop-v<version>`; the repository also publishes separate CLI and Python releases.
+From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on macOS or
+`sha256sum -c <file>.sha256` on Linux.
+
+- On Apple Silicon macOS, open the DMG and drag **exp-code** into Applications. The ZIP
+  contains the same app for users who prefer an archive.
+- On Debian or Ubuntu x64, install the `.deb` with `sudo apt install ./<file>.deb`.
+  This installs the desktop launcher and resolves declared system dependencies. CI tests
+  the extracted package on Ubuntu 22.04; it does not exercise an elevated system install.
+- On Linux x64, make the AppImage executable with `chmod +x <file>.AppImage`, then open it.
+  It requires a graphical desktop and FUSE 2 support. Where FUSE is unavailable, extract
+  with `./<file>.AppImage --appimage-extract` and run `./squashfs-root/AppRun`.
+  The desktop must allow Chromium's sandbox. The app refuses launchers that disable it;
+  disabling the sandbox is not an installation step.
+- Linux sign-in requires an unlocked GNOME Secret Service or KWallet backend. Bash must be
+  installed for local commands. Project-specific tools such as Git, Python, or compilers
+  remain the user's responsibility on either OS.
+
+Updates are manual: quit the app and install the newer release. The application data and
+encrypted login are stored outside the app bundle. On macOS, if Applications contains both
+`EXP Code.app` and `exp-code.app` after an update, keep `exp-code.app` and move the older
+bundle to the Trash. Both use the same conversations and settings.
+
+## Sign in and start working
+
+Open **Settings** from your account menu, or use the settings icon when signed out.
+Under **Appearance**, choose **System**, **Light**, or **Dark**. System follows your
+computer's appearance. The app remembers your choice after a restart.
+
+1. Open **exp-code** from Applications on macOS or your application launcher on Linux.
+2. Choose **Sign in with Experiential** and approve access in your browser.
+3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
+
+The **+** beside **Projects** opens the folder picker. Picking a folder opens its
+latest conversation or a draft if you haven't started one there. The **+** beside
+a folder name opens that project's draft. Switching away hides the **New conversation**
+row. Click **+** again to resume typing, even after restarting the app. Each project
+keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
+message saves the conversation in the sidebar. Choose the **Files** tab in the right panel to see files from a run.
+
+### Skills
+
+The right panel opens on **Skills**, including before sign-in. **Coding** appears first. Its
+**CI runner migration** skill by Silen Naihin estimates GitHub Actions costs and helps plan a move
+to self-hosted AWS runners. **Document processing** contains Charts, Data analysis, PDF,
+Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
+
+Click a category heading to collapse or expand its skill buttons. Categories start expanded.
+exp-code remembers each choice on this device.
+
+Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
+keyboard to read its description. Click the button or press Enter to run the skill
+in the current conversation with its history, folder, and model. A message in the composer
+goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
+
+Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
+Set **Category** when adding or editing a skill. Skills without a category appear under **Uncategorized**.
+Choose **This chat** to keep the skill with one conversation or **All chats** to make
+it available across this desktop installation. Import copies the name, description, Markdown
+instructions and any recognized category. In **Manage**, open a saved skill by name to edit or delete it. Built-in
+skills can be opened to read their instructions. Deleting a conversation also removes
+the skills saved to that chat. If a name is shared, its button runs the chat copy first,
+then the app-wide copy, then the built-in. **Manage** lists each copy.
+
+![Coding above Document processing on the Skills tab](../../assets/desktop-skills/bundled-skills.png)
+
+[Full window with custom skills](../../assets/desktop-skills/01-skill-library.png) ·
+[Skill editor](../../assets/desktop-skills/02-skill-editor.png) ·
+[Collapsed category](../../assets/desktop-skills/skills-tiles.png) ·
+[Hover description](../../assets/desktop-skills/skills-tiles-hover.png) ·
+[Running a skill in chat](../../assets/desktop-skills/03-running-in-chat.png) ·
+[Files tab](../../assets/desktop-skills/04-workspace-files.png)
+
+### Chats and projects
+
+Click the compose icon beside **Chats**, or send the first message with no conversation
+selected, to work without opening a project. Sending the first message creates a
+private working folder in the system temporary directory for that chat. These
+conversations appear under **Chats**. Their
+transcripts survive app restarts and system temp cleanup. If the system clears a
+working folder, exp-code creates an empty one for the next turn. Copy files you
+want to keep to a permanent location. Archiving keeps this folder. Confirming
+deletion removes the chat and its temporary files.
+
+To continue a conversation in a new session, open its **…** menu and choose **Fork**.
+The app selects the copy directly below the conversation you forked. Forks take the
+next number after the highest existing version in that project or the standalone **Chats** list, such as
+`Notes (1)`, `Notes (2)`, and `Notes (3)`. Each copy inherits the saved conversation
+up to that point. Later messages and deletion affect only the session you choose.
+Project forks share the project folder. Standalone forks start in a fresh, empty
+temporary folder.
+
+Drag a saved project conversation to the top or bottom half of another row to move
+it above or below that conversation. A line marks the drop position. You can also
+focus a row and press Option+↑ or Option+↓ on macOS, or Alt+↑ or Alt+↓ on Linux.
+The project keeps your ordering when you reopen exp-code.
+
+Drag a conversation to **Archive** to hide it from its project. Click your account at the bottom of the sidebar,
+then choose **Settings → Archived conversations** to browse the archive and restore or delete a conversation.
+Dragging to **Delete** asks for confirmation before permanently
+removing the local thread, its transcript, and run logs. Project files stay in
+place. The **…** button beside each conversation offers the same actions by
+keyboard or mouse. Finish or stop a running conversation before moving it.
+
+Drag the divider beside **Conversations** or the **Skills** and **Files** tabs to resize that sidebar.
+Drag it to the outside edge to collapse it, or use the header buttons to hide and reopen
+either sidebar at its previous width. With a divider focused, use the left and right arrow
+keys to resize it or press **Home** to collapse it.
+
+Use **Sign in with Experiential** to approve access in your browser at
+`https://platform.experientiallabs.ai`. The app verifies and saves the returned key, then
+loads models from the remote gateway at `https://api.experientiallabs.ai/v1`. Click the account in the sidebar to open **Settings** or **Switch account**.
+New browser approvals can display the approving member’s email. Older logins use the workspace
+name when the gateway supplies it. Switching accounts replaces the desktop login after successful approval and verification. Sending is disabled
+while switching accounts. Cancelling verification leaves the previous login intact.
+
+In chat, ask “Why did this request fail?” or “Which model cost the most this week?”
+exp-code enables the CLI’s read-only Experiential tools by default. They use your signed-in
+key to look up gateway requests, usage, and model pricing on demand. Request details can
+include your organization’s retained prompts and responses. Eval results and blind A/B runs
+require a provisioning key with Evals access. To turn these tools off, launch the app with
+`EXP_CODE_PLATFORM_TOOLS=0`.
+
+The sidebar shows the workspace’s daily plan usage. It uses the shared token
+allowance or the daily credit allowance shown on the platform Credits page. Hover
+over the meter for the amount used and the limit. Plans with individual model
+limits only show **No shared daily limit**. If the gateway omits the counter, **View on Credits** opens the website.
+The picker and sidebar share the same credits response. Click through for model limits and reset times.
+
+The desktop main process protects saved credentials with Electron's OS encryption: Keychain
+on macOS, or a supported system secret store on Linux. Only ciphertext is written to
+`login.enc` in the app's data directory. If protected storage is unavailable, saving fails;
+the app never falls back to plaintext. Desktop sign-in is separate from CLI sign-in and does
+not read or write the CLI credential file. Keys never enter the chat renderer.
+
+Desktop sign-in and inference ignore CLI gateway selection and key environment variables,
+so local CLI settings cannot redirect the app or override an account switch. A saved key
+verified against another gateway is not reused. For development, explicit
+`EXP_CODE_DESKTOP_GATEWAY_URL` and `EXP_CODE_DESKTOP_PLATFORM_URL` overrides select a matching
+gateway and approval service; these are also used with isolated test fixtures.
+
+Open the model picker in the composer to search the models your key can call.
+exp-code loads the catalog at startup and saves it locally for the current login.
+On later launches your saved list opens immediately. New models, prices, and
+offers appear in place as the gateway responds. The app checks again every five
+minutes while it is open. **Refresh connection** checks immediately.
+The picker uses the signed-in workspace’s catalog prices. Featured offers appear
+first. **Promotional** shows all callable models covered by a discount or free
+allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
+input, output, and cache reads in USD per million tokens, rounded to the nearest
+cent. These prices include applicable discounts. Hover over them for exact amounts
+and labels. A dash marks an unpublished rate. Select a row or use the arrow keys
+and Enter. A `:free` row sends that exact model ID.
+
+The app does not start a gateway or download model weights. Prompts and the context the
+agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
+
+### Use a browser from chat
+
+Open the account menu in exp-code, turn on **Settings → Browser access**, and choose **Get the Chrome extension**.
+Install Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+in the Chrome profile you want to share. If you use several profiles, use that profile most recently before connecting.
+
+Ask a chat to use Chrome. Choose **Allow for this chat** in exp-code, then pick tabs on the extension's approval page in Chrome and click **Allow**.
+You can also start with an empty selection. Chrome creates a colored group named for the chat. A second chat gets its own group.
+
+Drag an existing tab into the chat's group to share it, or drag it out to withdraw it. The agent can open background tabs in its group.
+You can type, click, navigate, or sign in directly on those same pages. The selected model receives shared tab titles, sites, and page content the agent reads.
+Use **Take control** in the chat to disconnect and keep your tabs open. Turning off **Browser access** disconnects every chat.
+Each new chat or app restart requires fresh approval. Browser access starts off.
+
+## GitHub and Slack connectors
+
+Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize the EXP Code integration in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
+
+New chats and forks automatically use the accounts connected in Settings. Adding a connector keeps existing chats’ tool lists stable for prompt caching. To add it to an existing chat, open the **…** beside its name in the sidebar and choose **Refresh connectors**. Disconnecting an account removes access immediately. If a service is unavailable, the chat continues with the other tools and retries the connection on the next turn.
+
+For example, ask exp-code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
+
+Slack starts disconnected on a fresh install. Choose **Settings → Connectors → Slack → Connect**, then select a workspace you belong to and authorize your own Slack account. The desktop verifies your account and workspace with Slack and saves the connection for your current exp-code sign-in on this computer. If you connected in 0.1.7, choose **Manage → Reconnect** once. This reuses your saved Slack client ID.
+
+From the desktop chat, you can search and read public channels, private channels, direct messages, and group DMs that your Slack account can access and you have authorized. You can send messages to those conversations as yourself. For example, ask “Find the decision in my group DM about the release and draft a reply here.” Slack may also ask you to enable private search within Slack. Your workspace’s app policy applies. [Slack user consent for private search](https://docs.slack.dev/apis/web-api/real-time-search-api/)
+
+Each chat asks before its first use of each tool, including reads. For example, reading a GitHub issue and opening a pull request require separate approvals. The strip above the message box names the action and highlights the tool you are approving, such as **Create pull request**. Open **Details** to inspect its identifier (`create_pull_request`), the account, and the full arguments, including the destination. You can keep typing, scroll the conversation, or switch chats while the agent waits.
+
+- **Allow for this chat** lets the agent reuse that tool across turns with the same connection, even when its arguments change.
+- To approve just the displayed call, open the arrow next to **Allow for this chat** and choose **Allow once**. The next call to that tool asks again, even if it is already waiting.
+- **Deny** skips the pending calls to that tool in this chat. A later request can ask again.
+
+Each new or forked chat asks again, including when you start a new project. Restarting exp-code also starts a fresh approval session, even when you reopen a saved chat. Switching your exp-code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
+
+The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
+
+### Registering a connector app
+
+The first connection uses the provider app's **public client ID**. When a build includes one, **Connect** opens the provider's authorization page. Maintainers can set `EXP_CODE_GITHUB_CLIENT_ID` and `EXP_CODE_SLACK_CLIENT_ID` at build time. In a development build without a default ID, enter it when prompted. Teams operating their own Slack registration can override a bundled ID under **Advanced → Use a different Slack client ID**.
+
+Official releases include the public client ID for [EXP Code by Experiential Labs](https://github.com/apps/exp-code-by-experiential-labs). Install the GitHub App on the repositories you want to use, then connect it in Settings. The release workflow accepts public IDs for either provider from GitHub Actions variables in the `desktop-release` environment or the repository.
+
+- For **GitHub**, register a GitHub App, enable **Device Flow**, and disable webhooks. Under **Repository permissions**, set **Contents**, **Issues**, and **Pull requests** to **Read and write**. Set **Checks** and **Commit statuses** to **Read-only** so the agent can inspect CI results. To distribute the app, choose **Any account**. Each installation can select its own repositories. If you update an existing registration, the installation owner must accept the additional permissions. Enter the app's Client ID in exp-code. [GitHub App device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) · [Changing GitHub App permissions](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#changing-the-permissions-of-a-github-app)
+- For **Slack**, the person maintaining the integration registers the OAuth client. Use the [exp-code Slack app manifest](../../agent/desktop/slack-app-manifest.json) in Slack’s **App Manifest** settings. It enables PKCE, registers the desktop callback, and requests user permissions for public conversation access and sending. The individual can grant optional private-channel, DM, and group-DM permissions. Copy the public **Client ID** from **Basic Information → App Credentials**. Using the same registration across independent workspaces requires Slack Marketplace approval. Each person selects their own workspace and authorizes their own account. [Slack’s desktop agent guide](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/) · [Slack desktop PKCE](https://docs.slack.dev/authentication/using-pkce/)
+
+## Local execution and storage
+
+- The Electron main process launches the bundled headless exp-code runner as a child process.
+  A packaged app includes its Node runtime; users do not need a separate Node or exp-code install.
+- The selected folder is the runner's working directory. Local tools such as `read`, `write`,
+  and `bash` each require first-use approval, including in chats with no connectors enabled.
+  For `bash`, **Allow once** runs the displayed command. **Allow for this chat** also permits
+  subsequent shell commands in that chat. Commands run with your user permissions and can
+  access files outside the selected folder and use the network.
+- Each send is limited to 60 agent turns and 30 minutes. **Stop** requests cancellation, with
+  process termination as a fallback. Closing the app stops its active run. Loss of the host's
+  IPC connection also interrupts the runner after a crash or force-quit. Recovery waits for
+  a surviving runner to exit before another run can write that session. An interrupted run
+  is marked in history on the next launch; commands are never replayed
+  automatically. Independently detached or daemonized programs may require manual cleanup.
+- Conversations, run logs, and agent context are saved under Electron's `userData` directory
+  in `conversations/`. On macOS this is normally `~/Library/Application Support/EXP Code`;
+  on Linux it is normally `~/.config/EXP Code`. `EXP_CODE_DESKTOP_DATA` overrides the app's
+  data directory for isolated tests. `EXP_CODE_HOME` controls the existing CLI configuration.
+- These local files contain conversation and tool output in plaintext, with restrictive file
+  permissions. There is no conversation synchronization, telemetry integration, or remote
+  execution service in this application.
+- Displayed history is limited to 32 MiB and 20,000 events per conversation, prioritizing recent
+  turns. Omitted turns retain their position with a notice; full logs remain on disk.
+- The renderer has no Node integration or general-purpose filesystem, network, or shell API.
+  A small preload bridge exposes conversation actions and bounded previews. Preview paths
+  must resolve inside the selected folder. HTML is shown as text, and Markdown does not load
+  remote images or execute scripts. Clicked HTTP(S) links copy their URL for the user to
+  open in a browser. The optional browser tool asks for approval through the desktop app.
+
+## Run from a checkout
+
+Install Node.js 22.19 or newer and npm 11 or newer. From the repository root:
+
+```sh
+npm --prefix agent ci
+npm --prefix agent/desktop ci
+node agent/desktop/node_modules/electron/install.js
+npm --prefix agent/desktop run dev
+```
+
+## Build an application
+
+```sh
+npm --prefix agent/desktop run package
+```
+
+Build natively on Apple Silicon macOS or Linux x64. The unpacked application is written to
+`agent/desktop/out/mac-arm64/exp-code.app` or `agent/desktop/out/linux-unpacked/`.
+Only the built app, runner, and license notices are staged. No source checkout, environment
+files, credentials, or development dependencies are packaged. This command makes an unsigned
+preview without consulting signing identities in the developer's Keychain.
+
+To make installers and SHA-256 checksums:
+
+```sh
+npm --prefix agent/desktop run make
+npm --prefix agent/desktop run test:installers
+```
+
+The output directory is replaced on each package build. macOS produces
+`exp-code-<version>-macos-arm64.dmg` and `.zip`; Linux produces
+`exp-code-<version>-linux-x64.AppImage` and `.deb`. Each has an adjacent `.sha256` file.
+Linux installer tests need a display: use `xvfb-run --auto-servernum npm --prefix
+agent/desktop run test:installers`. They extract both formats into temporary directories and
+run the complete desktop tests from each copy, including the bundled local runner. Tests
+also check the packaged version, architecture, original logo, and absence of dependency or
+checkout directories. On macOS the DMG is mounted read-only, copied, and unmounted first.
+
+PR CI produces unsigned previews as short-lived Actions artifacts. These are for testing.
+Unsigned macOS builds may prompt again for Keychain access after an update; public macOS
+releases require a consistent Developer ID signature and notarization. The supported installer targets are Apple Silicon macOS
+and Linux x64.
+
+## Prepare a GitHub release
+
+`.github/workflows/desktop-release.yml` runs only by manual dispatch from `main`. A merge or
+tag push cannot publish a desktop release. The workflow resolves an existing desktop tag,
+requires its commit to be reachable from `main`, and checks that the tag's version matches
+`agent/desktop/package.json` at that commit. Both platforms build the resolved commit.
+
+Before the first signed build, configure a GitHub environment named `desktop-release` with
+required human reviewers and deployment branches restricted to `main`. Store these secrets
+there, never in the repository or release assets:
+
+| Secret | Value |
+| --- | --- |
+| `MAC_CSC_LINK` | Base64-encoded Developer ID Application certificate and private key exported as a password-protected `.p12`. |
+| `MAC_CSC_KEY_PASSWORD` | Password for that `.p12`. |
+| `APPLE_API_KEY` | Contents of the App Store Connect `.p8` API key used for notarization. |
+| `APPLE_API_KEY_ID` | That key's identifier. |
+| `APPLE_API_ISSUER` | Its App Store Connect issuer identifier. |
+
+The certificate is imported into an ephemeral CI Keychain by the build tool. The notarization
+key is written only to the runner's temporary directory with mode `0600` and removed on exit.
+PR builds receive none of these credentials. Protect the `exp-code-desktop-v*` tag namespace
+against unauthorized creation, updates, and deletion through a repository ruleset.
+
+1. Merge the reviewed release changes, including the intended version in both desktop
+   `package.json` and `package-lock.json`, and confirm main's CI passes.
+2. Create the matching `exp-code-desktop-v<version>` tag on that reviewed main commit.
+3. Dispatch **desktop-release** on `main` with that tag and approve the protected environment.
+4. Review the resulting **draft** GitHub release. It contains four installers, four checksums,
+   and installation notes identifying the source commit. Download and check the intended
+   installation flow before approving publication.
+5. Publish the draft only after explicit human approval for that version. Its platform table
+   links directly to the versioned installers and checksums. The README and this guide link
+   to the desktop-only release list, so subsequent desktop releases need no URL changes.
+   Keep the release out of the repository's overall **Latest** designation, which is shared
+   with the other distributions.
+
+The macOS job requires signing credentials, signs with hardened runtime, notarizes and staples
+the app, then checks the signature, Gatekeeper assessment, and stapled ticket in both installer
+copies. The Linux job builds and exercises both installer formats. Only the final draft job
+has repository write permission; it verifies all checksums and refuses a changed tag. The
+workflow always creates a draft and never publishes it, changes an existing release, or
+creates a tag. A rerun cannot overwrite an existing draft or published release. If draft
+creation was interrupted, inspect the existing draft before explicitly removing it and retrying.
+
+The UI uses green accents, neutral surfaces, and bundled Geist fonts. The original
+Experiential vector logo in `agent/desktop/assets/experiential.svg` supplies every in-app
+brand mark and the generated macOS and Linux application icons. Fonts and logos load locally.
+
+The renderer lives in `agent/desktop/src/renderer/`, the Electron host in
+`agent/desktop/src/main/`, and the narrow IPC contract in `agent/desktop/src/shared.ts`.
+The runner, authentication, gateway selection, and model discovery are reused from `agent/src/`.
+Changes to chat presentation currently belong in this copy independently of other clients.
+
+## Verification
+
+```sh
+npm --prefix agent/desktop run build
+npm --prefix agent/desktop run typecheck
+npm --prefix agent/desktop test
+npm --prefix agent/desktop run test:e2e
+```
+
+Linux GUI tests need a display, for example `xvfb-run --auto-servernum npm --prefix
+agent/desktop run test:e2e`. CI exercises both development and packaged apps on macOS and
+Linux. Tests use an isolated temporary home and a local fake gateway with the real bundled
+agent: no customer credentials or paid model requests are needed. They cover file writes,
+saved context, restart, cancellation, forced host termination, large-log recovery, error
+handling, and the renderer/preview boundaries. Sign-in tests exercise the real loopback
+handoff, state validation, cancellation, account switching, and encrypted persistence with a
+simulated browser approval, test encryption provider, and test gateway. They also verify
+packaged icons and font loading. These tests do not exercise live account approval or a user's
+OS key store.
+
+The MVP does not include cloud conversation import, attachments, a terminal emulator,
+multiple concurrent runs, worktree management, or a shared package for other clients.

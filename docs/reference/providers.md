@@ -799,6 +799,14 @@ the shared envelope reader (`crate::error_envelope`), all pinned in
   `FAILED_TO_AUTH` / `ACCESS_DENY` authenticate), see the architecture
   reference.
 
+## OpenAI safety identifiers
+
+Direct OpenAI Chat Completions, Responses, Decisions and Images requests forward the
+caller's `safety_identifier` when supplied. OpenAI accepts identifiers up to
+128 characters. Omitting the field leaves it absent. A host can supply its own
+identifier at authorization. The caller's original request remains available to
+the host. OpenAI Batch forwards the value in each input line.
+
 ## End-user policy blocks (OpenRouter, OpenAI)
 
 "Policy Violation: this user has been blocked for a previous policy
@@ -853,8 +861,8 @@ accepts `model`, `input` (a string, or up to 256 user messages, optionally typed
 content is `input_text` and inline base64 `input_image` parts with at most 128 images; remote URLs
 and file ids are refused), a `questions` list of `predicate`, `choice` (with `choices` whose values
 are typed strings or booleans) and `score` (with `levels`) questions, and an optional
-`safety_identifier` (at most 128 characters, forwarded). Question names and descriptions are
-optional; named questions carry unique names. Bounds: at most 32 questions, 64 choices, 10 levels,
+`safety_identifier` (at most 128 characters, forwarded to OpenAI when supplied). Question names and
+descriptions are optional. Named questions carry unique names. Bounds: at most 32 questions, 64 choices, 10 levels,
 and 32 MiB. A rung serves it only when it declares `supports_decisions`, prices output at exactly
 zero, and its connection exposes OpenAI's own `/decisions` endpoint (direct OpenAI connections;
 never Azure, ChatGPT plans, or SystemOne rungs, and a SystemOne body never reaches an OpenAI rung).

@@ -141,6 +141,41 @@ fn compatible_error_frame_carries_its_error_detail() {
 }
 
 #[test]
+fn an_in_stream_context_window_refusal_is_marked_for_a_wider_rung() {
+    let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+    let events = normalizer
+        .feed(&frame(serde_json::json!({
+            "error": {
+                "message": "the request does not fit in this model's context window of 393216 tokens",
+                "type": "invalid_request_error",
+            },
+        })))
+        .expect("error frame normalizes");
+    let Some(Event::Failed(failure)) = events.last() else {
+        panic!("expected a failed terminal, got {events:?}");
+    };
+    assert_eq!(failure.failure_class, FailureClass::InvalidRequest);
+    assert!(failure.context_window_rejected);
+    assert_eq!(failure.context_window_limit_tokens, Some(393_216));
+    assert!(failure.failover_eligible);
+    assert!(!failure.retryable_same_deployment);
+    // A throughput sentence in the same frame shape is never one.
+    let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+    let events = normalizer
+        .feed(&frame(serde_json::json!({
+            "error": {
+                "message": "Rate limit reached on tokens per min (TPM): Limit 30000. Please try again in 2s.",
+                "type": "invalid_request_error",
+            },
+        })))
+        .expect("error frame normalizes");
+    let Some(Event::Failed(failure)) = events.last() else {
+        panic!("expected a failed terminal, got {events:?}");
+    };
+    assert!(!failure.context_window_rejected);
+}
+
+#[test]
 fn anthropic_error_frame_carries_its_error_detail() {
     let mut normalizer = Normalizer::new(Dialect::AnthropicMessages);
     let events = normalizer

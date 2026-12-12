@@ -16,6 +16,8 @@ describe("runner arguments", () => {
   it("accepts overrides and refuses bad run ids", () => {
     expect(parseRunnerArgs(["run-1", "--session-dir", "/s", "--work-dir", "/w", "--user", "agent"])).toEqual({ runId: "run-1", sessionDir: "/s", workDir: "/w", user: "agent", platformTools: false });
     expect(parseRunnerArgs(["run-1", "--platform-tools"])).toMatchObject({ runId: "run-1", platformTools: true });
+    expect(parseRunnerArgs(["run-1", "--skill", "/one.md", "--skill", "/two.md"])).toMatchObject({ skillPaths: ["/one.md", "/two.md"] });
+    expect(typeof parseRunnerArgs(["run-1", "--skill"])).toBe("string");
     expect(typeof parseRunnerArgs([])).toBe("string");
     expect(typeof parseRunnerArgs(["../etc"])).toBe("string");
     expect(typeof parseRunnerArgs(["a", "b"])).toBe("string");

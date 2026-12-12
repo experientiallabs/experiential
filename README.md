@@ -8,15 +8,16 @@ Experiential is an open source gateway and router for agent workflows:
 2. Control which users and agents can use which models, for which use cases, and how much they can spend.
 3. Turn production traffic into a custom router or model optimized for quality, speed, and cost.
 
-![Experiential workspace usage dashboard showing model traffic, identities, and spend](https://raw.githubusercontent.com/experientiallabs/experiential/main/assets/experiential-workflow.png)
-
 <p align="center">
+  <a href="#exp-code-cli">exp-code CLI</a> |
   🌐 <a href="https://platform.experientiallabs.ai">Platform</a> |
   📚 <a href="https://platform.experientiallabs.ai/docs">Docs</a> |
   <a href="https://discord.gg/B6sM8xTVwU"><img src="https://cdn.simpleicons.org/discord/5865F2" alt="" width="16" height="16"> Discord</a>
 </p>
 
 ## Getting Started
+
+![Experiential workspace usage dashboard showing model traffic, identities, and spend](https://raw.githubusercontent.com/experientiallabs/experiential/main/assets/experiential-workflow.png)
 
 Start a local OpenAI-compatible gateway. On first run, the setup wizard uses the shared provider,
 model, and reasoning-effort selectors, persists every selected provider connection, then shows
@@ -36,6 +37,26 @@ curl http://127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"opus-5","messages":[{"role":"user","content":"Help me"}]}'
 ```
+
+### exp-code CLI
+
+Run `exp code` in your project folder to start Experiential's open-source coding and cowork agent
+in your terminal. It requires Node.js 22.19 or newer. Use your running local gateway or sign in
+to the hosted gateway with `exp login`.
+
+```bash
+exp code                       # interactive terminal UI
+exp code -p "Summarize sales.csv into report.docx"
+```
+
+exp-code is built on [Pi](https://github.com/earendil-works/pi). For print, JSON, and RPC modes,
+see the [CLI guide](./agent/README.md).
+
+The **exp-code desktop app** is in beta for Apple Silicon Macs and x64 Linux.
+[Desktop guide and downloads](./docs/reference/exp-code-desktop.md#download-and-install)
+
+Enable **Browser access** in Settings to work alongside a chat in your regular Chrome window. Either of you can open a tab.
+[Use your Chrome tabs from chat](./docs/reference/exp-code-desktop.md#use-a-browser-from-chat)
 
 ## Setup / get started with the hosted gateway
 
@@ -66,19 +87,6 @@ with exp.load_router("my-project") as client:
         messages=[{"role": "user", "content": "hello"}],
     )
 ```
-
-## Coding Agent
-
-`exp code` runs [exp-code](./agent/README.md), Experiential's open-source coding and cowork
-agent built on [Pi](https://github.com/earendil-works/pi). It needs Node.js 22.19 or newer and
-uses your running local gateway, or the hosted gateway after `exp login`:
-
-```bash
-exp code                       # interactive terminal UI
-exp code -p "Summarize sales.csv into report.docx"
-```
-
-Every argument goes to exp-code, so its print, JSON, and RPC modes work through `exp code` too.
 
 ## Capture Traffic
 

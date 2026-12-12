@@ -1,0 +1,124 @@
+import { McpClient, McpHttpError, StreamableHttpTransport, toLlmContent } from "@earendil-works/pi-mcp";
+import type { ChildProcess } from "node:child_process";
+import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
+import { githubWriteActions } from "../connector-writes.js";
+import { SlackIdentityError, slackPrivateSearchScopes } from "./connector-auth.js";
+import type { ConnectorId } from "../shared.js";
+import type { ConfirmTool } from "./tool-approvals.js";
+
+const providers = {
+  github: {
+    url: "https://api.githubcopilot.com/mcp/",
+    reads: [
+      "get_file_contents", "get_commit", "list_branches", "list_commits", "search_code", "search_repositories",
+      "issue_read", "list_issues", "search_issues", "pull_request_read", "list_pull_requests", "search_pull_requests",
+    ],
+    writes: Object.keys(githubWriteActions),
+  },
+  slack: { url: "https://mcp.slack.com/mcp", reads: ["slack_search_public", "slack_search_public_and_private", "slack_read_channel", "slack_read_thread", "slack_list_user_channels"], writes: ["slack_send_message"] },
+};
+const githubWriteAccessHelp = "Check your write access to this repository and have the installation owner approve Contents, Issues, and Pull requests read and write permissions.";
+export interface ConnectorSession {
+  tools: HostTool[];
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
+  close(): Promise<void>;
+}
+export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
+  const provider = providers[id];
+  const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
+  const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
+    headers: id === "github" ? { "X-MCP-Toolsets": "repos,issues,pull_requests" } : undefined,
+    fetch: (url, init) => {
+      // The transport uses DELETE with its own short timeout to close a cancelled session.
+      const signals = [AbortSignal.timeout(30_000)];
+      if (init?.method !== "DELETE") signals.push(signal);
+      if (init?.signal) signals.push(init.signal);
+      return fetcher(url, { ...init, redirect: "error", signal: AbortSignal.any(signals) });
+    },
+    openGetStream: false, maxMessageBytes: 2_000_000 });
+  const remote = new Map<string, { wireName: string; readOnly: boolean }>();
+  try {
+    await client.connect(transport);
+    const listed = await client.listTools({ signal });
+    const tools: HostTool[] = [];
+    for (const tool of listed) {
+      if (id === "slack" && tool.name === "slack_search_public_and_private" && !grant.scopes?.some(scope => slackPrivateSearchScopes.includes(scope))) continue;
+      const readOnly = provider.reads.includes(tool.name);
+      if (!readOnly && !provider.writes.includes(tool.name)) continue;
+      const name = id === "github" ? "github_" + tool.name : tool.name;
+      const description = tool.description ?? tool.name;
+      remote.set(name, { wireName: tool.name, readOnly });
+      tools.push({ name, description, schema: tool.inputSchema, readOnly });
+    }
+    if (!tools.some(t => t.readOnly) || !tools.some(t => !t.readOnly)) throw new Error("The provider did not grant both read and write tools. Check the app permissions and reconnect.");
+    return { tools, close: () => client.close(), async call(name, args, callSignal, confirm) {
+      const tool = remote.get(name);
+      if (!tool || !args || typeof args !== "object" || Array.isArray(args)) throw new Error("This connector action is unavailable.");
+      const active = AbortSignal.any([signal, callSignal]);
+      const approval = AbortSignal.any([active, authorization]);
+      approval.throwIfAborted();
+      const fileWrite = id === "github" && (tool.wireName === "push_files" || tool.wireName === "create_or_update_file");
+      const requestLimit = fileWrite ? 512 * 1024 : 12_000;
+      if (Buffer.byteLength(JSON.stringify(args), "utf8") > requestLimit) throw new Error("This connector request is too long. Split it into smaller requests.");
+      const approved = await confirm({ provider: id, account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId }, approval);
+      approval.throwIfAborted();
+      if (!approved) throw new Error("The user declined this tool request.");
+      const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
+        if (error instanceof SlackIdentityError) throw error;
+        if (id === "github" && !tool.readOnly && error instanceof McpHttpError && error.status === 403) throw new Error("GitHub denied this write. " + githubWriteAccessHelp);
+        if (error instanceof McpHttpError) throw new Error("The connector returned HTTP " + error.status + ". Check your access in Settings before retrying.");
+        if (!tool.readOnly) throw new Error("Delivery could not be confirmed. Check the destination before sending again.");
+        throw error;
+      });
+      const content = toLlmContent(result).flatMap(item => item.type === "text" ? [item.text] : []);
+      const output = content.join("\n") || JSON.stringify(result.structuredContent ?? {});
+      const text = output.length > 40_000 ? output.slice(0, 40_000) + "\n[Connector output truncated]" : output;
+      if (result.isError) {
+        const denied = id === "github" && !tool.readOnly && /\b403\b|resource not accessible by integration/i.test(text);
+        throw new Error("Provider reported an error: " + text + (denied ? "\n" + githubWriteAccessHelp : ""));
+      }
+      return text;
+    } };
+  } catch (error) {
+    await client.close().catch(() => {});
+    if (error instanceof McpHttpError) throw new Error("The provider refused this connection (HTTP " + error.status + "). Check app access and reconnect in Settings.");
+    throw error;
+  }
+}
+
+/** The run owns this pipe. The host supplies the chat, workspace and connector identity for every review. */
+export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal): void {
+  const registered = new Map(sessions.flatMap(s => s.tools.map(t => [t.name, s] as const)));
+  const pending = new Map<string, AbortController>();
+  const seen = new Set<string>();
+  function reply(id: string, value: object) { if (child.connected) child.send({ kind: "tools-result", id, ...value }, () => {}); }
+  async function receive(input: unknown) {
+    const message = input as HostRequest | null;
+    if (!message || typeof message.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(message.id)) return;
+    if (message.kind === "tools-cancel") { pending.get(message.id)?.abort(); return; }
+    if (signal.aborted || seen.has(message.id)) return;
+    if (message.kind === "tools-list") { reply(message.id, { result: sessions.flatMap(s => s.tools) }); return; }
+    if (message.kind !== "tools-call" && message.kind !== "local-tool-review") return;
+    seen.add(message.id);
+    const controller = new AbortController();
+    pending.set(message.id, controller);
+    try {
+      const active = AbortSignal.any([signal, controller.signal]);
+      if (message.kind === "local-tool-review") {
+        if (typeof message.name !== "string" || !/^[\w.-]{1,128}$/.test(message.name) || registered.has(message.name) ||
+            !message.args || typeof message.args !== "object" || Array.isArray(message.args)) throw new Error("Invalid local tool request.");
+        const approved = await confirm({ provider: "local", account: workspace, tool: message.name, arguments: message.args }, active);
+        active.throwIfAborted();
+        reply(message.id, { result: approved });
+        return;
+      }
+      const session = registered.get(message.name);
+      if (!session) throw new Error("This tool is not enabled for this chat.");
+      const result = await session.call(message.name, message.args, active, confirm);
+      reply(message.id, { result });
+    } catch (error) { reply(message.id, { error: error instanceof Error ? error.message : "Connector request failed." }); }
+    finally { pending.delete(message.id); }
+  }
+  child.on("message", receive);
+  signal.addEventListener("abort", () => { child.off("message", receive); for (const s of sessions) void s.close().catch(() => {}); }, { once: true });
+}

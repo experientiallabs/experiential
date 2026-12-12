@@ -1,0 +1,43 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { DesktopApi, DesktopEvent } from "./shared.js";
+
+const api: DesktopApi = {
+  connectors: () => ipcRenderer.invoke("desktop:connectors"),
+  connect: (id, clientId) => ipcRenderer.invoke("desktop:connector-connect", id, clientId),
+  cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
+  disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
+  toolReview: () => ipcRenderer.invoke("desktop:tool-review"),
+  decideTool: (id, decision) => ipcRenderer.invoke("desktop:tool-decide", id, decision),
+  appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
+  browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
+  takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
+  state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
+  accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
+  openBrowserExtension: () => ipcRenderer.invoke("desktop:open-browser-extension"),
+  openCredits: () => ipcRenderer.invoke("desktop:open-credits"),
+  login: () => ipcRenderer.invoke("desktop:login"),
+  cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
+  chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),
+  forkConversation: (id) => ipcRenderer.invoke("desktop:fork-conversation", id),
+  refreshConnectors: (id) => ipcRenderer.invoke("desktop:refresh-connectors", id),
+  moveConversation: (id, targetId, edge) => ipcRenderer.invoke("desktop:move-conversation", id, targetId, edge),
+  setArchived: (id, archived) => ipcRenderer.invoke("desktop:set-archived", id, archived),
+  deleteConversation: (id) => ipcRenderer.invoke("desktop:delete-conversation", id),
+  history: (id) => ipcRenderer.invoke("desktop:history", id),
+  skills: (id) => ipcRenderer.invoke("desktop:skills", id),
+  readSkill: (id, skill) => ipcRenderer.invoke("desktop:read-skill", id, skill),
+  saveSkill: (id, scope, draft, create) => ipcRenderer.invoke("desktop:save-skill", id, scope, draft, create),
+  removeSkill: (id, skill) => ipcRenderer.invoke("desktop:remove-skill", id, skill),
+  importSkill: () => ipcRenderer.invoke("desktop:import-skill"),
+  send: (target, prompt, model, skill) => ipcRenderer.invoke("desktop:send", target, prompt, model, skill),
+  stop: () => ipcRenderer.invoke("desktop:stop"),
+  preview: (id, path) => ipcRenderer.invoke("desktop:preview", id, path),
+  reveal: (id, path) => ipcRenderer.invoke("desktop:reveal", id, path),
+  copyText: (text) => ipcRenderer.invoke("desktop:copy-text", text),
+  onEvent: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: DesktopEvent) => callback(value);
+    ipcRenderer.on("desktop:event", listener);
+    return () => ipcRenderer.removeListener("desktop:event", listener);
+  },
+};
+contextBridge.exposeInMainWorld("desktop", api);

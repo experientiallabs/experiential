@@ -2,12 +2,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fake-gateway.js";
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
-import { mediaOf, runOnce, STOPPED_NOTE, toolProgress } from "./runner.js";
+import { mediaOf, runOnce, type RunnerOptions, STOPPED_NOTE, toolProgress } from "./runner.js";
 import { freshState, saveState } from "./state.js";
 
 let root: string;
@@ -45,9 +45,9 @@ function events(): RunEvent[] {
   return readEventLog(join(runDir(), "events.jsonl"));
 }
 
-function run(turns: FakeTurn[], extra: { callbackToken?: string; platformTools?: boolean } = {}) {
+function run(turns: FakeTurn[], extra: Pick<RunnerOptions, "callbackToken" | "platformTools" | "confirmLocalTool" | "localDesktop"> = {}) {
   gateway.script(turns);
-  return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: extra.callbackToken ?? "cb", platformTools: extra.platformTools });
+  return runOnce({ sessionDir, workDir, runId, apiKey: "xpl_run", callbackToken: "cb", ...extra });
 }
 
 async function waitFor(predicate: (log: RunEvent[]) => boolean): Promise<void> {
@@ -85,6 +85,50 @@ afterEach(async () => {
 });
 
 describe("runner", () => {
+  it("stops at the supplied turn limit before asking the model again", async () => {
+    writeSpec({ maxTurns: 1 });
+    expect(await run([{ calls: [{ name: "read", arguments: { path: "example.txt" } }] }, { text: "extra turn" }])).toBe("limit");
+    expect(gateway.completions()).toHaveLength(1);
+    expect(events().at(-1)).toMatchObject({ type: "run_end", status: "limit" });
+  });
+
+  it("stops at the supplied deadline while a tool is running", async () => {
+    writeSpec({ deadline: Date.now() });
+    expect(await run([{ calls: [{ name: "bash", arguments: { command: "sleep 3" } }] }, { text: "extra turn" }])).toBe("limit");
+    expect(events()).toContainEqual(expect.objectContaining({ type: "error", code: "run_limit" }));
+    expect(gateway.completions()).toHaveLength(1);
+  });
+
+  it.each([{ maxTurns: undefined }, { deadline: undefined }])("refuses a sandbox run missing a required limit (%j)", async (limits) => {
+    writeSpec(limits);
+    expect(await run([])).toBe("error");
+    expect(events()).toContainEqual(expect.objectContaining({ type: "error", code: "invalid_run_spec" }));
+    expect(gateway.completions()).toHaveLength(0);
+  });
+
+  it("continues a desktop run when a shell command crosses 30 minutes even with limits in its saved spec", async () => {
+    const elapsed = 31 * 60_000;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      writeSpec({ deadline: Date.now() + 30 * 60_000, maxTurns: 1 });
+      const command = "touch started && while [ ! -f finish ]; do sleep 0.05; done && echo finished";
+      const done = run([{ calls: [{ name: "bash", arguments: { command } }] }, { text: "Done." }], { localDesktop: true });
+      try {
+        await vi.waitFor(() => expect(existsSync(join(workDir, "started"))).toBe(true), { timeout: 10_000 });
+        await vi.advanceTimersByTimeAsync(elapsed);
+      } finally {
+        writeFileSync(join(workDir, "finish"), "");
+        await done;
+      }
+      expect(events()).toContainEqual(expect.objectContaining({ type: "tool_end", name: "bash", isError: false, output: expect.stringContaining("finished") }));
+      const end = events().at(-1);
+      expect(end).toMatchObject({ type: "run_end", status: "complete", turns: 2 });
+      expect(end?.type === "run_end" && end.durationMs).toBeGreaterThanOrEqual(elapsed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("marks a turn served on the user's own provider key, with that provider's list price", async () => {
     writeSpec();
     expect(await run([{ text: "Done.", cost: 0, byokListUsd: 0.0004 }])).toBe("complete");
@@ -221,14 +265,14 @@ describe("runner", () => {
     expect(seqs).toEqual(seqs.map((_, index) => index + 1));
   });
 
-  it("gives the model the cowork prompt section and the document skills", async () => {
+  it("gives the model the cowork prompt section and bundled skills", async () => {
     writeSpec();
     await run([{ text: "ok" }]);
     const system = JSON.stringify((gateway.completions()[0]?.messages as { content: unknown }[])[0]);
     expect(system).toContain("<cowork>");
     expect(system).toContain("You are exp-code, the coding and cowork agent made by Experiential");
     expect(system).not.toContain("running inside pi");
-    for (const skill of ["docx", "xlsx", "pptx", "pdf", "charts", "data-analysis"]) expect(system).toContain(`<name>${skill}</name>`);
+    for (const skill of ["docx", "xlsx", "pptx", "pdf", "charts", "data-analysis", "ci-runners-migration"]) expect(system).toContain(`<name>${skill}</name>`);
   });
 
   it("holds the conversation's instructions in the system prompt of every run, never in a user or assistant message", async () => {
@@ -370,7 +414,16 @@ describe("runner", () => {
     expect(events().at(-1)).toMatchObject({ type: "run_end", status: "complete" });
   });
 
-  it("continues a crashed run: replays safe tool calls, marks unsafe ones interrupted", async () => {
+  it("keeps a denied extension tool from publishing its task list", async () => {
+    writeSpec();
+    await run([{ calls: [{ name: "todo_write", arguments: { todos: [{ content: "Pending approval", status: "pending" }] } }] }, { text: "Done" }], {
+      confirmLocalTool: async name => { expect(name).toBe("todo_write"); throw new Error("Tool use declined"); },
+    });
+    expect(events().some(event => event.type === "todo")).toBe(false);
+    expect(events().find(event => event.type === "tool_end")).toMatchObject({ name: "todo_write", isError: true, output: expect.stringContaining("declined") });
+  });
+
+  it.each([false, true])("continues a crashed run, gates safe replay (denied: %s), and marks unsafe calls interrupted", async denied => {
     writeSpec();
     writeFileSync(join(workDir, "notes.txt"), "remember this\n");
     // A first runner that dies after the model asked for two tools: simulate with a run whose
@@ -386,11 +439,12 @@ describe("runner", () => {
     writeFileSync(join(runDir(), "events.jsonl"), `${log.join("\n")}\n`);
     saveState(join(runDir(), "runner.json"), { ...freshState(runId), promptDelivered: true });
 
-    expect(await run([{ text: "Recovered." }])).toBe("complete");
+    const confirmLocalTool = denied ? async (name: string) => { expect(name).toBe("read"); throw new Error("Replay declined"); } : undefined;
+    expect(await run([{ text: "Recovered." }], { confirmLocalTool })).toBe("complete");
     const body = gateway.completions().at(-1)!;
     const messages = body.messages as { role: string; content: unknown; tool_call_id?: string }[];
     const toolResults = messages.filter((message) => message.role === "tool").map((message) => JSON.stringify(message.content));
-    expect(toolResults[0]).toContain("remember this");
+    expect(toolResults[0]).toContain(denied ? "Replay declined" : "remember this");
     expect(toolResults[1]).toContain(INTERRUPTED_TOOL_TEXT.slice(0, 40));
     expect(JSON.stringify(messages.at(-1)?.content)).toContain(RESUME_NOTE.slice(1, 40));
     // One log, one run_start, one run_end; seqs keep climbing.

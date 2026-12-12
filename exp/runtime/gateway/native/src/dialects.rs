@@ -337,6 +337,19 @@ impl Normalizer {
                     .is_some());
         let failure = crate::stream_errors::stream_failure(kind, detail)
             .with_encrypted_reasoning_rejected(encrypted_reasoning_rejected);
+        // A context-window refusal inside the stream (a relay that answers
+        // 200, then an error frame) takes the same one-shot move to a wider
+        // rung as the pre-stream 4xx (`context_window`), read from the same
+        // error message field.
+        let failure = match (
+            kind,
+            crate::context_window::context_window_verdict(code, message),
+        ) {
+            (crate::stream_errors::StreamErrorKind::InvalidRequest, Some(limit)) => {
+                crate::context_window::mark(failure, limit)
+            }
+            _ => failure,
+        };
         if typed_verdict {
             crate::content_filter::mark(failure)
         } else {

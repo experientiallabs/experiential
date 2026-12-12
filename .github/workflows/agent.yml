@@ -8,10 +8,12 @@ on:
     paths:
       - "agent/**"
       - ".github/workflows/agent.yml"
+      - ".github/workflows/desktop-release.yml"
   pull_request:
     paths:
       - "agent/**"
       - ".github/workflows/agent.yml"
+      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -63,3 +65,69 @@ jobs:
           test "$status" -eq 2
       - name: Check the package contents
         run: npm pack --dry-run
+
+  desktop:
+    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15]
+    defaults:
+      run:
+        working-directory: agent/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            agent/package-lock.json
+            agent/desktop/package-lock.json
+      - name: Install locked dependencies
+        run: |
+          npm --prefix .. ci
+          npm ci
+          node node_modules/electron/install.js
+      - name: Build, typecheck, and test the local runner bridge
+        run: |
+          npm run build
+          npm run typecheck
+          npm test
+      - name: Exercise the desktop app on macOS
+        if: runner.os == 'macOS'
+        run: npm run test:e2e
+      - name: Exercise the desktop app on Linux
+        if: runner.os == 'Linux'
+        env:
+          EXP_CODE_CHROME_GROUP_SCREENSHOT: ${{ runner.temp }}/exp-code-chrome-groups.png
+        run: xvfb-run --auto-servernum npm run test:e2e
+      - name: Share the native Chrome tab group preview
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-chrome-tab-groups
+          path: ${{ runner.temp }}/exp-code-chrome-groups.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build unsigned installers without publishing
+        run: node scripts/package.mjs --installers
+      - name: Exercise installed DMG and ZIP contents on Apple Silicon
+        if: runner.os == 'macOS'
+        run: npm run test:installers
+      - name: Exercise extracted AppImage and Debian contents on Linux x64
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:installers
+      - name: Upload unsigned preview installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-preview-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            agent/desktop/out/exp-code-*.dmg
+            agent/desktop/out/exp-code-*.zip
+            agent/desktop/out/exp-code-*.AppImage
+            agent/desktop/out/exp-code-*.deb
+            agent/desktop/out/exp-code-*.sha256

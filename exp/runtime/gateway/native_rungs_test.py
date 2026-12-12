@@ -153,6 +153,51 @@ def _dispatch(
     )
 
 
+@pytest.mark.parametrize(
+    ("dialect", "url", "direct"),
+    [
+        ("openai_compatible", "https://api.openai.com/v1/chat/completions", True),
+        ("openai_responses", "https://us.api.openai.com/v1/responses", True),
+        ("openai_responses", "https://openrouter.ai/api/v1/responses", False),
+        ("openai_compatible", "https://api.openai.com.example/v1/chat/completions", False),
+    ],
+)
+def test_openai_wire_forwards_only_the_explicit_or_authorized_identifier(
+    dialect: str, url: str, direct: bool
+) -> None:
+    """Direct attempts preserve the caller's label unless the trusted authority supplies one."""
+    deployment = _deployment("one", "openai")
+    route = _route((deployment,))
+    profile = replace(_profile(dialect), url=url)
+    for label, override in (
+        (None, None),
+        ("customer-a", None),
+        ("b" * 128, None),
+        (None, "authority-id"),
+        ("customer-a", "authority-id"),
+        ("b" * 129, "authority-id"),
+    ):
+        request = _request().model_copy(update={"safety_identifier": label, "user": "legacy"})
+        authorization = _AUTHORIZATION.model_copy(update={"openai_safety_identifier": override})
+        dispatch = build_rung_dispatch(
+            route,
+            deployment,
+            profile,
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=authorization,
+        )
+        payload = dispatch.wire_entry["upstream_payload"]
+        assert isinstance(payload, dict)
+        expected = override or label
+        if direct and expected is not None:
+            assert payload["safety_identifier"] == expected
+        else:
+            assert "safety_identifier" not in payload
+        assert request.attribution_label == (label or "legacy")
+
+
 @pytest.mark.parametrize("customer_managed", [False, True])
 @pytest.mark.parametrize("ttl", ["5m", "1h"])
 @pytest.mark.parametrize("deployment_id", ["a1", "b1"])

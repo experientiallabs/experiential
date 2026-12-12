@@ -68,6 +68,7 @@ from exp.runtime.gateway.openai_decisions_contracts import (
 )
 from exp.runtime.gateway.routing import GatewayRoutingError
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.openai_payloads import add_openai_safety_identifier
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError, invalid_field
 
 
@@ -351,6 +352,11 @@ def _admit_accepted(
                 raise NativeBridgeError(invalid_field(exc.param, exc.message)) from exc
         else:
             upstream_payload = request.provider_body(profile.model_id)
+            add_openai_safety_identifier(
+                upstream_payload,
+                decisions_url,
+                authorization.openai_safety_identifier or request.safety_identifier,
+            )
         wire_route.append(
             deployment_wire_entry(
                 route, deployment, replace(profile, url=decisions_url), upstream_payload

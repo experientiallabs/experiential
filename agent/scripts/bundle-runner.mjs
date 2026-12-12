@@ -1,19 +1,15 @@
 // Bundles the headless runner (src/runner/entry.ts) into one self-contained ESM file,
-// dist/runner.mjs, with the document skills embedded, for copying into a sandbox.
+// dist/runner.mjs, with the skills and their companion files embedded, for copying into a sandbox.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { readSkills } from "../src/extension/skills.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const skillsDir = join(root, "skills");
-const skills = {};
-for (const name of readdirSync(skillsDir)) {
-  const file = join(skillsDir, name, "SKILL.md");
-  if (statSync(join(skillsDir, name)).isDirectory() && existsSync(file)) skills[name] = readFileSync(file, "utf8");
-}
+const skills = readSkills(join(root, "skills"));
 
 // The same Pi source patches the CLI applies at load time (src/cli/pi-patches.ts), applied here
 // as esbuild loads each Pi module, so the runner runs the same patched code.
@@ -47,6 +43,7 @@ const result = await build({
     js: "// exp-code headless runner. Contains Pi (MIT, Copyright (c) Mario Zechner and contributors).\nimport { createRequire as __expCodeRequire } from 'node:module'; const require = __expCodeRequire(import.meta.url);"
   }
 });
+export const bundleMetadata = result.metafile;
 
 // Fail when the bundle still imports a package: the sandbox has no node_modules. These optional
 // accelerators and helpers are loaded behind try/catch by their callers, as in Pi's own bundle.

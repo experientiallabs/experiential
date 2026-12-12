@@ -99,14 +99,13 @@ CHAT_MANIFEST = CompatibilityManifest(
         _field("store", CompatibilityDisposition.SUPPORTED),
         _field("top_logprobs", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "logprobs"),
         _field("metadata", CompatibilityDisposition.METADATA_ONLY),
-        # End-user attribution (OpenAI spec). Accepted and recorded gateway-side,
-        # never forwarded to the model: `safety_identifier` is the current
-        # stable end-user identifier, `user` its deprecated predecessor.
+        # Direct OpenAI receives the explicit safety identifier. The legacy user field
+        # remains local attribution.
         # `prompt_cache_key` is a same-prefix cache-routing hint (not identity):
         # the caller's value never leaves the gateway, but a tenant-namespaced
         # digest of it (or of the conversation stem) dispatches to rungs whose
         # provider routes by the field (prompt_cache_affinity.py).
-        _field("safety_identifier", CompatibilityDisposition.METADATA_ONLY),
+        _field("safety_identifier", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         _field("user", CompatibilityDisposition.METADATA_ONLY),
         _field("prompt_cache_key", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         # OpenRouter-shaped routing preferences. `zdr: true` demands
@@ -243,9 +242,8 @@ RESPONSES_MANIFEST = CompatibilityManifest(
             "max_tool_calls", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "tool_call_limit"
         ),
         _field("metadata", CompatibilityDisposition.METADATA_ONLY),
-        # End-user attribution / cache hints (OpenAI spec), same handling as the
-        # Chat surface: accepted and recorded gateway-side, never forwarded.
-        _field("safety_identifier", CompatibilityDisposition.METADATA_ONLY),
+        # Direct OpenAI receives safety_identifier, as on the Chat surface.
+        _field("safety_identifier", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         _field("user", CompatibilityDisposition.METADATA_ONLY),
         _field("prompt_cache_key", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         # OpenRouter-shaped routing preferences. `zdr: true` demands
@@ -461,7 +459,7 @@ IMAGES_MANIFEST = CompatibilityManifest(
                 "style",
             )
         ),
-        # End-user attribution: recorded gateway-side, never forwarded.
+        _field("safety_identifier", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         _field("user", CompatibilityDisposition.METADATA_ONLY),
         # Streaming partial images is a Responses-style event stream the
         # buffered images surface does not carry; a request asking for it is

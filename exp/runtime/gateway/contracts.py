@@ -645,9 +645,7 @@ class GatewayRequest(ContractModel):
     include_usage: bool = False
     previous_response_id: str | None = Field(default=None, min_length=1, max_length=256)
     metadata: JsonObject = Field(default_factory=dict)
-    # OpenAI end-user attribution / cache hints, captured and never forwarded verbatim:
-    # `safety_identifier` (current), `user` (deprecated), `prompt_cache_key` (a routing
-    # hint, never an identity; reaches the provider only as `provider_prompt_cache_key`).
+    # Direct OpenAI receives safety_identifier. The legacy user field labels local attribution.
     safety_identifier: str | None = Field(default=None, max_length=1024)
     user: str | None = Field(default=None, max_length=1024)
     prompt_cache_key: str | None = Field(default=None, max_length=1024)
@@ -952,16 +950,18 @@ class AuthorizationSnapshot(ClientAttribution):
             and policy gates before allowing a request to start at a child.
         zdr_requested: Caller demand for stricter ZDR filtering, default False.
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
+        openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
         requested_route_id: Optional public selector, excluded from durable serialization.
-        image_input_notice: Host per-model copy the model is asked to tell the user when a
-            latest-turn image degrades on a text-only route; request-time, never a catalog
-            input, and excluded from durable serialization.
+        image_input_notice: In-process host notice for a degraded image on a text-only route.
     """
 
     request_id: RequestId
     organization_id: OrganizationId
     identity_id: IdentityId
     virtual_key_id: VirtualKeyId
+    openai_safety_identifier: str | None = Field(
+        default=None, min_length=1, max_length=128, exclude=True, repr=False
+    )
     alias: GatewayAliasName
     alias_revision_id: GatewayAliasRevisionId
     target: GatewayTarget

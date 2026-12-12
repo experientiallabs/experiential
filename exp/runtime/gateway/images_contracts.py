@@ -94,8 +94,8 @@ class ImagesRequest(ContractModel):
 
     Parallel to :class:`~exp.runtime.gateway.contracts.GatewayRequest` like the
     embeddings contract: prompt-in (plus input images for an edit), images-out,
-    never streamed. The OpenAI Images API's generation parameters are carried;
-    ``user`` is the end-user attribution label and never a credential.
+    never streamed. The explicit safety identifier and the legacy user field
+    label local attribution.
 
     Attributes:
         surface: Always the images surface (generations and edits share it).
@@ -112,7 +112,8 @@ class ImagesRequest(ContractModel):
             edit preserves the source images' details); edits only.
         response_format: ``url`` or ``b64_json``.
         style: DALL-E 3 style.
-        user: End-user attribution label.
+        safety_identifier: Caller identifier forwarded to direct OpenAI.
+        user: Legacy end-user attribution label.
         edit: The input images when the request edits an image
             (``/v1/images/edits``); None for a generation.
         edit_options: Provider image-tool controls an edit carries beyond the
@@ -134,6 +135,9 @@ class ImagesRequest(ContractModel):
     response_format: Literal["url", "b64_json"] | None = None
     style: Literal["vivid", "natural"] | None = None
     user: str | None = Field(default=None, max_length=1024)
+    safety_identifier: str | None = Field(
+        default=None, max_length=128, exclude_if=lambda value: value is None
+    )
     edit: ImageEditInput | None = None
     edit_options: dict[str, EditOptionValue] | None = None
 
@@ -158,8 +162,8 @@ class ImagesRequest(ContractModel):
 
     @property
     def attribution_label(self) -> str | None:
-        """The end-user attribution label (the ``user`` field), per the OpenAI spec."""
-        return self.user
+        """Prefer the explicit safety identifier for local attribution."""
+        return self.safety_identifier or self.user
 
 
 def image_variant(request: ImagesRequest) -> str:

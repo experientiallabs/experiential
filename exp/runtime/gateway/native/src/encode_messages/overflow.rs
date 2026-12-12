@@ -79,7 +79,8 @@ pub fn anthropic_overflow_message(error: &PublicError) -> Option<String> {
     if lowered.starts_with("prompt is too long") || lowered.starts_with("input length and") {
         return Some(message.to_string());
     }
-    let limit = number_after(&lowered, LIMIT_PREFIXES);
+    let limit = number_after(&lowered, LIMIT_PREFIXES)
+        .or_else(|| crate::context_window::stated_context_window(&lowered).map(u64::from));
     let prompt = number_after(&lowered, PROMPT_PREFIXES)
         .or_else(|| number_before(&lowered, " in the messages"));
     let reserve = number_after(&lowered, RESERVE_PREFIXES)
@@ -88,9 +89,13 @@ pub fn anthropic_overflow_message(error: &PublicError) -> Option<String> {
         (Some(prompt), Some(limit), Some(reserve)) if prompt <= limit => format!(
             "input length and `max_tokens` exceed context limit: {prompt} + {reserve} > {limit}, decrease input length or `max_tokens` and try again"
         ),
-        (Some(prompt), Some(limit), _) => {
+        (Some(prompt), Some(limit), _) if prompt > limit => {
             format!("prompt is too long: {prompt} tokens > {limit} maximum")
         }
+        // Counts that do not show the prompt past the window (no output
+        // reserve stated, or a window parsed from another sentence) are never
+        // restated as an overflow they do not prove; the bare head still
+        // reads as Anthropic's overflow.
         _ => "prompt is too long".to_string(),
     };
     Some(format!("{head}. {message}"))
@@ -128,6 +133,18 @@ mod tests {
     }
 
     #[test]
+    fn counts_that_do_not_show_an_overflow_are_not_restated() {
+        // A stated window above the stated prompt with no output reserve: the
+        // head never claims "N tokens > M maximum" when N is not above M.
+        let error = overflow(
+            "provider rejected the request: the request does not fit in this model's context window of 393216 tokens; your prompt contains 300000 tokens.",
+        );
+        let message = anthropic_overflow_message(&error).unwrap();
+        assert!(message.starts_with("prompt is too long. provider rejected the request"));
+        assert!(!message.contains("tokens > 393216 maximum"));
+    }
+
+    #[test]
     fn the_gateways_own_estimate_reads_the_same_way() {
         let prompt_only = overflow(
             "The prompt is at least 1,049,847 tokens (4,199,388 bytes of text), but the largest context window on this model route is 1,048,576 tokens. Shorten the conversation or choose a model with a larger context window.",
@@ -150,6 +167,24 @@ mod tests {
         assert!(anthropic_overflow_message(&vllm).unwrap().starts_with(
             "input length and `max_tokens` exceed context limit: 30000 + 3000 > 32768"
         ));
+    }
+
+    #[test]
+    fn a_window_stated_in_another_providers_words_is_restated() {
+        // Mistral states the window after its figure.
+        let mistral = overflow(
+            "provider rejected the request: Prompt contains 140000 tokens and 0 draft tokens, too large for model with 131072 maximum context length",
+        );
+        assert!(anthropic_overflow_message(&mistral)
+            .unwrap()
+            .starts_with("prompt is too long: 140000 tokens > 131072 maximum. "));
+        // A relay that names only its window still opens with the phrase.
+        let relay = overflow(
+            "provider rejected the request: the request does not fit in this model's context window of 393216 tokens",
+        );
+        assert!(anthropic_overflow_message(&relay)
+            .unwrap()
+            .starts_with("prompt is too long. provider rejected the request"));
     }
 
     #[test]
