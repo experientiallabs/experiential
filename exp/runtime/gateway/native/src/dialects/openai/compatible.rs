@@ -162,21 +162,47 @@ impl Normalizer {
             .as_ref()
             .and_then(|envelope| envelope.param.clone());
         if envelope.is_some() {
-            let (code, message) = match envelope {
+            let (code, message, parameter) = match envelope {
                 Some(envelope) => {
-                    let message = envelope.message.map(|message| {
-                        // An aggregator's generic sentence yields to the
-                        // upstream provider's own (OpenRouter metadata.raw).
+                    // An aggregator's generic sentence yields to the upstream
+                    // provider's own (OpenRouter metadata.raw), and so do its
+                    // code and parameter decide the worded-refusal guard
+                    // (`provider_refusal`). A raw that is not an envelope is
+                    // never read as a worded refusal.
+                    let upstream =
                         envelope
                             .error_object
-                            .and_then(|error| {
+                            .zip(envelope.message)
+                            .and_then(|(error, message)| {
                                 crate::param_attribution::upstream_relayed_message(error, message)
-                            })
-                            .unwrap_or_else(|| message.to_string())
-                    });
-                    (envelope.code, message)
+                                    .map(|sentence| {
+                                        (
+                                            sentence,
+                                            crate::provider_refusal::aggregator_upstream(error),
+                                        )
+                                    })
+                            });
+                    match upstream {
+                        Some((sentence, facts)) => {
+                            let (code, named) =
+                                facts.map_or((None, true), |facts| (facts.code, facts.parameter));
+                            // The outer code still classifies the frame, save
+                            // a wrapped typed refusal code (its own rules).
+                            let typed = crate::stream_errors::is_refusal_code(code.as_deref());
+                            let vetoed =
+                                named || crate::provider_refusal::code_vetoes(code.as_deref());
+                            let parameter = vetoed.then(|| "upstream".to_string()).or(parameter);
+                            let code = if typed { code } else { envelope.code };
+                            (code, Some(sentence), parameter)
+                        }
+                        None => (
+                            envelope.code,
+                            envelope.message.map(str::to_string),
+                            parameter,
+                        ),
+                    }
                 }
-                None => (None, None),
+                None => (None, None, parameter),
             };
             return Ok(vec![Event::Failed(self.provider_stream_failure(
                 "openai_compatible",

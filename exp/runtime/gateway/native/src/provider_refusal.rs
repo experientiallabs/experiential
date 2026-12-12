@@ -201,20 +201,25 @@ pub(crate) fn names_provider_refusal(message: &str) -> bool {
         || (contains_any(message, MODERATION_TERMS) && contains_any(message, VERDICT_WORDS))
 }
 
+/// Whether an upstream code alone rules out a worded refusal: a code naming
+/// the request's shape or another class, or a typed refusal code (decided by
+/// its own rules).
+pub(crate) fn code_vetoes(code: Option<&str>) -> bool {
+    // A typed refusal code is decided by its own rules (`content_filter`):
+    // a generic `refusal` code never marks a provider filter from its words.
+    crate::stream_errors::is_refusal_code(code)
+        || code.is_some_and(|code| {
+            let code = code.trim().to_ascii_lowercase();
+            SHAPE_CODES.contains(&code.as_str()) || crate::stream_errors::is_validation_code(&code)
+        })
+}
+
 /// Whether a provider's code and (any-case) message are a worded refusal.
 /// A code that names the request's shape or another class, or a typed
 /// refusal code, vetoes it.
 pub(crate) fn provider_refusal_verdict(code: Option<&str>, message: Option<&str>) -> bool {
-    // A typed refusal code is decided by its own rules (`content_filter`):
-    // a generic `refusal` code never marks a provider filter from its words.
-    if crate::stream_errors::is_refusal_code(code) {
-        return false;
-    }
-    let shape_code = code.is_some_and(|code| {
-        let code = code.trim().to_ascii_lowercase();
-        SHAPE_CODES.contains(&code.as_str()) || crate::stream_errors::is_validation_code(&code)
-    });
-    !shape_code && message.is_some_and(|text| names_provider_refusal(&text.to_ascii_lowercase()))
+    !code_vetoes(code)
+        && message.is_some_and(|text| names_provider_refusal(&text.to_ascii_lowercase()))
 }
 
 /// Whether an embedded upstream error document names a caller parameter.
@@ -233,6 +238,32 @@ pub(crate) fn decode_wrapper_names_parameter(message: &str) -> bool {
         .find(marker)
         .and_then(|start| parse_error_document(&message[start + marker.len()..]));
     names_parameter(embedded.as_ref())
+}
+
+/// The facts of the upstream envelope behind an aggregator's generic
+/// "Provider returned error" (`error.metadata.raw`).
+pub(crate) struct AggregatorUpstream {
+    /// The upstream's own code, which replaces the aggregator's.
+    pub(crate) code: Option<String>,
+    /// Whether the upstream names a caller parameter (`param`).
+    pub(crate) parameter: bool,
+}
+
+/// The upstream envelope behind an aggregator's error object, or `None` when
+/// its `metadata.raw` is not a JSON document: a plain-text raw (an HTML page,
+/// an echo of the request) is never read as a refusal. The upstream's own
+/// code and parameter decide, as they would on a direct 4xx.
+pub(crate) fn aggregator_upstream(error: &Value) -> Option<AggregatorUpstream> {
+    let parsed = match error.get("metadata")?.get("raw")? {
+        Value::String(text) => parse_error_document(text)?,
+        object @ Value::Object(_) => object.clone(),
+        _ => return None,
+    };
+    Some(AggregatorUpstream {
+        code: crate::error_envelope::openai_family_envelope(&parsed)
+            .and_then(|envelope| envelope.code),
+        parameter: names_parameter(Some(&parsed)),
+    })
 }
 
 /// The refusal a 4xx body's worded provider verdict files ([`failure`]), or
@@ -274,27 +305,22 @@ pub(crate) fn rejected_by_provider_refusal(
     }
     if let Some(error) = document.get("error") {
         if let Some(sentence) = crate::rejection_shapes::upstream_relayed_message(error, message) {
-            // The upstream body's own code and parameter decide, as they
-            // would on a direct 4xx.
-            let raw = error
-                .get("metadata")
-                .and_then(|metadata| metadata.get("raw"));
-            // Only a JSON envelope's message is read: a plain-text raw (an
-            // HTML page, an echo of the request) never routes.
-            let parsed = match raw {
-                Some(Value::String(text)) => parse_error_document(text),
-                Some(object @ Value::Object(_)) => Some(object.clone()),
-                _ => None,
-            };
-            parsed.as_ref()?;
-            if names_parameter(parsed.as_ref()) {
+            let upstream = aggregator_upstream(error)?;
+            if upstream.parameter {
                 return None;
             }
-            let upstream_code = parsed
-                .as_ref()
-                .and_then(crate::error_envelope::openai_family_envelope)
-                .and_then(|envelope| envelope.code);
-            return verdict(upstream_code.as_deref().or(code), &sentence);
+            // A wrapped typed refusal code takes the typed-code rules: the
+            // refusal, marked the provider's filter only for content policy.
+            if crate::stream_errors::is_refusal_code(upstream.code.as_deref()) {
+                let code = upstream.code.as_deref();
+                let typed = Failure::refusal(crate::stream_errors::refusal_reason(code, None));
+                return Some(if crate::content_filter::is_content_policy_code(code) {
+                    crate::content_filter::mark(typed)
+                } else {
+                    typed
+                });
+            }
+            return verdict(upstream.code.as_deref().or(code), &sentence);
         }
     }
     verdict(code, message)

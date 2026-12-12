@@ -270,4 +270,33 @@ fn an_in_stream_worded_refusal_keeps_the_4xx_guards() {
         },
     }));
     assert!(!wrapped.provider_content_filter);
+    // An aggregator frame decides on its upstream envelope's code and param.
+    for raw in [
+        r#"{"error":{"code":"invalid_parameter","message":"the request was rejected by the model"}}"#,
+        r#"{"error":{"param":"temperature","message":"the request was rejected by the model"}}"#,
+        "the request was rejected by the model",
+    ] {
+        let aggregated = failed(serde_json::json!({
+            "error": {"message": "Provider returned error", "code": 400, "metadata": {"raw": raw}},
+        }));
+        assert!(!aggregated.provider_content_filter, "{raw}");
+    }
+    let aggregated = failed(serde_json::json!({
+        "error": {
+            "message": "Provider returned error",
+            "code": 400,
+            "metadata": {"raw": r#"{"error":{"message":"the request was rejected by the model"}}"#},
+        },
+    }));
+    assert!(aggregated.provider_content_filter);
+    // A wrapped typed content-policy code is the provider's filter.
+    let typed = failed(serde_json::json!({
+        "error": {
+            "message": "Provider returned error",
+            "code": 400,
+            "metadata": {"raw": r#"{"error":{"code":"content_filter","message":"blocked"}}"#},
+        },
+    }));
+    assert_eq!(typed.failure_class, FailureClass::Refusal);
+    assert!(typed.provider_content_filter);
 }

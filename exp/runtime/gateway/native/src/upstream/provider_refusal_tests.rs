@@ -125,3 +125,17 @@ async fn a_decode_wrappers_embedded_parameter_vetoes_the_refusal() {
     assert!(!failure.provider_content_filter, "{failure:?}");
     assert!(!failure.failover_eligible, "{failure:?}");
 }
+
+#[tokio::test]
+async fn an_aggregators_wrapped_typed_refusal_code_takes_its_rules() {
+    let wrapped = |code: &str| {
+        format!(
+            r#"{{"error":{{"message":"Provider returned error","code":400,"metadata":{{"raw":"{{\"error\":{{\"code\":\"{code}\",\"message\":\"blocked\"}}}}","provider_name":"Relay"}}}}}}"#
+        )
+    };
+    let filtered = open_against_body("400 Bad Request", &wrapped("content_filter"), "m").await;
+    assert!(is_provider_refusal(&filtered), "{filtered:?}");
+    let generic = open_against_body("400 Bad Request", &wrapped("refusal"), "m").await;
+    assert_eq!(generic.failure_class, FailureClass::Refusal);
+    assert!(!generic.provider_content_filter);
+}
