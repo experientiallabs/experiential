@@ -53,9 +53,13 @@ exp-code needs Node.js 22.19 or newer.
 
 ```bash
 exp code                       # through the Experiential CLI (recommended)
-npx @experiential-labs/exp-code   # or directly
-npm install -g @experiential-labs/exp-code   # or installed globally
+npx exp-code                   # or directly
+npm install -g exp-code        # or installed globally
 ```
+
+`exp-code` on npm is the short name for `@experiential-labs/exp-code` (its source is in
+[`alias/`](alias)): it depends on the scoped package and starts its binary, so both names run the
+same program.
 
 `exp code` runs the exp-code release pinned by your installed `experiential` package (through
 `npx --yes @experiential-labs/exp-code@<version>`), points it at the right gateway, and passes every argument on.
@@ -63,12 +67,13 @@ For development, `EXP_CODE_DIR=/path/to/agent exp code` runs a built checkout in
 
 ### Updates
 
-Once a day, the interactive terminal UI asks the npm registry for the latest release in the
+Once a day, the interactive terminal UI asks the npm registry for the latest release (the
+`latest` version of `@experiential-labs/exp-code`, whichever name you installed) in the
 background (a 3 second limit, silent on any failure) and, when it is newer than yours, shows one
 line such as:
 
 ```
-exp-code 0.1.10 is available (you have 0.1.9). Update: npm install -g @experiential-labs/exp-code@latest
+exp-code 0.1.10 is available (you have 0.1.9). Update: npm install -g exp-code@latest
 ```
 
 The answer is cached in `~/.exp-code/cache/update-check.json`. There is no check in print, JSON
@@ -77,9 +82,10 @@ or RPC mode, in the headless runner, without a terminal, in CI (`CI` set), offli
 
 | Installed with | `exp-code update` |
 |---|---|
-| `npm install -g` (or pnpm, bun) | Runs `npm install -g @experiential-labs/exp-code@latest` (or `pnpm add -g`, `bun add -g`). |
+| `npm install -g exp-code` (or pnpm, bun) | Runs `npm install -g exp-code@latest` (or `pnpm add -g`, `bun add -g`). |
+| `npm install -g @experiential-labs/exp-code` (or pnpm, bun) | Runs `npm install -g @experiential-labs/exp-code@latest`: installing `exp-code` beside it would collide on the `exp-code` binary. |
 | `exp code` | Runs `uv tool upgrade experiential` or `pipx upgrade experiential`, or prints `pip install -U experiential`: the `experiential` package pins the exp-code release `exp code` runs. |
-| `npx` | Prints `npx @experiential-labs/exp-code@latest`. |
+| `npx` | Prints `npx exp-code@latest`. |
 | A source checkout | Prints `git pull && npm ci && npm run build`. |
 
 `exp-code update --extensions`, `--models`, `--extension <source>` and `<source>` update installed
