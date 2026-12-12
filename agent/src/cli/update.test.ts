@@ -12,6 +12,7 @@ import {
   isNewer,
   parseUpdateArgs,
   selfUpdate,
+  startedFromAlias,
   updateCheckAllowed,
   updateCommand
 } from "./update.js";
@@ -24,6 +25,8 @@ afterEach(() => rm(home, { recursive: true, force: true }));
 
 const DAY = 24 * 60 * 60 * 1000;
 const GLOBAL = "/usr/local/lib/node_modules/@experiential-labs/exp-code";
+// `npm install -g exp-code`: npm installs the alias's dependency inside it.
+const ALIAS_GLOBAL = "/usr/local/lib/node_modules/exp-code/node_modules/@experiential-labs/exp-code";
 
 /** A fetch that answers the dist-tags request with `latest`, counting calls. */
 function registry(latest: string | Error) {
@@ -67,6 +70,28 @@ describe("install method", () => {
     expect(detectInstallMethod({ EXP_CODE_LAUNCHER: "bogus" }, GLOBAL)).toMatchObject({ kind: "npm-global" });
   });
 
+  it("tells an install of the short `exp-code` alias from one of the scoped package", () => {
+    const aliasEntry = (root: string) => `${root}/node_modules/exp-code/cli.js`;
+    expect(startedFromAlias(aliasEntry("/usr/local/lib"))).toBe(true);
+    expect(startedFromAlias("C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\exp-code\\cli.js")).toBe(true);
+    expect(startedFromAlias(`${GLOBAL}/dist/cli.js`)).toBe(false);
+    expect(startedFromAlias(undefined)).toBe(false);
+    // npm nests the scoped package inside the alias, so the path says so whatever started it.
+    expect(detectInstallMethod({}, ALIAS_GLOBAL, undefined)).toEqual({ kind: "npm-global", prefix: "/usr/local", alias: true });
+    expect(detectInstallMethod({}, "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\exp-code\\node_modules\\@experiential-labs\\exp-code", undefined)).toEqual({
+      kind: "npm-global",
+      prefix: "C:/Users/me/AppData/Roaming/npm",
+      alias: true
+    });
+    expect(detectInstallMethod({}, GLOBAL, `${GLOBAL}/dist/cli.js`)).toEqual({ kind: "npm-global", prefix: "/usr/local" });
+    // pnpm and bun keep the two side by side: the alias shows in the script that started.
+    const pnpm = "/Users/me/Library/pnpm/global/5/.pnpm/@experiential-labs+exp-code@0.1.15/node_modules/@experiential-labs/exp-code";
+    expect(detectInstallMethod({}, pnpm, "/Users/me/Library/pnpm/global/5/.pnpm/exp-code@0.1.15/node_modules/exp-code/cli.js")).toEqual({ kind: "pnpm-global", alias: true });
+    expect(detectInstallMethod({}, pnpm, `${pnpm}/dist/cli.js`)).toEqual({ kind: "pnpm-global" });
+    const bun = "/Users/me/.bun/install/global/node_modules";
+    expect(detectInstallMethod({}, `${bun}/@experiential-labs/exp-code`, aliasEntry(bun.replace(/\/node_modules$/, "")))).toEqual({ kind: "bun-global", alias: true });
+  });
+
   it("gives each method its update command, and runs only those that are safe to run", () => {
     expect(updateCommand({ kind: "npm-global" })).toEqual({ argv: ["npm", "install", "-g", "@experiential-labs/exp-code@latest"], display: "npm install -g @experiential-labs/exp-code@latest", runnable: true });
     // It updates the install it runs from, even when another npm prefix is first on PATH.
@@ -74,13 +99,21 @@ describe("install method", () => {
       argv: ["npm", "install", "-g", "--prefix", "/usr/local", "@experiential-labs/exp-code@latest"],
       display: "npm install -g @experiential-labs/exp-code@latest"
     });
-    expect(updateCommand({ kind: "npx" })).toMatchObject({ display: "npx @experiential-labs/exp-code@latest", runnable: false });
+    expect(updateCommand({ kind: "npx" })).toMatchObject({ display: "npx exp-code@latest", runnable: false });
     expect(updateCommand({ kind: "launcher", tool: "uv-tool" })).toMatchObject({ display: "uv tool upgrade experiential", runnable: true });
     expect(updateCommand({ kind: "launcher", tool: "pipx" })).toMatchObject({ display: "pipx upgrade experiential", runnable: true });
     expect(updateCommand({ kind: "launcher", tool: "pip" })).toMatchObject({ display: "pip install -U experiential", runnable: false });
     expect(updateCommand({ kind: "pnpm-global" }).display).toBe("pnpm add -g @experiential-labs/exp-code@latest");
     expect(updateCommand({ kind: "source", dir: "/src/agent" })).toMatchObject({ runnable: false });
-    expect(updateCommand({ kind: "unknown" }).runnable).toBe(false);
+    expect(updateCommand({ kind: "unknown" })).toMatchObject({ display: "npm install -g exp-code@latest", runnable: false });
+    // An alias install updates the alias, which pulls the matching release of the scoped package.
+    expect(updateCommand({ kind: "npm-global", prefix: "/usr/local", alias: true })).toEqual({
+      argv: ["npm", "install", "-g", "--prefix", "/usr/local", "exp-code@latest"],
+      display: "npm install -g exp-code@latest",
+      runnable: true
+    });
+    expect(updateCommand({ kind: "pnpm-global", alias: true }).display).toBe("pnpm add -g exp-code@latest");
+    expect(updateCommand({ kind: "bun-global", alias: true }).display).toBe("bun add -g exp-code@latest");
   });
 });
 
@@ -103,6 +136,13 @@ describe("update check", () => {
     const { fetchImpl, calls } = registry("0.1.10");
     const line = await checkForUpdate({ ...base, home, env: {}, fetch: fetchImpl, now: () => 1000 });
     expect(line).toBe("exp-code 0.1.10 is available (you have 0.1.9). Update: npm install -g @experiential-labs/exp-code@latest");
+    expect(calls).toEqual(["https://registry.npmjs.org/-/package/@experiential-labs%2Fexp-code/dist-tags"]);
+  });
+
+  it("compares an alias install against the scoped release and tells it to update the alias", async () => {
+    const { fetchImpl, calls } = registry("0.1.10");
+    const line = await checkForUpdate({ ...base, home, dir: ALIAS_GLOBAL, entry: "/usr/local/lib/node_modules/exp-code/cli.js", env: {}, fetch: fetchImpl, now: () => 1000 });
+    expect(line).toBe("exp-code 0.1.10 is available (you have 0.1.9). Update: npm install -g exp-code@latest");
     expect(calls).toEqual(["https://registry.npmjs.org/-/package/@experiential-labs%2Fexp-code/dist-tags"]);
   });
 
@@ -164,7 +204,7 @@ describe("exp-code update", () => {
     log.length = 0;
     await selfUpdate({ env: {}, currentVersion: "0.1.9", dir: "/Users/me/.npm/_npx/1/node_modules/@experiential-labs/exp-code", fetch: fetchImpl, run, log: (line) => log.push(line) });
     expect(ran).toEqual([]);
-    expect(log[0]).toBe("To update to exp-code 0.1.10 (you have 0.1.9), run: npx @experiential-labs/exp-code@latest");
+    expect(log[0]).toBe("To update to exp-code 0.1.10 (you have 0.1.9), run: npx exp-code@latest");
 
     log.length = 0;
     await selfUpdate({ env: { EXP_CODE_LAUNCHER: "uv-tool" }, currentVersion: "0.1.9", dir: GLOBAL, fetch: fetchImpl, run, log: (line) => log.push(line) });
