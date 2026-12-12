@@ -846,6 +846,7 @@ impl Normalizer {
                 // ~120ms post-dispatch were undiagnosable without it).
                 let mut code = None;
                 let mut message = None;
+                let mut parameter = None;
                 if let Some(response) = payload.get("response").and_then(Value::as_object) {
                     if let Some(usage) = self
                         .openai_usage
@@ -858,6 +859,7 @@ impl Normalizer {
                     if let Some(error) = response.get("error").and_then(Value::as_object) {
                         code = error.get("code").and_then(error_code_text);
                         message = error.get("message").and_then(Value::as_str);
+                        parameter = error.get("param").and_then(Value::as_str);
                     }
                 }
                 events.push(Event::Failed(self.provider_stream_failure(
@@ -865,6 +867,7 @@ impl Normalizer {
                     code.as_deref(),
                     message,
                     None,
+                    parameter,
                 )));
             }
             "error" => {
@@ -900,11 +903,17 @@ impl Normalizer {
                         .and_then(|error| error.get("message"))
                         .and_then(Value::as_str)
                 });
+                let parameter = payload.get("param").and_then(Value::as_str).or_else(|| {
+                    nested
+                        .and_then(|error| error.get("param"))
+                        .and_then(Value::as_str)
+                });
                 events.push(Event::Failed(self.provider_stream_failure(
                     "openai_responses",
                     code.as_deref(),
                     message,
                     None,
+                    parameter,
                 )));
             }
             other if is_openai_hosted_progress_event(other) => {

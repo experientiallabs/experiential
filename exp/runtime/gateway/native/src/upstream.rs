@@ -727,13 +727,20 @@ async fn non_success_failure(
                 let ledger_detail =
                     sanitized.map(|text| format!("{}: {text}", status_detail(status)));
                 let failure = crate::stream_errors::stream_failure(kind, ledger_detail);
-                // A relayed content-policy CODE is the upstream provider's filter.
-                let failure =
-                    if crate::content_filter::is_content_policy_code(upstream_code.as_deref()) {
-                        crate::content_filter::mark(failure)
-                    } else {
-                        failure
-                    };
+                // A relayed content-policy CODE, or a worded verdict
+                // (`provider_refusal`), is the upstream provider's filter.
+                let code = upstream_code.as_deref();
+                let failure = if crate::content_filter::is_content_policy_code(code) {
+                    crate::content_filter::mark(failure)
+                } else if crate::provider_refusal::provider_refusal_verdict(
+                    code,
+                    Some(&upstream_sentence),
+                ) {
+                    crate::provider_refusal::failure(code, Some(&upstream_sentence))
+                        .with_provider_detail(failure.provider_detail)
+                } else {
+                    failure
+                };
                 return failure.with_rate_limit_facts(rate_limit.clone(), retry_after);
             }
             (upstream_code, sanitized)

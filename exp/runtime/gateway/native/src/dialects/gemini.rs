@@ -56,6 +56,7 @@ impl Normalizer {
                 code,
                 message,
                 None,
+                None,
             ))]);
         }
         if let Some(raw_usage) = payload.get("usageMetadata") {

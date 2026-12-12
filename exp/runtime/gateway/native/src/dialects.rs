@@ -299,6 +299,7 @@ impl Normalizer {
         code: Option<&str>,
         raw_message: Option<&str>,
         relayed_message: Option<&str>,
+        parameter: Option<&str>,
     ) -> Failure {
         let words: Vec<&str> = self.request_words.iter().map(String::as_str).collect();
         let message = relayed_message.or(raw_message);
@@ -360,8 +361,8 @@ impl Normalizer {
         // already refused in its own words this turn. Only a frame the
         // classifier filed as a caller error, a provider fault or a
         // sentence-read refusal is re-read, with the 4xx path's guards: a
-        // typed refusal code keeps its own verdict, and a frame naming a
-        // caller parameter, a context window or a replayed-reasoning repair
+        // typed refusal code keeps its own verdict (`provider_refusal_verdict`),
+        // and a frame naming a caller parameter (`param`), a context window or a replayed-reasoning repair
         // keeps its class, as does a throttle, quota, credential or
         // missing-model frame.
         let rereadable = matches!(
@@ -369,12 +370,12 @@ impl Normalizer {
             crate::stream_errors::StreamErrorKind::InvalidRequest
                 | crate::stream_errors::StreamErrorKind::ProviderInternal
                 | crate::stream_errors::StreamErrorKind::Refusal(_)
-        ) && !crate::stream_errors::is_refusal_code(code);
+        );
         if rereadable
             && !self.model_refusal_seen
             && !failure.context_window_rejected
             && !failure.encrypted_reasoning_rejected
-            && failure.rejected_parameter.is_none()
+            && parameter.is_none()
             && crate::provider_refusal::provider_refusal_verdict(code, message)
         {
             return crate::provider_refusal::failure(code, message)

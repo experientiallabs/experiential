@@ -250,4 +250,14 @@ fn an_in_stream_worded_refusal_keeps_the_4xx_guards() {
     }));
     assert!(!shape.provider_content_filter);
     assert_ne!(shape.failure_class, FailureClass::Refusal);
+    // A frame naming a caller parameter is the caller's, whatever its words.
+    let named = failed(serde_json::json!({
+        "error": {
+            "message": "the request was rejected by the model",
+            "type": "invalid_request_error",
+            "param": "temperature",
+        },
+    }));
+    assert!(!named.provider_content_filter);
+    assert_ne!(named.failure_class, FailureClass::Refusal);
 }

@@ -78,3 +78,35 @@ async fn a_malformed_request_stays_the_callers_400() {
         assert!(!failure.failover_eligible, "{body}");
     }
 }
+
+#[tokio::test]
+async fn an_aggregators_wrapped_upstream_code_and_parameter_decide() {
+    for raw in [
+        // The upstream's shape code vetoes the sentence.
+        r#"{\"error\":{\"code\":\"invalid_parameter\",\"message\":\"the request was rejected by the model\"}}"#,
+        // The upstream's named parameter vetoes it.
+        r#"{\"error\":{\"param\":\"temperature\",\"message\":\"the request was rejected by the model\"}}"#,
+        // A typed generic `refusal` code keeps its own unmarked verdict.
+        r#"{\"error\":{\"code\":\"refusal\",\"message\":\"the request was rejected by the model\"}}"#,
+    ] {
+        let body = format!(
+            r#"{{"error":{{"message":"Provider returned error","code":400,"metadata":{{"raw":"{raw}","provider_name":"Relay"}}}}}}"#
+        );
+        let failure = open_against_body("400 Bad Request", &body, "m").await;
+        assert!(!failure.provider_content_filter, "{raw}: {failure:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_decode_wrapper_over_a_worded_filter_sentence_is_marked() {
+    let failure = open_against_body(
+        "400 Bad Request",
+        "{\"error\":{\"message\":\"failed to decode error response: json: cannot unmarshal \
+         number into Go struct field ResponseError.error.code of type string, raw: \
+         {\\\"error\\\":{\\\"code\\\":0,\\\"message\\\":\\\"Your input was blocked by \
+         the content filter.\\\"}} trace_id: t2\"}}",
+        "m",
+    )
+    .await;
+    assert!(is_provider_refusal(&failure), "{failure:?}");
+}

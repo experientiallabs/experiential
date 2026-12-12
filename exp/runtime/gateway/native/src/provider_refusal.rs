@@ -28,6 +28,7 @@ use crate::dialects::Dialect;
 use crate::error_envelope::parse_error_document;
 use crate::errors::{Failure, RefusalReason};
 use crate::param_attribution::error_message_field;
+use serde_json::Value;
 
 /// Sentences that say the model (as the provider serves it) rejected the
 /// request outright, with no reason given: OpenRelay's "the request was
@@ -183,8 +184,14 @@ pub(crate) fn names_provider_refusal(message: &str) -> bool {
 }
 
 /// Whether a provider's code and (any-case) message are a worded refusal.
-/// A code that names the request's shape or another class vetoes it.
+/// A code that names the request's shape or another class, or a typed
+/// refusal code, vetoes it.
 pub(crate) fn provider_refusal_verdict(code: Option<&str>, message: Option<&str>) -> bool {
+    // A typed refusal code is decided by its own rules (`content_filter`):
+    // a generic `refusal` code never marks a provider filter from its words.
+    if crate::stream_errors::is_refusal_code(code) {
+        return false;
+    }
     let shape_code = code.is_some_and(|code| {
         let code = code.trim().to_ascii_lowercase();
         SHAPE_CODES.contains(&code.as_str())
@@ -218,11 +225,30 @@ pub(crate) fn rejected_by_provider_refusal(
     {
         return verdict(upstream_code.as_deref().or(code), &sentence);
     }
-    if let Some(sentence) = document
-        .get("error")
-        .and_then(|error| crate::rejection_shapes::upstream_relayed_message(error, message))
-    {
-        return verdict(code, &sentence);
+    if let Some(error) = document.get("error") {
+        if let Some(sentence) = crate::rejection_shapes::upstream_relayed_message(error, message) {
+            // The upstream body's own code and parameter decide, as they
+            // would on a direct 4xx; a plain-text raw has neither.
+            let raw = error
+                .get("metadata")
+                .and_then(|metadata| metadata.get("raw"));
+            let parsed = match raw {
+                Some(Value::String(text)) => parse_error_document(text),
+                Some(object @ Value::Object(_)) => Some(object.clone()),
+                _ => None,
+            };
+            let upstream = parsed
+                .as_ref()
+                .and_then(crate::error_envelope::openai_family_envelope);
+            if upstream
+                .as_ref()
+                .is_some_and(|envelope| envelope.param.is_some())
+            {
+                return None;
+            }
+            let upstream_code = upstream.and_then(|envelope| envelope.code);
+            return verdict(upstream_code.as_deref().or(code), &sentence);
+        }
     }
     verdict(code, message)
 }

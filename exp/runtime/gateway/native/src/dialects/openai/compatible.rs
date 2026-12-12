@@ -158,6 +158,9 @@ impl Normalizer {
             None
         };
         let raw_message = envelope.as_ref().and_then(|envelope| envelope.message);
+        let parameter = envelope
+            .as_ref()
+            .and_then(|envelope| envelope.param.clone());
         if envelope.is_some() {
             let (code, message) = match envelope {
                 Some(envelope) => {
@@ -180,6 +183,7 @@ impl Normalizer {
                 code.as_deref(),
                 raw_message,
                 message.as_deref(),
+                parameter.as_deref(),
             ))]);
         }
         let mut events = Vec::new();
