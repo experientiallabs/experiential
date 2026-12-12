@@ -33,6 +33,8 @@ export interface RunnerState {
   inboxOffset: number;
   /** requestIds already applied; later duplicates are ignored. */
   appliedRequestIds: string[];
+  /** Settled cost of this run's finished subagent calls, which no `turn` event records. */
+  subagentCostUsd: number;
 }
 
 export function freshState(runId: string): RunnerState {
@@ -45,7 +47,8 @@ export function freshState(runId: string): RunnerState {
     toolsInFlight: [],
     replays: {},
     inboxOffset: 0,
-    appliedRequestIds: []
+    appliedRequestIds: [],
+    subagentCostUsd: 0
   };
 }
 

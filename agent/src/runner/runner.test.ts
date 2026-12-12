@@ -85,6 +85,35 @@ afterEach(async () => {
 });
 
 describe("runner", () => {
+  it("runs subagents in the run's process on the model a task names, and counts their cost", async () => {
+    gateway.setModels([{ id: "fake-model" }, { id: "gemini-4-neon" }]);
+    writeSpec();
+    const confirmed: string[] = [];
+    const status = await run(
+      [
+        { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Read hello.txt and say it", model: "neon" }] } }] },
+        { calls: [{ name: "read", arguments: { path: "hello.txt" } }] },
+        { text: "hello", cost: 0.01 },
+        { text: "done" }
+      ],
+      { confirmLocalTool: async (name) => void confirmed.push(name) }
+    );
+    expect(status).toBe("complete");
+    expect(gateway.completions().map((body) => body.model)).toEqual(["fake-model", "gemini-4-neon", "gemini-4-neon", "fake-model"]);
+    // The subagent's tools go through the host's approval check like the run's own.
+    expect(confirmed).toEqual(["subagent", "read"]);
+    const end = events().find((event) => event.type === "tool_end" && event.name === "subagent") as { output: string; isError: boolean };
+    expect(end.isError).toBe(false);
+    expect(end.output).toMatch(/## Subagent 1: task 1 \(gemini-4-neon, done\)/);
+    const runEnd = events().at(-1) as { type: string; costUsd: number };
+    expect(runEnd.type).toBe("run_end");
+    // Two run turns at the fake's default $0.001, two subagent calls ($0.001 and $0.01).
+    expect(runEnd.costUsd).toBeCloseTo(0.013, 6);
+    // Kept for a restarted runner, which recounts the run's cost from its turn events.
+    const saved = JSON.parse(readFileSync(join(runDir(), "runner.json"), "utf8")) as { subagentCostUsd: number };
+    expect(saved.subagentCostUsd).toBeCloseTo(0.011, 6);
+  });
+
   it("stops at the supplied turn limit before asking the model again", async () => {
     writeSpec({ maxTurns: 1 });
     expect(await run([{ calls: [{ name: "read", arguments: { path: "example.txt" } }] }, { text: "extra turn" }])).toBe("limit");
