@@ -220,3 +220,34 @@ fn unparsable_stream_frames_name_size_and_parse_position() {
         failure.safe_message
     );
 }
+
+#[test]
+fn an_in_stream_worded_refusal_keeps_the_4xx_guards() {
+    let failed = |payload: serde_json::Value| {
+        let mut normalizer = Normalizer::new(Dialect::OpenAiCompatible);
+        let events = normalizer
+            .feed(&frame(payload))
+            .expect("error frame normalizes");
+        match events.last() {
+            Some(Event::Failed(failure)) => failure.clone(),
+            other => panic!("expected a failed terminal, got {other:?}"),
+        }
+    };
+    let worded = failed(serde_json::json!({
+        "error": {"message": "the request was rejected by the model", "type": "invalid_request_error"},
+    }));
+    assert_eq!(worded.failure_class, FailureClass::Refusal);
+    assert!(worded.provider_content_filter);
+    // A typed generic `refusal` code keeps its own unmarked verdict.
+    let typed = failed(serde_json::json!({
+        "error": {"message": "the request was rejected by the model", "code": "refusal"},
+    }));
+    assert_eq!(typed.failure_class, FailureClass::Refusal);
+    assert!(!typed.provider_content_filter);
+    // A shape sentence or code in the frame keeps the caller's class.
+    let shape = failed(serde_json::json!({
+        "error": {"message": "the request was rejected by the model", "code": "invalid_parameter"},
+    }));
+    assert!(!shape.provider_content_filter);
+    assert_ne!(shape.failure_class, FailureClass::Refusal);
+}

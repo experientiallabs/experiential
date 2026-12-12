@@ -180,8 +180,10 @@ set for the model declining in its own words (a Chat `refusal` delta, a refusal 
 cyber, CBRN, recitation or data-inspection verdict, or for the gateway's own `guardrail` class.
 
 A refusal read from a sentence alone marks a filter only when the sentence is in the closed
-vocabulary of `provider_refusal.rs`. That covers a 4xx message field or an in-stream error frame
-(before the model refused in its own words) that says the provider rejected the request. One
+vocabulary of `provider_refusal.rs`. That covers a 4xx message field (read past a relay's
+decode-failure wrapper or an aggregator's "Provider returned error" over `metadata.raw`) or an
+in-stream error frame (before the model refused in its own words, and not under a typed refusal
+code, a caller parameter or a replayed-reasoning repair) that says the provider rejected the request. One
 example is OpenRelay's `400 "the request was rejected by the model"`, which carries no code and
 zero tokens. The full list:
 

@@ -358,18 +358,23 @@ impl Normalizer {
         // then "the request was rejected by the model") is the same verdict
         // as the pre-stream 4xx (`provider_refusal`), unless the model
         // already refused in its own words this turn. Only a frame the
-        // classifier filed as a caller error, a provider fault or a refusal
-        // is re-read; a throttle, quota, credential or missing-model frame
-        // keeps its class.
+        // classifier filed as a caller error, a provider fault or a
+        // sentence-read refusal is re-read, with the 4xx path's guards: a
+        // typed refusal code keeps its own verdict, and a frame naming a
+        // caller parameter, a context window or a replayed-reasoning repair
+        // keeps its class, as does a throttle, quota, credential or
+        // missing-model frame.
         let rereadable = matches!(
             kind,
             crate::stream_errors::StreamErrorKind::InvalidRequest
                 | crate::stream_errors::StreamErrorKind::ProviderInternal
                 | crate::stream_errors::StreamErrorKind::Refusal(_)
-        );
+        ) && !crate::stream_errors::is_refusal_code(code);
         if rereadable
             && !self.model_refusal_seen
             && !failure.context_window_rejected
+            && !failure.encrypted_reasoning_rejected
+            && failure.rejected_parameter.is_none()
             && crate::provider_refusal::provider_refusal_verdict(code, message)
         {
             return crate::provider_refusal::failure(code, message)

@@ -778,21 +778,18 @@ async fn non_success_failure(
             .with_provider_detail(detail)
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
-    // A provider refusing the request in words, with no content-policy code
-    // (OpenRelay `400 "the request was rejected by the model"`), is the
-    // provider's verdict on the content, not a request-shape error: it files
-    // the same provider content-filter refusal a typed code does, so the
-    // waterfall may take it once to a rung of another provider before the
-    // caller sees it (`provider_refusal`). A sentence about the request's
-    // shape, or one the parameter attribution already pinned on a caller
-    // field, is never read this way.
-    if let Some(refusal) = body
+    // A worded provider refusal with no content-policy code (OpenRelay `400
+    // "the request was rejected by the model"`), directly or behind a relay's
+    // wrapper, files the provider filter refusal a typed code does, so it may
+    // move once to another provider (`provider_refusal`). A parameter the
+    // attribution pinned on the caller vetoes it.
+    let worded_refusal = body
         .as_deref()
         .filter(|_| parameter.is_none())
         .and_then(|body| {
             crate::provider_refusal::rejected_by_provider_refusal(dialect, code.as_deref(), body)
-        })
-    {
+        });
+    if let Some(refusal) = worded_refusal {
         return refusal
             .with_provider_detail(detail)
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
@@ -979,6 +976,9 @@ mod gemini_block_tests;
 #[cfg(test)]
 #[path = "upstream/gemini_decision_tests.rs"]
 mod gemini_decision_tests;
+#[cfg(test)]
+#[path = "upstream/provider_refusal_tests.rs"]
+mod provider_refusal_tests;
 #[cfg(test)]
 mod tests;
 

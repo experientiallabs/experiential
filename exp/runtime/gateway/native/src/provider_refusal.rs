@@ -3,9 +3,9 @@
 //! Some lanes answer a content or moderation verdict with an ordinary 4xx
 //! (or an in-stream error frame) whose only signal is the sentence: OpenRelay
 //! answers `400 "the request was rejected by the model"` with zero tokens on
-//! DeepSeek-V4.1-Flash prompts other providers serve (2026-12-11). Read as a
-//! caller error, that sentence ended the request with its 400 on the first
-//! rung although later rungs could have answered it.
+//! DeepSeek-V4.1-Flash prompts other providers serve (live 2026-12-11). Read
+//! as a caller error, that sentence would end the request with its 400 on the
+//! first rung although later rungs serve it.
 //!
 //! Such a verdict is the provider's own (its moderation layer, its relay, its
 //! deployment), not the caller's request: another provider serving the same
@@ -198,16 +198,33 @@ pub(crate) fn provider_refusal_verdict(code: Option<&str>, message: Option<&str>
 /// The refusal a 4xx body's worded provider verdict files ([`failure`]), or
 /// `None` when the body is not one. Only the dialect's message field is
 /// read, so request text echoed elsewhere in the body cannot change routing.
+/// A relay's wrapper is read past: a decode-failure sentence's embedded
+/// upstream error (`relayed_decode_failure`), or an aggregator's generic
+/// "Provider returned error" over the upstream body in `metadata.raw`
+/// (`upstream_relayed_message`). The wrapper's own words never veto the
+/// upstream verdict.
 pub(crate) fn rejected_by_provider_refusal(
     dialect: Dialect,
     code: Option<&str>,
     body: &str,
 ) -> Option<Failure> {
-    let document = parse_error_document(body);
-    let message = document
-        .as_ref()
-        .and_then(|value| error_message_field(dialect, value));
-    provider_refusal_verdict(code, message).then(|| failure(code, message))
+    let document = parse_error_document(body)?;
+    let message = error_message_field(dialect, &document)?;
+    let verdict = |code: Option<&str>, text: &str| {
+        provider_refusal_verdict(code, Some(text)).then(|| failure(code, Some(text)))
+    };
+    if let Some((upstream_code, sentence)) =
+        crate::rejection_shapes::relayed_decode_failure(message)
+    {
+        return verdict(upstream_code.as_deref().or(code), &sentence);
+    }
+    if let Some(sentence) = document
+        .get("error")
+        .and_then(|error| crate::rejection_shapes::upstream_relayed_message(error, message))
+    {
+        return verdict(code, &sentence);
+    }
+    verdict(code, message)
 }
 
 /// The refusal a worded provider verdict files: its bounded category read
