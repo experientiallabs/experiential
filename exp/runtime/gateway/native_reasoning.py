@@ -18,6 +18,7 @@ from exp.runtime.gateway.native_execution import resolve_route_profiles, select_
 from exp.runtime.gateway.reasoning_carrier import (
     ReasoningCarrierAuthority,
     ReasoningCarrierTurnChangedError,
+    ReasoningHistoryDigest,
     parse_reasoning_carrier_tool_calls,
     reasoning_carrier_authority,
     reasoning_history_sha256,
@@ -225,6 +226,9 @@ def _process_reasoning_history(
     )
     routes: dict[str, tuple[GatewayRoute, ReasoningCarrierAuthority]] = {}
     messages = list(request.messages)
+    # One running hash of the prefix for every carrier below, not a full
+    # re-hash per carrier (O(n^2) over a long tool loop).
+    history = ReasoningHistoryDigest(messages)
     pinned: GatewayRoute | None = None
     kept: list[tuple[int, GatewayRoute]] = []
     disclosures: set[str] = set()
@@ -299,7 +303,11 @@ def _process_reasoning_history(
                 authority,
                 assistant_content=message.content,
                 tool_calls=message.tool_calls,
-                history_prefix=tuple(messages[:index]) if verify_history else (),
+                history_sha256=(
+                    (lambda end=index: history.of_prefix(end))
+                    if verify_history and index > 0
+                    else None
+                ),
                 scheme=scheme,
             )
         except ReasoningCarrierTurnChangedError as exc:

@@ -26,6 +26,7 @@ from exp.runtime.gateway.reasoning_carrier import (
     MAXIMUM_REASONING_CARRIER_BYTES,
     ReasoningCarrierAuthority,
     ReasoningCarrierTurnChangedError,
+    ReasoningHistoryDigest,
     parse_reasoning_content_carrier,
     reasoning_carrier_authority,
     reasoning_history_sha256,
@@ -604,3 +605,47 @@ def test_module_imports_first_in_a_fresh_interpreter(module: str) -> None:
     circular ImportError. A fresh interpreter keeps other tests' imports out of it.
     """
     subprocess.run([sys.executable, "-c", f"import {module}"], check=True, timeout=120)
+
+
+def _tool_loop_history() -> list[GatewayMessage]:
+    """A tool loop: system, user, then assistant tool turns with hidden state and results."""
+    messages = [
+        GatewayMessage(role="system", content="Système: réponds brièvement 🙂"),
+        GatewayMessage(role="user", content="find the order"),
+    ]
+    for turn in range(4):
+        messages.append(
+            GatewayMessage(
+                role="assistant",
+                content="" if turn % 2 else None,
+                tool_calls=_tool_calls(f"call-{turn}", raw_arguments='{"q":1e-05}'),
+                provider_reasoning=(
+                    OpaqueReasoningContentBlock(
+                        route_sha256=_ROUTE_SHA256, content=f"hidden state {turn}"
+                    ),
+                ),
+            )
+        )
+        messages.append(
+            GatewayMessage(role="tool", content=f"result {turn}", tool_call_id=f"call-{turn}")
+        )
+    return messages
+
+
+def test_incremental_history_digest_equals_hashing_each_prefix_whole() -> None:
+    """Every prefix digest is byte-identical to reasoning_history_sha256 of that prefix."""
+    messages = _tool_loop_history()
+    digest = ReasoningHistoryDigest(messages)
+    for end in range(len(messages) + 1):
+        assert digest.of_prefix(end) == reasoning_history_sha256(tuple(messages[:end]))
+
+
+def test_incremental_history_digest_reads_messages_replaced_before_they_are_hashed() -> None:
+    """A carrier dropped (or revealed) before a later prefix is hashed as replaced."""
+    messages = _tool_loop_history()
+    digest = ReasoningHistoryDigest(messages)
+    assert digest.of_prefix(2) == reasoning_history_sha256(tuple(messages[:2]))
+    messages[2] = messages[2].model_copy(update={"provider_reasoning": ()})
+    assert digest.of_prefix(6) == reasoning_history_sha256(tuple(messages[:6]))
+    with pytest.raises(ValueError, match="in order"):
+        digest.of_prefix(3)
