@@ -74,6 +74,7 @@ from exp.runtime.models.providers.protocol import GatewayDispatchSigner, NativeW
 if TYPE_CHECKING:
     from exp.runtime.gateway.lifecycle import LocalGatewayComponents
     from exp.runtime.gateway.native_explicit_cache import NativeCacheState
+    from exp.runtime.gateway.reasoning_settlement import GatewayReasoningSettlement
 
 # The frozen native retry policy.
 MAXIMUM_TOTAL_ATTEMPTS = 8
@@ -209,8 +210,7 @@ class InflightRequest:
     attempt_counts: list[int] = field(default_factory=list)
     ordinary_attempt_counts: list[int] = field(default_factory=list)
     attempt_policy: RequestAttemptPolicy = field(default_factory=RequestAttemptPolicy)
-    # Only post-backoff redials spend the admission's cache-scaled schedule,
-    # not retryable-class redials. Without admission, use full rung budgets.
+    # Post-backoff redials (not retryable-class ones) spend the cache-scaled schedule.
     throttle_redials: list[int] = field(default_factory=list)
     throttle_redial_budgets: tuple[int, ...] = ()
     total_attempts: int = 0
@@ -219,16 +219,14 @@ class InflightRequest:
     attempt_depths: dict[str, int] = field(default_factory=dict)
     attempt_service_tiers: dict[str, GatewayServiceTierAdmission] = field(default_factory=dict)
     estimated_cache_fractions: dict[str, float] = field(default_factory=dict)
-    # Retain the first observed settlement before waiting for the execution gate.
-    # The sweep replays it verbatim if delivery fails.
+    # The first observed settlement, retained before the execution gate; the sweep replays it.
     pending_settlement: JsonObject | None = None
     settlement_write_failed: bool = False
     execution_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     pending_abandon: GatewayFailure | None = None
     abandon_write_failed: bool = False
     refused_write: bool = False
-    # Responses-only retention facts consumed by ``remember`` after a
-    # successful terminal; chat attempts carry ``None``.
+    # Responses-only retention facts for ``remember`` after success; chat carries ``None``.
     continuation: ContinuationContext | None = None
     guardrails: GuardrailSession | None = field(default=None, repr=False)
     pending_capture: PendingCapture | None = field(default=None, repr=False)
@@ -243,6 +241,8 @@ class InflightRequest:
     tier_forwarded_by_depth: tuple[bool, ...] = ()
     # Exact finite output bound frozen alongside each admitted provider payload.
     reserved_output_tokens_by_depth: tuple[int, ...] = ()
+    # Each depth's requested and served reasoning effort, settled with its attempt.
+    reasoning_by_depth: tuple[GatewayReasoningSettlement, ...] = ()
     # The request's tenant-isolated affinity fingerprint on a
     # ``maximize_cache_affinity`` pool (None elsewhere), captured at admission
     # so dispatch reservation can read and refresh the worker-local sticky

@@ -138,6 +138,72 @@ def _refuse_micro_price_keys(card: JsonValue, *, where: str) -> None:
             _refuse_micro_price_keys(value, where=f"{where}.{key}")
 
 
+_UNIT_RATE_MAPS = ("rates", "input_rates")
+
+
+def _is_json_integer(value: JsonValue) -> bool:
+    """Whether a decoded JSON value is an integer literal (never a bool, float or string)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _refuse_non_integer_nano_card(card: JsonValue, *, where: str) -> None:
+    """Refuse any nano-USD rate in a price subtree whose JSON type is not an integer.
+
+    The tolerant parse validates in lax mode, which would coerce ``true``,
+    ``1.0`` or ``"1"`` into a rate the persisted JSON never stated.
+    """
+    if isinstance(card, list):
+        for index, item in enumerate(card):
+            _refuse_non_integer_nano_card(item, where=f"{where}[{index}]")
+        return
+    if not isinstance(card, dict):
+        return
+    for key, value in card.items():
+        if key.endswith("_nano_usd_per_million_tokens"):
+            if value is not None and not _is_json_integer(value):
+                raise CatalogSnapshotUnitError(
+                    f"{where}.{key}: a nano-USD price must be an integer, "
+                    f"got {type(value).__name__}"
+                )
+        elif key in _UNIT_RATE_MAPS and isinstance(value, dict):
+            for variant, rate in value.items():
+                if not _is_json_integer(rate):
+                    raise CatalogSnapshotUnitError(
+                        f"{where}.{key}[{variant!r}]: a nano-USD price must be an integer, "
+                        f"got {type(rate).__name__}"
+                    )
+        else:
+            _refuse_non_integer_nano_card(value, where=f"{where}.{key}")
+
+
+def refuse_non_integer_nano_prices(records: JsonValue, *, where: str) -> None:
+    """Refuse a non-integer nano-USD rate in any record's ``gateway.prices`` card.
+
+    Args:
+        records: A list or mapping of decoded deployment records.
+        where: The location prefix for the refusal message.
+
+    Raises:
+        CatalogSnapshotUnitError: A nano-USD rate is a bool, float, string or
+            other non-integer JSON value.
+    """
+    items = (
+        enumerate(records)
+        if isinstance(records, list)
+        else records.items()
+        if isinstance(records, dict)
+        else ()
+    )
+    for key, record in items:
+        if not isinstance(record, dict):
+            continue
+        gateway = record.get("gateway")
+        if isinstance(gateway, dict) and "prices" in gateway:
+            _refuse_non_integer_nano_card(
+                gateway["prices"], where=f"{where}[{key!r}].gateway.prices"
+            )
+
+
 def _visit_gateway_prices(records: JsonValue, *, where: str, upgrade: bool) -> JsonValue:
     """Upgrade (or audit) ``<record>.gateway.prices`` for every record in a list or mapping."""
     if isinstance(records, list):

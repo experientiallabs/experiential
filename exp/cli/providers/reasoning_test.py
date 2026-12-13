@@ -63,9 +63,10 @@ def test_known_provider_families_do_not_invent_extra_levels() -> None:
     )
 
 
-def test_unknown_provider_exposes_only_its_pin_and_nonreasoners_expose_nothing() -> None:
-    """An unknown family does not inherit the global enum as its support contract."""
+def test_unknown_provider_offers_no_levels_and_nonreasoners_expose_nothing() -> None:
+    """An unknown family's ladder is unknown: neither the global enum nor its
+    configured default (a default, never a one-level ladder) is offered."""
     item = replace(_CHAT, model="private-model", provider="openai-compatible")
-    assert model_reasoning_efforts(item) == ("medium",)
+    assert model_reasoning_efforts(item) == ()
     assert model_reasoning_efforts(replace(item, capabilities=None)) == ()
     assert model_reasoning_efforts(replace(item, capabilities=ModelCapabilities())) == ()

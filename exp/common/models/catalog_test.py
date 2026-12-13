@@ -393,6 +393,19 @@ def test_gateway_reasoning_default_must_be_supported() -> None:
         )
 
 
+@pytest.mark.parametrize("efforts", ((), ("none", "low")))
+def test_mandatory_reasoning_needs_an_explicit_ladder_without_none(
+    efforts: tuple[ReasoningEffort, ...],
+) -> None:
+    """An always-reasoning lane names the tiers ``none`` may rise to, never ``none``."""
+    with pytest.raises(ValueError, match="reasoning_mandatory needs"):
+        GatewayDeploymentCapabilities(supported_reasoning_efforts=efforts, reasoning_mandatory=True)
+    declared = GatewayDeploymentCapabilities(
+        supported_reasoning_efforts=("low", "high"), reasoning_mandatory=True
+    )
+    assert declared.declares_reasoning_contract
+
+
 @pytest.mark.parametrize("capabilities", (None, ModelCapabilities()))
 def test_gateway_reasoning_metadata_requires_model_reasoning_support(
     capabilities: ModelCapabilities | None,

@@ -139,6 +139,7 @@ class UnsupportedReasoningEffortError(ProviderParameterError):
         effort: str,
         supported_efforts: tuple[str, ...],
         param: str,
+        model: str | None = None,
     ) -> None:
         """Build one field-specific, provider-neutral pre-dispatch rejection.
 
@@ -146,13 +147,23 @@ class UnsupportedReasoningEffortError(ProviderParameterError):
             effort: Exact caller-provided reasoning effort.
             supported_efforts: Ordered effort values accepted by every route deployment.
             param: Public request path carrying the unsupported value.
+            model: The public model the caller named, when the refusal names it.
         """
+        self.effort = effort
+        self.supported_efforts = supported_efforts
         # "effort parameter" + "not supported" is deliberate phrasing: Claude
         # Code's built-in recovery latch drops output_config.effort and
         # retries only when the 400 message matches that predicate; any other
         # wording turns a gracefully degradable condition into a wedged
         # session (issue #795).
-        if supported_efforts:
+        if supported_efforts and model is not None and effort == "none":
+            choices = ", ".join(repr(value) for value in supported_efforts)
+            message = (
+                f"The effort parameter value 'none' is not supported by model {model!r}: "
+                "this route cannot turn reasoning off, and it is not raised to a thinking "
+                f"level. Supported values: {choices}."
+            )
+        elif supported_efforts:
             choices = ", ".join(repr(value) for value in supported_efforts)
             message = (
                 f"The effort parameter value {effort!r} is not supported by this model "
@@ -164,6 +175,23 @@ class UnsupportedReasoningEffortError(ProviderParameterError):
                 "Remove the field or choose a different model."
             )
         super().__init__(message=message, param=param, code="unsupported_parameter")
+
+
+def naming_route_model(error: ProviderParameterError, model: str) -> ProviderParameterError:
+    """Return a refused ``none`` effort naming the public model; any other error unchanged.
+
+    Admission refuses ``none`` when no rung can stop reasoning and none is
+    declared to always reason, so the caller learns which model and which
+    efforts it does take instead of a silent thinking tier.
+    """
+    if not isinstance(error, UnsupportedReasoningEffortError) or error.effort != "none":
+        return error
+    return UnsupportedReasoningEffortError(
+        effort=error.effort,
+        supported_efforts=error.supported_efforts,
+        param=error.param,
+        model=model,
+    )
 
 
 def normalized_provider_failure(exception: BaseException) -> GatewayFailure:

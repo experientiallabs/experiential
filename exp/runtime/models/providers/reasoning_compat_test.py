@@ -15,6 +15,7 @@ from exp.runtime.models.providers.errors import (
     ProviderParameterError,
     UnsupportedReasoningEffortError,
 )
+from exp.runtime.models.providers.generation_parameter_validation import profile_reasoning_ladder
 from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
 )
@@ -24,7 +25,9 @@ from exp.runtime.models.providers.reasoning_compat import (
     default_reasoning_effort,
     gemini_none_rides_minimal,
     gemini_thinking_level,
+    maintained_reasoning_mandatory,
     openai_reasoning_effort,
+    reasoning_effort_ladder,
     require_sampling_reasoning_compatibility,
     supported_reasoning_efforts,
 )
@@ -487,8 +490,8 @@ def test_gemini_thinking_levels_follow_exact_model_tables() -> None:
             gemini_thinking_level("gemini-3.8-flash", refused)
     with pytest.raises(UnsupportedReasoningEffortError):
         gemini_thinking_level("gemini-2.5-pro", "minimal")
-    with pytest.raises(UnsupportedReasoningEffortError):
-        gemini_thinking_level("gemini-3.99-unknown", "low")
+    # An undocumented family has an unknown ladder: the level passes through.
+    assert gemini_thinking_level("gemini-3.99-unknown", "low") == "low"
     assert gemini_thinking_level("gemini-4-argon", "none") == "none"
     assert gemini_thinking_level("models/gemini-4-argon", "medium") == "medium"
     with pytest.raises(UnsupportedReasoningEffortError):
@@ -715,14 +718,55 @@ def test_exact_effort_support_covers_each_reasoning_wire_family() -> None:
     )
 
 
-def test_unknown_compatible_model_exposes_only_its_catalog_pin() -> None:
-    """Unknown upstream shims cannot silently normalize arbitrary caller efforts."""
-    assert supported_reasoning_efforts(
-        "vendor/reasoner",
-        "reasoning",
-        configured_effort="medium",
-    ) == ("medium",)
-    assert supported_reasoning_efforts("vendor/reasoner", "reasoning") == ()
+def test_a_provider_that_publishes_no_efforts_has_an_unknown_ladder() -> None:
+    """No ladder is invented from a configured default or a catch-all family.
+
+    gemma-4-26b-a4b-it was stamped ``["high"]`` from the Gemini catch-all and a
+    caller's ``none`` was served at HIGH; every ``["medium"]`` ladder came from
+    the configured default. Both are unknown now, so the effort passes through.
+    """
+    for model_id in ("vendor/reasoner", "google/gemma-4-26b-a4b-it"):
+        assert reasoning_effort_ladder(model_id, "reasoning") is None
+        assert supported_reasoning_efforts(model_id, "reasoning", configured_effort="medium") == ()
+    assert reasoning_effort_ladder("gemma-4-26b-a4b-it", "gemini_thinking") is None
+    assert reasoning_effort_ladder("vendor/reasoner", "reasoning", explicit_efforts=()) == ()
+    assert reasoning_effort_ladder("gpt-5-pro", "openai_responses") == ("high",)
+    assert gemini_thinking_level("gemma-4-26b-a4b-it", "none") == "none"
+    assert default_reasoning_effort("vendor/reasoner", "reasoning") is None
+
+
+def test_an_unknown_ladder_passes_the_callers_effort_through() -> None:
+    """A rung with no known ladder accepts every effort verbatim, ``none`` included."""
+    profile = GatewayWireProfile(
+        dialect="openai_compatible",
+        url="https://vendor.test",
+        model_id="vendor/reasoner",
+        supports_reasoning=True,
+        reasoning_wire_format="reasoning",
+        reasoning_effort="medium",
+    )
+    assert profile_reasoning_ladder(profile) is None
+    for effort in ("none", "xhigh"):
+        request = GatewayRequest(
+            surface=GatewayApiSurface.CHAT_COMPLETIONS,
+            messages=(GatewayMessage(role="user", content="hi"),),
+            reasoning_effort=effort,
+        )
+        _public, provider = route_generation_parameter_requests((profile,), request)
+        assert provider.reasoning_effort == effort
+        assert dialect_stream_payload(profile, provider)["reasoning"] == {"effort": effort}
+
+
+def test_maintained_tables_declare_mandatory_reasoning_only_where_documented() -> None:
+    """Only a documented no-off-switch family is mandatory; unknown never is."""
+    assert maintained_reasoning_mandatory("gpt-5-pro", "openai_responses")
+    assert maintained_reasoning_mandatory("openai/o3", "reasoning")
+    assert maintained_reasoning_mandatory("gemini-3.8-flash", "gemini_thinking")
+    assert maintained_reasoning_mandatory("claude-opus-5-5", "anthropic_adaptive")
+    assert not maintained_reasoning_mandatory("claude-opus-4-8", "anthropic_adaptive")
+    assert not maintained_reasoning_mandatory("gpt-5.5", "openai_responses")
+    assert not maintained_reasoning_mandatory("vendor/reasoner", "reasoning")
+    assert not maintained_reasoning_mandatory("google/gemma-4-26b-a4b-it", "reasoning")
 
 
 def test_default_effort_is_always_valid_for_the_exact_model() -> None:
@@ -736,7 +780,6 @@ def test_default_effort_is_always_valid_for_the_exact_model() -> None:
     assert default_reasoning_effort("models/gemini-4-hydrogen", "gemini_thinking") == "high"
     assert default_reasoning_effort("google/gemini-4-neon", "reasoning") == "high"
     assert default_reasoning_effort("gemini-4-carbon", "gemini_thinking") == "medium"
-    assert default_reasoning_effort("vendor/reasoner", "reasoning") == "medium"
 
 
 def test_adaptive_only_thinking_families_match_the_live_api_boundary() -> None:

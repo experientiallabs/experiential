@@ -84,6 +84,7 @@ from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
     ProviderResponseError,
+    naming_route_model,
 )
 from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
 from exp.runtime.models.providers.generation_route_compat import plaintext_reasoning_lead_order
@@ -331,10 +332,9 @@ def prepare_route_requests(
 
     try:
         compatible_indexes = generation_parameter_indexes(route, resolved_wires, admitted_request)
-    except ProviderParameterError:
-        # No rung preserves the request verbatim; retry once with the
-        # minimal disclosed coercion when semantics allow, otherwise
-        # keep the named rejection.
+    except ProviderParameterError as refusal:
+        # No rung preserves the request verbatim; retry once with the minimal
+        # disclosed coercion when semantics allow, else keep the named rejection.
         coercion = coerce_generation_parameters(
             first_dial_profiles(route, resolved_wires),
             admitted_request,
@@ -354,7 +354,7 @@ def prepare_route_requests(
                 admitted_request,
             )
         if coercion is None:
-            raise
+            raise naming_route_model(refusal, route.snapshot.authorization.alias) from None
         compatible_indexes = generation_parameter_indexes(route, resolved_wires, coercion.request)
         admitted_request = coercion.request
         coercion_disclosures = (*coercion_disclosures, *coercion.disclosures)

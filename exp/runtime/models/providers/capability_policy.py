@@ -42,6 +42,9 @@ from exp.runtime.models.providers.errors import (
 from exp.runtime.models.providers.generation_parameter_validation import (
     lane_default_reasoning_effort,
     profile_reasoning_efforts,
+    profile_reasoning_mandatory,
+    raisable_efforts,
+    raise_stays_mandatory,
 )
 from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
@@ -378,14 +381,12 @@ def _coerce_thinking_to_effort(
     candidates = set(ladder)
     if source == "disabled":
         # An exact off tier preserves a disabled config. A route whose every
-        # rung reasons and none can stop serves it at its lowest tier, the
-        # rule an explicit ``none`` effort already follows
-        # (``lowest_supported``), disclosed so the caller knows reasoning
-        # stayed on. A route that still has a rung that never reasons keeps
-        # the refusal here: admission narrows to that rung first.
+        # rung always reasons (its contract says it cannot stop) serves it at
+        # its lowest tier, disclosed, as an explicit ``none`` effort does. An
+        # unknown off switch keeps the refusal, never a silent thinking tier.
         if "none" in ladder:
             candidates.intersection_update({"none"})
-        elif all(profile.supports_reasoning for profile in profiles):
+        elif all(profile_reasoning_mandatory(profile) for profile in profiles):
             source = "no_off_tier"
         else:
             return None
@@ -529,9 +530,9 @@ def _coerce_generation_semantics(
     reasoning effort snaps down to the nearest supported level first; only
     when no level at or below it serves does it rise to the nearest level
     above (disclosed as ``nearest_supported``, or ``lowest_supported`` for
-    ``none``/``minimal`` below a route's whole ladder): the route cannot
-    serve the asked depth, and refusing pinned clients wedges every turn. A
-    thinking ``disabled`` config must remain off or receive a typed refusal.
+    ``none``/``minimal`` below a route's whole ladder). ``none`` rises only
+    onto rungs that always reason (``raisable_efforts``); otherwise it is
+    refused. A thinking ``disabled`` config stays off or is refused.
     An effort on a route
     with no reasoning support at all is dropped with disclosure. A
     zero-reasoning route cannot honor any
@@ -646,20 +647,15 @@ def _coerce_generation_semantics(
         # none or high, served "medium" with no reasoning at all).
         permitted.discard("none")
     candidates = efforts_by_nearness(request.reasoning_effort, ladder & permitted)
-    # When no tier at or below the request admits a rung, the request would
-    # otherwise be refused, so the nearest tier ABOVE it serves instead,
-    # nearest first (a tie with a lower tier never reaches here: every lower
-    # tier was already tried). "none"/"minimal" below the whole ladder keep
-    # their own reason: the route cannot turn reasoning off or go that
-    # shallow (pinned clients send "none" to every model; the gateway
-    # refused 925 such requests a day). Any other effort between or below
-    # the ladder's tiers is ``nearest_supported`` (a lane whose ladder was
-    # only "high" refused "medium" by name, gemini-3.8-flash in production
-    # 2026-10-17, before its real low/medium/high ladder was recorded).
+    # When no tier at or below the request admits a rung, the nearest tier
+    # ABOVE it serves instead, nearest first. "none"/"minimal" below the whole
+    # ladder are ``lowest_supported`` (the route cannot go that shallow; "none"
+    # only onto always-reasoning rungs), any other is ``nearest_supported``.
+    raisable = raisable_efforts(profiles, request.reasoning_effort, ladder)
     above = tuple(
         effort
         for effort in REASONING_EFFORTS[REASONING_EFFORTS.index(request.reasoning_effort) + 1 :]
-        if effort in ladder
+        if effort in raisable
     )
     raised_reason = (
         "lowest_supported"
@@ -689,6 +685,10 @@ def _coerce_generation_semantics(
                 snapped_request,
             )
         except (ProviderParameterError, ProviderCapabilityError):
+            continue
+        if candidate in above and not raise_stays_mandatory(
+            profiles, request.reasoning_effort, indexes
+        ):
             continue
         if admits is not None and not admits(snapped_request):
             continue

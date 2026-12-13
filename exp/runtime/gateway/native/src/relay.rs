@@ -661,6 +661,11 @@ impl UpstreamRelay {
                     }
                 }
                 if let Some(observation) = &self.observation {
+                    // Time to first ANSWER content, stamped beside the
+                    // first-token time but never by a reasoning delta.
+                    if crate::settlement::is_visible_content(&event) {
+                        observation.record_first_content(SystemTime::now());
+                    }
                     observation.record(&event);
                     observation.record_effective_terminal(&event);
                 }

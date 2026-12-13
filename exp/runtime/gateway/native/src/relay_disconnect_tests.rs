@@ -300,3 +300,37 @@ async fn writes_within_reads_meter_replaces_the_earlier_read_only_report() {
         (Some(11933), Some(0), Some(10663))
     );
 }
+
+#[tokio::test]
+async fn first_content_is_stamped_after_reasoning_not_by_it() {
+    let wire = concat!(
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let source = futures_util::stream::iter([Ok(Bytes::from_static(wire.as_bytes()))]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut relay = UpstreamRelay::from_stream(source.boxed(), Dialect::OpenAiCompatible, deadline);
+    let observed = Observation::default();
+    relay.set_observation(observed.clone());
+    let first = relay
+        .next_event(deadline, Duration::from_secs(5), Instant::now())
+        .await
+        .unwrap()
+        .expect("a reasoning delta");
+    assert!(first.is_output_token());
+    assert!(!crate::settlement::is_visible_content(&first));
+    let reasoning_only = observed.snapshot();
+    assert!(reasoning_only.first_token_at.is_some());
+    assert_eq!(reasoning_only.first_content_at, None);
+    std::thread::sleep(Duration::from_millis(2));
+    let second = relay
+        .next_event(deadline, Duration::from_secs(5), Instant::now())
+        .await
+        .unwrap();
+    assert!(matches!(second, Some(Event::TextDelta(_))));
+    let answered = observed.snapshot();
+    let first_content_at = answered.first_content_at.expect("content stamped");
+    assert!(first_content_at > answered.first_token_at.unwrap());
+    relay.close_transport();
+}

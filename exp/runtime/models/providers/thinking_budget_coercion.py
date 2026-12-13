@@ -23,7 +23,7 @@ from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.generation_parameter_validation import (
     lane_default_reasoning_effort,
-    profile_reasoning_efforts,
+    profile_reasoning_ladder,
 )
 from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
@@ -119,9 +119,11 @@ def coerce_budget_to_effort(
         # A budget-capable rung decides: it serves the budget verbatim, or the
         # value itself is invalid there, and either way no effort may replace it.
         return None
+    # Only a KNOWN ladder names a tier a budget may become: an unknown one
+    # accepts any effort verbatim, which says nothing about this budget's depth.
     ladder: set[str] = set()
     for profile in profiles:
-        ladder.update(profile_reasoning_efforts(profile))
+        ladder.update(profile_reasoning_ladder(profile) or ())
     requested = budget_effort_tier(budget, profiles)
     if requested == "none":
         candidates = ladder & {"none"}

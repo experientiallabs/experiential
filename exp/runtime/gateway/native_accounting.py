@@ -18,8 +18,8 @@ from exp.runtime.gateway.budget_continuation import denied_destination_pool
 from exp.runtime.gateway.budgets import BudgetReservationRejected, BudgetScopeKind
 from exp.runtime.gateway.class_throttles import (
     attempt_output_pace,
+    attempt_settlement,
     started_attempt_payload,
-    tier_settlement,
 )
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
@@ -810,7 +810,7 @@ class NativeAttemptAccounting:
                 **settlement_metadata(
                     data,
                     self._finish_attempt,
-                    **tier_settlement(entry, attempt_id),
+                    **attempt_settlement(entry, attempt_id),
                 ),
                 **web_search_requests_kwarg(
                     self._finish_attempt, web_search_requests_from_terminal(terminal)

@@ -71,16 +71,20 @@ from exp.runtime.gateway.native_execution import select_route_deployments
 from exp.runtime.gateway.native_fallback_rules import rung_rules
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.surfaces import default_structured_text_parameter, prompt_parameter
+from exp.runtime.models.providers.anthropic_tool_compat import matches_anthropic_release
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderParameterError
 from exp.runtime.models.providers.generation_parameter_validation import (
     profile_reasoning_efforts,
+    profile_reasoning_mandatory,
     resolve_level_less_enable,
+    rides_minimal_for_none,
 )
 from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
 )
 from exp.runtime.models.providers.protocol import NativeWireClient
+from exp.runtime.models.providers.reasoning_compat import anthropic_always_thinks
 
 STRUCTURED_OUTPUT_RUNG_SUFFIX = "->routed(structured_output_rung)"
 """Disclosure suffix recorded when structured output moves the request off the lead rung."""
@@ -91,7 +95,10 @@ TOOLS_RUNG_DISCLOSURE = "tools->routed(tools_rung)"
 REASONING_RUNG_SUFFIX = "->routed(reasoning_rung)"
 """Disclosure suffix recorded when explicit thinking moves the request off the lead rung."""
 
-REASONING_OFF_RUNG_DISCLOSURE = "thinking->routed(reasoning_off_rung)"
+REASONING_OFF_RUNG_SUFFIX = "->routed(reasoning_off_rung)"
+"""Disclosure suffix recorded when a reasoning off switch moves the request off the lead rung."""
+
+REASONING_OFF_RUNG_DISCLOSURE = "thinking" + REASONING_OFF_RUNG_SUFFIX
 """Disclosure recorded when a thinking off switch moves the request off the lead rung."""
 
 PROMPT_CACHE_TTL_RUNG_DISCLOSURE = "prompt_cache_options.ttl->routed(prompt_cache_ttl_12h_rung)"
@@ -171,12 +178,66 @@ def requests_thinking(request: GatewayRequest) -> bool:
 
 
 def _honors_thinking_off(profile: GatewayWireProfile) -> bool:
-    """Whether one rung serves a thinking off switch without reasoning."""
-    return (
-        profile.dialect == "anthropic_messages"
-        or not profile.supports_reasoning
-        or "none" in profile_reasoning_efforts(profile)
+    """Whether one rung serves a thinking off switch without reasoning.
+
+    An Anthropic rung honors ``thinking: disabled`` verbatim unless the release
+    always thinks (Fable, Mythos, Opus 5.5: the off switch is substituted with
+    low adaptive thinking) or refuses it outright (Sonnet 5.5). Counting those
+    as honorers kept them beside an ordinary Anthropic rung, and the mixed set
+    was then refused instead of narrowed to the rung that can stop.
+    """
+    if profile.dialect == "anthropic_messages":
+        return not (
+            anthropic_always_thinks(profile.model_id)
+            or matches_anthropic_release(profile.model_id, ("claude-sonnet-5-5",))
+        )
+    return not profile.supports_reasoning or "none" in profile_reasoning_efforts(profile)
+
+
+def _mandatory_reasoning_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
+    """Rungs that always reason, the only ones that may serve an off switch at a thinking tier.
+
+    When no rung can stop reasoning, admission keeps only these, so the
+    disclosed raise is never refused merely because a rung whose off switch
+    is unknown shares the route (it could not serve the off switch anyway).
+    """
+    return tuple(
+        index for index, profile in enumerate(profiles) if profile_reasoning_mandatory(profile)
     )
+
+
+def _effort_none_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
+    """Rungs that serve an explicit ``none`` effort, best tier first.
+
+    An exact honorer (a rung that never reasons, or whose ladder offers
+    ``none``, an unknown ladder included) beats a Gemini 3 Flash rung that
+    rides ``minimal``, which still thinks a little. Rungs that would need
+    ``none`` raised to a thinking tier are never kept while either exists;
+    without either, only rungs that always reason are kept (the raise is
+    allowed there alone), and a route with none of the three is left whole
+    for the typed refusal.
+    """
+    exact = tuple(
+        index
+        for index, profile in enumerate(profiles)
+        if not profile.supports_reasoning or "none" in profile_reasoning_efforts(profile)
+    )
+    if exact:
+        return exact
+    riders = tuple(
+        index for index, profile in enumerate(profiles) if rides_minimal_for_none(profile)
+    )
+    if riders:
+        return riders
+    return _mandatory_reasoning_indexes(profiles)
+
+
+def _thinking_off_indexes(profiles: tuple[GatewayWireProfile, ...]) -> tuple[int, ...]:
+    """Rungs that serve a thinking ``disabled`` config, honorers before always-reasoning rungs."""
+    honoring = tuple(
+        index for index, profile in enumerate(profiles) if _honors_thinking_off(profile)
+    )
+    return honoring or _mandatory_reasoning_indexes(profiles)
 
 
 def _thinking_parameter(request: GatewayRequest) -> str:
@@ -400,13 +461,24 @@ def narrow_to_capable_rungs(
             disclosures,
         )
     config = request.provider_thinking_config
+    profiles = tuple(profile for profile, _client in resolved_wires)
     if config is not None and config.get("type") == "disabled":
-        profiles = tuple(profile for profile, _client in resolved_wires)
         route, resolved_wires = _narrow(
             route,
             resolved_wires,
-            tuple(index for index, profile in enumerate(profiles) if _honors_thinking_off(profile)),
+            _thinking_off_indexes(profiles),
             REASONING_OFF_RUNG_DISCLOSURE,
+            disclosures,
+        )
+    elif request.reasoning_effort == "none":
+        # The off switch spelled as an effort: rungs that can honor it lead, so
+        # admission never has to raise "none" to a thinking tier while a rung
+        # that stops reasoning (or never reasons) stands on the route.
+        route, resolved_wires = _narrow(
+            route,
+            resolved_wires,
+            _effort_none_indexes(profiles),
+            request.caller_effort_parameter + REASONING_OFF_RUNG_SUFFIX,
             disclosures,
         )
     return route, resolved_wires, tuple(disclosures)

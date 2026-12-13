@@ -43,10 +43,12 @@ from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.model_chain_authority import ChainOperation, SQLiteChainPreflight
 from exp.runtime.gateway.native_settlement import (
+    optional_settle_kwargs,
     tool_search_requests_kwarg,
     upstream_provider_kwarg,
     web_search_requests_kwarg,
 )
+from exp.runtime.gateway.reasoning_settlement import GatewayReasoningSettlement
 
 _logger = logging.getLogger(__name__)
 
@@ -298,6 +300,8 @@ class GroupCommitAttemptLedger:
         web_search_requests: int = 0,
         tool_search_requests: int = 0,
         service_tier: GatewayServiceTierSettlement | None = None,
+        first_content_at: datetime | None = None,
+        reasoning: GatewayReasoningSettlement | None = None,
     ) -> None:
         """Durably settle one attempt with normalized content-free fields.
 
@@ -315,6 +319,8 @@ class GroupCommitAttemptLedger:
             upstream_provider: The upstream an aggregator rung named as serving.
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
+            first_content_at: When the attempt streamed its first visible answer content.
+            reasoning: The attempt's requested and served reasoning effort.
         """
         # The host's apply hook is the object this facade forwards to, so it is
         # the one probed for the settle keywords; a hook that predates one gets
@@ -337,6 +343,9 @@ class GroupCommitAttemptLedger:
                 **upstream_provider_kwarg(apply, upstream_provider),
                 **web_search_requests_kwarg(apply, web_search_requests),
                 **tool_search_requests_kwarg(apply, tool_search_requests),
+                **optional_settle_kwargs(
+                    apply, first_content_at=first_content_at, reasoning=reasoning
+                ),
             )
         )
 
@@ -722,6 +731,8 @@ class SyncGroupCommitLedger:
         web_search_requests: int = 0,
         tool_search_requests: int = 0,
         service_tier: GatewayServiceTierSettlement | None = None,
+        first_content_at: datetime | None = None,
+        reasoning: GatewayReasoningSettlement | None = None,
     ) -> None:
         """Durably settle one attempt with normalized content-free fields.
 
@@ -739,6 +750,8 @@ class SyncGroupCommitLedger:
             upstream_provider: The upstream an aggregator rung named as serving.
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
+            first_content_at: When the attempt streamed its first visible answer content.
+            reasoning: The attempt's requested and served reasoning effort.
         """
         # Same probe as the async facade: the host hook decides the keywords.
         apply = cast("Callable[..., None]", self._writer.core.apply_finish_attempt)
@@ -759,6 +772,9 @@ class SyncGroupCommitLedger:
                 **upstream_provider_kwarg(apply, upstream_provider),
                 **web_search_requests_kwarg(apply, web_search_requests),
                 **tool_search_requests_kwarg(apply, tool_search_requests),
+                **optional_settle_kwargs(
+                    apply, first_content_at=first_content_at, reasoning=reasoning
+                ),
             )
         )
 

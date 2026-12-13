@@ -365,9 +365,29 @@ caller request's idempotency identity, so retries replay their original result.
 When no rung on a route can honor a reasoning control verbatim, admission applies the
 nearest servable reading and discloses it:
 
-- `none` or `minimal` below a route's whole effort ladder (for example `low, high, max`)
-  takes the shallowest tier the route serves, `reasoning_effort->low(lowest_supported)`.
-  Such a route cannot turn reasoning off; other efforts still only snap down.
+- `none` is the off switch. A rung that never reasons serves it as it is (no reasoning
+  field is sent), and admission first narrows to rungs that can stop reasoning,
+  `reasoning_effort->routed(reasoning_off_rung)`. When no rung can stop reasoning, admission
+  narrows to the rungs that reason on every request (the catalog's `reasoning_mandatory`, or
+  a maintained provider table that documents no off switch), and only there does `none` take
+  the shallowest tier, `reasoning_effort->low(lowest_supported)`. A rung whose off switch is
+  merely unknown is never raised: with no always-reasoning rung on the route the request is
+  refused, 400 `unsupported_parameter`, naming the model and the efforts it takes. A `thinking: {type: disabled}` config follows the same rule
+  (`no_off_tier`). Model Studio rungs (the DashScope hosts, Qwen Cloud MaaS and
+  workspace-scoped `*.ap-southeast-1.maas.aliyuncs.com` endpoints) turn thinking off with
+  `enable_thinking: false`.
+- `reasoning_mandatory` adds no snapshot schema version: left false it does not change any
+  catalog digest, and once authored true a reader that predates it refuses the snapshot (like
+  populated model chains). A host authors it only after every gateway worker runs an engine
+  that knows the field.
+- `minimal` below a route's whole ladder takes its shallowest tier the same way; other
+  efforts still only snap down.
+- A provider that publishes no effort ladder for a model has an unknown ladder: no ladder
+  is invented from the configured default, and the caller's effort passes through as
+  requested. The configured effort remains the default only.
+- Every settlement carries the attempt's requested and served effort and whether admission
+  substituted it (`GatewayReasoningSettlement`), to a ledger whose settle signature names
+  `reasoning`.
 - A level-less enable-thinking toggle (`enable_thinking`, `chat_template_kwargs`) on a
   route whose rungs cannot reason at any depth is dropped,
   `enable_thinking->dropped(no_reasoning_rung)`. Numerical thinking budgets are never
