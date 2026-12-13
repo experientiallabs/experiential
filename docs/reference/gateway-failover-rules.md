@@ -223,7 +223,10 @@ uncommitted while some rung may still take the refusal (the one-shot gate, a `fa
 naming it, or the alias revision's refusal failover). Only a content-policy CODE marks a filter: a
 generic `refusal` code whose category comes from the sentence does not. The control plane then admits only an untried rung whose provider
 differs from the refusing rung's (`native_content_filter.py`); another deployment of the same provider
-would apply the same filter. The refused dial keeps its own failed attempt row. The served attempt is recorded at its own route
+would apply the same filter. A provider is a named connection kind (`azure`, `bedrock`, `openai`, ...)
+whatever connection serves it, but each `openai-compatible` connection is its own provider: that kind
+names only a wire shape, and two compatible endpoints are usually two companies with two filters
+(`native_content_filter.rung_upstream`, sent to the data plane as each rung's `upstream`). The refused dial keeps its own failed attempt row. The served attempt is recorded at its own route
 depth like any failover and takes the cache miss. It records `fallback_reason = provider_refusal`,
 appended to the route's own disclosure, unless a `failover_only_on` rung's token names it
 (`native_fallback_rules.rule_fallback_reason`). With no such rung, on a

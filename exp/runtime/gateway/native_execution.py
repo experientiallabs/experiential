@@ -41,7 +41,7 @@ from exp.runtime.gateway.health import (
 )
 from exp.runtime.gateway.model_plan import project_stage_selection
 from exp.runtime.gateway.native_capture import PendingCapture
-from exp.runtime.gateway.native_content_filter import other_providers
+from exp.runtime.gateway.native_content_filter import other_providers, rung_upstream
 from exp.runtime.gateway.native_context_window import wider_windows
 from exp.runtime.gateway.native_dead_rungs import ADMISSION_DEAD_ERRORS, DeadRung, dead_rung
 from exp.runtime.gateway.native_fallback_rules import (
@@ -504,7 +504,7 @@ def next_route_candidate(
             Read only for a provider context-window rejection.
         rung_families: Each depth's family; a tight budget reaches an undialed
             one before any redial or sibling (``reserve_fresh_families``).
-        providers: Each depth's provider, for a content-filter refusal (``native_content_filter``).
+        providers: Each depth's upstream (``rung_upstream``), for a content-filter refusal.
 
     Returns:
         The claimed route index, or ``None`` when the ladder is exhausted.
@@ -559,8 +559,7 @@ def next_route_candidate(
     else:
         # A throttle either surfaces (the caller retries the warm rung after
         # the backoff window, keeping its cache) or advances cold. An authored
-        # threshold decides by the cache at stake; otherwise maximize_cache
-        # alone surfaces.
+        # threshold decides by the cache at stake; otherwise maximize_cache alone surfaces.
         disposition = throttle_disposition(
             failure,
             throttle_cache_threshold=throttle_cache_threshold,
@@ -903,6 +902,7 @@ def deployment_wire_entry(
     )
     return {
         "provider": deployment.provider,
+        "upstream": rung_upstream(deployment),  # the content-filter walk's provider identity
         "deployment_id": deployment.deployment_id,
         "exact_model_id": deployment.exact_model_id,
         "dialect": profile.dialect,

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from exp.common.models.gateway_catalog import ExactModelDeployment
 from exp.runtime.gateway.contracts import GatewayFailure, GatewayFailureClass
-from exp.runtime.gateway.native_content_filter import other_providers
+from exp.runtime.gateway.native_content_filter import other_providers, rung_upstream
 
 _PROVIDERS = ("azure_openai", "openai", "azure_openai", "huawei")
 
@@ -43,3 +44,25 @@ def test_a_rung_that_opted_into_the_refusal_keeps_its_opt_in() -> None:
     rules = (None, None, frozenset({"refusal:content_policy"}), None)
     kept = other_providers((1, 2, 3), _failure(), 0, _PROVIDERS, False, rules)
     assert kept == (1, 2, 3)
+
+
+def _deployment(provider: str, connection: str) -> ExactModelDeployment:
+    """One route deployment carrying only the facts the upstream reads."""
+    return ExactModelDeployment.model_construct(provider=provider, connection=connection)
+
+
+def test_a_compatible_connection_is_its_own_upstream() -> None:
+    """Two OpenAI-compatible connections are two providers; one of them is one."""
+    relay = rung_upstream(_deployment("openai-compatible", "host-relay"))
+    other = rung_upstream(_deployment("openai-compatible", "host-other"))
+    assert relay != other
+    assert relay == rung_upstream(_deployment("openai-compatible", "host-relay"))
+    upstreams = (relay, other, relay)
+    assert other_providers((1, 2), _failure(), 0, upstreams, refusal_failover=False) == (1,)
+
+
+def test_a_named_provider_is_one_upstream_across_connections() -> None:
+    """A second Azure connection still applies Azure's filter."""
+    east = rung_upstream(_deployment("azure", "azure-east"))
+    west = rung_upstream(_deployment("azure", "azure-west"))
+    assert east == west == "azure"
