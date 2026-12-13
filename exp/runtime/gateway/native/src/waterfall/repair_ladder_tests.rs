@@ -656,7 +656,9 @@ const RESPONSES_FAILED_FUNCTION_OUTPUT_FRAME: &str = concat!(
 fn function_output_wire(tag: &str, url: &str, extra: Option<Value>) -> DeploymentWire {
     let reasoning = format!("rsn_foreign_reasoning_{tag}_hA==");
     let mut wire = responses_wire("a", url, &[&reasoning]);
-    let input = wire.upstream_payload["input"].as_array_mut().unwrap();
+    let input = std::sync::Arc::make_mut(&mut wire.upstream_payload)["input"]
+        .as_array_mut()
+        .unwrap();
     input.insert(
         4,
         json!({"type": "function_call", "id": "fc_turn_2", "call_id": "call_2", "name": "spawn", "arguments": "{}"}),

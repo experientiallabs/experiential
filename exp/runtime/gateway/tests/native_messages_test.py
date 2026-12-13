@@ -78,9 +78,9 @@ _DRIVER_SOURCE = textwrap.dedent(
             class LoopbackControlPlane(NativeControlPlane):
                 """Redirect only the admitted network destination to the local mock."""
 
-                def admit(self, argument: str) -> str:
+                def admit(self, argument: str, body: bytes | None = None) -> str:
                     """Keep real decoding, admission and frozen payloads; replace the URL."""
-                    admitted = json.loads(super().admit(argument))
+                    admitted = json.loads(super().admit(argument, body))
                     for rung in admitted["route"]:
                         assert rung["url"] == config["expected_destination"]
                         rung["url"] = config["mock_destination"]

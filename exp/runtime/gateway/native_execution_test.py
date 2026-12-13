@@ -9,7 +9,8 @@ import pytest
 from exp.common.models.catalog import GatewayDeploymentMetadata
 from exp.common.models.dispatch_policy import GatewayThrottleRedialPolicy
 from exp.common.models.gateway_catalog import ExactModelDeployment, FailoverMode
-from exp.runtime.gateway import native_execution
+from exp.runtime.gateway import attempt_tokens
+from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     DirectTarget,
@@ -1634,14 +1635,14 @@ def test_input_reservation_is_tokenized_once_per_request_object(
 ) -> None:
     """Failover and redial attempts reuse the count; a replaced request recounts once."""
     calls: list[GatewayRequest] = []
-    real = native_execution.worst_case_input_tokens
+    real = attempt_tokens.worst_case_input_tokens
 
-    def counting(request: GatewayRequest) -> int:
+    def counting(request: GatewayRequest, memo: PromptTokenMemo | None = None) -> int:
         """Record every tokenizer pass."""
         calls.append(request)
-        return real(request)
+        return real(request, memo)
 
-    monkeypatch.setattr(native_execution, "worst_case_input_tokens", counting)
+    monkeypatch.setattr(attempt_tokens, "worst_case_input_tokens", counting)
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="hello " * 100),),

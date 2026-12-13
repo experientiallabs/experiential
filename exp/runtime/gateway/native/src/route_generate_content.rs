@@ -19,6 +19,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::admission::{
     acquire_permit_with, apply_output_guardrail, new_guard, served_headers, Admission,
 };
+use crate::admission_reply::{parse_admission, ParsedAdmission};
 use crate::capture::reasoning::{checkpoint_winner, observe_winner};
 use crate::encode::compact_json;
 use crate::encode_generate_content::{
@@ -312,34 +313,31 @@ async fn generate(
     if let Err(error) = state.bridge.call("authenticate", authenticate).await {
         return google_error_response(&error);
     }
-    let body_text = match String::from_utf8(body.to_vec()) {
+    let body_text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(_) => return google_error_response(&PublicError::invalid_json()),
     };
     let mut admit_value = json!({
         "raw_key": raw_key,
-        "body": body_text,
         "surface": if stream { "stream_generate_content" } else { "generate_content" },
         "model": model,
         "client_ip": client_ip(&headers),
         "capture_session_id": crate::capture::session_id(&headers),
     });
     with_app_identity(&mut admit_value, &headers);
-    let admission_reply = match state.bridge.admit(compact_json(&admit_value)).await {
+    let admit_argument = compact_json(&admit_value);
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => return google_error_response(&error),
     };
-    let admission_value: Value = match serde_json::from_str(&admission_reply.text) {
-        Ok(value) => value,
-        Err(_) => return google_error_response(&PublicError::internal()),
-    };
-    if let Some(reason) = admission_value.get("escalate") {
-        METRICS.record_escalation(classify_escalation(reason.as_str().unwrap_or_default()));
-        return google_error_response(&escalation_error(reason.as_str().unwrap_or_default()));
-    }
-    let mut admission: Admission = match serde_json::from_value(admission_value.clone()) {
-        Ok(admission) => admission,
-        Err(_) => return wire_drift_response(&state, &admission_value, started).await,
+    let mut admission: Admission = match parse_admission(&admission_reply.text) {
+        ParsedAdmission::Admitted(admission) => *admission,
+        ParsedAdmission::Malformed => return google_error_response(&PublicError::internal()),
+        ParsedAdmission::Escalated(reason) => {
+            METRICS.record_escalation(classify_escalation(&reason));
+            return google_error_response(&escalation_error(&reason));
+        }
+        ParsedAdmission::Drift(value) => return wire_drift_response(&state, &value, started).await,
     };
     let mut guard = new_guard(&state, admission.request_id.clone(), started);
     guard.input_latch = admission_reply.input;
@@ -365,12 +363,12 @@ async fn generate(
         route: &admission.route,
         policy: admission.policy(),
         deadline,
-        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, &body_text),
+        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, body_text),
         time_to_first_byte: state.time_to_first_byte,
         time_to_first_byte_slope_seconds_per_million_input_tokens: state
             .time_to_first_byte_slope_seconds_per_million_input_tokens,
         time_to_first_token: state.time_to_first_token,
-        approximate_input_tokens: crate::waterfall::approximate_input_tokens(&body_text),
+        approximate_input_tokens: crate::waterfall::approximate_input_tokens(body_text),
         chat_logprobs: false,
         capture_logprobs: !admission.buffers_output()
             && state.capture.as_ref().is_some_and(|capture| {

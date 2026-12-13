@@ -64,10 +64,16 @@ _SAFETY_IDENTIFIER_PATHS = frozenset(
 )
 
 
-def add_openai_safety_identifier(payload: JsonObject, url: str, identifier: str | None) -> None:
-    """Forward an explicit identifier only to a direct OpenAI inference endpoint."""
+def with_openai_safety_identifier(
+    payload: JsonObject, url: str, identifier: str | None
+) -> JsonObject:
+    """Return ``payload`` forwarding an explicit identifier only to a direct OpenAI endpoint.
+
+    The input is never mutated (several rungs may share one built payload); a
+    payload the identifier does not apply to is returned as is.
+    """
     if identifier is None:
-        return
+        return payload
     endpoint = urlsplit(url)
     host = endpoint.hostname or ""
     if (
@@ -76,7 +82,8 @@ def add_openai_safety_identifier(payload: JsonObject, url: str, identifier: str 
         and endpoint.netloc.lower() in (host, f"{host}:443")
         and endpoint.path.rstrip("/") in _SAFETY_IDENTIFIER_PATHS
     ):
-        payload["safety_identifier"] = identifier
+        return {**payload, "safety_identifier": identifier}
+    return payload
 
 
 def _without_probability_metadata(item: JsonObject) -> JsonObject:

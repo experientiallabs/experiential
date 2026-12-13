@@ -225,8 +225,6 @@ pub(crate) fn dial_admitted(
 mod tests {
     use std::collections::HashMap;
 
-    use serde_json::Value;
-
     use super::*;
 
     fn rung(tokens: Option<&[&str]>) -> DeploymentWire {
@@ -246,7 +244,8 @@ mod tests {
             automatic_cache: false,
             automatic_cache_written_tokens: None,
             timeout_seconds: 60.0,
-            upstream_payload: Value::Null,
+            upstream_payload: Default::default(),
+            upstream_payload_from: None,
             upstream_body: None,
             fireworks_reasoning_route_sha256: None,
             hunyuan_reasoning_route_sha256: None,

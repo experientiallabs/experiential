@@ -298,12 +298,11 @@ pub(super) fn wire(deployment_id: &str, url: &str, throttle_redial_budget: u32) 
         automatic_cache: false,
         automatic_cache_written_tokens: None,
         timeout_seconds: 10.0,
-        upstream_payload: json!({
-            "model": "gpt-test",
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": true,
-        }),
+        upstream_payload: std::sync::Arc::new(json!({
+            "model": "gpt-test", "messages": [{"role": "user", "content": "hi"}], "stream": true,
+        })),
         upstream_body: None,
+        upstream_payload_from: None,
         fireworks_reasoning_route_sha256: None,
         hunyuan_reasoning_route_sha256: None,
         reasoning_output_exposed: false,
@@ -349,13 +348,13 @@ pub(super) fn responses_wire(deployment_id: &str, url: &str, encrypted: &[&str])
         native_tool_translation: Default::default(),
         dialect: "openai_responses".to_string(),
         url: url.replace("/v1/chat/completions", "/v1/responses"),
-        upstream_payload: json!({
+        upstream_payload: std::sync::Arc::new(json!({
             "model": "gpt-test",
             "input": input,
             "store": false,
             "stream": true,
             "include": ["reasoning.encrypted_content"],
-        }),
+        })),
         ..wire(deployment_id, url, 0)
     }
 }

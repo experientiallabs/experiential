@@ -19,7 +19,7 @@ from exp.common.models.gateway_catalog import (
     ExactModelDeployment,
     FailoverMode,
 )
-from exp.runtime.gateway.attempt_tokens import worst_case_input_tokens
+from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     GatewayFailure,
@@ -196,6 +196,8 @@ class InflightRequest:
         web_search_requests: Completed gateway searches awaiting terminal settlement.
         explicit_cache_state: Private marked-prefix plans and durable operation bindings,
             absent unless a host provides explicit cache spending authority.
+        input_reservation: The reservation and the request object it counted.
+        prompt_tokens: The admission's tokenizer pass, released by the first reservation.
         guardrails: The single request-owned policy and response-release lifecycle.
         pending_capture: Public context awaiting the same session's input approval, or None.
     """
@@ -274,16 +276,14 @@ class InflightRequest:
     public_request: GatewayRequest | None = None
     tool_search: ToolSearchState | None = None
     explicit_cache_state: NativeCacheState | None = field(default=None, repr=False)
-    # ``request``'s input-token reservation keyed by the object it counted;
-    # a tool-search round that replaces the request recounts once.
     input_reservation: tuple[ServingRequest, int] | None = field(default=None, repr=False)
+    prompt_tokens: PromptTokenMemo = field(default_factory=PromptTokenMemo, repr=False)
 
     def reserved_input_tokens(self) -> int:
-        """Return the input-token reservation, tokenizing the request at most once."""
-        memo = self.input_reservation
-        if memo is None or memo[0] is not self.request:
-            memo = (self.request, worst_case_input_tokens(self.request))
-            self.input_reservation = memo
+        """Return the input-token reservation, tokenizing the request's prompt at most once."""
+        request = self.request
+        if (memo := self.input_reservation) is None or memo[0] is not request:
+            memo = self.input_reservation = (request, self.prompt_tokens.reservation(request))
         return memo[1]
 
     def __post_init__(self) -> None:

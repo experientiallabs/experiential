@@ -56,13 +56,13 @@ from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayApiSurfa
 from exp.runtime.gateway.native_admission import shape_parallel_tool_calls
 from exp.runtime.gateway.native_dispatch import frozen_dispatch
 from exp.runtime.gateway.native_execution import FrozenDispatchBinding, deployment_wire_entry
-from exp.runtime.gateway.native_image_output import image_aware_stream_payload
 from exp.runtime.gateway.reasoning_carrier import (
     ReasoningCarrierAuthority,
     reasoning_carrier_authority,
     scheme_for_profile,
 )
 from exp.runtime.gateway.routing import GatewayRoute
+from exp.runtime.gateway.rung_probe import AdmissionMemo
 from exp.runtime.gateway.sampling_extras import (
     OPENROUTER_SAMPLING_EXTRAS,
     VLLM_SAMPLING_EXTRAS,
@@ -72,12 +72,11 @@ from exp.runtime.gateway.sampling_extras import (
 from exp.runtime.models.providers import (
     emulated_gateway_capabilities,
     emulated_stop_sequences,
-    preflight_gateway_request,
     require_gateway_provider,
 )
 from exp.runtime.models.providers.anthropic import safeguards_for_upstream
 from exp.runtime.models.providers.base import GatewayWireProfile
-from exp.runtime.models.providers.bedrock_requests import drop_unaccepted_cache_points
+from exp.runtime.models.providers.bedrock_requests import without_unaccepted_cache_points
 from exp.runtime.models.providers.claude_plan_billing import with_claude_code_billing_header
 from exp.runtime.models.providers.code_assist_envelope import wrap_code_assist_request
 from exp.runtime.models.providers.errors import ProviderCapabilityError
@@ -91,7 +90,7 @@ from exp.runtime.models.providers.logprobs import (
     require_chat_logprobs,
     require_responses_logprobs,
 )
-from exp.runtime.models.providers.openai_payloads import add_openai_safety_identifier
+from exp.runtime.models.providers.openai_payloads import with_openai_safety_identifier
 from exp.runtime.models.providers.openrouter_routing import (
     constrain_openrouter_reasoning_off,
     constrain_openrouter_zero_data_retention,
@@ -184,15 +183,20 @@ def build_rung_dispatch(
     public_request: GatewayRequest,
     authorization: AuthorizationSnapshot,
     throttle_redial_budget: int = 0,
+    memo: AdmissionMemo | None = None,
 ) -> RungDispatch:
     """Preflight, shape and freeze ``provider_request`` for one route rung.
 
     ``throttle_redial_budget`` rides onto the wire entry unchanged: it is
     the admission-time count of post-backoff redials a throttle on this rung
     is worth under the pool's ``throttle_redial`` schedule for this request.
+    ``memo`` is the admission's reuse of equal rungs' preflight and payload
+    build (``rung_probe``): rungs that differ only by credential share one
+    payload object, so every shaping step below copies what it changes.
     """
+    memo = AdmissionMemo() if memo is None else memo
     require_gateway_provider(deployment.provider)
-    preflight_gateway_request(
+    memo.preflight(
         provider_request,
         deployment.gateway.capabilities,
         model_capabilities=deployment.capabilities,
@@ -231,9 +235,9 @@ def build_rung_dispatch(
     # Auto-mode safeguards ride only an attempt on Anthropic's own API; the
     # payload and the beta header below both read this per-rung request.
     rung_request = safeguards_for_upstream(profile.url, rung_request)
-    upstream_payload = image_aware_stream_payload(
-        profile, rung_request, capabilities, deployment.provider
-    )
+    # Rungs that shaped the request alike hold one object, so they share the build.
+    rung_request = memo.shaped_request(provider_request, rung_request)
+    upstream_payload = memo.stream_payload(profile, rung_request, capabilities, deployment.provider)
     zdr_constrained = deployment.deployment_id in route.snapshot.zdr_constrained_deployment_ids
     if automatic_prompt_caching_applies(
         deployment, profile, rung_request, authorization, zdr_constrained=zdr_constrained
@@ -244,7 +248,9 @@ def build_rung_dispatch(
         if profile.cache_point_positions is not None:
             # A Bedrock rung that declares its checkpoint positions keeps the
             # gateway's own breakpoint only where the model accepts one.
-            drop_unaccepted_cache_points(upstream_payload, profile.cache_point_positions)
+            upstream_payload = without_unaccepted_cache_points(
+                upstream_payload, profile.cache_point_positions
+            )
     upstream_payload, sampling_disclosures = forward_sampling_extras(
         upstream_payload,
         rung_request.sampling_extras,
@@ -313,7 +319,7 @@ def build_rung_dispatch(
             deployment, profile, upstream_payload
         )
     request_headers = with_session_affinity(profile, rung_request, request_headers)
-    add_openai_safety_identifier(
+    upstream_payload = with_openai_safety_identifier(
         upstream_payload,
         profile.url,
         authorization.openai_safety_identifier or public_request.safety_identifier,

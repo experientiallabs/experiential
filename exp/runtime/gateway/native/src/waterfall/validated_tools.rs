@@ -58,7 +58,7 @@ pub(super) fn validated(wire: &DeploymentWire) -> Option<DeploymentWire> {
     let mut result = wire.clone();
     result.explicit_cache = false;
     result.automatic_cache = false;
-    let payload = result.upstream_payload.as_object_mut()?;
+    let payload = std::sync::Arc::make_mut(&mut result.upstream_payload).as_object_mut()?;
     let config = payload
         .entry("toolConfig")
         .and_modify(|config| {
@@ -102,7 +102,7 @@ mod tests {
         rung.dialect = GEMINI_DIALECT.to_string();
         rung.explicit_cache = true;
         rung.automatic_cache = true;
-        rung.upstream_payload = payload;
+        rung.upstream_payload = std::sync::Arc::new(payload);
         rung
     }
 
@@ -130,7 +130,7 @@ mod tests {
             );
             assert!(!validated.explicit_cache && !validated.automatic_cache);
             // Only the mode changes.
-            let mut sent = validated.upstream_payload.clone();
+            let mut sent = (*validated.upstream_payload).clone();
             sent.as_object_mut().unwrap().remove("toolConfig");
             payload.as_object_mut().unwrap().remove("toolConfig");
             assert_eq!(sent, payload);

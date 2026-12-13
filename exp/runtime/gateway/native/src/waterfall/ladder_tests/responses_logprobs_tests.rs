@@ -8,8 +8,9 @@ const TERMINAL: &str = r#"{"type":"response.completed","response":{"status":"com
 
 fn responses_probability_wire(id: &str, url: &str) -> DeploymentWire {
     let mut route = responses_wire(id, url, &[]);
-    route.upstream_payload["include"] = json!(["message.output_text.logprobs"]);
-    route.upstream_payload["top_logprobs"] = json!(0);
+    std::sync::Arc::make_mut(&mut route.upstream_payload)["include"] =
+        json!(["message.output_text.logprobs"]);
+    std::sync::Arc::make_mut(&mut route.upstream_payload)["top_logprobs"] = json!(0);
     route
 }
 

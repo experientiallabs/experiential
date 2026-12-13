@@ -20,6 +20,7 @@ use crate::admission::{
     acquire_permit, apply_output_guardrail, new_guard, served_headers, wire_drift_response,
     Admission,
 };
+use crate::admission_reply::{parse_admission, ParsedAdmission};
 use crate::capture::reasoning::{checkpoint_winner, observe_winner};
 use crate::encode::{compact_json, reasoning_carrier_candidate};
 use crate::encode_responses::ResponsesSseEncoder;
@@ -76,7 +77,7 @@ pub(crate) async fn responses(
         return error_response(&error);
     }
 
-    let body_text = match String::from_utf8(body.to_vec()) {
+    let body_text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(_) => return error_response(&PublicError::invalid_json()),
     };
@@ -135,7 +136,6 @@ pub(crate) async fn responses(
 
     let mut admit_value = json!({
         "raw_key": raw_key,
-        "body": body_text,
         "surface": "responses",
         "idempotency_key": idempotency_key,
         "client_request_id": client_request_id,
@@ -147,7 +147,7 @@ pub(crate) async fn responses(
     }
     with_app_identity(&mut admit_value, &headers);
     let admit_argument = compact_json(&admit_value);
-    let admission_reply = match state.bridge.admit(admit_argument).await {
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => {
             // A failed keyed admission abandons ownership so waiting
@@ -158,22 +158,19 @@ pub(crate) async fn responses(
             return error_response(&error);
         }
     };
-    let admission_value: Value = match serde_json::from_str(&admission_reply.text) {
-        Ok(value) => value,
-        Err(_) => return error_response(&PublicError::internal()),
-    };
-    if let Some(reason) = admission_value.get("escalate") {
-        METRICS.record_escalation(classify_escalation(reason.as_str().unwrap_or_default()));
-        // No ledger row exists; startup validation guarantees native
-        // servability, so an escalation disposition fails closed here.
-        if let Some(mut owner) = lease.take() {
-            owner.abandon().await;
+    let mut admission: Admission = match parse_admission(&admission_reply.text) {
+        ParsedAdmission::Admitted(admission) => *admission,
+        ParsedAdmission::Malformed => return error_response(&PublicError::internal()),
+        ParsedAdmission::Escalated(reason) => {
+            METRICS.record_escalation(classify_escalation(&reason));
+            // No ledger row exists; startup validation guarantees native
+            // servability, so an escalation disposition fails closed here.
+            if let Some(mut owner) = lease.take() {
+                owner.abandon().await;
+            }
+            return error_response(&escalation_error(&reason));
         }
-        return error_response(&escalation_error(reason.as_str().unwrap_or_default()));
-    }
-    let mut admission: Admission = match serde_json::from_value(admission_value.clone()) {
-        Ok(admission) => admission,
-        Err(_) => {
+        ParsedAdmission::Drift(admission_value) => {
             if let Some(mut owner) = lease.take() {
                 owner.abandon().await;
             }
@@ -227,14 +224,14 @@ pub(crate) async fn responses(
         route: &admission.route,
         policy: admission.policy(),
         deadline,
-        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, &body_text),
+        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, body_text),
         time_to_first_byte: state.time_to_first_byte,
         time_to_first_byte_slope_seconds_per_million_input_tokens: state
             .time_to_first_byte_slope_seconds_per_million_input_tokens,
         time_to_first_token: state.time_to_first_token,
         // Bytes over four, base64 media left out: a timeout heuristic only,
         // never a billing quantity (shared with the budget floor).
-        approximate_input_tokens: crate::waterfall::approximate_input_tokens(&body_text),
+        approximate_input_tokens: crate::waterfall::approximate_input_tokens(body_text),
         chat_logprobs: false,
         // A guardrail may rewrite the output the probabilities describe; it is
         // checked first so a guarded request never reserves a sidecar.

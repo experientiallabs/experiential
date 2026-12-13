@@ -1,7 +1,8 @@
 //! Calls into the Python control plane (`NativeControlPlane`).
 //!
 //! Every call crosses the boundary as one JSON string in and one JSON string
-//! out, executed on a fixed pool of long-lived worker threads under a bounded
+//! out (admission also hands over the raw request body as `bytes`, so the
+//! prompt is never escaped into the JSON argument), executed on a fixed pool of long-lived worker threads under a bounded
 //! permit count so GIL contention stays fixed regardless of data-plane
 //! concurrency.
 //!
@@ -20,7 +21,10 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
+use bytes::Bytes;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
+use serde::Deserialize;
 use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 
 use crate::errors::PublicError;
@@ -31,6 +35,8 @@ use crate::execution_binding::ExecutionLease;
 struct Job {
     method: &'static str,
     argument: String,
+    /// The raw request body, passed beside the argument (admission only).
+    body: Option<Bytes>,
     input_wait_started: Option<Arc<OnceLock<Instant>>>,
     responder: oneshot::Sender<Result<AdmissionReply, PublicError>>,
     // Cancellation of the awaiting request cannot release queued/running capacity.
@@ -133,14 +139,21 @@ impl Bridge {
         method: &'static str,
         argument: String,
     ) -> Result<String, PublicError> {
-        self.call_timed(method, argument, None)
+        self.call_timed(method, argument, None, None)
             .await
             .map(|reply| reply.text)
     }
 
     /// Return admission and its exact request-owned release capability in one crossing.
-    pub(crate) async fn admit(&self, argument: String) -> Result<AdmissionReply, PublicError> {
-        self.call_timed("admit", argument, None).await
+    ///
+    /// The raw request `body` crosses as Python `bytes` beside the JSON
+    /// `argument`, which therefore carries no body of its own.
+    pub(crate) async fn admit(
+        &self,
+        argument: String,
+        body: Bytes,
+    ) -> Result<AdmissionReply, PublicError> {
+        self.call_timed("admit", argument, Some(body), None).await
     }
 
     /// Count input-status permit and interpreter queueing against the same grace.
@@ -149,7 +162,7 @@ impl Bridge {
         argument: String,
         started: Arc<OnceLock<Instant>>,
     ) -> Result<String, PublicError> {
-        self.call_timed("guardrail_input_status", argument, Some(started))
+        self.call_timed("guardrail_input_status", argument, None, Some(started))
             .await
             .map(|reply| reply.text)
     }
@@ -158,6 +171,7 @@ impl Bridge {
         &self,
         method: &'static str,
         argument: String,
+        body: Option<Bytes>,
         input_wait_started: Option<Arc<OnceLock<Instant>>>,
     ) -> Result<AdmissionReply, PublicError> {
         let settlement = matches!(method, "settle" | "abandon");
@@ -204,6 +218,7 @@ impl Bridge {
                     .send(Job {
                         method,
                         argument,
+                        body,
                         input_wait_started,
                         responder,
                         _permit: permit,
@@ -287,14 +302,21 @@ fn worker_loop(receiver: &Mutex<mpsc::Receiver<Job>>, object: &Py<PyAny>) {
                     body["input_wait_elapsed_seconds"] = started.elapsed().as_secs_f64().into();
                     argument = crate::encode::compact_json(&body);
                 }
-                let text = control_plane_call(py, target, job.method, &argument)?;
+                let text =
+                    control_plane_call(py, target, job.method, &argument, job.body.as_deref())?;
                 let input = if job.method == "admit" {
-                    let data: serde_json::Value =
+                    let data: LatchFacts =
                         serde_json::from_str(&text).map_err(|_| PublicError::internal())?;
-                    if data.get("guardrail_input_native").and_then(|v| v.as_bool()) == Some(true) {
+                    if data
+                        .guardrail_input_native
+                        .as_ref()
+                        .and_then(|v| v.as_bool())
+                        == Some(true)
+                    {
+                        let request = serde_json::json!({"request_id": data.request_id});
                         let value = target
                             .bind(py)
-                            .call_method1("guardrail_input_latch", (&text,))
+                            .call_method1("guardrail_input_latch", (request.to_string(),))
                             .map_err(|error| public_error_from_pyerr(py, &error))?;
                         let latch =
                                 value
@@ -303,7 +325,7 @@ fn worker_loop(receiver: &Mutex<mpsc::Receiver<Job>>, object: &Py<PyAny>) {
                                         crate::guardrails::input_latch::PyOptionalInputDecision,
                                     >>()
                                     .map_err(|_| PublicError::internal())?;
-                        if data.get("request_id").and_then(|v| v.as_str())
+                        if data.request_id.as_ref().and_then(|v| v.as_str())
                             != Some(latch.inner.request_id.as_str())
                         {
                             return Err(PublicError::internal());
@@ -324,7 +346,7 @@ fn worker_loop(receiver: &Mutex<mpsc::Receiver<Job>>, object: &Py<PyAny>) {
             // The individual process bridge retains its fixed-worker cache.
             if job.execution.is_some() {
                 let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    control_plane_call(py, target, "close_thread_resources", "{}")
+                    control_plane_call(py, target, "close_thread_resources", "{}", None)
                 }))
                 .unwrap_or_else(|_| Err(PublicError::internal()));
                 if cleanup.is_err() {
@@ -348,15 +370,31 @@ fn worker_loop(receiver: &Mutex<mpsc::Receiver<Job>>, object: &Py<PyAny>) {
     });
 }
 
+/// The two admission facts the worker reads before handing the reply back:
+/// whether a native input latch rides it, and for which request. Every other
+/// member is skipped without being built.
+#[derive(Deserialize)]
+struct LatchFacts {
+    #[serde(default)]
+    guardrail_input_native: Option<serde_json::Value>,
+    #[serde(default)]
+    request_id: Option<serde_json::Value>,
+}
+
 /// Run one control-plane call on the attached worker and map its outcome.
 fn control_plane_call(
     py: Python<'_>,
     object: &Py<PyAny>,
     method: &'static str,
     argument: &str,
+    body: Option<&[u8]>,
 ) -> Result<String, PublicError> {
     let bound = object.bind(py);
-    match bound.call_method1(method, (argument,)) {
+    let called = match body {
+        Some(body) => bound.call_method1(method, (argument, PyBytes::new(py, body))),
+        None => bound.call_method1(method, (argument,)),
+    };
+    match called {
         Ok(result) => result
             .extract::<String>()
             .map_err(|_| PublicError::internal()),

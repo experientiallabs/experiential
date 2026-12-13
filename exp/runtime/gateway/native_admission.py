@@ -47,8 +47,6 @@ from exp.runtime.gateway.native_fallback_rules import (
     dialable_rejections,
     require_unrestricted_rung,
 )
-from exp.runtime.gateway.native_image_output import image_aware_stream_payload
-from exp.runtime.gateway.native_reasoning import rung_provider_request
 from exp.runtime.gateway.native_request_policy import restrict_fallbacks, select_no_fallback_root
 from exp.runtime.gateway.native_responses import ContinuationContext
 from exp.runtime.gateway.native_stage_admission import (
@@ -62,15 +60,11 @@ from exp.runtime.gateway.prompt_caching import (
 )
 from exp.runtime.gateway.recovery_binding import bind_recovery_profiles
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
+from exp.runtime.gateway.rung_probe import AdmissionMemo, protocol_compatible_indexes
 from exp.runtime.gateway.signature_affinity import lead as lead_with_issuer
 from exp.runtime.gateway.sticky_affinity import AffinityPlacement, sticky_first_order
-from exp.runtime.gateway.surfaces import GatewayApiSurface, prompt_parameter
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.plan import strip_search_carriers
-from exp.runtime.models.providers import (
-    emulated_gateway_capabilities,
-    preflight_gateway_request,
-)
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.capability_policy import (
     coerce_generation_parameters,
@@ -83,9 +77,7 @@ from exp.runtime.models.providers.dialect_dispatch import CACHE_CONTROL_NOT_FORW
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
-    ProviderResponseError,
 )
-from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
 from exp.runtime.models.providers.generation_route_compat import plaintext_reasoning_lead_order
 from exp.runtime.models.providers.prompt_cache_options import honors_markers
 from exp.runtime.models.providers.protocol import NativeWireClient
@@ -106,6 +98,7 @@ def admitted_route_requests(
     accounting: NativeAttemptAccounting,
     authorization: AuthorizationSnapshot,
     continuation: ContinuationContext | None = None,
+    memo: AdmissionMemo | None = None,
 ) -> tuple[GatewayRoute, _ResolvedWires, GatewayRequest, GatewayRequest, AffinityPlacement]:
     """Narrow one certified route to rungs that serve the admitted request.
 
@@ -117,6 +110,7 @@ def admitted_route_requests(
         authorization: Frozen authority for the accepted request.
         continuation: Responses continuation context for a stored response; its
             original episode key keeps the conversation's cache-affinity placement.
+        memo: The admission's reuse of equal rungs' checks and payload builds.
 
     Returns:
         The narrowed route and wires, the public request (carrying any
@@ -134,7 +128,7 @@ def admitted_route_requests(
     """
     request = fast_request(without_prompt_caching(request, authorization), authorization)
     route, resolved_wires, public_request, provider_request, disclosures = prepare_route_requests(
-        route, resolved_wires, request, authorization.fast, authorization.image_input_notice
+        route, resolved_wires, request, authorization.fast, authorization.image_input_notice, memo
     )
     require_fast_path(provider_request, authorization)
     if disclosures:
@@ -256,13 +250,16 @@ def prepare_route_requests(
     request: GatewayRequest,
     fast: bool = False,
     image_input_notice: str | None = None,
+    memo: AdmissionMemo | None = None,
 ) -> tuple[GatewayRoute, _ResolvedWires, GatewayRequest, GatewayRequest, tuple[str, ...]]:
     """Pure capability filtering and shaping, with disclosures returned but never recorded.
 
     This is the shared selection primitive for final admission and no-fallback
     preselection. It executes no provider or search work and mutates no accounting,
-    affinity, health or request state.
+    affinity, health or request state. ``memo`` reuses equal rungs' preflight and
+    payload builds across every probe pass (a fresh one when omitted).
     """
+    memo = AdmissionMemo() if memo is None else memo
     require_native_model_stage_contract(route)
     # Priced house tiers require a card for that exact tier; BYOK needs only
     # wire support (``fast``, our card, never takes a BYOK rung). Explicit
@@ -327,7 +324,7 @@ def prepare_route_requests(
     full_wires = resolved_wires
 
     def candidate_serves(candidate: GatewayRequest) -> bool:
-        return _candidate_serves(full_route, full_wires, candidate)
+        return _candidate_serves(full_route, full_wires, candidate, memo)
 
     try:
         compatible_indexes = generation_parameter_indexes(route, resolved_wires, admitted_request)
@@ -400,6 +397,7 @@ def prepare_route_requests(
         resolved_wires,
         provider_request,
         public_stream=public_request.stream,
+        memo=memo,
     )
     # Disclosed degrades while no rung may take the first dial: a unanimous rejection
     # coerces any coercible capability, mixed ones only the service-tier hint, and
@@ -421,7 +419,7 @@ def prepare_route_requests(
             update={"stream": True, "include_usage": True}
         )
         protocol_indexes, protocol_errors = protocol_compatible_indexes(
-            route, resolved_wires, provider_request, public_stream=public_request.stream
+            route, resolved_wires, provider_request, public_stream=public_request.stream, memo=memo
         )
     if provider_request.parallel_tool_calls is not None and (
         not protocol_indexes or dialable_rejections(route, protocol_indexes, protocol_errors)
@@ -439,6 +437,7 @@ def prepare_route_requests(
             provider_request,
             public_stream=public_request.stream,
             emulate_parallel_tool_calls=True,
+            memo=memo,
         )
         if not protocol_indexes or not dialable_rejections(
             route, emulated_indexes, emulated_errors
@@ -663,6 +662,7 @@ def _candidate_serves(
     route: GatewayRoute,
     resolved_wires: _ResolvedWires,
     candidate: GatewayRequest,
+    memo: AdmissionMemo | None = None,
 ) -> bool:
     """Probe the full admission pipeline for one coercion candidate.
 
@@ -678,10 +678,12 @@ def _candidate_serves(
         route: Frozen full route aligned with ``resolved_wires``.
         resolved_wires: Ordered wire profiles and clients per deployment.
         candidate: One coercion candidate request.
+        memo: The admission's reuse of equal rungs' checks and payload builds.
 
     Returns:
         Whether admission would serve the candidate.
     """
+    memo = AdmissionMemo() if memo is None else memo
     try:
         candidate_indexes = generation_parameter_indexes(route, resolved_wires, candidate)
         candidate_route = select_route_deployments(route, candidate_indexes)
@@ -693,7 +695,7 @@ def _candidate_serves(
     stream = candidate_public.stream
     provider = provider.model_copy(update={"stream": True, "include_usage": True})
     indexes, errors = protocol_compatible_indexes(
-        candidate_route, candidate_wires, provider, public_stream=stream
+        candidate_route, candidate_wires, provider, public_stream=stream, memo=memo
     )
     for _degrade in range(MAXIMUM_ROUTE_DEGRADES):  # The same chained degrades as admission.
         if not (rejections := coercible_rejections(candidate_route, indexes, errors)):
@@ -708,7 +710,7 @@ def _candidate_serves(
             return False
         provider = provider.model_copy(update={"stream": True, "include_usage": True})
         indexes, errors = protocol_compatible_indexes(
-            candidate_route, candidate_wires, provider, public_stream=stream
+            candidate_route, candidate_wires, provider, public_stream=stream, memo=memo
         )
     # Admission refuses what only failover-only rungs serve, after its last resort.
     if indexes and not dialable_rejections(candidate_route, indexes, errors):
@@ -721,98 +723,9 @@ def _candidate_serves(
         provider,
         public_stream=stream,
         emulate_parallel_tool_calls=True,
+        memo=memo,
     )
     return bool(indexes) and not dialable_rejections(candidate_route, indexes, errors)
-
-
-def protocol_compatible_indexes(
-    route: GatewayRoute,
-    resolved_wires: _ResolvedWires,
-    provider_request: GatewayRequest,
-    *,
-    public_stream: bool | None,
-    emulate_parallel_tool_calls: bool = False,
-) -> tuple[tuple[int, ...], tuple[ProviderParameterError | ProviderCapabilityError, ...]]:
-    """Select rungs that pass capability preflight and payload build.
-
-    Args:
-        route: Frozen route aligned with ``resolved_wires``.
-        resolved_wires: Ordered wire profiles and clients per deployment.
-        provider_request: Streaming-forced request to validate.
-        public_stream: The caller's declared streaming intent.
-
-    Returns:
-        Ordered compatible indexes and every rung's rejection in route
-        order, so the caller can distinguish a route-wide capability gap
-        from rungs declining for different reasons. A payload builder that
-        cannot represent the conversation as sent (for example an assistant
-        turn with neither text nor a tool call) counts as a rung rejection
-        on ``messages``, so a caller-shaped transcript is refused with a
-        field-specific 400 instead of escaping admission as an internal
-        failure.
-    """
-    indexes: list[int] = []
-    errors: list[ProviderParameterError | ProviderCapabilityError] = []
-    for index, (deployment, (profile, _client)) in enumerate(
-        zip(route.deployments, resolved_wires, strict=True)
-    ):
-        # Each rung is probed with the request IT would dispatch: a
-        # reasoning-pinned route's fallback rung sees the request without the
-        # pinned provider's sealed reasoning, exactly as the dispatch build
-        # shapes it, so the builder's foreign-block rejection never narrows a
-        # legitimate failover rung out of the ladder.
-        rung_request = rung_provider_request(route, deployment, provider_request)
-        try:
-            capabilities = deployment.capabilities
-            rung_request, _bound = bounded_output_request(
-                profile,
-                rung_request,
-                model_maximum_output_tokens=(
-                    capabilities.maximum_output_tokens if capabilities is not None else None
-                ),
-                context_window_tokens=(
-                    capabilities.context_window_tokens if capabilities is not None else None
-                ),
-            )
-            preflight_gateway_request(
-                rung_request,
-                deployment.gateway.capabilities,
-                model_capabilities=deployment.capabilities,
-                public_stream=public_stream,
-                route_provider=deployment.provider,
-                emulated_capabilities=emulated_gateway_capabilities(
-                    profile.dialect, emulate_parallel_tool_calls=emulate_parallel_tool_calls
-                ),
-            )
-            image_aware_stream_payload(profile, rung_request, capabilities, deployment.provider)
-        except (ProviderParameterError, ProviderCapabilityError) as exc:
-            errors.append(exc)
-            continue
-        except ProviderResponseError as exc:
-            errors.append(_unrepresentable_messages_error(exc, rung_request.surface))
-            continue
-        indexes.append(index)
-    return tuple(indexes), tuple(errors)
-
-
-def _unrepresentable_messages_error(
-    exc: ProviderResponseError, surface: GatewayApiSurface
-) -> ProviderParameterError:
-    """Turn a payload builder's transcript rejection into a prompt-field parameter error.
-
-    ``exc`` is the builder's gateway-authored reason the conversation cannot be
-    encoded on this wire; ``surface`` names the field it arrived in. The result is
-    a field-specific pre-dispatch rejection the shared admit handler maps to a
-    caller-facing invalid request.
-    """
-    return ProviderParameterError(
-        message=(
-            f"This model route cannot encode the conversation as sent: {exc}. "
-            "Fix the message history or choose a different model."
-        ),
-        param=prompt_parameter(surface),
-        code="invalid_parameter",
-    )
 
 
 def shape_parallel_tool_calls(

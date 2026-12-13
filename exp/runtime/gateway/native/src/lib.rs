@@ -7,6 +7,7 @@
 //! tests.
 
 mod admission;
+mod admission_reply;
 mod audio_deepgram;
 mod audio_duration;
 mod audio_elevenlabs;

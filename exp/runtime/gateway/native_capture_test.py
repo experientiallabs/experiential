@@ -858,9 +858,9 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
         else None
     )
 
-    def funding_admit(argument: str) -> str:
+    def funding_admit(argument: str, body: bytes | None = None) -> str:
         """Model a hosted-funded test lane; local provider fixtures otherwise use BYOK."""
-        result = json.loads(admit(argument))
+        result = json.loads(admit(argument, body))
         if process_collector is not None:
             # Independent owners can reuse request IDs. A bound request, even
             # one without capture, must never attach to this process-owned prompt.
@@ -1134,9 +1134,9 @@ def test_pending_checkpoint_does_not_pin_transport_or_settlement(
     admit, settle = control.admit, control.settle
     settlements: list[JsonObject] = []
 
-    def funded_admit(argument: str) -> str:
+    def funded_admit(argument: str, body: bytes | None = None) -> str:
         """Mark only this loopback fixture host-funded, leaving exact admission facts intact."""
-        value = json.loads(admit(argument))
+        value = json.loads(admit(argument, body))
         for wire in value["route"]:
             wire["billing_customer_managed"] = False
         return json.dumps(value)

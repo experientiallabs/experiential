@@ -52,6 +52,10 @@ carriers are kept and the older issuer's turns are served without their
 preserved thinking, as for an edited turn, instead of refusing the request."""
 
 
+_ACTIVE_REASONING_KINDS = frozenset({"sealed_reasoning_content", "reasoning_content"})
+"""Gateway-sealed reasoning kinds only the issuing rung's credential can replay."""
+
+
 def has_active_reasoning_content(request: GatewayRequest) -> bool:
     """Return whether post-user history still carries decrypted Fireworks state."""
     last_user = max(
@@ -66,27 +70,34 @@ def has_active_reasoning_content(request: GatewayRequest) -> bool:
 
 
 def strip_stale_reasoning_history(request: GatewayRequest) -> GatewayRequest:
-    """Remove Fireworks state that precedes the latest user boundary."""
+    """Remove Fireworks state that precedes the latest user boundary.
+
+    A request with no such state is returned as is (the same object), so a
+    repeated strip, or a comparison against the unstripped request, costs one
+    scan of the history and no copy.
+    """
     last_user = max(
         (index for index, message in enumerate(request.messages) if message.role == "user"),
         default=-1,
     )
     messages = list(request.messages)
+    changed = False
     for index, message in enumerate(messages):
         if index > last_user:
+            break
+        if not message.provider_reasoning:
             continue
         retained = tuple(
             block
             for block in message.provider_reasoning
-            if block.kind not in {"sealed_reasoning_content", "reasoning_content"}
+            if block.kind not in _ACTIVE_REASONING_KINDS
         )
         if retained != message.provider_reasoning:
             messages[index] = message.model_copy(update={"provider_reasoning": retained})
+            changed = True
+    if not changed:
+        return request
     return request.model_copy(update={"messages": tuple(messages)})
-
-
-_ACTIVE_REASONING_KINDS = frozenset({"sealed_reasoning_content", "reasoning_content"})
-"""Gateway-sealed reasoning kinds only the issuing rung's credential can replay."""
 
 
 def strip_active_reasoning_history(request: GatewayRequest) -> GatewayRequest:

@@ -62,7 +62,7 @@ fn google_wire(provider: &str, deployment_id: &str, url: &str) -> DeploymentWire
     let mut rung = wire(deployment_id, url, 0);
     rung.provider = provider.to_string();
     rung.dialect = "gemini_generate_content".to_string();
-    rung.upstream_payload = json!({
+    *std::sync::Arc::make_mut(&mut rung.upstream_payload) = json!({
         "contents": [{"role": "user", "parts": [{"text": "read a.py"}]}],
         "tools": [{"functionDeclarations": [{
             "name": "read",
