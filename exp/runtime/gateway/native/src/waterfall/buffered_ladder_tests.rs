@@ -407,6 +407,7 @@ fn provider_wire(deployment_id: &str, url: &str, provider: &str) -> DeploymentWi
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: provider.to_string(),
+        upstream: provider.to_string(),
         ..wire(deployment_id, url, 0)
     }
 }

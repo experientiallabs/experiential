@@ -236,6 +236,7 @@ fn round_reply_decodes_the_wire_the_rounds_and_the_exhausted_flag() {
     let reply: ToolSearchRoundReply = serde_json::from_value(json!({
         "wire": {
             "provider": "openai",
+"upstream": "openai",
             "deployment_id": "a",
             "dialect": "openai_compatible",
             "url": "https://provider.test/v1/chat/completions",
@@ -255,7 +256,7 @@ fn round_reply_decodes_the_wire_the_rounds_and_the_exhausted_flag() {
     assert!(reply.rounds[0].matched_tools.is_empty());
     assert!(reply.exhausted);
     let sparse: ToolSearchRoundReply = serde_json::from_value(json!({"wire": {
-        "provider": "openai", "deployment_id": "a", "dialect": "openai_compatible",
+        "provider": "openai", "upstream": "openai", "deployment_id": "a", "dialect": "openai_compatible",
         "url": "https://provider.test", "headers": {}, "timeout_seconds": 1.0, "idempotency_key": "k",
     }}))
     .expect("sparse reply decodes");

@@ -31,6 +31,7 @@ fn provider_wire(deployment_id: &str, url: &str, provider: &str) -> DeploymentWi
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: provider.to_string(),
+        upstream: provider.to_string(),
         ..wire(deployment_id, url, 0)
     }
 }
@@ -244,6 +245,7 @@ fn a_responses_stream_the_filter_cut_before_output_fails_over() {
         .await;
         let mut first = super::ladder_tests::responses_wire("azure", &azure.url, &[]);
         first.provider = "azure_openai".to_string();
+        first.upstream = "azure_openai".to_string();
         let second = super::ladder_tests::responses_wire("novita", &sibling.url, &[]);
         let route = [first, second];
         let (won, guard) = harness.run(&route, None, Duration::from_secs(30)).await;
@@ -525,5 +527,61 @@ fn a_worded_refusal_in_an_error_frame_before_output_fails_over() {
         let failure = &story["starts"][1]["failure"];
         assert_eq!(failure["failure_class"], "refusal");
         assert_eq!(failure["provider_content_filter"], true);
+    });
+}
+
+/// A rung on a generic OpenAI-compatible wire, attributed to `upstream`.
+fn compatible_wire(deployment_id: &str, url: &str, upstream: &str) -> DeploymentWire {
+    DeploymentWire {
+        upstream: upstream.to_string(),
+        ..provider_wire(deployment_id, url, "openai-compatible")
+    }
+}
+
+#[test]
+fn a_worded_refusal_moves_to_another_compatible_upstream() {
+    block_on(async {
+        let harness = Harness::new();
+        let first = spawn_rung(vec![Answer::Rejected(OPENRELAY_REJECTED_BODY)]).await;
+        let second = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        // Two OpenAI-compatible connections of two different companies: the
+        // shared wire kind is not a shared content filter.
+        let route = [
+            compatible_wire("relay", &first.url, "openai-compatible/relay"),
+            compatible_wire("other", &second.url, "openai-compatible/other"),
+        ];
+        let (won, guard) = harness.run(&route, None, Duration::from_secs(30)).await;
+        let won = finish(guard, won).await;
+        let Won::Committed(committed) = won else {
+            panic!("another compatible upstream serves the refused request");
+        };
+        assert_eq!(committed.depth, 1);
+        drop(committed);
+        assert_eq!(first.accepted.lock().expect("lock").len(), 1);
+        assert_eq!(second.accepted.lock().expect("lock").len(), 1);
+        let story = harness.story().await;
+        let failure = &story["starts"][1]["failure"];
+        assert_eq!(failure["provider_content_filter"], true);
+        assert_eq!(failure["failover_eligible"], true);
+    });
+}
+
+#[test]
+fn a_worded_refusal_never_moves_to_the_same_compatible_upstream() {
+    block_on(async {
+        let harness = Harness::new();
+        let first = spawn_rung(vec![Answer::Rejected(OPENRELAY_REJECTED_BODY)]).await;
+        let second = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [
+            compatible_wire("relay-a", &first.url, "openai-compatible/relay"),
+            compatible_wire("relay-b", &second.url, "openai-compatible/relay"),
+        ];
+        let (won, _guard) = harness.run(&route, None, Duration::from_secs(30)).await;
+        let Won::Failed(error) = won else {
+            panic!("the same upstream would refuse again: the refusal is the answer");
+        };
+        assert_eq!(error.status_code, 400);
+        assert_eq!(error.code, "refusal");
+        assert!(second.accepted.lock().expect("lock").is_empty());
     });
 }

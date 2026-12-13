@@ -8,6 +8,7 @@ fn wire(base: Option<f64>, slope: Option<f64>) -> DeploymentWire {
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: "openai".to_string(),
+        upstream: "openai".to_string(),
         deployment_id: "d".to_string(),
         exact_model_id: "fixture-model".into(),
         dialect: "openai_compatible".to_string(),

@@ -65,13 +65,22 @@ error would name the first arm (``Input should be 'text'``) instead of the
 block the caller actually sent."""
 
 
-def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireModelT]) -> WireModelT:
+def validate_wire[WireModelT: BaseModel](
+    payload: JsonObject,
+    wire: type[WireModelT],
+    *,
+    tagged: type[WireModelT] | None = None,
+) -> WireModelT:
     """Validate ``payload`` against the strict wire model ``wire``.
 
     Args:
         payload: Parsed JSON request body.
         wire: The closed Messages wire model to validate against (the
             generation request, or the ``count_tokens`` variant).
+        tagged: Optional subclass of ``wire`` that accepts exactly the same
+            bodies with its content blocks dispatched on ``type``. It is tried
+            first; a rejection re-validates against ``wire`` so the public
+            error is the one ``wire`` reports.
 
     Returns:
         The validated wire model.
@@ -81,6 +90,11 @@ def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireMod
             exact offending field (a known-but-unsupported block first, else
             the deepest Pydantic location) and states what was expected.
     """
+    if tagged is not None:
+        try:
+            return tagged.model_validate(payload)
+        except ValidationError:
+            pass  # Re-validate below: only ``wire`` words the public error.
     try:
         return wire.model_validate(payload)
     except ValidationError as exc:

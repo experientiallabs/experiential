@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.content import (
@@ -52,7 +52,6 @@ from exp.runtime.anthropic_protocol.media_blocks import (
     CacheControl,
     DocumentBlock,
     ImageBlock,
-    ToolReferenceBlock,
     cache_marker,
     document_part_from_block,
     image_part_from_block,
@@ -61,6 +60,17 @@ from exp.runtime.anthropic_protocol.media_blocks import (
     tool_result_parts,
     tool_result_references,
     tool_result_text,
+)
+from exp.runtime.anthropic_protocol.message_blocks import (
+    _MESSAGE_KEYS,
+    ServerToolUseBlock,
+    TaggedMessage,
+    _Message,
+    _RedactedThinkingBlock,
+    _TextBlock,
+    _ThinkingBlock,
+    _ToolUseBlock,
+    _WebSearchToolResultBlock,
 )
 from exp.runtime.anthropic_protocol.openai_tool_shapes import fold_openai_tool_shapes
 from exp.runtime.anthropic_protocol.reasoning_channels import (
@@ -83,7 +93,6 @@ from exp.runtime.anthropic_protocol.tool_changes import (
     tool_change_text,
     tools_after_changes,
 )
-from exp.runtime.anthropic_protocol.tool_use_caller import ToolUseCaller
 from exp.runtime.anthropic_protocol.wire_validation import validate_wire, validation_error
 from exp.runtime.gateway.contracts import (
     GatewayApiSurface,
@@ -107,143 +116,6 @@ from exp.runtime.openai_protocol.history_documents import trim_history_documents
 from exp.runtime.openai_protocol.manifest import validate_manifest
 from exp.runtime.openai_protocol.requests import DecodedGatewayRequest
 from exp.runtime.openai_protocol.unknown_message_fields import drop_unknown_message_keys
-
-
-class _TextBlock(AnthropicWireModel):
-    """One plain text content block.
-
-    ``citations`` exists only as server-tool output echoed back in assistant
-    history (Claude Code resends the cited answer verbatim, and the SDK
-    accumulator materializes the key as null for uncited blocks); each
-    citation is an evolving provider shape with a provider-issued encrypted
-    index, so validation is deliberately shallow.
-    """
-
-    type: Literal["text"]
-    text: str
-    cache_control: CacheControl | None = None
-    citations: tuple[JsonObject, ...] | None = None
-
-
-class _ThinkingBlock(AnthropicWireModel):
-    """Extended-thinking assistant history block, carried verbatim."""
-
-    type: Literal["thinking"]
-    thinking: str = ""
-    signature: str | None = None
-
-
-class _RedactedThinkingBlock(AnthropicWireModel):
-    """Redacted-thinking assistant history block, carried verbatim."""
-
-    type: Literal["redacted_thinking"]
-    data: str = ""
-
-
-class _ToolUseBlock(AnthropicWireModel):
-    """One assistant tool invocation retained in request history.
-
-    Attributes:
-        caller: Optional programmatic tool-calling attribution. It rides the canonical
-            tool call (``ToolCall.provider_anthropic_caller``) and re-emits verbatim on
-            Anthropic rungs; other wires have no slot for it and drop it with disclosure,
-            since the call itself is unchanged.
-    """
-
-    type: Literal["tool_use"]
-    id: str = Field(min_length=1, max_length=256)
-    name: str = Field(min_length=1, max_length=256)
-    input: JsonObject
-    cache_control: CacheControl | None = None
-    caller: ToolUseCaller | None = None
-
-
-class _ToolResultBlock(AnthropicWireModel):
-    """One tool result the caller returns for a prior assistant tool call.
-
-    ``is_error`` rides the canonical tool message (``GatewayMessage.tool_is_error``)
-    so Anthropic rungs round-trip it losslessly; OpenAI-family wires have no
-    tool-error flag, so there the error state travels in the result text.
-    """
-
-    type: Literal["tool_result"]
-    tool_use_id: str = Field(min_length=1, max_length=256)
-    # Image and PDF document sub-blocks are real Anthropic wire (tool
-    # screenshots and tool-returned files: Claude Code's Read tool emits both
-    # routinely), and so are tool_reference sub-blocks (Claude Code's
-    # client-side ToolSearch loads deferred tools with them); rejecting any of
-    # them wedges the caller's session because the block is baked into history.
-    content: (
-        str | tuple[_TextBlock | ImageBlock | DocumentBlock | ToolReferenceBlock, ...] | None
-    ) = None
-    is_error: bool = False
-    cache_control: CacheControl | None = None
-
-
-class ServerToolUseBlock(BaseModel):
-    """One server-tool invocation echoed in history, carried shallowly.
-
-    Server-tool block shapes are an evolving provider surface; a closed model
-    here would recreate the reject-what-real-clients-send incident class, so only
-    the discriminator is validated and the raw block forwards byte-for-byte.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal["server_tool_use"]
-
-
-class _WebSearchToolResultBlock(BaseModel):
-    """One server-tool result echoed in history, carried shallowly.
-
-    ``advisor_tool_result`` is the advisor server tool's result (beta
-    ``advisor-tool-2026-03-01``): Anthropic tells callers to round-trip it
-    verbatim, its ``content`` possibly an encrypted ``advisor_redacted_result``
-    the provider decrypts on the next turn, and it stays valid in history after
-    the tool leaves ``tools``. Claude Code resends it on every later turn of a
-    session that consulted the advisor.
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-    type: Literal[
-        "web_search_tool_result",
-        "tool_search_tool_result",
-        "advisor_tool_result",
-        "tool_reference",
-    ]
-
-
-_ContentBlock = (
-    _TextBlock
-    | ImageBlock
-    | DocumentBlock
-    | _ThinkingBlock
-    | _RedactedThinkingBlock
-    | _ToolUseBlock
-    | _ToolResultBlock
-    | ServerToolUseBlock
-    | _WebSearchToolResultBlock
-    | ToolAdditionBlock
-    | ToolRemovalBlock
-)
-
-
-class _Message(AnthropicWireModel):
-    """One Anthropic conversation turn.
-
-    ``system`` is a first-class mid-conversation role on the live API (the
-    provider itself enforces its placement rules); Claude Code appends one
-    system turn by default.
-    """
-
-    role: Literal["user", "assistant", "system"]
-    content: str | tuple[_ContentBlock, ...]
-    cache_control: CacheControl | None = None
-
-
-_MESSAGE_KEYS = frozenset(_Message.model_fields)
-"""Keys an Anthropic turn object may carry."""
 
 EMPTY_FINAL_ASSISTANT_DROPPED = "messages.assistant->dropped(empty_final_prefill)"
 """Disclosure for a trailing assistant turn with no content.
@@ -375,6 +247,25 @@ class _CountTokensRequest(_MessagesRequest):
     max_tokens: int | None = Field(default=None, gt=0)
 
 
+class _TaggedMessagesRequest(_MessagesRequest):
+    """``_MessagesRequest`` validated through :class:`TaggedMessage` (the fast path)."""
+
+    messages: tuple[TaggedMessage, ...] = Field(min_length=1)
+
+
+class _TaggedCountTokensRequest(_CountTokensRequest):
+    """``_CountTokensRequest`` validated through :class:`TaggedMessage` (the fast path)."""
+
+    messages: tuple[TaggedMessage, ...] = Field(min_length=1)
+
+
+_TAGGED_WIRES: dict[type[_MessagesRequest], type[_MessagesRequest]] = {
+    _MessagesRequest: _TaggedMessagesRequest,
+    _CountTokensRequest: _TaggedCountTokensRequest,
+}
+"""The tagged fast-path model for each wire model."""
+
+
 _STREAM_FLAG = TypeAdapter(bool)
 """Validator for the ``stream`` flag, coercing exactly as ``_MessagesRequest`` does."""
 
@@ -483,7 +374,7 @@ def _decode(
     # Chat clients reuse Chat's tool list (count_tokens above all): a lossless rename.
     payload, tool_shape_disclosures = fold_openai_tool_shapes(payload)
     validate_manifest(payload, MESSAGES_MANIFEST)
-    request = validate_wire(payload, wire)
+    request = validate_wire(payload, wire, tagged=_TAGGED_WIRES[wire])
     require_served_server_tool_types(request.tools)
     require_valid_advisor_declarations(payload, request.tools)
     forwarded_betas, dropped_beta_disclosures = passthrough_fields.beta_tokens(anthropic_beta)

@@ -20,6 +20,10 @@ use crate::tool_search::ToolSearchAdmission;
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeploymentWire {
     pub provider: String,
+    /// The upstream whose content filter judges this rung's requests: the
+    /// provider kind, or the connection for a generic OpenAI-compatible wire
+    /// (python `native_content_filter.rung_upstream`). Required on every wire.
+    pub upstream: String,
     pub deployment_id: String,
     /// Canonical identity of this actual stage, not the requested root model.
     #[serde(default)]
