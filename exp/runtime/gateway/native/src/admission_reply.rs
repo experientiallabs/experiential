@@ -85,6 +85,7 @@ mod tests {
     fn rung(id: &str, payload: Option<Value>, from: Option<usize>) -> Value {
         let mut rung = json!({
             "provider": "anthropic",
+            "upstream": "anthropic",
             "deployment_id": id,
             "dialect": "anthropic_messages",
             "url": "https://api.anthropic.com/v1/messages",
