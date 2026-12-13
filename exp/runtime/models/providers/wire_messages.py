@@ -19,7 +19,11 @@ from exp.runtime.gateway.contracts import (
     GatewayRequest,
     GatewayToolDefinition,
 )
-from exp.runtime.gateway.tool_contracts import GatewayAllowedToolsChoice, GatewayCustomToolChoice
+from exp.runtime.gateway.tool_contracts import (
+    GatewayAllowedToolsChoice,
+    GatewayCustomToolChoice,
+    GatewayProviderNativeTool,
+)
 from exp.runtime.models.providers.audios import openai_chat_audio_part, reject_audio_part
 from exp.runtime.models.providers.documents import (
     anthropic_document_block,
@@ -877,6 +881,40 @@ def _optional_description(tool: GatewayToolDefinition) -> JsonObject:
     return {} if tool.description is None else {"description": tool.description}
 
 
+def _interleave_native_tools(
+    functions: list[JsonObject], natives: tuple[GatewayProviderNativeTool, ...]
+) -> list[JsonObject]:
+    """Re-emit native tools at their caller positions around the function tools.
+
+    Decode assigns contiguous indexes over one tools array, so when nothing
+    rewrote the function list the natives land exactly at their positions.
+    A plan that adds or drops function tools after decode (tool search swaps
+    in its dispatch set) leaves native indexes that no longer match the
+    function count; the old fill raised StopIteration there and failed the
+    request as an internal error before dispatch (production 2026-12-12,
+    gpt-5.4 and gpt-6.3-astra). Natives keep their relative order at the
+    earliest position the remaining functions allow; leftover functions follow.
+
+    Args:
+        functions: Converted function declarations in caller order.
+        natives: Verbatim provider-native declarations with caller indexes.
+
+    Returns:
+        One tools array holding every native and every function exactly once.
+    """
+    merged: list[JsonObject] = []
+    remaining = iter(functions)
+    for native in sorted(natives, key=lambda entry: entry.index):
+        while len(merged) < native.index:
+            function = next(remaining, None)
+            if function is None:
+                break
+            merged.append(function)
+        merged.append(native.tool)
+    merged.extend(remaining)
+    return merged
+
+
 def add_openai_tools(
     payload: JsonObject,
     request: GatewayRequest,
@@ -904,12 +942,7 @@ def add_openai_tools(
                 # Re-emit each verbatim declaration at its caller position;
                 # decode assigns contiguous indexes over one tools array, so
                 # the converted function tools exactly fill the gaps.
-                natives = {entry.index: entry.tool for entry in request.provider_native_tools}
-                functions = iter(declared)
-                declared = [
-                    natives[position] if position in natives else next(functions)
-                    for position in range(len(declared) + len(natives))
-                ]
+                declared = _interleave_native_tools(declared, request.provider_native_tools)
             payload["tools"] = declared
         elif request.tools:
             payload["tools"] = [
