@@ -186,6 +186,7 @@ class RuntimeModelCatalog:
         subscription_token_source_factory: SubscriptionTokenSourceFactory | None = None,
         anthropic_oauth_app: AnthropicOAuthApp | None = None,
         antigravity_oauth_app: AntigravityOAuthApp | None = None,
+        normalized: NormalizedGatewayCatalog | None = None,
     ) -> None:
         """Create a local resolver without importing SDK registries or contacting providers.
 
@@ -213,6 +214,11 @@ class RuntimeModelCatalog:
             bedrock_runtime_factory: Optional deterministic Bedrock runtime factory used by tests.
             vertex_token_provider_factory: Optional deterministic Vertex bearer-token seam used
                 by tests. Omit it to mint tokens from the connection's service-account JSON.
+            normalized: ``normalize_gateway_catalog(catalog)`` when the embedder already holds
+                it (a hosted gateway builds or hydrates it beside the authored catalog).
+                Omit it to normalize lazily on the first chain classification; normalizing
+                a large catalog again there held the GIL for hundreds of milliseconds inside
+                the first request after every catalog swap.
         """
         if (
             isinstance(http_timeout_seconds, bool)
@@ -225,6 +231,9 @@ class RuntimeModelCatalog:
                 f"choose a value no greater than threading.TIMEOUT_MAX ({TIMEOUT_MAX:g} seconds)"
             )
         self._catalog = catalog
+        if normalized is not None:
+            # Seeds the cached property below with the embedder's own derivation.
+            self.__dict__["_gateway_catalog"] = normalized
         self._environment = os.environ if environment is None else environment
         self._transport_factory = transport_factory
         self._http_timeout_seconds = http_timeout_seconds
