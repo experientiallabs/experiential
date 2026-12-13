@@ -194,4 +194,9 @@ unchanged; an explicitly configured 1500 s total is unchanged too. Active reason
 can run beyond individual first-token and idle windows, but not beyond the explicitly authored
 total budget. `time_to_first_byte_ms` still records the first body byte; `first_token_at` records
 the first normalized output token, including route-bound private reasoning, not necessarily
-the first frame the caller sees.
+the first frame the caller sees. The settlement also carries `first_visible_at`, when the
+attempt committed and its first byte could reach the caller, with `commit_reason` (what held it
+after the first token: `private_reasoning`, `held_tool_call`, `refusal_window`, or `immediate`)
+and `commit_hold_ms` between the two. They are observations only and change no decision; a host
+receives them when its settle names `first_visible_at`, and an attempt that never committed
+carries none.

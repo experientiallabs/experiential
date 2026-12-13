@@ -24,8 +24,8 @@ use crate::web_search::WebSearchMeter;
 
 #[path = "settlement_observation.rs"]
 mod observation;
-pub(crate) use observation::Observation;
 use observation::StreamedOutput;
+pub(crate) use observation::{CommitReason, Observation};
 
 /// Settle one guarded attempt as failed and release its owner lease.
 pub(crate) async fn settle_guarded_failure(
@@ -202,11 +202,10 @@ fn settle_argument(
         // Health hints cannot certify zero usage or release an unknown hold.
         argument["graceful_transport_retirement"] = json!(true);
     }
-    // The gateway's own pre-dispatch web searches, a request-level cost the
-    // control plane bills once: only the settlement that closes the request
-    // carries the count, so a failed rung's non-finalizing settlement can
-    // never bill it a second time. Absent at zero, so unsearched requests
-    // settle with exactly the bytes they always did.
+    // The gateway's own pre-dispatch web searches are a request-level cost the control
+    // plane bills once: only the closing settlement carries the count, so a failed
+    // rung's non-finalizing settlement never bills it twice. Absent at zero, so
+    // unsearched requests settle with exactly the bytes they always did.
     if finalize && web_search.requests > 0 {
         argument["web_search_requests"] = json!(web_search.requests);
         // What the searches returned and, when the vendor reported it, what
@@ -667,6 +666,7 @@ impl AttemptGuard {
             self.tool_search_requests,
         );
         let argument = tier_provenance(argument, &observed.service_tier);
+        let argument = observation::commit_provenance(argument, &observed);
         let argument = disconnect_provenance(
             argument,
             self.dispatched,
@@ -922,24 +922,27 @@ impl Drop for AttemptGuard {
                     crate::respond::log_stream_exit(&self.request_id, "handler_cancelled");
                     (
                         "settle",
-                        settle_argument(
-                            &self.request_id,
-                            &attempt_id,
-                            outcome,
-                            observed.usage.as_ref(),
-                            &observed.tool_names,
-                            failure.as_ref(),
-                            true,
-                            self.opened,
-                            self.first_token_at.or(observed.first_token_at),
-                            self.rate_limit_headers.as_ref().or_else(|| {
-                                failure
-                                    .as_ref()
-                                    .and_then(|failure| failure.rate_limit_headers.as_deref())
-                            }),
-                            self.upstream_provider.as_deref(),
-                            self.web_search,
-                            self.tool_search_requests,
+                        observation::commit_provenance(
+                            settle_argument(
+                                &self.request_id,
+                                &attempt_id,
+                                outcome,
+                                observed.usage.as_ref(),
+                                &observed.tool_names,
+                                failure.as_ref(),
+                                true,
+                                self.opened,
+                                self.first_token_at.or(observed.first_token_at),
+                                self.rate_limit_headers.as_ref().or_else(|| {
+                                    failure
+                                        .as_ref()
+                                        .and_then(|failure| failure.rate_limit_headers.as_deref())
+                                }),
+                                self.upstream_provider.as_deref(),
+                                self.web_search,
+                                self.tool_search_requests,
+                            ),
+                            &observed,
                         ),
                     )
                 }

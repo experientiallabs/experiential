@@ -15,15 +15,13 @@ from exp.runtime.gateway.native_accounting_errors import (
     accounting_recovering_error,
     authority_error,
 )
+from exp.runtime.gateway.native_commit_observation import commit_observation_kwargs
 from exp.runtime.gateway.native_components import ResponseExtensionSource, SettlementPricer
 from exp.runtime.gateway.native_recovery import retain_recovery_observation_time
 from exp.runtime.gateway.native_settlement import (
+    search_requests_kwargs,
     settlement_metadata,
     terminal_from_settlement,
-    tool_search_requests_from_terminal,
-    tool_search_requests_kwarg,
-    web_search_requests_from_terminal,
-    web_search_requests_kwarg,
 )
 
 if TYPE_CHECKING:
@@ -114,8 +112,8 @@ def quote_settlement(accounting: NativeAttemptAccounting, argument: str) -> str:
             failure=failure,
             finalize_request=bool(data.get("finalize", True)),
             **settlement_metadata(data, price, **tier_settlement(entry, attempt_id)),
-            **web_search_requests_kwarg(price, web_search_requests_from_terminal(terminal)),
-            **tool_search_requests_kwarg(price, tool_search_requests_from_terminal(terminal)),
+            **search_requests_kwargs(price, terminal),
+            **commit_observation_kwargs(price, data),
         )
     except Exception as exc:  # noqa: BLE001 - the data plane settles first instead.
         raise authority_error(exc) from exc

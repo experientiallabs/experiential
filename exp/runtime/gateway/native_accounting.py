@@ -54,6 +54,7 @@ from exp.runtime.gateway.native_accounting_recovery import (
     recovery_drained,
 )
 from exp.runtime.gateway.native_attempt_pricing import deployment_priced_at, priced_attempt
+from exp.runtime.gateway.native_commit_observation import commit_observation_kwargs
 from exp.runtime.gateway.native_components import SyncWriteLedger
 from exp.runtime.gateway.native_execution import (
     THROTTLE_BACKOFF,
@@ -92,11 +93,9 @@ from exp.runtime.gateway.native_settlement import (
     failure_from_boundary_payload,
     graceful_transport_retirement,
     ledger_failure,
+    search_requests_kwargs,
     settlement_metadata,
     terminal_from_settlement,
-    tool_search_requests_from_terminal,
-    tool_search_requests_kwarg,
-    web_search_requests_from_terminal,
     web_search_requests_kwarg,
 )
 from exp.runtime.gateway.native_settlement_quote import quote_settlement, settlement_reply
@@ -812,12 +811,8 @@ class NativeAttemptAccounting:
                     self._finish_attempt,
                     **tier_settlement(entry, attempt_id),
                 ),
-                **web_search_requests_kwarg(
-                    self._finish_attempt, web_search_requests_from_terminal(terminal)
-                ),
-                **tool_search_requests_kwarg(
-                    self._finish_attempt, tool_search_requests_from_terminal(terminal)
-                ),
+                **search_requests_kwargs(self._finish_attempt, terminal),
+                **commit_observation_kwargs(self._finish_attempt, data),
             )
         except Exception as exc:  # noqa: BLE001 - the data plane retries.
             # Both retry paths retain the original outcome, usage and tier evidence.

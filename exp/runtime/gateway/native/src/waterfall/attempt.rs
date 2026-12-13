@@ -13,7 +13,7 @@ use crate::events::{Event, Usage};
 use crate::rate_limit_headers::{caller_rate_limit_headers, harvest_rate_limit_headers};
 use crate::relay::{ended_without_terminal, remaining, track_event, UpstreamRelay};
 use crate::replay_repair::AttemptRepair;
-use crate::settlement::AttemptGuard;
+use crate::settlement::{AttemptGuard, CommitReason};
 use crate::tool_search::{withheld_overflow_failure, ToolSearchRound};
 use crate::upstream::open_stream;
 use serde_json::Value;
@@ -330,6 +330,8 @@ pub(super) async fn run_attempt(
         let mut withheld_bytes = 0usize;
         let mut private_reasoning = commit::PrivateReasoning::default();
         let mut held_tools = commit::HeldToolCalls::default();
+        // Whether private reasoning was withheld before commit (observation only).
+        let mut held_private = false;
         // Any event before a failure (private reasoning included) is generated
         // work: such a dial is the attempt's answer and is never re-dialed.
         let mut produced = false;
@@ -404,7 +406,7 @@ pub(super) async fn run_attempt(
                     let prefix = private_reasoning.prefix(&mut pending, event, usage.as_ref());
                     let visible_refusal = prefix.iter().any(crate::logprobs::is_refusal_text);
                     let tool_search_dropped_after_output = relay.withheld_search_call_seen();
-                    relay.commit();
+                    relay.commit(CommitReason::HeldToolCall);
                     return AttemptEnd::Committed(Box::new(CommittedAttempt {
                         depth,
                         prefix,
@@ -423,6 +425,7 @@ pub(super) async fn run_attempt(
                 commit::Hold::Discard | commit::Hold::Pass => {}
             }
             if private_reasoning.withhold(&event, wire.reasoning_output_exposed) {
+                held_private = true;
                 relay.private_progress();
                 continue;
             }
@@ -485,7 +488,7 @@ pub(super) async fn run_attempt(
                     }
                     let prefix = private_reasoning.prefix(&mut withheld, event, usage.as_ref());
                     let tool_search_dropped_after_output = relay.withheld_search_call_seen();
-                    relay.commit();
+                    relay.commit(CommitReason::RefusalWindow);
                     return AttemptEnd::Committed(Box::new(CommittedAttempt {
                         depth,
                         prefix,
@@ -513,11 +516,18 @@ pub(super) async fn run_attempt(
                 // contract; a private-only failure remains failover-safe.
                 let visible_refusal = withheld.iter().any(crate::logprobs::is_refusal_text)
                     || crate::logprobs::is_refusal_text(&event);
+                let reason = if !withheld.is_empty() {
+                    CommitReason::RefusalWindow
+                } else if held_private {
+                    CommitReason::PrivateReasoning
+                } else {
+                    CommitReason::Immediate
+                };
                 let prefix = private_reasoning.prefix(&mut withheld, event, usage.as_ref());
                 // A search call withheld in the same turn is dropped: the
                 // rung is frozen on this output, and the caller is told.
                 let tool_search_dropped_after_output = relay.withheld_search_call_seen();
-                relay.commit();
+                relay.commit(reason);
                 return AttemptEnd::Committed(Box::new(CommittedAttempt {
                     depth,
                     prefix,

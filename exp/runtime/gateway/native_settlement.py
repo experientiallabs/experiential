@@ -902,3 +902,18 @@ def budget_quota_protocol_error() -> OpenAIProtocolError:
         safe_message="monthly gateway allocation is exhausted",
     )
     return public_failure_error(failure)
+
+
+def search_requests_kwargs(
+    settle: Callable[..., object], terminal: GatewayEvent | None
+) -> dict[str, int]:
+    """The web-search and tool-search settle keywords for ``settle`` (each withheld at zero).
+
+    The two counts every settle call site hands over the same way:
+    :func:`web_search_requests_kwarg` and :func:`tool_search_requests_kwarg` of
+    the counts the settled terminal carries.
+    """
+    return {
+        **web_search_requests_kwarg(settle, web_search_requests_from_terminal(terminal)),
+        **tool_search_requests_kwarg(settle, tool_search_requests_from_terminal(terminal)),
+    }

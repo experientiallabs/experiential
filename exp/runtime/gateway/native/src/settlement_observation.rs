@@ -86,6 +86,52 @@ impl StreamedOutput {
     }
 }
 
+/// What held a committed attempt's first visible byte after its first token.
+///
+/// The first token counts private output (hidden reasoning, a tool call's
+/// start), so `first_token_at` alone overstates time to first visible byte on
+/// a held turn. Reported on the settlement as `commit_reason` beside
+/// `first_visible_at`; nothing reads it to decide anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CommitReason {
+    /// Committed on its first outward event.
+    Immediate,
+    /// Private reasoning the caller does not see came first.
+    PrivateReasoning,
+    /// A turn that opened with a client tool call, held until the call ended.
+    HeldToolCall,
+    /// Refusal or filter markers withheld while the rung could still fail over.
+    RefusalWindow,
+}
+
+impl CommitReason {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Immediate => "immediate",
+            Self::PrivateReasoning => "private_reasoning",
+            Self::HeldToolCall => "held_tool_call",
+            Self::RefusalWindow => "refusal_window",
+        }
+    }
+}
+
+/// Add the commit observation to a settlement: `first_visible_at`,
+/// `commit_reason` and `commit_hold_ms` (first token to commit). Absent when
+/// the attempt never committed, so such settlements keep their exact bytes.
+pub(crate) fn commit_provenance(argument: String, observed: &Observed) -> String {
+    let (Some(at), Some(reason)) = (observed.committed_at, observed.commit_reason) else {
+        return argument;
+    };
+    let mut payload: Value = serde_json::from_str(&argument).expect("locally encoded settlement");
+    payload["first_visible_at"] = Value::String(super::system_time_to_rfc3339(at));
+    payload["commit_reason"] = Value::String(reason.as_str().to_owned());
+    if let Some(first) = observed.first_token_at {
+        let held = at.duration_since(first).unwrap_or_default();
+        payload["commit_hold_ms"] = Value::from(held.as_millis() as u64);
+    }
+    super::compact_json(&payload)
+}
+
 /// Shared only by one physical attempt's guard and relay, reset at rebind.
 #[derive(Clone, Default)]
 pub(crate) struct Observation(Arc<Mutex<Observed>>);
@@ -100,6 +146,10 @@ pub(crate) struct Observed {
     pub tool_names: Vec<String>,
     pub terminal: Option<Event>,
     pub first_token_at: Option<SystemTime>,
+    /// When the attempt committed (its first byte could reach the caller) and
+    /// what had held it after its first token. Observation only.
+    pub committed_at: Option<SystemTime>,
+    pub commit_reason: Option<CommitReason>,
     pub streamed_output: StreamedOutput,
     pub service_tier: crate::service_tier::ServiceTierObservation,
     /// The terminal is a capped request's budget truncation the provider
@@ -119,6 +169,8 @@ impl Default for Observed {
             tool_names: Vec::new(),
             terminal: None,
             first_token_at: None,
+            committed_at: None,
+            commit_reason: None,
             streamed_output: StreamedOutput::default(),
             service_tier: crate::service_tier::ServiceTierObservation::default(),
             unreported_truncation: false,
@@ -218,6 +270,19 @@ impl Observation {
         }
     }
 
+    /// Record the attempt's commit: when its first byte could reach the caller,
+    /// and why it waited after the first token. The first commit wins.
+    pub(crate) fn record_commit(&self, reason: CommitReason, at: SystemTime) {
+        let mut observed = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if observed.committed_at.is_none() {
+            observed.committed_at = Some(at);
+            observed.commit_reason = Some(reason);
+        }
+    }
+
     /// Record that the terminal is a budget truncation reported without usage.
     pub(crate) fn mark_unreported_truncation(&self) {
         self.0
@@ -245,6 +310,33 @@ impl Observation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_commit_is_kept_and_reported_beside_its_hold() {
+        let observation = Observation::default();
+        let first = SystemTime::now();
+        observation.record_first_token(Some(first));
+        let committed = first + Duration::from_millis(250);
+        observation.record_commit(CommitReason::HeldToolCall, committed);
+        observation.record_commit(CommitReason::Immediate, committed + Duration::from_secs(1));
+        let observed = observation.snapshot();
+        assert_eq!(observed.commit_reason, Some(CommitReason::HeldToolCall));
+        let settled: Value = serde_json::from_str(&commit_provenance(
+            "{\"outcome\":\"completed\"}".into(),
+            &observed,
+        ))
+        .unwrap();
+        assert_eq!(settled["commit_reason"], "held_tool_call");
+        assert_eq!(settled["commit_hold_ms"], 250);
+        assert!(settled["first_visible_at"].is_string());
+    }
+
+    #[test]
+    fn an_uncommitted_attempt_settles_with_its_exact_bytes() {
+        let argument = "{\"outcome\":\"failed\",\"opened\":false}".to_owned();
+        let observed = Observation::default().snapshot();
+        assert_eq!(commit_provenance(argument.clone(), &observed), argument);
+    }
 
     #[test]
     fn buffered_terminal_time_finishes_after_the_visible_first_token() {
