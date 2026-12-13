@@ -385,8 +385,11 @@ impl UpstreamRelay {
 
     /// Pin the attempt. Structural output can commit before generation, so
     /// it keeps the full first-token allowance until genuine progress arrives.
-    pub fn commit(&mut self) {
+    pub fn commit(&mut self, reason: crate::settlement::CommitReason) {
         self.committed = true;
+        if let Some(observation) = &self.observation {
+            observation.record_commit(reason, SystemTime::now());
+        }
         if self.last_progress_at.is_some() {
             self.stall_bound_armed = false;
         }

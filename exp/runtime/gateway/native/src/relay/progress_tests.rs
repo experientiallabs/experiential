@@ -23,7 +23,7 @@ async fn downstream_pause_does_not_expire_provider_idle() {
     let deadline = start + Duration::from_secs(2);
     let idle = Duration::from_millis(20);
     relay.next_event(deadline, idle, start).await.unwrap();
-    relay.commit();
+    relay.commit(crate::settlement::CommitReason::Immediate);
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert!(
         matches!(relay.next_event(deadline, idle, start).await.unwrap(), Some(Event::TextDelta(text)) if text == "second")
@@ -84,7 +84,7 @@ async fn remote_mcp_listing_keeps_byte_idle_until_its_result() {
     let deadline = start + Duration::from_secs(1);
     let idle = Duration::from_millis(40);
     relay.next_event(deadline, idle, start).await.unwrap();
-    relay.commit();
+    relay.commit(crate::settlement::CommitReason::Immediate);
     assert!(matches!(
         relay.next_event(deadline, idle, start).await.unwrap(),
         Some(Event::HostedToolItemCompleted { .. })
@@ -136,7 +136,7 @@ async fn drain_until(
             .await?
             .expect("open stream");
         if matches!(event, Event::ToolCallStarted { .. }) {
-            relay.commit();
+            relay.commit(crate::settlement::CommitReason::Immediate);
         }
         if stop(&event) {
             return Ok(());

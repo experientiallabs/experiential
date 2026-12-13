@@ -22,6 +22,7 @@ from exp.runtime.gateway.native_settlement import (
     _credible_usage,  # noqa: PLC2701 - direct unit coverage for normalization.
     _usage_from_payload,  # noqa: PLC2701 - direct unit coverage for normalization.
     accepts_keyword,
+    commit_observation_from_settlement,
     exhausted_attempt_payload,
     failure_from_boundary_payload,
     first_token_at_from_settlement,
@@ -1126,3 +1127,59 @@ def test_boundary_payload_and_settlement_carry_a_malformed_tool_call() -> None:
         )
         assert failure is not None
         assert failure.malformed_tool_call is expected
+
+
+def test_commit_observation_reaches_only_a_host_that_accepts_it() -> None:
+    """The commit fields are forwarded to a host settle that names them, never to an older one."""
+
+    def current(
+        *,
+        first_visible_at: datetime | None = None,
+        commit_reason: str | None = None,
+        commit_hold_ms: int | None = None,
+    ) -> None:
+        """A host accepting the commit observation."""
+        del first_visible_at, commit_reason, commit_hold_ms
+
+    def legacy(*, upstream_provider: str | None = None) -> None:
+        """A host whose signature predates the commit observation."""
+        del upstream_provider
+
+    payload: JsonObject = {
+        "first_token_at": "2026-12-13T01:02:03+00:00",
+        "first_visible_at": "2026-12-13T01:02:04.250+00:00",
+        "commit_reason": "private_reasoning",
+        "commit_hold_ms": 1250,
+    }
+    fields = settlement_metadata(payload, current)
+    assert fields["first_visible_at"] == datetime(2026, 12, 13, 1, 2, 4, 250000, tzinfo=UTC)
+    assert fields["commit_reason"] == "private_reasoning"
+    assert fields["commit_hold_ms"] == 1250
+
+    def forwarding(**metadata: object) -> None:
+        """A host that forwards ``**kwargs`` to an older ledger: not handed the new fields."""
+        del metadata
+
+    old = settlement_metadata(payload, legacy)
+    assert "first_visible_at" not in settlement_metadata(payload, forwarding)
+    assert "first_visible_at" not in old
+    assert "commit_reason" not in old
+    assert "commit_hold_ms" not in old
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"first_visible_at": "not a time", "commit_reason": "guessing", "commit_hold_ms": -1},
+        {"first_visible_at": 5, "commit_reason": 3, "commit_hold_ms": True},
+    ],
+)
+def test_a_missing_or_malformed_commit_observation_reads_as_none(payload: JsonObject) -> None:
+    """An older engine, an uncommitted attempt, or a malformed value reports nothing."""
+    assert commit_observation_from_settlement(payload) == {
+        "first_visible_at": None,
+        "commit_reason": None,
+        "commit_hold_ms": None,
+    }
+    assert commit_observation_from_settlement(None)["commit_reason"] is None
