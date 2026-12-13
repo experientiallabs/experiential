@@ -886,14 +886,12 @@ def _interleave_native_tools(
 ) -> list[JsonObject]:
     """Re-emit native tools at their caller positions around the function tools.
 
-    Decode assigns contiguous indexes over one tools array, so when nothing
-    rewrote the function list the natives land exactly at their positions.
-    A plan that adds or drops function tools after decode (tool search swaps
-    in its dispatch set) leaves native indexes that no longer match the
-    function count; the old fill raised StopIteration there and failed the
-    request as an internal error before dispatch (production 2026-12-12,
-    gpt-5.4 and gpt-6.3-astra). Natives keep their relative order at the
-    earliest position the remaining functions allow; leftover functions follow.
+    Decode indexes one contiguous tools array, so unchanged function lists
+    put natives exactly at their positions. Tool search swaps function tools
+    after decode, so native indexes can exceed the function count (the old
+    fill raised StopIteration: internal errors, 2026-12-12). Natives keep
+    their relative order at the earliest position remaining functions allow;
+    leftover functions follow.
 
     Args:
         functions: Converted function declarations in caller order.
