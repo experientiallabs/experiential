@@ -18,6 +18,7 @@ from exp.runtime.gateway.native_accounting_errors import (
 from exp.runtime.gateway.native_components import ResponseExtensionSource, SettlementPricer
 from exp.runtime.gateway.native_recovery import retain_recovery_observation_time
 from exp.runtime.gateway.native_settlement import (
+    commit_observation_kwargs,
     settlement_metadata,
     terminal_from_settlement,
     tool_search_requests_from_terminal,
@@ -116,6 +117,7 @@ def quote_settlement(accounting: NativeAttemptAccounting, argument: str) -> str:
             **settlement_metadata(data, price, **tier_settlement(entry, attempt_id)),
             **web_search_requests_kwarg(price, web_search_requests_from_terminal(terminal)),
             **tool_search_requests_kwarg(price, tool_search_requests_from_terminal(terminal)),
+            **commit_observation_kwargs(price, data),
         )
     except Exception as exc:  # noqa: BLE001 - the data plane settles first instead.
         raise authority_error(exc) from exc

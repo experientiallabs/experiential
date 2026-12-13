@@ -23,6 +23,7 @@ from exp.runtime.gateway.native_settlement import (
     _usage_from_payload,  # noqa: PLC2701 - direct unit coverage for normalization.
     accepts_keyword,
     commit_observation_from_settlement,
+    commit_observation_kwargs,
     exhausted_attempt_payload,
     failure_from_boundary_payload,
     first_token_at_from_settlement,
@@ -1129,8 +1130,8 @@ def test_boundary_payload_and_settlement_carry_a_malformed_tool_call() -> None:
         assert failure.malformed_tool_call is expected
 
 
-def test_commit_observation_reaches_only_a_host_that_accepts_it() -> None:
-    """The commit fields are forwarded to a host settle that names them, never to an older one."""
+def test_commit_observation_reaches_only_a_host_that_names_it() -> None:
+    """Commit fields go to a host settle that names them, never an older or ``**kwargs`` one."""
 
     def current(
         *,
@@ -1145,26 +1146,24 @@ def test_commit_observation_reaches_only_a_host_that_accepts_it() -> None:
         """A host whose signature predates the commit observation."""
         del upstream_provider
 
+    def forwarding(**metadata: object) -> None:
+        """A host that forwards ``**kwargs`` to an older ledger: not handed the new fields."""
+        del metadata
+
     payload: JsonObject = {
         "first_token_at": "2026-12-13T01:02:03+00:00",
         "first_visible_at": "2026-12-13T01:02:04.250+00:00",
         "commit_reason": "private_reasoning",
         "commit_hold_ms": 1250,
     }
-    fields = settlement_metadata(payload, current)
-    assert fields["first_visible_at"] == datetime(2026, 12, 13, 1, 2, 4, 250000, tzinfo=UTC)
-    assert fields["commit_reason"] == "private_reasoning"
-    assert fields["commit_hold_ms"] == 1250
-
-    def forwarding(**metadata: object) -> None:
-        """A host that forwards ``**kwargs`` to an older ledger: not handed the new fields."""
-        del metadata
-
-    old = settlement_metadata(payload, legacy)
-    assert "first_visible_at" not in settlement_metadata(payload, forwarding)
-    assert "first_visible_at" not in old
-    assert "commit_reason" not in old
-    assert "commit_hold_ms" not in old
+    assert commit_observation_kwargs(current, payload) == {
+        "first_visible_at": datetime(2026, 12, 13, 1, 2, 4, 250000, tzinfo=UTC),
+        "commit_reason": "private_reasoning",
+        "commit_hold_ms": 1250,
+    }
+    assert commit_observation_kwargs(legacy, payload) == {}
+    assert commit_observation_kwargs(forwarding, payload) == {}
+    assert "first_visible_at" not in settlement_metadata(payload, current)
 
 
 @pytest.mark.parametrize(

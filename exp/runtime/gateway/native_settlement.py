@@ -528,6 +528,26 @@ def names_keyword(callable_object: Callable[..., object], name: str) -> bool:
     )
 
 
+def commit_observation_kwargs(
+    settle: Callable[..., object], data: JsonObject | None
+) -> dict[str, datetime | str | int | None]:
+    """The commit observation settle keywords for ``settle``, empty unless it names them.
+
+    Same seam as :func:`upstream_provider_kwarg`, stricter: only a host whose
+    ledger names ``first_visible_at`` itself receives the three fields (see
+    :func:`names_keyword`), so the settle protocols need not list them and an
+    older ledger, or a ``**kwargs`` wrapper around one, settles exactly as before.
+    """
+    if not names_keyword(settle, "first_visible_at"):
+        return {}
+    observed = commit_observation_from_settlement(data)
+    return {
+        "first_visible_at": observed["first_visible_at"],
+        "commit_reason": observed["commit_reason"],
+        "commit_hold_ms": observed["commit_hold_ms"],
+    }
+
+
 def upstream_provider_kwarg(
     settle: Callable[..., object], upstream_provider: str | None
 ) -> dict[str, str | None]:
@@ -660,9 +680,6 @@ class SettlementMetadata(TypedDict):
     ratelimit_limit_tokens: int | None
     ratelimit_remaining_tokens: int | None
     upstream_provider: NotRequired[str | None]
-    first_visible_at: NotRequired[datetime | None]
-    commit_reason: NotRequired[str | None]
-    commit_hold_ms: NotRequired[int | None]
     service_tier: NotRequired[GatewayServiceTierSettlement]
 
 
@@ -685,8 +702,6 @@ def settlement_metadata(
     }
     if accepts_keyword(settle, "upstream_provider"):
         fields["upstream_provider"] = upstream_provider_from_settlement(data)
-    if names_keyword(settle, "first_visible_at"):
-        fields.update(commit_observation_from_settlement(data))
     fields.update(
         settlement_kwarg(service_tier, {} if data is None else data, self_served=self_served)
     )

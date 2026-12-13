@@ -88,6 +88,7 @@ from exp.runtime.gateway.native_settlement import (
     all_routes_unavailable_failure,
     budget_quota_failure,
     budget_quota_protocol_error,
+    commit_observation_kwargs,
     exhausted_attempt_payload,
     failure_from_boundary_payload,
     graceful_transport_retirement,
@@ -818,6 +819,7 @@ class NativeAttemptAccounting:
                 **tool_search_requests_kwarg(
                     self._finish_attempt, tool_search_requests_from_terminal(terminal)
                 ),
+                **commit_observation_kwargs(self._finish_attempt, data),
             )
         except Exception as exc:  # noqa: BLE001 - the data plane retries.
             # Both retry paths retain the original outcome, usage and tier evidence.
