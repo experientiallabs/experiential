@@ -10,7 +10,12 @@ from exp.common.core.artifacts import JsonObject, canonical_json_bytes, sha256_j
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
 from exp.runtime.gateway.decisions_contracts import ChoiceQuestion, DecisionRequest, NoulQuestion
 from exp.runtime.gateway.images_contracts import ImagesRequest
-from exp.runtime.gateway.replay_identity import caller_operation_sha256, canonical_request_sha256
+from exp.runtime.gateway.replay_identity import (
+    caller_operation_sha256,
+    canonical_request_sha256,
+    provider_replay_authority,
+    shared_provider_replay_authority,
+)
 from exp.runtime.google_protocol.requests import decode_generate_content
 
 
@@ -233,3 +238,35 @@ def test_a_minted_call_id_joins_replay_identity() -> None:
     )
     assert spelled.messages[1].tool_calls[0].call_id == minted_id
     assert canonical_request_sha256(minted) != canonical_request_sha256(spelled)
+
+
+def test_shared_replay_authority_equals_the_fresh_walk_and_reuses_it_per_request() -> None:
+    """The shared envelope is the fresh one; a new request's tuples are walked afresh."""
+    first = GatewayRequest(
+        surface=GatewayApiSurface.RESPONSES,
+        messages=(
+            GatewayMessage(role="user", content="hi"),
+            GatewayMessage(
+                role="assistant", content="ok", provider_item_id="msg_1", provider_output_index=0
+            ),
+        ),
+    )
+    shared = shared_provider_replay_authority(first)
+    assert shared == provider_replay_authority(first)
+    shaped = first.model_copy(update={"service_tier": "priority"})
+    again = shared_provider_replay_authority(shaped)
+    assert again == provider_replay_authority(shaped)
+    assert shared is not None and again is not None
+    assert again["provider_replay"] is shared["provider_replay"]
+    other = first.model_copy(
+        update={
+            "messages": (
+                GatewayMessage(
+                    role="assistant", content="x", provider_item_id="m", provider_output_index=0
+                ),
+            )
+        }
+    )
+    fresh = shared_provider_replay_authority(other)
+    assert fresh == provider_replay_authority(other)
+    assert fresh is not None and fresh["provider_replay"] is not shared["provider_replay"]

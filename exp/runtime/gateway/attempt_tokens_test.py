@@ -881,3 +881,25 @@ def test_the_reservation_releases_the_remembered_prompt(monkeypatch: pytest.Monk
     assert len(passes) == 2  # the admission's pass, then the memo-free comparison
     counted_input_tokens(public, memo)
     assert len(passes) == 3  # nothing was kept after the reservation
+
+
+def test_the_memo_walks_an_equal_prompt_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Public and provider requests share one prompt walk; any walked input change walks again."""
+    public = decode_messages(_claude_code_messages_payload()).request
+    provider = public.model_copy(update={"stream": True, "include_usage": True})
+    walks: list[int] = []
+    original = attempt_tokens_module._prompt_counter
+
+    def counted(request: GatewayRequest) -> attempt_tokens_module._PromptCounter:
+        """Count every real prompt walk."""
+        walks.append(1)
+        return original(request)
+
+    monkeypatch.setattr(attempt_tokens_module, "_prompt_counter", counted)
+    memo = PromptTokenMemo()
+    counted_input_tokens(public, memo)
+    assert worst_case_input_tokens(provider, memo) == worst_case_input_tokens(provider)
+    assert len(walks) == 2  # the shared walk, then the memo-free comparison
+    tiered = provider.model_copy(update={"json_object_output": True})
+    assert worst_case_input_tokens(tiered, memo) == worst_case_input_tokens(tiered)
+    assert len(walks) == 4  # a walked input changed: walked again, never reused

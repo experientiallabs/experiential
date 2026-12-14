@@ -386,3 +386,25 @@ def test_generate_content_rejections_name_geminis_own_fields() -> None:
     with pytest.raises(ProviderParameterError) as ceiling:
         context_window_compatible_indexes(route, capped)
     assert ceiling.value.param == "generationConfig.maxOutputTokens"
+
+
+def test_repeated_sizing_reuses_the_count_only_for_the_same_tuples() -> None:
+    """Shaping copies share the prompt tuples and their count; new tuples are counted afresh."""
+    tool = GatewayToolDefinition(name="lookup", parameters={"type": "object", "title": "雪"})
+    request = GatewayRequest(
+        surface=GatewayApiSurface.CHAT_COMPLETIONS,
+        messages=(GatewayMessage(role="user", content="héllo"),),
+        tools=(tool,),
+    )
+    first = prompt_text_bytes(request)
+    shaped = request.model_copy(update={"stream": True})
+    assert prompt_text_bytes(shaped) == first
+    longer = request.model_copy(
+        update={"messages": (GatewayMessage(role="user", content="héllo again"),)}
+    )
+    assert prompt_text_bytes(longer) == first + len(" again")
+    fewer = request.model_copy(update={"tools": ()})
+    assert prompt_text_bytes(fewer) == first - (
+        len(b"lookup") + len('{"type":"object","title":"\\u96ea"}')
+    )
+    assert prompt_text_bytes(request) == first

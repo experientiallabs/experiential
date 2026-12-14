@@ -11,13 +11,13 @@ from pydantic_core import to_jsonable_python
 from exp.common.core.artifacts import JsonObject
 from exp.common.core.durable_json import normalize_durable_object
 from exp.runtime.gateway.contracts import GatewayRequest
-from exp.runtime.gateway.replay_identity import provider_replay_authority
+from exp.runtime.gateway.replay_identity import shared_provider_replay_authority
 
 _SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def capture_context_document(
-    request: GatewayRequest, *, session_id: str | None = None
+    request: GatewayRequest, *, session_id: str | None = None, unscanned: bool = False
 ) -> JsonObject:
     """Project effective input without an intermediate JSON encoding or size copy.
 
@@ -27,9 +27,13 @@ def capture_context_document(
     Args:
         request: Authenticated post-guardrail request, including excluded carriers.
         session_id: Optional non-authoritative caller correlation.
+        unscanned: Skip the exceptional-text scan; the caller then serializes
+            first and passes the context through :func:`storable_capture_context`
+            only when the bytes show NUL or a lone surrogate failed to encode.
 
     Returns:
-        Storable capture context, with exact exceptional text in source_json.
+        Storable capture context, with exact exceptional text in source_json
+        (unscanned: the projection as built).
     """
     document: JsonObject = {
         "schema_version": 1,
@@ -47,6 +51,19 @@ def capture_context_document(
         document["provider_internal"] = internal
     if session_id and len(session_id) <= 512 and all("!" <= char <= "~" for char in session_id):
         document["session_id"] = session_id
+    return document if unscanned else storable_capture_context(document)
+
+
+def storable_capture_context(document: JsonObject) -> JsonObject:
+    """Return an unscanned capture context, made storable (see :func:`capture_context_document`).
+
+    Args:
+        document: A context projected with ``unscanned=True``.
+
+    Returns:
+        ``document`` itself when no string holds NUL or a lone surrogate, else
+        the queryable projection with the exact escaped source.
+    """
     if not _exceptional_text(document):
         return document
     cleaned, replacements = normalize_durable_object(document)
@@ -71,7 +88,7 @@ def _exceptional_text(value: JsonValue) -> bool:
 
 def _captured_provider_context(request: GatewayRequest) -> JsonObject | None:
     """Add caller-visible evidence to the stored copy, never to replay authority."""
-    provider = provider_replay_authority(request)
+    provider = shared_provider_replay_authority(request)
     captured: dict[int, list[JsonValue]] = {
         index: [block.model_dump(mode="json") for block in message.capture_only_reasoning]
         for index, message in enumerate(request.messages)
@@ -79,23 +96,28 @@ def _captured_provider_context(request: GatewayRequest) -> JsonObject | None:
     }
     if not captured:
         return provider
-    if provider is None:
-        provider = {"provider_replay": []}
-    replay = provider["provider_replay"]
-    assert isinstance(replay, list)
-    for entry in replay:
+    # The envelope's carrier lists are shared with this request's other reads
+    # (the replay digest, the reservation walk), so the captured copy is built
+    # beside them: copied containers on every level this merge writes.
+    provider = {"provider_replay": []} if provider is None else dict(provider)
+    shared = provider["provider_replay"]
+    assert isinstance(shared, list)
+    replay: list[JsonValue] = []
+    for entry in shared:
         assert isinstance(entry, dict)
         index = entry["message_index"]
         assert isinstance(index, int)
         visible = captured.pop(index, [])
         if not visible:
+            replay.append(entry)
             continue
-        blocks = entry.setdefault("provider_reasoning", [])
-        assert isinstance(blocks, list)
-        blocks.extend(visible)
+        existing = entry.get("provider_reasoning", [])
+        assert isinstance(existing, list)
+        replay.append({**entry, "provider_reasoning": [*existing, *visible]})
     replay.extend(
         {"message_index": index, "provider_reasoning": blocks} for index, blocks in captured.items()
     )
+    provider["provider_replay"] = replay
     return provider
 
 
