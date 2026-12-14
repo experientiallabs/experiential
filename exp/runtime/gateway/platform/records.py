@@ -30,7 +30,13 @@ class OpaqueSecretScheme(StrEnum):
 
 
 class OpaqueSecretReference(ContractModel):
-    """A locator that identifies secret material without containing its value."""
+    """A locator that identifies secret material without containing its value.
+
+    Attributes:
+        scheme: Scheme used to resolve the opaque reference.
+        reference: Non-secret value interpreted by the selected scheme. Minimum length 1, maximum
+            length 1024.
+    """
 
     scheme: OpaqueSecretScheme
     reference: str = Field(min_length=1, max_length=1_024)
@@ -71,7 +77,16 @@ class OpaqueSecretReference(ContractModel):
 
 
 class OrganizationRecord(ContractModel):
-    """One tenant organization and its lifecycle state."""
+    """One tenant organization and its lifecycle state.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        slug: Short organization name used for lookup.
+        display_name: Human-readable label for the resource. Minimum length 1, maximum length 256.
+        active: Whether the resource is available for use.
+        created_at: Creation time recorded by the producer.
+        updated_at: Time of the most recent change.
+    """
 
     organization_id: OrganizationId
     slug: ArtifactId
@@ -82,7 +97,17 @@ class OrganizationRecord(ContractModel):
 
 
 class IdentityRecord(ContractModel):
-    """One non-secret principal owned by an organization."""
+    """One non-secret principal owned by an organization.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        display_name: Human-readable label for the resource. Minimum length 1, maximum length 256.
+        description: Optional operator description of this identity. Maximum length 2048.
+        active: Whether the resource is available for use.
+        created_at: Creation time recorded by the producer.
+        updated_at: Time of the most recent change.
+    """
 
     organization_id: OrganizationId
     identity_id: IdentityId
@@ -94,7 +119,20 @@ class IdentityRecord(ContractModel):
 
 
 class VirtualKeyRecord(ContractModel):
-    """Durable virtual-key metadata that never contains raw key material."""
+    """Durable virtual-key metadata that never contains raw key material.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        key_id: Identifier of the issued virtual key.
+        prefix: Non-secret key prefix for identifying the credential. Minimum length 1, maximum
+            length 64.
+        active: Whether the resource is available for use.
+        expires_at: Time after which the credential is invalid, if limited.
+        revoked_at: Time the key was disabled, if revoked.
+        created_at: Creation time recorded by the producer.
+        last_used_at: Timestamp of the most recent use, if observed.
+    """
 
     organization_id: OrganizationId
     identity_id: IdentityId
@@ -108,7 +146,15 @@ class VirtualKeyRecord(ContractModel):
 
 
 class GrantRecord(ContractModel):
-    """One explicit identity-to-alias authorization."""
+    """One explicit identity-to-alias authorization.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        alias_id: Stable identity of the configured alias.
+        alias_name: Public model name exposed to callers.
+        created_at: Creation time recorded by the producer.
+    """
 
     organization_id: OrganizationId
     identity_id: IdentityId
@@ -118,7 +164,29 @@ class GrantRecord(ContractModel):
 
 
 class ProviderConnectionRevision(ContractModel):
-    """One immutable provider endpoint revision with only an opaque secret locator."""
+    """One immutable provider endpoint revision with only an opaque secret locator.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        connection_id: Stable identifier of the provider connection.
+        revision_id: Identifier of the selected immutable revision.
+        revision_number: Monotonic revision number within this resource. At least 1.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        base_url: Provider endpoint override, if configured. Maximum length 2048.
+        api_version: Provider API version sent with requests. Maximum length 256.
+        azure_api_surface: Azure API family selected for this endpoint.
+        region: Cloud deployment region. Maximum length 256.
+        secret_reference: Locator for resolving the credential at dispatch.
+        access_key_id_reference: Locator for the AWS access key ID.
+        bedrock_auth_mode: Bedrock credential mode for this connection.
+        trusted_custom_origin: Whether this custom endpoint is trusted for native requests.
+            Defaults to False.
+        subscription: Subscription type when using plan authentication.
+        connection_sha256: Digest of the connection configuration.
+        active: Whether the resource is available for use. Defaults to True.
+        created_at: Creation time recorded by the producer.
+    """
 
     organization_id: OrganizationId
     connection_id: ConnectionId
@@ -140,7 +208,23 @@ class ProviderConnectionRevision(ContractModel):
 
 
 class AliasRevisionRecord(ContractModel):
-    """One immutable alias target revision."""
+    """One immutable alias target revision.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        alias_id: Stable identity of the configured alias.
+        alias_name: Public model name exposed to callers.
+        revision_id: Identifier of the selected immutable revision.
+        revision_number: Monotonic revision number within this resource. At least 1.
+        target: Frozen destination for requests on this revision.
+        snapshot_ref: Reference to the pinned catalog snapshot. Minimum length 1, maximum length
+            2048.
+        catalog_sha256: Digest of the catalog used to resolve this revision.
+        refusal_failover: Whether an eligible refusal may advance to another provider. Defaults to
+            False.
+        active: Whether the resource is available for use.
+        created_at: Creation time recorded by the producer.
+    """
 
     organization_id: OrganizationId
     alias_id: ArtifactId
@@ -164,7 +248,20 @@ class AliasRevisionRecord(ContractModel):
 
 
 class ExactPoolRevision(ContractModel):
-    """One complete ordered exact-model pool from an immutable catalog snapshot."""
+    """One complete ordered exact-model pool from an immutable catalog snapshot.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        revision_id: Identifier of the selected immutable revision.
+        pool_id: Identifier of the exact-model pool.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        deployment_ids: Deployment identifiers in dispatch order. Minimum length 1.
+        equivalence: Evidence certifying that the deployments are interchangeable.
+        snapshot_ref: Reference to the pinned catalog snapshot. Minimum length 1, maximum length
+            2048.
+        catalog_sha256: Digest of the catalog used to resolve this revision.
+        created_at: Creation time recorded by the producer.
+    """
 
     organization_id: OrganizationId
     revision_id: ExactPoolRevisionId
@@ -198,7 +295,15 @@ class MonthlyBudgetScopeKind(StrEnum):
 
 
 class MonthlyBudgetScope(ContractModel):
-    """One precise organization-relative monthly budget scope."""
+    """One precise organization-relative monthly budget scope.
+
+    Attributes:
+        kind: Resource category that determines which scope identifier is required.
+        identity_id: Identity granted access to the gateway.
+        alias_id: Stable identity of the configured alias.
+        pool_id: Identifier of the exact-model pool.
+        deployment_id: Identifier of a concrete serving deployment.
+    """
 
     kind: MonthlyBudgetScopeKind
     identity_id: IdentityId | None = None
@@ -227,7 +332,23 @@ class MonthlyBudgetScope(ContractModel):
 
 
 class MonthlyBudgetRecord(ContractModel):
-    """One organization-owned hard monthly allocation and materialized balance."""
+    """One organization-owned hard monthly allocation and materialized balance.
+
+    Attributes:
+        budget_id: Identifier of the applicable spending limit.
+        organization_id: Organization owning the resource.
+        period: Calendar month to which the budget applies.
+        scope: Resource to which the monthly limit applies.
+        limit_nano_usd: Monthly ceiling in nano-USD. At least 0.
+        reserved_nano_usd: Upper bound held for this work in nano-USD. At least 0.
+        settled_nano_usd: Amount charged at settlement in nano-USD. At least 0.
+        remaining_nano_usd: Unused allowance after charges and reservations in nano-USD. At least
+            0.
+        unknown_cost_attempts: Attempts for which the charge could not be established. At least 0.
+        exhausted: Whether the current budget prevents additional work.
+        created_at: Creation time recorded by the producer.
+        updated_at: Time of the most recent change.
+    """
 
     budget_id: ArtifactId
     organization_id: OrganizationId

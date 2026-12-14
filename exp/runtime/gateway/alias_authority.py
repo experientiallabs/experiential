@@ -44,6 +44,11 @@ class _ServedFallback:
     When an alias's active revision pins an unservable snapshot, admission
     re-keys the request to this prior revision so routing, attribution, and
     prices all follow the revision actually served.
+
+    Attributes:
+        alias_revision_id: Revision that pins the serving target for this alias.
+        catalog_sha256: Digest of the catalog used to resolve this revision.
+        target: Frozen destination for requests on this revision.
     """
 
     alias_revision_id: str
@@ -53,7 +58,20 @@ class _ServedFallback:
 
 @dataclass(frozen=True)
 class _AliasAuthorityState:
-    """One fully validated generation of granted alias serving authority."""
+    """One fully validated generation of granted alias serving authority.
+
+    Attributes:
+        authorities: Authorized alias, revision and catalog identities.
+        normalized_catalogs: Verified catalogs keyed by serving identity.
+        runtime_catalogs: Runtime clients for the loaded catalog revisions.
+        activations: Project activations available to the resolver.
+        exact_models: Exact model selected for each serving target.
+        listing_pools: Pool identities visible in model listings.
+        proof: Verified execution snapshot for the loaded revision.
+        unavailable_aliases: Aliases excluded when their serving targets failed validation. Empty
+            by default.
+        fallback_revisions: Active alias revisions mapped to usable predecessors. Empty by default.
+    """
 
     authorities: frozenset[tuple[str, str, str]]
     normalized_catalogs: Mapping[tuple[str, str], NormalizedGatewayCatalog]

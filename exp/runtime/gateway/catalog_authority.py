@@ -39,7 +39,16 @@ class GatewayCatalogCompensationError(GatewayCatalogAuthoringError):
 
 @dataclass(frozen=True)
 class CertifiedPoolUpdate:
-    """One lock-scoped certified-pool catalog update and its durable preimage."""
+    """One lock-scoped certified-pool catalog update and its durable preimage.
+
+    Attributes:
+        original: State before applying the change.
+        updated: State after the requested change.
+        normalized: Verified catalog for this revision.
+        snapshot: Path to the immutable catalog snapshot.
+        observed_matches_expected: Whether the stored value matches the expected one.
+        changed: Whether applying the operation modified stored state.
+    """
 
     original: ModelCatalog
     updated: ModelCatalog
@@ -51,7 +60,15 @@ class CertifiedPoolUpdate:
 
 @dataclass(frozen=True)
 class SingletonDeploymentUpdate:
-    """One lock-scoped singleton deployment update and its durable preimage."""
+    """One lock-scoped singleton deployment update and its durable preimage.
+
+    Attributes:
+        original: State before applying the change.
+        updated: State after the requested change.
+        normalized: Verified catalog for this revision.
+        snapshot: Path to the immutable catalog snapshot.
+        changed: Whether applying the operation modified stored state.
+    """
 
     original: ModelCatalog | None
     updated: ModelCatalog

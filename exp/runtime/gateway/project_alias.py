@@ -28,7 +28,15 @@ from exp.runtime.models import RuntimeModelCatalog
 
 @dataclass(frozen=True)
 class ProjectGatewayAlias:
-    """Persistent authority for one project-form compatibility launch."""
+    """Persistent authority for one project-form compatibility launch.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        alias_revision_id: Revision that pins the serving target for this alias.
+        identity_id: Identity granted access to the gateway.
+        policy_id: Identifier of the frozen routing policy.
+        changed: Whether applying the operation modified stored state.
+    """
 
     alias: str
     alias_revision_id: str

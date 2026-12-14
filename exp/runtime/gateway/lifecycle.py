@@ -134,7 +134,12 @@ def _serve_or_fallback(
 
 @dataclass(frozen=True)
 class _ReadyControlStore:
-    """Filter public authority through the current hot-reloadable ready generation."""
+    """Filter public authority through the current hot-reloadable ready generation.
+
+    Attributes:
+        store: Persistence interface for gateway authority.
+        reloader: Owner of catalog refreshes.
+    """
 
     store: SQLiteGatewayStore
     reloader: _AliasAuthorityReloader
@@ -250,6 +255,20 @@ class LocalGatewayComponents:
     The native engine's control-plane bridge uses these directly for
     admission and settlement over shared SQLite state and hot-reloadable
     authority generations.
+
+    Attributes:
+        manager: Local management service for this gateway.
+        store: Persistence interface for gateway authority.
+        ledger: Accounting interface for provider attempts.
+        write_ledger: Writer used for durable accounting mutations.
+        routes: Resolver for authorized serving targets.
+        reloader: Owner of catalog refreshes.
+        selection_workers: Worker pool for bounded model selection.
+        reconciled_expired_requests: Expired requests reconciled during startup.
+        reconciled_unknown_attempts: Attempts recovered with an unknown outcome.
+        batches: Batch processing service when enabled.
+        video_jobs: Video generation service when configured.
+        crash_follow_up: Worker that follows up on outstanding crash recovery.
     """
 
     manager: GatewayManagement

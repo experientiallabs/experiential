@@ -137,7 +137,9 @@ class _ImagesPlane(Protocol):
     _request_timeout_seconds: float
     _guardrails: GuardrailEngine | None
 
-    def _escalate_accepted(self, authorization: AuthorizationSnapshot, reason: str) -> str: ...
+    def _escalate_accepted(self, authorization: AuthorizationSnapshot, reason: str) -> str:
+        """Escalate a request that was accepted but cannot be dispatched."""
+        ...
 
 
 def not_an_image_model_error(alias: str) -> OpenAIProtocolError:

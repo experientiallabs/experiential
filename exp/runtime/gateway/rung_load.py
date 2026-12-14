@@ -44,7 +44,14 @@ EWMA_PRUNE_INTERVAL_SECONDS = 60.0
 
 @dataclass
 class _OrganizationLoad:
-    """Per-organization in-flight count and recency on one rung."""
+    """Per-organization in-flight count and recency on one rung.
+
+    Attributes:
+        inflight: Number of outstanding reservations. Defaults to 0.
+        last_seen: Monotonic time of the latest activity. Defaults to 0.0.
+        weight: Relative share of capacity under contention. Defaults to 1.
+        fast: Outstanding reservations in the fast class. Defaults to 0.
+    """
 
     inflight: int = 0
     last_seen: float = 0.0
@@ -56,7 +63,12 @@ class _OrganizationLoad:
 
 @dataclass
 class _CacheSignal:
-    """One organization's cache EWMA on one rung and its last sample time."""
+    """One organization's cache EWMA on one rung and its last sample time.
+
+    Attributes:
+        fraction: Estimated fraction of input tokens served from cache.
+        sampled_at: Monotonic time of the last cache sample.
+    """
 
     fraction: float
     sampled_at: float
@@ -64,7 +76,24 @@ class _CacheSignal:
 
 @dataclass
 class _RungLoad:
-    """Aggregate, per-organization, and rate-window state for one rung."""
+    """Aggregate, per-organization, and rate-window state for one rung.
+
+    Attributes:
+        total: Number of outstanding reservations on this deployment. Defaults to 0.
+        organizations: Per-organization counters contributing to this load. Empty by default.
+        cache_fractions: Cache estimates retained independently of admission activity. Empty by
+            default.
+        cache_pruned_at: Monotonic time of the last cache sweep. Defaults to 0.0.
+        window: Dispatch times and reserved token counts in the rate window. Empty by default.
+        window_requests: Requests remaining in the sliding window. Defaults to 0.
+        window_tokens: Tokens reserved within the sliding window. Defaults to 0.
+        learned_rpm: Request rate inferred from provider throttles, if known.
+        learned_throttled_at: Monotonic time of the last provider throttle. Defaults to 0.0.
+        learned_crept_at: Time through which rate recovery has been applied. Defaults to 0.0.
+        classes: In-flight reservations by caller priority class. Empty by default.
+        fast: Outstanding reservations in the fast class. Defaults to 0.
+        failover_forced: Active reservations forced through a failover pass. Defaults to 0.
+    """
 
     total: int = 0
     organizations: dict[str, _OrganizationLoad] = field(default_factory=dict)

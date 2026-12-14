@@ -70,6 +70,14 @@ class ProviderBatchSnapshot(ContractModel):
     a cancelled batch under its ordinary completed status reports the cut
     here, and the engine, which holds the caller's persisted cancellation
     intent, decides whether the job ends CANCELLED or COMPLETED.
+
+    Attributes:
+        status: Current stage in the batch lifecycle.
+        completed: Number of lines reported as complete. At least 0. Defaults to 0.
+        failed: Number of lines ending in failure. At least 0. Defaults to 0.
+        cancelled_lines: Number of lines cancelled before completion. At least 0. Defaults to 0.
+        results_ready: Whether the upstream result files can be fetched. Defaults to False.
+        failure_message: Diagnostic recorded for an unsuccessful operation.
     """
 
     status: BatchStatus

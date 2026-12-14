@@ -82,7 +82,16 @@ class OutputGuardrailMode(StrEnum):
 
 
 class GuardrailCheck(ContractModel):
-    """One ordered, timed inspection step in a policy chain."""
+    """One ordered, timed inspection step in a policy chain.
+
+    Attributes:
+        check_id: Identifier used to attribute this check's verdict.
+        capability: Kind of content the check evaluates.
+        stage: Point in request or response processing at which to check.
+        action: Response to a positive classification.
+        timeout_ms: Time budget for the check in milliseconds. At least 1, at most 30000.
+        adapter_id: Identifier of the classifier adapter.
+    """
 
     check_id: ArtifactId
     capability: GuardrailCapabilityKind
@@ -214,7 +223,13 @@ class GuardrailPolicy(ContractModel):
 
 
 class GuardrailToolCall(ContractModel):
-    """One completed tool invocation presented to an output check."""
+    """One completed tool invocation presented to an output check.
+
+    Attributes:
+        call_id: Identifier linking the invocation to its result. Minimum length 1.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        arguments: Parsed JSON arguments for the tool invocation. Maximum length 4000000.
+    """
 
     call_id: str = Field(min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS)
     name: str = Field(min_length=1, max_length=256)
@@ -250,6 +265,11 @@ class ClassifierVerdict(ContractModel):
 
     Replacements stay on this object only for the remainder of the request.
     They are never logged or persisted.
+
+    Attributes:
+        flagged: Whether the check found a violation.
+        replacement_text: Text to substitute when the check requests redaction.
+        replacement_messages: Messages to use after redaction.
     """
 
     flagged: bool

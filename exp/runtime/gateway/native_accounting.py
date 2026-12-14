@@ -150,6 +150,7 @@ class NativeAttemptAccounting:
             cache_sample_gate: Predicate admitting a settled attempt to the cache-priority
                 EWMA. Hosts exclude promo-funded samples so subsidized replay cannot buy
                 fair-share weight. ``None`` admits every sample; exceptions skip it.
+            recovery_host: Host callbacks for recovery of unfinished accounting operations.
         """
         self._write_ledger = write_ledger
         self._clock = clock

@@ -29,7 +29,13 @@ from exp.runtime.gateway.tool_search.search import (
 
 @dataclass(frozen=True)
 class WithheldSearchCall:
-    """One ``tool_search`` call the data plane withheld from the caller."""
+    """One ``tool_search`` call the data plane withheld from the caller.
+
+    Attributes:
+        call_id: Identifier linking the invocation to its result.
+        name: Tool name as declared on the request.
+        raw_arguments: Original argument text retained for exact replay.
+    """
 
     call_id: str
     name: str
@@ -38,7 +44,13 @@ class WithheldSearchCall:
 
 @dataclass(frozen=True)
 class RoundOutcome:
-    """The conversation extension and rendering facts of one round."""
+    """The conversation extension and rendering facts of one round.
+
+    Attributes:
+        request: Request after applying the search plan.
+        rounds: Search rounds already performed.
+        exhausted: Whether the search round budget has been consumed.
+    """
 
     request: GatewayRequest
     rounds: list[JsonObject]
@@ -75,6 +87,7 @@ def parse_calls(raw: object) -> list[WithheldSearchCall]:
 
 
 def _arguments(call: WithheldSearchCall) -> JsonObject:
+    """Read the withheld arguments as a JSON object, falling back to an empty mapping."""
     try:
         decoded = json.loads(call.raw_arguments or "{}")
     except ValueError:
@@ -115,6 +128,7 @@ def search_once(
 
 
 def _result_content(matched: Sequence[GatewayToolDefinition], error: str | None) -> str:
+    """Serialize matched tool declarations or the search error for the conversation."""
     if error is not None:
         return json.dumps({"error": error, "matched": []}, separators=(",", ":"))
     return json.dumps(

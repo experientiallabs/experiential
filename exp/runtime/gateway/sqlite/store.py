@@ -652,6 +652,7 @@ class SQLiteGatewayStore(ProviderConnectionStoreMixin, LocalSnapshotMemoOwner):
             client_ip: Caller IP from the trusted proxy hop, frozen onto the snapshot
                 for the hosted authority's per-key IP enforcement; local SQLite serving
                 has no proxy, so it is simply carried through (usually ``None``).
+            app_title: Optional client application title for usage attribution.
 
         Returns:
             Immutable content-free authority snapshot.

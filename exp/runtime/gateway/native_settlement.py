@@ -268,6 +268,17 @@ class NativeSettlementPayload(BaseModel):
     Remaining settlement fields keep their existing dedicated parsers. An
     absent marker never authorizes a hold, and a malformed marker is rejected
     rather than coerced from client-shaped strings or integers.
+
+    Attributes:
+        graceful_transport_retirement: Whether the transport can retire without a forced
+            disconnect. Defaults to False.
+        opened: Whether the upstream stream was opened.
+        dispatched: Whether the provider request was sent. Defaults to False.
+        finalize: Whether the operation closes the whole logical request. Defaults to True.
+        usage_incomplete_due_to_disconnect: Whether a disconnect left part of the usage unobserved.
+            Defaults to False.
+        usage_unreported_truncation: Whether truncated output left usage unreported. Defaults to
+            False.
     """
 
     model_config = ConfigDict(extra="ignore")

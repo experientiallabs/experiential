@@ -70,7 +70,12 @@ class NativeDialectUnavailableError(RuntimeError):
 
 @dataclass(frozen=True)
 class FrozenDispatchBinding:
-    """Exact admitted destination and body identity for one signed route depth."""
+    """Exact admitted destination and body identity for one signed route depth.
+
+    Attributes:
+        url: Exact provider endpoint selected for dispatch.
+        body_sha256: Digest of the exact body to be signed.
+    """
 
     url: str
     body_sha256: str
@@ -120,6 +125,34 @@ class InflightRequest:
         reasoning_history: Admission's open history hash that sealing resumes, or None.
         guardrails: The single request-owned policy and response-release lifecycle.
         pending_capture: Public context awaiting the same session's input approval, or None.
+        authorization: Frozen identity, route and request authority.
+        route: Ordered serving route for this request.
+        request: Canonical request under consideration.
+        deadline_monotonic: Absolute deadline on the monotonic clock.
+        attempt_counts: Physical attempts already started at each route depth. Empty by default.
+        throttle_redials: Throttle retries already used on each deployment. Empty by default.
+        throttle_redial_budgets: Maximum throttle retries available at each depth. Empty by
+            default.
+        total_attempts: Physical attempts across all deployments. Defaults to 0.
+        active_attempt_id: Attempt currently authorized for dispatch, if any.
+        attempt_depths: Route depth associated with each started attempt. Empty by default.
+        pending_settlement: Final accounting input waiting for a durable write.
+        continuation: Saved response state needed for this continuation.
+        signers: Per-deployment signing callbacks. Empty by default.
+        dispatch_bindings: Frozen URL and body identities used when signing. Empty by default.
+        reasoning_carrier_authorities: Issuers allowed to replay retained reasoning. Empty by
+            default.
+        tier_forwarded_by_depth: Whether the requested service tier was sent at each depth. Empty
+            by default.
+        reserved_output_tokens_by_depth: Output allowance reserved for each deployment. Empty by
+            default.
+        affinity_fingerprint: Identity used to keep related requests on one deployment.
+        cache_recorded_attempts: Attempts already included in the cache estimate. Empty by default.
+        sticky_preferred: Whether a sticky assignment set the preferred deployment. Defaults to
+            False.
+        resolved_wires: Resolved provider profiles for the route.
+        public_request: Caller request before serving-specific transformations.
+        tool_search: Tool discovery state for this request.
     """
 
     authorization: AuthorizationSnapshot
@@ -249,6 +282,11 @@ class DispatchableRoute:
     ``indexes`` and ``resolved_wires`` are aligned and hold only the rungs that
     resolved; ``dead`` names every rung skipped because it was operationally
     dead at admission, in route order, for the health circuit and metrics.
+
+    Attributes:
+        indexes: Original indexes of the retained deployments.
+        resolved_wires: Resolved provider profiles for the route.
+        dead: Deployments excluded during resolution and their reasons.
     """
 
     indexes: tuple[int, ...]
@@ -546,6 +584,8 @@ def deployment_wire_entry(
             plane echoes ``x-gateway-zdr-constrained: true`` when it serves.
         capture_logprobs: ``capture_logprobs_eligible``: the data plane may ask this
             rung for capture-only probabilities when the collector enables them.
+        native_tool_translation: Mapping for restoring original tool names and call shapes on the
+            return path.
 
     Returns:
         The JSON-compatible wire entry consumed by the data plane.

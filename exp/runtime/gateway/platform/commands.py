@@ -30,7 +30,16 @@ class ManagementAction(StrEnum):
 
 
 class CreateIdentityCommand(ContractModel):
-    """Idempotently create one organization-owned identity."""
+    """Idempotently create one organization-owned identity.
+
+    Attributes:
+        kind: Fixed discriminator 'create_identity'.
+        operation_id: Caller operation identifier used for idempotent retries.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        display_name: Human-readable label for the resource. Minimum length 1, maximum length 256.
+        description: Optional operator description of this identity. Maximum length 2048.
+    """
 
     kind: Literal["create_identity"] = "create_identity"
     operation_id: ManagementOperationId
@@ -41,7 +50,16 @@ class CreateIdentityCommand(ContractModel):
 
 
 class IssueVirtualKeyCommand(ContractModel):
-    """Idempotently issue one key whose raw value may be returned only once."""
+    """Idempotently issue one key whose raw value may be returned only once.
+
+    Attributes:
+        kind: Fixed discriminator 'issue_virtual_key'.
+        operation_id: Caller operation identifier used for idempotent retries.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        key_id: Identifier of the issued virtual key.
+        expires_at: Time after which the credential is invalid, if limited.
+    """
 
     kind: Literal["issue_virtual_key"] = "issue_virtual_key"
     operation_id: ManagementOperationId
@@ -52,7 +70,18 @@ class IssueVirtualKeyCommand(ContractModel):
 
 
 class ManagementReceipt(ContractModel):
-    """Durable secret-free proof of one atomic management mutation."""
+    """Durable secret-free proof of one atomic management mutation.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 1.
+        organization_id: Organization owning the resource.
+        operation_id: Caller operation identifier used for idempotent retries.
+        action: Operation requested by the selection.
+        command_sha256: Canonical command digest used to reject conflicting retries.
+        resource_kind: Type of managed resource. Minimum length 1, maximum length 128.
+        resource_id: Stable identifier of the affected resource.
+        created_at: Creation time recorded by the producer.
+    """
 
     schema_version: Literal[1] = 1
     organization_id: OrganizationId
@@ -65,7 +94,13 @@ class ManagementReceipt(ContractModel):
 
 
 class OneTimeVirtualKeyResult(ContractModel):
-    """Dedicated one-time result carrying newly generated raw key material."""
+    """Dedicated one-time result carrying newly generated raw key material.
+
+    Attributes:
+        receipt: Recorded result of the management operation.
+        key: Public metadata for the newly issued key.
+        raw_key: One-time key material to deliver to the authorized caller. Minimum length 1.
+    """
 
     receipt: ManagementReceipt
     key: VirtualKeyRecord
@@ -85,7 +120,14 @@ class NaturalMutationAction(StrEnum):
 
 
 class NaturalMutationOutcome(ContractModel):
-    """Typed result for a naturally idempotent non-receipted mutation."""
+    """Typed result for a naturally idempotent non-receipted mutation.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        action: Operation requested by the selection.
+        resource_id: Stable identifier of the affected resource.
+        changed: Whether applying the operation modified stored state.
+    """
 
     organization_id: OrganizationId
     action: NaturalMutationAction
@@ -94,7 +136,14 @@ class NaturalMutationOutcome(ContractModel):
 
 
 class GrantAliasCommand(ContractModel):
-    """Naturally idempotently add one identity-to-alias grant."""
+    """Naturally idempotently add one identity-to-alias grant.
+
+    Attributes:
+        kind: Fixed discriminator 'grant_alias'.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        alias_id: Stable identity of the configured alias.
+    """
 
     kind: Literal["grant_alias"] = "grant_alias"
     organization_id: OrganizationId
@@ -103,7 +152,14 @@ class GrantAliasCommand(ContractModel):
 
 
 class RevokeAliasGrantCommand(ContractModel):
-    """Naturally idempotently remove one identity-to-alias grant."""
+    """Naturally idempotently remove one identity-to-alias grant.
+
+    Attributes:
+        kind: Fixed discriminator 'revoke_alias_grant'.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        alias_id: Stable identity of the configured alias.
+    """
 
     kind: Literal["revoke_alias_grant"] = "revoke_alias_grant"
     organization_id: OrganizationId
@@ -124,6 +180,22 @@ class UpsertProviderConnectionCommand(ContractModel):
         subscription: A plan connection's kind (``None`` for a key connection); dispatch mints a
             per-request bearer from the plan sign-in the runtime's token source holds, so no
             secret reference is carried. The remaining fields mirror ``ConnectionConfig``.
+        kind: Fixed discriminator 'upsert_provider_connection'.
+        organization_id: Organization owning the resource.
+        connection_id: Stable identifier of the provider connection.
+        revision_id: Identifier of the selected immutable revision.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        base_url: Provider endpoint override, if configured. Maximum length 2048.
+        api_version: Provider API version sent with requests. Maximum length 256.
+        azure_api_surface: Azure API family selected for this endpoint.
+        region: Cloud deployment region. Maximum length 256.
+        secret_reference: Locator for resolving the credential at dispatch.
+        access_key_id_reference: Locator for the AWS access key ID.
+        bedrock_auth_mode: Bedrock credential mode for this connection.
+        trusted_custom_origin: Whether this custom endpoint is trusted for native requests.
+            Defaults to False.
+        replace: Whether an existing binding may be replaced. Defaults to False.
     """
 
     kind: Literal["upsert_provider_connection"] = "upsert_provider_connection"
@@ -144,7 +216,13 @@ class UpsertProviderConnectionCommand(ContractModel):
 
 
 class DisableProviderConnectionCommand(ContractModel):
-    """Naturally idempotently disable one unreferenced provider connection."""
+    """Naturally idempotently disable one unreferenced provider connection.
+
+    Attributes:
+        kind: Fixed discriminator 'disable_provider_connection'.
+        organization_id: Organization owning the resource.
+        connection_id: Stable identifier of the provider connection.
+    """
 
     kind: Literal["disable_provider_connection"] = "disable_provider_connection"
     organization_id: OrganizationId
@@ -158,7 +236,13 @@ ProviderConnectionMutationCommand = Annotated[
 
 
 class ProviderRevisionBinding(ContractModel):
-    """One alias binding to an exact provider connection revision."""
+    """One alias binding to an exact provider connection revision.
+
+    Attributes:
+        connection_id: Stable identifier of the provider connection.
+        connection_revision_id: Revision of the frozen provider connection.
+        connection_sha256: Digest of the connection configuration.
+    """
 
     connection_id: ConnectionId
     connection_revision_id: ProviderConnectionRevisionId
@@ -166,7 +250,22 @@ class ProviderRevisionBinding(ContractModel):
 
 
 class ActivateAliasRevisionCommand(ContractModel):
-    """Naturally idempotently activate one immutable alias revision."""
+    """Naturally idempotently activate one immutable alias revision.
+
+    Attributes:
+        kind: Fixed discriminator 'activate_alias_revision'.
+        organization_id: Organization owning the resource.
+        alias_id: Stable identity of the configured alias.
+        alias_name: Public model name exposed to callers.
+        revision_id: Identifier of the selected immutable revision.
+        target: Frozen destination for requests on this revision.
+        snapshot_ref: Reference to the pinned catalog snapshot. Minimum length 1, maximum length
+            2048.
+        catalog_sha256: Digest of the catalog used to resolve this revision.
+        provider_connections: Provider connection revisions bound to the alias. Empty by default.
+        refusal_failover: Whether an eligible refusal may advance to another provider. Defaults to
+            False.
+    """
 
     kind: Literal["activate_alias_revision"] = "activate_alias_revision"
     organization_id: OrganizationId
@@ -192,7 +291,13 @@ class ActivateAliasRevisionCommand(ContractModel):
 
 
 class DisableAliasCommand(ContractModel):
-    """Naturally idempotently disable one alias."""
+    """Naturally idempotently disable one alias.
+
+    Attributes:
+        kind: Fixed discriminator 'disable_alias'.
+        organization_id: Organization owning the resource.
+        alias_id: Stable identity of the configured alias.
+    """
 
     kind: Literal["disable_alias"] = "disable_alias"
     organization_id: OrganizationId
@@ -206,7 +311,16 @@ AliasMutationCommand = Annotated[
 
 
 class SetMonthlyBudgetCommand(ContractModel):
-    """Create or explicitly replace one monthly budget."""
+    """Create or explicitly replace one monthly budget.
+
+    Attributes:
+        kind: Fixed discriminator 'set_monthly_budget'.
+        organization_id: Organization owning the resource.
+        period: Calendar month to which the budget applies.
+        scope: Resource to which the monthly limit applies.
+        limit_nano_usd: Monthly ceiling in nano-USD. At least 0.
+        replace: Whether an existing binding may be replaced. Defaults to False.
+    """
 
     kind: Literal["set_monthly_budget"] = "set_monthly_budget"
     organization_id: OrganizationId

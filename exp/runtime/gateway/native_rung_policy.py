@@ -666,6 +666,7 @@ def record_attempt_health(
 
 
 def _count(usage: JsonObject, key: str) -> int | None:
+    """Accept a nonnegative integer token count and discard malformed values."""
     value = usage.get(key)
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         return None

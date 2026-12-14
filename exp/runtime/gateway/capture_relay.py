@@ -123,16 +123,19 @@ class _WireBudget:
     """
 
     def __init__(self, maximum_bytes: int) -> None:
+        """Initialize the relay byte budget with no capacity in use."""
         self.maximum_bytes = maximum_bytes
         self.held = 0
 
     def reserve(self, size: int) -> bool:
+        """Reserve bytes only when the entire payload fits."""
         if self.held + size > self.maximum_bytes:
             return False
         self.held += size
         return True
 
     def release(self, size: int) -> None:
+        """Return capacity without allowing a negative balance."""
         self.held = max(0, self.held - size)
 
 

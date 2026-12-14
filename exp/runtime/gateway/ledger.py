@@ -235,6 +235,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             preferred_deployment: The route's bypassed preferred rung, given
                 only when it differs from ``deployment``; its base rates are
                 frozen for the settle-time counterfactual cost.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -297,6 +300,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             preferred_deployment: The route's bypassed preferred rung, given
                 only when it differs from ``deployment``; its base rates are
                 frozen for the settle-time counterfactual cost.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -491,6 +497,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
                 Both meters are priced by the hosted ledger; not yet persisted or priced locally.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         with self._transaction() as connection:
             self.apply_finish_attempt(
@@ -547,6 +554,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             upstream_provider: The upstream an aggregator rung (OpenRouter) named as serving.
             web_search_requests: Accepted for the shared settle signature (see ``finish_attempt``).
             tool_search_requests: Accepted alongside ``web_search_requests``; same local status.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         del web_search_requests, tool_search_requests  # Hosted ledger prices both meters.
         state, normalized_failure, failure_message, usage = _terminal_values(

@@ -241,6 +241,7 @@ class NativeControlPlane(
                 after native execution stops until accounting_drained is true.
             fleet_lane_gate: Host fleet-wide lane admission (``fleet_lanes``).
             system_prompt_defaults: Tenant/alias prompt resolver; explicit instructions win.
+            recovery_host: Host callbacks for recovery of unfinished accounting operations.
         """
         if request_timeout_seconds <= 0:
             raise ValueError("request_timeout_seconds must be positive")

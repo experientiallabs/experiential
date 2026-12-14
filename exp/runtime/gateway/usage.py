@@ -19,7 +19,21 @@ from exp.runtime.gateway.ledger_usage import (
 
 
 class GatewayUsageTotals(ContractModel):
-    """Aggregate usage across the selected identities."""
+    """Aggregate usage across the selected identities.
+
+    Attributes:
+        requests: Logical requests in the selected scope. At least 0.
+        attempts: Physical provider attempts included in the total. At least 0.
+        input_tokens: Input token count reported by the provider. At least 0.
+        cached_input_tokens: Input tokens served from cache. At least 0.
+        output_tokens: Generated token count reported by the provider. At least 0.
+        reasoning_tokens: Generated tokens attributed to reasoning. At least 0.
+        known_estimated_cost_nano_usd: Estimated charge for attempts with known prices in nano-USD.
+            At least 0.
+        unknown_cost_attempts: Attempts for which the charge could not be established. At least 0.
+        total_latency_ms: Sum of recorded latencies in milliseconds. At least 0.
+        terminal_counts: Counts grouped by terminal outcome.
+    """
 
     requests: int = Field(ge=0)
     attempts: int = Field(ge=0)
@@ -34,7 +48,17 @@ class GatewayUsageTotals(ContractModel):
 
 
 class GatewayUsageReport(ContractModel):
-    """Versioned aggregate, per-identity and per-application attributed usage report."""
+    """Versioned aggregate, per-identity and per-application attributed usage report.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 3.
+        organization_id: Organization owning the resource.
+        totals: Combined usage for the selected scope.
+        identities: Attribution totals grouped by identity.
+        by_billing_source: Attribution totals grouped by billing source.
+        by_client_app: Usage grouped by calling application.
+        cost_description: Explanation of the included costs and estimation limits.
+    """
 
     schema_version: Literal[3] = 3
     organization_id: str

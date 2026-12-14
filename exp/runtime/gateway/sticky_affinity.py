@@ -62,6 +62,10 @@ class AffinityPlacement:
         verified_warm_deployment_id: Exact tenant/prefix/credential-verified warm rung, or None.
         verified_warm_until_monotonic: Nonrenewable warmth expiry, initially zero.
         recovery_scoped: Whether unscoped sticky evidence is insufficient, default False.
+        fingerprint: Stable key for affinity lookup.
+        sticky_preferred: Whether a sticky assignment set the preferred deployment. Defaults to
+            False.
+        sticky_deployment_id: Deployment preferred by the retained assignment.
     """
 
     fingerprint: bytes | None = None

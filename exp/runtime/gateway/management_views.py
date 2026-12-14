@@ -12,7 +12,14 @@ from exp.runtime.gateway.sqlite.store import GatewayStoreError
 
 
 class GatewayIdentityView(ContractModel):
-    """One content-free local identity."""
+    """One content-free local identity.
+
+    Attributes:
+        identity_id: Identity granted access to the gateway.
+        display_name: Human-readable label for the resource.
+        description: Optional operator description of this identity.
+        active: Whether the resource is available for use.
+    """
 
     identity_id: str
     display_name: str
@@ -21,7 +28,17 @@ class GatewayIdentityView(ContractModel):
 
 
 class GatewayKeyView(ContractModel):
-    """One virtual-key record without secret material or fingerprints."""
+    """One virtual-key record without secret material or fingerprints.
+
+    Attributes:
+        key_id: Identifier of the issued virtual key.
+        identity_id: Identity granted access to the gateway.
+        prefix: Non-secret key prefix for identifying the credential.
+        active: Whether the key is unrevoked and has not expired.
+        expires_at: Time after which the credential is invalid, if limited.
+        created_at: Creation time recorded by the producer.
+        last_used_at: Timestamp of the most recent use, if observed.
+    """
 
     key_id: str
     identity_id: str
@@ -33,7 +50,22 @@ class GatewayKeyView(ContractModel):
 
 
 class GatewayAliasView(ContractModel):
-    """One public alias and its active immutable revision."""
+    """One public alias and its active immutable revision.
+
+    Attributes:
+        alias_id: Stable identity of the configured alias.
+        alias_name: Public model name exposed to callers.
+        active: Whether the resource is available for use.
+        revision_id: Current alias revision, if active.
+        target_kind: Type of serving destination bound to the alias.
+        pool_id: Identifier of the exact-model pool.
+        project_ref: Local project bound to the target.
+        activation_ref: Immutable activation selected for the project.
+        snapshot_ref: Reference to the pinned catalog snapshot.
+        catalog_sha256: Digest of the catalog used to resolve this revision.
+        refusal_failover: Whether an eligible refusal may advance to another provider. Defaults to
+            False.
+    """
 
     alias_id: str
     alias_name: str
@@ -49,7 +81,13 @@ class GatewayAliasView(ContractModel):
 
 
 class GatewayGrantView(ContractModel):
-    """One deny-by-default identity-to-alias grant."""
+    """One deny-by-default identity-to-alias grant.
+
+    Attributes:
+        identity_id: Identity granted access to the gateway.
+        alias_id: Stable identity of the configured alias.
+        alias_name: Public model name exposed to callers.
+    """
 
     identity_id: str
     alias_id: str
@@ -57,7 +95,18 @@ class GatewayGrantView(ContractModel):
 
 
 class GatewayStatus(ContractModel):
-    """Content-free summary of initialized local gateway state."""
+    """Content-free summary of initialized local gateway state.
+
+    Attributes:
+        initialized: Whether persistent gateway authority has been created.
+        organization_id: Organization owning the resource.
+        active_identities: Number of enabled identities. At least 0. Defaults to 0.
+        active_keys: Number of usable virtual keys. At least 0. Defaults to 0.
+        active_aliases: Number of enabled aliases. At least 0. Defaults to 0.
+        active_provider_connections: Number of enabled provider connections. At least 0. Defaults
+            to 0.
+        grants: Number of identity-to-alias grants. At least 0. Defaults to 0.
+    """
 
     initialized: bool
     organization_id: str
