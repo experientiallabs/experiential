@@ -45,6 +45,20 @@ uv run pytest -q
   `exp/cli/app_test.py` and the release tests
   enforce the current command and distribution shape.
 
+## Interfaces and implementations
+
+- Use a small typed protocol or abstract class where consumers need interchangeable behavior.
+  Plain functions, data models and internal helpers can stay concrete.
+- Keep shared interfaces, data contracts and domain errors in an implementation-independent
+  base package or module within the owning domain. Choose a descriptive name. A directory
+  named `base/` is optional. Put concrete alternatives in sibling packages or modules.
+- Implementations import the shared contracts. The base must never import its implementations,
+  even indirectly through package initializers. Select and construct implementations in a
+  registry, factory or application entry point.
+- Consumers depend on the smallest interface they need. Document expected failures, side
+  effects and lifecycle guarantees. Test doubles must honor the same contracts as real
+  implementations. Exercise interchangeable implementations through the shared interface.
+
 ## CLI package ownership
 
 - `exp/cli/app.py` owns root command composition only. Command implementations live in the
