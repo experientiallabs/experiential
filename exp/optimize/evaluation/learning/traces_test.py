@@ -1,8 +1,6 @@
 """The learning pass: every trace by default, measured test-then-train, budgeted and resumable."""
 
-import functools
 import json
-import re
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -32,8 +30,6 @@ from exp.optimize.evaluation.audit.panel_test import (
     episode,
     held_out_customers,
     held_out_lineages,
-    package_rows,
-    write_catalog,
 )
 from exp.optimize.evaluation.fidelity import replay
 from exp.optimize.evaluation.fidelity.runner import FidelityMemory, FidelitySpec
@@ -52,8 +48,6 @@ from exp.optimize.evaluation.learning.traces import (
     recorded_plan,
     reserve_held_out,
 )
-from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
 from exp.runtime.models.providers.transport import (
     JsonHttpResponse,
     ProviderTransportError,
@@ -259,7 +253,7 @@ def test_cli_evidence_reading_is_pinned_metered_and_replayed(
     episodes = [episode(i) for i in range(3)]
     provider = ReadingProvider(episodes, wrong=frozenset({"get_user_details"}))
     _, store, _ = build_project(
-        tmp_path, monkeypatch, provider, "--evidence-reading", learn=True, episodes=episodes
+        tmp_path, monkeypatch, provider, evidence_reading=True, learn=True, episodes=episodes
     )
     plan = learning_plan(store)
     assert plan.reading is not None
@@ -387,8 +381,6 @@ def test_default_learning_consumes_every_trace_and_reports_test_then_train(
     headline = f"Learning progress (test-then-train, recorded actions) {exact}/{3 * USERS} replies"
     # The terminal gets the result lines; the report file keeps the full learning output.
     assert f"replies exact while learning 97% ({exact}/{3 * USERS}), last 3 traces 100%" in output
-    assert "next: exp eval retail --audit N" in output
-    assert re.search(r"Complete in (under 1s|\d+(s|m\d\ds|h\d\dm))", output), "time taken"
     report = build_report(store)
     assert headline in report
     # Traces 10-12 learn on nearly final memory; all their turns are exact.
@@ -712,121 +704,6 @@ def test_a_world_model_without_tools_builds_without_learning(
     assert "built without learning" in output and "'world' declares no tool support" in output
     assert not provider.predictions(), "no learning call was made"
     assert store.load_project().build is not None
-
-
-def test_automation_without_yes_refuses_before_buying_indexes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Learning's undefined cost is accepted up front, and the refusal names the full command."""
-    provider = SimulatedProvider([episode(i) for i in range(USERS)], learnable=True)
-    root = tmp_path / ".exp"
-    root.mkdir()
-    write_catalog(root, recall=True)
-    package = tmp_path / "package.jsonl"
-    rows = package_rows([episode(i) for i in range(USERS)])
-    package.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    monkeypatch.setenv("HELD_OUT_TEST_KEY", "fixture-only")
-    monkeypatch.setenv("EXP_RELEASE_REVISION", REVISION)
-    monkeypatch.setattr(
-        "exp.cli.build.app.RuntimeModelCatalog",
-        functools.partial(RuntimeModelCatalog, transport_factory=lambda: provider),
-    )
-    result = CliRunner().invoke(
-        app,
-        ["build", PROJECT, "-t", str(package), "--source", "otel-genai", "--root", str(root)]
-        + ["--non-interactive"],
-    )
-    output = " ".join(result.output.split())
-    assert result.exit_code == 2, result.output
-    assert not provider.requests, "no index is bought before the refusal"
-    rerun = f"exp build {PROJECT} -t {package} --source otel-genai with --yes"
-    assert "".join(rerun.split()) in "".join(output.split()), "long paths wrap in the terminal"
-
-
-class _EmbeddingOutage(SimulatedProvider):
-    """The routed fake with every embedding request rejected (a revoked key)."""
-
-    def post(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        payload: JsonObject,
-        timeout_seconds: float,
-    ) -> JsonHttpResponse:
-        """Answer 401 to embeddings; route everything else normally."""
-        if url.endswith("/embeddings"):
-            self.requests.append(RecordedRequest(url, dict(headers), payload))
-            return JsonHttpResponse(status_code=401, body={"error": {"message": "bad key"}})
-        return super().post(url, headers=headers, payload=payload, timeout_seconds=timeout_seconds)
-
-
-def test_an_embedding_failure_in_a_configured_build_stops_readably(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`exp build -t` reports a provider failure in one line and exits 1, not a traceback."""
-    provider = _EmbeddingOutage([episode(i) for i in range(USERS)], learnable=True)
-    root = tmp_path / ".exp"
-    root.mkdir()
-    write_catalog(root, recall=True)
-    package = tmp_path / "package.jsonl"
-    rows = package_rows([episode(i) for i in range(USERS)])
-    package.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    monkeypatch.setenv("HELD_OUT_TEST_KEY", "fixture-only")
-    monkeypatch.setenv("EXP_RELEASE_REVISION", REVISION)
-    monkeypatch.setattr(
-        "exp.cli.build.app.RuntimeModelCatalog",
-        functools.partial(RuntimeModelCatalog, transport_factory=lambda: provider),
-    )
-    result = CliRunner().invoke(
-        app,
-        ["build", PROJECT, "-t", str(package), "--source", "otel-genai", "--root", str(root)]
-        + ["--yes", "--non-interactive"],
-    )
-    output = " ".join(result.output.split())
-    assert result.exit_code == 1, result.output
-    assert "a provider request failed" in output
-    assert "Run the same exp build command again to resume" in output
-    assert not isinstance(result.exception, ProviderTransportError | AssertionError)
-
-
-def test_a_learning_request_that_runs_out_of_time_stops_the_build_readably(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`exp build` reports a provider deadline like other provider failures, not a traceback.
-
-    The SpreadsheetBench wide pilot's simulator build printed a raw ProviderDeadlineExceeded
-    traceback when one learning request ran out of time.
-    """
-    provider = SimulatedProvider([episode(i) for i in range(USERS)], learnable=True)
-    root = tmp_path / ".exp"
-    root.mkdir()
-    write_catalog(root, recall=True)
-    package = tmp_path / "package.jsonl"
-    rows = package_rows([episode(i) for i in range(USERS)])
-    package.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    monkeypatch.setenv("HELD_OUT_TEST_KEY", "fixture-only")
-    monkeypatch.setenv("EXP_RELEASE_REVISION", REVISION)
-    monkeypatch.setattr(
-        "exp.cli.build.app.RuntimeModelCatalog",
-        functools.partial(RuntimeModelCatalog, transport_factory=lambda: provider),
-    )
-
-    def out_of_time(*_args: object, **_kwargs: object) -> None:
-        """Fail the way the pilot's learning request failed."""
-        raise ProviderDeadlineExceeded("provider request deadline exceeded")
-
-    monkeypatch.setattr("exp.cli.evaluation.learning.learn_from_traces", out_of_time)
-    result = CliRunner().invoke(
-        app,
-        ["build", PROJECT, "-t", str(package), "--source", "otel-genai", "--root", str(root)]
-        + ["--yes", "--non-interactive"],
-    )
-    output = " ".join(result.output.split())
-    assert result.exit_code == 1, result.output
-    assert "a provider request failed: provider request deadline exceeded" in output
-    assert "run the same command with --retry-incomplete to resume it" in output
-    assert not isinstance(result.exception, ProviderDeadlineExceeded | AssertionError)
 
 
 def test_saved_dream_plan_pins_protocol_and_refuses_changed_reader(

@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 from exp.cli.app import app
 from exp.cli.shared.theme import EXP_THEME
+from exp.cli.tests.project_fixture_test import prepare_fixture
 from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.common.evaluations.reconstruction import default_judge
 from exp.common.models import (
@@ -465,7 +466,9 @@ def build_project(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     provider: SimulatedProvider,
-    *flags: str,
+    *,
+    evidence_reading: bool | None = None,
+    dream_every: int | None = None,
     episodes: list[JsonObject] | None = None,
     learn: bool = False,
     project: str = PROJECT,
@@ -491,33 +494,24 @@ def build_project(
     monkeypatch.setenv("HELD_OUT_TEST_KEY", "fixture-only")
     monkeypatch.setenv("EXP_RELEASE_REVISION", REVISION)
     monkeypatch.setattr(
-        "exp.cli.build.app.RuntimeModelCatalog",
+        "exp.cli.tests.project_fixture_test.RuntimeModelCatalog",
         functools.partial(RuntimeModelCatalog, transport_factory=lambda: provider),
     )
-    monkeypatch.setattr("exp.cli.build.app.capture_build_completed", lambda **_kwargs: None)
     monkeypatch.setattr(fidelity, "HttpxJsonTransport", lambda: provider)
     if relative_traces:
         monkeypatch.chdir(tmp_path)
-    result = CliRunner().invoke(
-        app,
-        [
-            "build",
-            project,
-            "--traces",
-            package.name if relative_traces else str(package),
-            "--source",
-            "otel-genai",
-            "--root",
-            str(root),
-            "--yes",
-            "--non-interactive",
-            *flags,
-        ],
+    output = prepare_fixture(
+        project,
+        root=root,
+        trace_file=Path(package.name) if relative_traces else package,
+        source="otel-genai",
+        learn=learn,
+        evidence_reading=evidence_reading,
+        dream_every=dream_every,
     )
-    assert result.exit_code == 0, result.output
     if not learn:
         write_catalog(root)
-    return root, ProjectStore(root, project), " ".join(result.output.split())
+    return root, ProjectStore(root, project), " ".join(output.split())
 
 
 def build_report(store: ProjectStore) -> str:

@@ -46,7 +46,8 @@ def handle_derive_facts(context: ContinuationContext, spec: FactsDerivation) -> 
     console.print(f"Facts for runtime definitions: {facts_path}", markup=False)
     if spec.output is not None:
         console.print(
-            f"Import it: exp build {context.project} --traces {spec.output} --source chat-json",
+            f"Saved chat-json trace package: {spec.output}. "
+            "Build stage execution is unavailable; use exp build --help for its interface.",
             markup=False,
         )
     report = save_details(store, "facts", result.identity, "\n".join(lines) + "\n")

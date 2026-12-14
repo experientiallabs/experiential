@@ -25,6 +25,7 @@ from click import unstyle
 from typer.testing import CliRunner
 
 from exp.cli.app import app
+from exp.cli.tests.project_fixture_test import prepare_fixture
 from exp.common.config.settings import set_maximum_command_cost_usd
 from exp.common.core.artifacts import JsonObject
 from exp.common.models import (
@@ -319,8 +320,7 @@ def test_public_terminal_tasks_path_stays_provider_free_and_keeps_labels(
     pinned_traces: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Walk build, setup, labeling, calibration, and approval on the pinned public export."""
-    monkeypatch.setattr("exp.cli.build.app.RuntimeModelCatalog", _RuntimeCatalog)
-    monkeypatch.setattr("exp.cli.build.app.capture_build_completed", lambda **_kwargs: None)
+    monkeypatch.setattr("exp.cli.tests.project_fixture_test.RuntimeModelCatalog", _RuntimeCatalog)
     monkeypatch.setattr("exp.cli.judge.app.RuntimeModelCatalog", _RuntimeCatalog)
     _RuntimeCatalog.judge_clients = []
     _RuntimeCatalog.judge_fail_after = None
@@ -329,10 +329,7 @@ def test_public_terminal_tasks_path_stays_provider_free_and_keeps_labels(
     _write_catalog(root)
     runner = CliRunner()
 
-    build = runner.invoke(
-        app, ["build", _PROJECT, "--traces", str(pinned_traces), "--root", str(root)]
-    )
-    assert build.exit_code == 0, build.output
+    prepare_fixture(_PROJECT, root=root, trace_file=pinned_traces)
     setup = runner.invoke(
         app, ["config", "judge", "setup", _PROJECT, "--root", str(root), "--approve"]
     )

@@ -95,7 +95,7 @@ def test_build_consolidation_is_budgeted_pinned_hidden_and_replayed(
     if long_cue:
         provider.cue = "calling this tool with the recorded inputs " * 15
     _, project, output = build_project(
-        tmp_path, monkeypatch, provider, "--dream-every", "1", learn=True, episodes=episodes
+        tmp_path, monkeypatch, provider, dream_every=1, learn=True, episodes=episodes
     )
     plan = learning_plan(project)
     assert plan.dreaming is not None and plan.dreaming.interval == 1
@@ -234,7 +234,7 @@ def test_build_retains_historical_claim_without_promoting_an_overview_rule(
     provider = DreamProvider(episodes, learnable=True)
     provider.transferable = False
     _, project, _ = build_project(
-        tmp_path, monkeypatch, provider, "--dream-every", "1", learn=True, episodes=episodes
+        tmp_path, monkeypatch, provider, dream_every=1, learn=True, episodes=episodes
     )
     plan = learning_plan(project)
     head = memory_head(project.artifacts, plan.lineage)

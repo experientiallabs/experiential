@@ -362,10 +362,13 @@ def test_held_out_evidence_reaches_no_development_request_and_provenance_verifie
     project = pipeline.project.paths.project_id
 
     with recording.stage("build"):
-        acceptance.exp(
-            "build", project, "-t", str(traces), "--source", "chat-json", "--root", str(root),
-            "--yes", "--non-interactive",
-        )  # fmt: skip
+        acceptance.prepare_fixture(
+            project,
+            root=root,
+            trace_file=traces,
+            source="chat-json",
+            learn=True,
+        )
     held = held_out_lineages(pipeline.project)
     lineages = {episode.lineage for episode in world.episodes}
     assert held and held < lineages

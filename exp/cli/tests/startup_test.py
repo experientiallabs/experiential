@@ -90,6 +90,23 @@ assert not bad, f"light commands pulled: {bad}"
     )
 
 
+def test_build_stage_help_does_not_import_execution_or_evaluation() -> None:
+    """All stage help is declaration-only and leaves provider-backed services unloaded."""
+    _run(
+        """
+import sys
+from typer.testing import CliRunner
+from exp.cli.app import app
+for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
+    result = CliRunner().invoke(app, ["build", stage, "--help"])
+    assert result.exit_code == 0, result.output
+assert "exp.cli.build.execute" not in sys.modules
+assert "exp.optimize.build.service" not in sys.modules
+assert "exp.optimize.evaluation" not in sys.modules
+"""
+    )
+
+
 def test_runtime_rag_refresh_public_imports_resolve_without_eager_router_import() -> None:
     """Resolve runtime refresh services without loading router application code eagerly."""
     _run(

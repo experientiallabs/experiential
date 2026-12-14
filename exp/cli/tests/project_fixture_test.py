@@ -1,25 +1,31 @@
-"""The learning stage of ``exp build``: memory grown trace by trace from the traces.
-
-Learning is the build's default pipeline. It needs a native decision model to recall memory
-(:func:`exp.optimize.evaluation.learning.traces.resolve_memory_recall`); the learning and retest
-presentation it composes is shared with ``exp eval`` and lives there.
-"""
+"""Prepare grounded evaluation projects and learned memory for CLI integration tests."""
 
 import io
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rich.console import Console
 
 from exp.cli.evaluation.learning import run_learning
-from exp.cli.evaluation.learning_summary import LearningSummary, save_details
+from exp.cli.evaluation.learning_summary import LearningSummary, learning_lines, save_details
 from exp.cli.evaluation.miss_retest import run_miss_retest
 from exp.cli.shared.progress import ProgressDisplay
 from exp.cli.shared.theme import EXP_THEME
 from exp.common.models import ModelCatalog, load_model_catalog
-from exp.common.project import ProjectStore
+from exp.common.project import ProjectConfig, ProjectRetrievalConfiguration, ProjectStore
+from exp.common.release_revision import installed_release_revision
+from exp.optimize.evaluation.grounding.indexing import (
+    complete_grounded_build,
+    embedding_cost_ceiling,
+    selected_roles,
+    validated_role_snapshots,
+)
+from exp.optimize.evaluation.grounding.source import load_stored_build_import, project_for_build
+from exp.optimize.evaluation.grounding.traces import load_build_traces
 from exp.optimize.evaluation.learning.recall import resolve_memory_recall
 from exp.optimize.evaluation.learning.traces import learned_runs, learning_curve, learning_plan
 from exp.runtime.models import RuntimeModelCatalog
+from exp.simulation.build import build_project
 from exp.simulation.world_model.runtime import load_grounded_world_model_artifact
 
 
@@ -191,3 +197,93 @@ def _tool_less_world_model(store: ProjectStore, catalog: ModelCatalog, recall: s
     alias = load_grounded_world_model_artifact(store.artifacts, plan.world_model).model_alias
     _, capabilities = RuntimeModelCatalog(catalog).snapshot(alias)
     return None if capabilities.supports_tools else alias
+
+
+def prepare_fixture(
+    project: str,
+    *,
+    root: Path,
+    trace_file: Path | None = None,
+    source: str = "otlp",
+    import_id: str | None = None,
+    learn: bool = False,
+    evidence_reading: bool | None = None,
+    dream_every: int | None = None,
+) -> str:
+    """Construct real saved evidence for evaluation tests using explicit library operations.
+
+    Args:
+        project: Test project identifier.
+        root: Root containing the test model catalog.
+        trace_file: Local input corpus when an import is not supplied.
+        source: Explicit source format of the local corpus.
+        import_id: Exact saved corpus to reuse.
+        learn: Whether to learn simulator memory using the shared evaluation lifecycle.
+        evidence_reading: Optional investigation reader policy for the learning fixture.
+        dream_every: Optional learning-memory consolidation interval.
+
+    Returns:
+        Captured setup and learning presentation for integration assertions.
+    """
+    catalog = load_model_catalog(root / "models.toml")
+    roles = selected_roles(catalog, world_model=None, judge=None, embedder=None)
+    runtime = RuntimeModelCatalog(catalog)
+    world, embedder, capabilities = validated_role_snapshots(runtime, roles)
+    if import_id is not None:
+        source, normalized = load_stored_build_import(root, project, import_id)
+    else:
+        assert trace_file is not None
+        normalized, import_id = load_build_traces(
+            project, root=root, path=trace_file, source=source
+        )
+    store = project_for_build(
+        root,
+        ProjectConfig(
+            project_id=project,
+            trace_source=source,
+            trace_import_id=import_id,
+            models=roles,
+            retrieval=ProjectRetrievalConfiguration(top_k=5),
+        ),
+    )
+    revision = installed_release_revision()
+    built = build_project(normalized, store, created_at=datetime.now(UTC), code_revision=revision)
+    estimate = embedding_cost_ceiling(built, capabilities)
+    complete_grounded_build(
+        store,
+        built,
+        selected=roles,
+        runtime_catalog=runtime,
+        world_snapshot=world,
+        embedder_snapshot=embedder,
+        top_k=5,
+        estimate=estimate,
+        maximum_build_cost_usd=max(5.0, estimate or 0.0),
+        provider_spend_authorized=True,
+        trace_import_id=import_id,
+        trace_source=source,
+    )
+    output = io.StringIO()
+    console = Console(file=output, width=160, no_color=True)
+    tasks = built.artifacts.mining.tasks
+    console.print(
+        f"split {sum(t.partition == 'fit' for t in tasks)} fit / "
+        f"{sum(t.partition == 'held_out' for t in tasks)} held out"
+    )
+    if learn:
+        summary, report = learn_with_report(
+            console,
+            store,
+            project=project,
+            root=root,
+            yes=True,
+            non_interactive=True,
+            code_revision=revision,
+            evidence_reading=evidence_reading,
+            dream_every=dream_every,
+        )
+        for line in learning_lines(summary):
+            console.print(line)
+        if report is not None:
+            console.print(f"Report: {report}")
+    return output.getvalue()

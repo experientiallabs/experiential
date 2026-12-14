@@ -48,6 +48,7 @@ from typer.testing import CliRunner
 
 from exp.cli.app import app
 from exp.cli.evaluation.executable import ExecutableCommand
+from exp.cli.tests.project_fixture_test import prepare_fixture
 from exp.common.core.artifacts import (
     ArtifactInput,
     JsonObject,
@@ -831,10 +832,9 @@ def offline_pipeline(
     monkeypatch.setenv("HELD_OUT_TEST_KEY", "fixture-only")
     monkeypatch.setenv("EXP_RELEASE_REVISION", REVISION)
     monkeypatch.setattr(
-        "exp.cli.build.app.RuntimeModelCatalog",
+        "exp.cli.tests.project_fixture_test.RuntimeModelCatalog",
         functools.partial(RuntimeModelCatalog, transport_factory=lambda: provider),
     )
-    monkeypatch.setattr("exp.cli.build.app.capture_build_completed", lambda **_kwargs: None)
     for owner in (fidelity, screening, lesson_evolution):
         monkeypatch.setattr(owner, "HttpxJsonTransport", lambda: provider)
     pipeline = Pipeline(
@@ -849,11 +849,14 @@ def offline_pipeline(
 
 def build_and_audit(pipeline: Pipeline, traces: Path) -> None:
     """Stages 1 and 2: build and learn from chat-json traces, then audit held-out traces."""
-    root, project = str(pipeline.root), pipeline.project.paths.project_id
-    built = exp(
-        "build", project, "-t", str(traces), "--source", "chat-json", "--root", root,
-        "--yes", "--non-interactive",
-    )  # fmt: skip
+    project = pipeline.project.paths.project_id
+    built = prepare_fixture(
+        project,
+        root=pipeline.root,
+        trace_file=traces,
+        source="chat-json",
+        learn=True,
+    )
     learned = re.search(r"learned (\d+)/(\d+) traces · memory v(\d+)", built)
     assert learned is not None, built
     assert learned.group(1) == learned.group(2) == learned.group(3)
@@ -1796,7 +1799,7 @@ def export_and_learn(
     )
     assert admission is not None and int(admission.group(1)) >= int(counts.group(1)), exported
     assert len(pipeline.provider.requests) == calls, "the export opens no runtime or provider"
-    native = re.search(rf"exp build {learner} --import-id (import-[0-9a-f]+)", exported)
+    native = re.search(rf"Saved native import for {learner}: (import-[0-9a-f]+)", exported)
     simulated = re.search(r"generated-simulated: (import-[0-9a-f]+)", exported)
     assert native is not None and simulated is not None, exported
     traces = read_ingested_traces(pipeline.root, native.group(1)).traces
@@ -1818,11 +1821,7 @@ def export_and_learn(
     assert (withheld["status"], withheld["simulated"]) == ("unassessable", True)
     assert any("underpowered" in str(reason) for reason in _arr(withheld["reasons"])), withheld
 
-    root = str(pipeline.root)
-    built = exp(
-        "build", learner, "--import-id", native.group(1), "--root", root, "--yes",
-        "--non-interactive",
-    )  # fmt: skip
+    built = prepare_fixture(learner, root=pipeline.root, import_id=native.group(1), learn=True)
     learned = re.search(r"learned (\d+)/\1 traces · memory v(\d+)", built)
     assert learned is not None and learned.group(1) == learned.group(2) == str(len(traces)), built
     store = ProjectStore(pipeline.root, learner)
@@ -1833,11 +1832,8 @@ def export_and_learn(
     bindings = load_task_set_lineage_bindings(store.artifacts, build.task_set.artifact_id).bindings
     assert len({row.lineage_id for row in bindings}) == 1, "the forks share one leakage lineage"
     selected = store.load_project()
-    rejected = refused(
-        "build", learner, "--import-id", simulated.group(1), "--root", root, "--yes",
-        "--non-interactive",
-    )  # fmt: skip
-    assert "carry simulation provenance" in rejected, rejected
+    with pytest.raises(ValueError, match="carry simulation provenance"):
+        prepare_fixture(learner, root=pipeline.root, import_id=simulated.group(1), learn=True)
     assert store.load_project() == selected, "the refused import selects nothing"
 
 
@@ -2043,17 +2039,18 @@ def relearn_in_place(
         },
     }
     exported = pipeline.operation("export-in-place", operation)
-    printed = re.search(
-        rf"Learn from it: (exp build {project} --import-id import-[0-9a-f]+)", exported
-    )
+    printed = re.search(rf"Saved native import for {project}: (import-[0-9a-f]+)", exported)
     assert printed is not None, exported
-    rebuilt = exp(
-        *printed.group(1).split()[1:], "--root", str(pipeline.root), "--yes", "--non-interactive"
+    rebuilt = prepare_fixture(
+        project,
+        root=pipeline.root,
+        import_id=printed.group(1),
+        learn=True,
     )
     assert re.search(r"learned (\d+)/\1 traces · memory v\1", rebuilt), rebuilt
     selected = pipeline.project.load_project()
     assert selected.trace_source == "generated-native"
-    assert selected.trace_import_id == printed.group(1).split()[-1]
+    assert selected.trace_import_id == printed.group(1)
 
 
 @pytest.mark.parametrize("kind", sorted(WORLDS))

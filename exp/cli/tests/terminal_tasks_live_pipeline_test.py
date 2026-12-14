@@ -18,6 +18,7 @@ import pytest
 from typer.testing import CliRunner
 
 from exp.cli.app import app
+from exp.cli.tests.project_fixture_test import prepare_fixture
 from exp.common.judging import Rubric
 from exp.common.judging.provenance import read_artifact_json
 from exp.common.models.catalog import load_model_catalog
@@ -290,11 +291,7 @@ def test_live_openai_build_and_judge_pipeline(pinned_traces: Path, tmp_path: Pat
 
     attributed = tmp_path / "traces.attributed.jsonl"
     _attribute_export(root, pinned_traces, attributed)
-    build = runner.invoke(
-        app,
-        ["build", _PROJECT, str(attributed), "--root", str(root), "--yes"],
-    )
-    assert build.exit_code == 0, build.output
+    prepare_fixture(_PROJECT, root=root, trace_file=attributed)
 
     setup = runner.invoke(
         app, ["config", "judge", "setup", _PROJECT, "--root", str(root), "--approve"]

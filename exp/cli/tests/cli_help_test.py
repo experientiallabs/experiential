@@ -48,7 +48,6 @@ def test_help_renders_only_user_facing_descriptions(argv: list[str]) -> None:
 @pytest.mark.parametrize(
     "argv",
     [
-        ["build", "--help"],
         ["eval", "--help"],
         ["config", "judge", "calibrate", "--help"],
     ],
