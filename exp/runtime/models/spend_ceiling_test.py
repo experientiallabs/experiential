@@ -15,10 +15,10 @@ from pathlib import Path
 import pytest
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.judging.lm import judge_response_schema
 from exp.common.models import ModelCapabilities
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.runtime.models.budget import RequestBudget
+from exp.runtime.models.dispatch_ledger import DispatchCapExhaustedError, DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.backpressure import (
     AdmissionLimits,
@@ -46,7 +46,6 @@ from exp.runtime.models.spend_ceiling import (
     request_token_bounds,
 )
 from exp.runtime.models.structured_completion import CompletionPlan, StructuredCompletion
-from exp.runtime.sessions.dispatch_ledger import DispatchCapExhaustedError, DispatchLedger
 
 URL = "https://fixture.invalid/v1/chat/completions"
 # One dollar per million tokens either way: a request's reservation in micro-dollars equals
@@ -625,10 +624,15 @@ def test_context_generation_bound_missing_window_is_unpriced_before_send(tmp_pat
     assert not inner.requests
 
 
-def test_nullable_judge_schema_crosses_real_admission_and_settles_once(tmp_path: Path) -> None:
-    """A standard judge's nullable schema is text, while real media remains separately bounded."""
-    schema = judge_response_schema()
-    verdict = {"dimensions": [{"dimension_id": "goal", "raw_score": 1, "rationale": None}]}
+def test_nullable_schema_crosses_real_admission_and_settles_once(tmp_path: Path) -> None:
+    """A nullable string schema remains a bounded text request across replay."""
+    schema: JsonObject = {
+        "type": "object",
+        "properties": {"comment": {"type": ["string", "null"]}},
+        "required": ["comment"],
+        "additionalProperties": False,
+    }
+    verdict = {"comment": None}
     inner = ScriptedJsonTransport(
         [
             JsonHttpResponse(
@@ -640,7 +644,7 @@ def test_nullable_judge_schema_crosses_real_admission_and_settles_once(tmp_path:
                             "message": {
                                 "tool_calls": [
                                     {
-                                        "id": "judge-result",
+                                        "id": "text-result",
                                         "type": "function",
                                         "function": {
                                             "name": "submit_proposal",
@@ -676,15 +680,15 @@ def test_nullable_judge_schema_crosses_real_admission_and_settles_once(tmp_path:
             code_revision="fixture",
             output_protocol="tool",
         ),
-        budget=RequestBudget(project, identity="nullable-judge"),
+        budget=RequestBudget(project, identity="nullable-text"),
         artifacts=project.artifacts,
     )
     body: JsonObject = {
         "messages": [{"role": "user", "content": "Assess the goal."}],
         "response_schema": schema,
     }
-    assert complete(body, "one-judge-cell") == verdict
-    assert complete(body, "one-judge-cell") == verdict
+    assert complete(body, "one-text-call") == verdict
+    assert complete(body, "one-text-call") == verdict
     assert len(inner.requests) == physical.used() == 1
     assert '["string", "null"]' in json.dumps(inner.requests[0].payload)
     assert ceiling.summary().settled_usd == pytest.approx(7 / 1000000)

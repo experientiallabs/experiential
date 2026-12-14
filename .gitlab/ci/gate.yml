@@ -83,13 +83,10 @@ gate-lint:
 
 gate-tests:
   extends: [.gate]
-  # Balanced as in .github/workflows/gate.yml. A path a shard ignores must be
-  # another shard's path, or the sandbox comparison evidence in the macOS
-  # evidence job, which GitLab does not run. The matrix carries only the shard
-  # name, because GitLab writes matrix values into the job name.
+  # Keep the test partitions aligned with the GitHub workflow.
   parallel:
     matrix:
-      - SHARD: [rest, gateway, evaluation]
+      - SHARD: [rest, gateway]
   script:
     - |
       case "$SHARD" in
@@ -99,13 +96,10 @@ gate-tests:
           # freshly built wheels plus git-pinned capture dependencies into a new
           # environment and fails in this setup; .github/workflows/gate.yml deselects
           # it from the Linux shards too.
-          paths="exp --ignore=exp/runtime/gateway --ignore=exp/optimize/evaluation
-            --ignore=exp/simulation/tests/comparison_evidence_test.py
+          paths="exp --ignore=exp/runtime/gateway
             --deselect=exp/tests/release_test.py::test_installed_wheel_no_spend_release_evidence" ;;
         gateway)
           paths="exp/runtime/gateway" ;;
-        evaluation)
-          paths="exp/optimize/evaluation" ;;
         *)
           echo "unknown shard: $SHARD" >&2; exit 1 ;;
       esac

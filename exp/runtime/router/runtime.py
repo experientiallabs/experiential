@@ -101,7 +101,7 @@ _PreparedSelection = PreparedSelection
 
 
 class RouterRuntime:
-    """Select and call pinned model aliases without importing offline optimizer code."""
+    """Select and call pinned model aliases for a frozen gateway policy."""
 
     def __init__(
         self,

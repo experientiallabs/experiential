@@ -101,16 +101,14 @@ served endpoint reports a different model identity than the one requested, pin i
 `exp config providers` setup with `served_model_id` instead of authoring a mismatched
 alias.
 
-## Build-time equivalents
+## Provider catalog
 
-The same two connections work for evidence builds and router optimization through
-`exp config providers` by choosing the `openai-compatible` provider with the identical
-`base_url` and credential environment variable; see `reference/providers.md` for that
-flow.
+Register either connection with `exp config providers` by choosing `openai-compatible` and
+providing the same endpoint and credential reference. See [model providers](providers.md).
 
 Any trusted OpenAI-compatible host is usable from that command, including an identity-only
 `GET /v1/models` response. Setup lists those identities and labels missing capabilities and
-prices as unknown. The operator then declares the minimum fields for the selected role in the
+prices as unknown. The operator then declares the missing fields for the selected model in the
 interactive screens, or authors the same configured metadata with `--non-interactive`
 `--connection-json` / `--model-json` (or a hand-written `.exp/models.toml` record). Setup never
 infers tools, structured output, token limits, or prices.
@@ -137,7 +135,7 @@ exp login --root ROOT
 Login registers the `experiential-cloud` connection and synchronizes every model identity returned
 by the hosted `/v1/models` endpoint for the authenticated account. Local gateway setup can select
 those models immediately. Use `exp config providers --provider experiential-cloud --root ROOT`
-later only when assigning build roles or explicitly refreshing the catalog.
+later to refresh the catalog or add model aliases.
 
 For headless or CI setup, export `EXPLABS_API_KEY` before running the same command. Preview or
 staging may replace the browser origin with `EXP_PLATFORM_URL` and the API origin with

@@ -37,9 +37,6 @@ def has_unbounded_response_liability(error: BaseException) -> bool:
 class ProviderTruncatedResponseError(ProviderResponseError):
     """A length-terminated tool response ended inside JSON, with no HTTP retry authority.
 
-    An explicitly uncapped evaluation may retain this invalid attempt and start a new bounded
-    rollout generation. The same request must not be resent by the provider client.
-
     Attributes:
         response_body: Successful decoded HTTP body retained by the owning client boundary,
             or None when no HTTP body has been attached. It never appears in the error message.

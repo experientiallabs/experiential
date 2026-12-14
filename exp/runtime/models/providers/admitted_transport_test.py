@@ -11,6 +11,7 @@ from exp.common.core.artifacts import JsonObject
 from exp.common.models import ConnectionConfig, ModelCatalog, ModelRecord
 from exp.common.models.client import RequestAdmissionRefused
 from exp.common.project import ArtifactStoreError, ProjectConfig, ProjectStore
+from exp.runtime.models.dispatch_ledger import DispatchCapExhaustedError, DispatchLedger
 from exp.runtime.models.providers.admitted_transport import (
     ADMITTED_TRANSPORT_PROVIDERS,
     AdmittedJsonTransport,
@@ -31,7 +32,6 @@ from exp.runtime.models.providers.transport import (
 )
 from exp.runtime.models.registry import SUPPORTED_PROVIDERS, RuntimeModelCatalog
 from exp.runtime.models.registry_test import _catalog as _registry_catalog
-from exp.runtime.sessions.dispatch_ledger import DispatchCapExhaustedError, DispatchLedger
 
 
 def test_raw_response_is_retained_before_model_parsing_and_cap_blocks_second_send(
@@ -204,7 +204,7 @@ def test_final_transport_body_is_saved_without_headers_or_endpoint_secrets(tmp_p
         "messages": [{"role": "user", "content": "post-hook input"}],
         "model": "x",
     }
-    with call_consumer("actor"):
+    with call_consumer("selector"):
         transport.post(
             "https://fixture.invalid/?key=inert-url-secret",
             headers={"Authorization": "inert-header-secret"},
@@ -216,7 +216,7 @@ def test_final_transport_body_is_saved_without_headers_or_endpoint_secrets(tmp_p
     saved = json.loads(encoded)
     assert saved["request_body"] == inner.requests[0].payload == payload
     assert saved["request_sha256"] == sha256_json(saved["request_body"])
-    assert saved["consumer"] == "actor"
+    assert saved["consumer"] == "selector"
     assert b"inert-url-secret" not in encoded and b"inert-header-secret" not in encoded
 
 
@@ -386,7 +386,6 @@ def test_every_registry_provider_is_classified_for_admission() -> None:
         "bedrock",
         "deepgram",
         "elevenlabs",
-        "tinker",
         "typesafe",
         "vertex",
     }

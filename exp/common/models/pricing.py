@@ -34,8 +34,7 @@ class ProviderPricingUnavailableError(ValueError):
     """A completed response lacks the evidence needed to price its usage.
 
     Execution owners must retain the paid response and unknown liability before exposing
-    this error. It never authorizes HTTP retry or use of the unpriceable answer. Explicitly
-    uncapped evaluations may retry the failed cell as a fresh rollout generation. Identity,
+    this error. It never authorizes HTTP retry or use of the unpriceable answer. Identity,
     bounds, and persistence failures must retain their own exception types.
     """
 
@@ -578,7 +577,6 @@ def verify_completion_reservation(
     if reservation.maximum_attempts != maximum_attempts:
         raise ValueError("completion reservation retry bound differs from the active client")
     # Without a separate provider output limit, these are independent conservative ceilings.
-    # The simulator bounds each full request's combined input/output size before dispatch.
     reserved_context = (
         max(reservation.maximum_input_tokens, reservation.maximum_output_tokens)
         if capabilities.maximum_output_tokens is None
@@ -597,7 +595,7 @@ def verify_completion_reservation(
 
 
 class PricingSnapshot(ArtifactEnvelope):
-    """Frozen candidate aliases and token-price units used by evaluation and routing."""
+    """Frozen candidate aliases and token-price units used by the router."""
 
     pricing_snapshot_id: ArtifactId
     candidate_prices: tuple[CandidateTokenPrice, ...]
@@ -646,7 +644,7 @@ def persist_pricing_snapshot(
 ) -> PricingSnapshot:
     """Persist or exactly replay candidate prices scoped to their producer revision.
 
-    A new producer revision gets a distinct snapshot so prior evaluations retain their
+    A new producer revision gets a distinct snapshot so prior policies retain their
     original prices and provenance. Repeated preparation within that revision replays exactly.
 
     Args:

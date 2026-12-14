@@ -168,7 +168,7 @@ removed grants, and alias revision changes fail closed.
 ## Catalog, aliases, and exact-model pools
 
 The gateway database owns current provider connection state. Existing model metadata remains the
-authoring input for builds, policies, evaluations, and datasets; it is not consulted as mutable
+authoring input for connections and policies. It is never consulted as mutable
 serving authority after an alias revision binds exact connection revisions. Gateway snapshots under
 `ROOT/gateway/catalog-snapshots/` are immutable, secret-free artifacts for an exact catalog digest.
 An advertised alias is executable only when readiness holds for the exact tuple of alias name,

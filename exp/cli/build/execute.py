@@ -6,15 +6,15 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from exp.cli.evaluation.learning_summary import save_details
+from exp.build.checkpoints import load_checkpoint
+from exp.build.contracts import BuildPlan, BuildStage
+from exp.build.prepare.contracts import PrepareInput, PrepareReport
+from exp.build.prepare.service import REPORT_PATH, load_prepared_corpus
+from exp.build.service import execute_build, plan_build
 from exp.cli.shared.options import usage_error
 from exp.cli.shared.theme import EXP_THEME
+from exp.common.core.files import write_text_atomic
 from exp.common.project import ArtifactStoreError, ProjectStore, ProjectStoreError
-from exp.optimize.build.checkpoints import load_checkpoint
-from exp.optimize.build.contracts import BuildPlan, BuildStage
-from exp.optimize.build.prepare import REPORT_PATH, load_prepared_corpus
-from exp.optimize.build.prepare_contracts import PrepareInput, PrepareReport
-from exp.optimize.build.service import execute_build, plan_build
 
 _console = Console(theme=EXP_THEME)
 
@@ -66,12 +66,14 @@ def dispatch(
                     store.artifacts.read_bytes(checkpoint.output.artifact_id, REPORT_PATH)
                 )
                 _render_prepare(report)
-                path = save_details(
-                    store,
-                    "build-prepare",
-                    reference.artifact_id,
-                    report.model_dump_json(indent=2) + "\n",
+                path = (
+                    store.paths.runtime_directory
+                    / "build-prepare"
+                    / reference.artifact_id
+                    / "report.txt"
                 )
+                path.parent.mkdir(parents=True, exist_ok=True)
+                write_text_atomic(path, report.model_dump_json(indent=2) + "\n")
                 _console.print(Text(f"Output: {checkpoint.output.artifact_id}"))
                 _console.print(Text(f"Report: {path}"))
 

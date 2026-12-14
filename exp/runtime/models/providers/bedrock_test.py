@@ -23,7 +23,6 @@ from exp.common.models import (
     ModelMessage,
     ModelRecord,
     ModelRequest,
-    ModelRoles,
     ModelSnapshot,
 )
 from exp.runtime.models.credentials import MissingModelCredentialError
@@ -372,7 +371,6 @@ def test_catalog_requires_a_complete_bedrock_access_key_pair_and_resolves_ambien
                     capabilities=ModelCapabilities(supports_embeddings=True),
                 ),
             },
-            roles=ModelRoles(world_model="claude", judge="claude", embedder="embed"),
         ),
         environment={},
         transport_factory=ScriptedJsonTransport,
@@ -446,7 +444,6 @@ def test_catalog_resolves_explicit_bedrock_access_key_pair(
                     capabilities=ModelCapabilities(supports_completions=True),
                 )
             },
-            roles=ModelRoles(world_model="claude", judge="claude"),
         ),
         environment={
             "BEDROCK_ACCESS_KEY_ID": "AKIAEXAMPLEKEY0001",
@@ -506,7 +503,6 @@ def test_catalog_resolves_bedrock_api_key_without_sigv4(
                     capabilities=ModelCapabilities(supports_completions=True),
                 )
             },
-            roles=ModelRoles(world_model="claude", judge="claude"),
         ),
         environment={"BEDROCK_API_KEY": "bedrock-bearer-token"},
     )
@@ -559,7 +555,6 @@ def test_catalog_fails_closed_when_explicit_bedrock_secret_is_missing() -> None:
                     capabilities=ModelCapabilities(supports_completions=True),
                 )
             },
-            roles=ModelRoles(world_model="claude", judge="claude"),
         ),
         environment={"BEDROCK_ACCESS_KEY_ID": "AKIAEXAMPLEKEY0001"},
     )
@@ -1448,7 +1443,6 @@ def test_catalog_threads_cache_point_positions_onto_the_bedrock_wire_profile(
                     ),
                 ),
             },
-            roles=ModelRoles(world_model="model", judge="model"),
         ),
         environment={},
         transport_factory=ScriptedJsonTransport,

@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from exp.common.core.artifacts import ArtifactEnvelope, sorted_unique_inputs
-from exp.common.evaluations.evidence import read_evaluation_plan
 from exp.common.models import ModelMessage, ModelRequest
 from exp.common.project import ProjectConfig, ProjectStore, artifact_input
+from exp.common.routing.evidence import read_evaluation_plan
 from exp.runtime.gateway.project_activation import (
     LocalArtifactProjectActivationRepository,
     ProjectActivation,

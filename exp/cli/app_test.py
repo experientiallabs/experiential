@@ -16,7 +16,7 @@ from exp.common.core.host_scope import HostScopeError
 EXPECTED_SUBCOMMANDS = {
     "build": {"prepare", "analyze", "ground", "sample", "export", "run"},
     "capture": set(),
-    "config": {"budget", "gateway", "judge", "providers", "telemetry"},
+    "config": {"budget", "gateway", "providers", "telemetry"},
 }
 
 
@@ -33,7 +33,6 @@ def test_root_cli_and_subgroups_are_exact() -> None:
         "capture",
         "code",
         "config",
-        "eval",
         "login",
         "run",
     }
@@ -51,6 +50,14 @@ def test_removed_optimizer_commands_are_rejected(arguments: list[str]) -> None:
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 2
     assert "No such command 'optimize'" in result.output
+
+
+@pytest.mark.parametrize("arguments", [["eval"], ["config", "judge"]])
+def test_absent_evaluation_commands_fail_during_parsing(arguments: list[str]) -> None:
+    """An evaluation command cannot fall through to another workflow."""
+    result = CliRunner().invoke(app, arguments)
+    assert result.exit_code == 2
+    assert f"No such command '{arguments[-1]}'" in result.output
 
 
 def test_a_project_owned_by_another_machine_exits_with_its_explanation(

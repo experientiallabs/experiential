@@ -206,7 +206,7 @@ def load_project_router(
         environment: Optional credential mapping used only to construct runtime clients.
         runtime_catalog: Optional explicit runtime catalog for deterministic local tests.
         decision_sink: Optional aggregate-safe routing-decision recorder.
-        policy_verifier: Optimizer-owned verification for automatic policy inputs.
+        policy_verifier: Optional verification of additional frozen policy inputs.
 
     Returns:
         Activated immutable router runtime. No model request is issued during loading.
@@ -271,7 +271,7 @@ def load_router(
         environment: Optional credential mapping for runtime client construction.
         runtime_catalog: Optional explicit catalog for deterministic applications and tests.
         decision_sink: Optional aggregate-safe routing-decision recorder.
-        policy_verifier: Optimizer-owned verification for automatic policy inputs.
+        policy_verifier: Optional verification of additional frozen policy inputs.
         ghost: Compatibility flag that leaves project journals disabled. Gateway accounting,
             authentication, idempotency, and replay always remain enabled.
 

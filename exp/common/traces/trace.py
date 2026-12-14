@@ -18,7 +18,8 @@ from exp.common.core.artifacts import (
 )
 from exp.common.models import ModelSnapshot, Usage
 from exp.common.tasks import ToolSchema
-from exp.common.tasks.facts import INSTANCE_FACTS_CONTEXT_KEY
+
+INSTANCE_FACTS_CONTEXT_KEY = "instance_facts"
 
 INPUT_MESSAGES_KEY = "gen_ai.input.messages"
 """Span attribute holding one model call's input messages inline."""

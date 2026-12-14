@@ -30,15 +30,6 @@ from exp.runtime.models.providers.protocol import (
     preflight_gateway_request,
     require_gateway_provider,
 )
-from exp.runtime.models.providers.tinker_sampling import (
-    TinkerOptionalDependencyError,
-    TinkerSample,
-    TinkerSampler,
-    TinkerSamplingClient,
-    TinkerSamplingError,
-    TinkerSdkSampler,
-    create_tinker_sampler,
-)
 
 __all__ = [
     "AnthropicClient",
@@ -60,13 +51,6 @@ __all__ = [
     "ProviderModelLister",
     "RequestDeadline",
     "SyncModelClientAdapter",
-    "TinkerOptionalDependencyError",
-    "TinkerSample",
-    "TinkerSampler",
-    "TinkerSamplingError",
-    "TinkerSamplingClient",
-    "TinkerSdkSampler",
-    "create_tinker_sampler",
     "emulated_gateway_capabilities",
     "emulated_stop_sequences",
     "preflight_gateway_request",

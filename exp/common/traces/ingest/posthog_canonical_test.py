@@ -19,7 +19,6 @@ from exp.common.traces.ingest.posthog import (
     normalize_posthog_payload,
     pull_posthog_traces,
 )
-from exp.simulation.mining.descriptors import routing_descriptor
 
 _TRACE_ID = "1" * 32
 _CALL_ID = "call-1"
@@ -493,7 +492,12 @@ def test_posthog_ignores_late_request_visible_extensions() -> None:
     trace = result.traces[0]
     assert trace.initial_context == {"tier": "gold"}
     assert tuple(tool.name for tool in trace.tools) == ("cancel_reservation",)
-    assert routing_descriptor(trace).tags == ("domain:travel",)
+    tags = next(
+        span.attributes["exp.request.tags"]
+        for span in trace.spans
+        if "exp.request.tags" in span.attributes
+    )
+    assert (json.loads(tags) if isinstance(tags, str) else tags) == ["domain:travel"]
 
 
 def test_posthog_retains_trace_facts_declared_on_non_span_events() -> None:

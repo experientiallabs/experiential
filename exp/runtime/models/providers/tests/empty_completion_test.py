@@ -10,6 +10,7 @@ import pytest
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.project import ProjectConfig, ProjectStore
+from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.errors import ProviderRetryableResponseError
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
@@ -20,7 +21,6 @@ from exp.runtime.models.providers.transport import (
     RetryPolicy,
     ScriptedJsonTransport,
 )
-from exp.runtime.sessions.dispatch_ledger import DispatchLedger
 
 
 @pytest.mark.parametrize(

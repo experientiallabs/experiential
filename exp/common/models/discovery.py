@@ -26,12 +26,10 @@ _MAXIMUM_ALIAS_LENGTH = 128
 
 
 class SetupRole(StrEnum):
-    """Build roles a discovered model can be assigned during provider setup."""
+    """Priced capabilities a provider can expose during model selection."""
 
-    WORLD_MODEL = "world_model"
-    JUDGE = "judge"
+    COMPLETION = "completion"
     EMBEDDER = "embedder"
-    ROUTER_CANDIDATE = "router_candidate"
 
 
 class PricingSource(StrEnum):
@@ -94,11 +92,11 @@ class ResolvedDiscoveredModel(ContractModel):
 
 
 def serves_role(capabilities: ModelCapabilities, role: SetupRole) -> bool:
-    """Report whether one capability snapshot proves a model can serve a build role.
+    """Report whether one capability snapshot proves a model supports a priced operation.
 
     Args:
         capabilities: Verified capability, limit, and price snapshot.
-        role: Build role the model would be assigned.
+        role: Operation to check.
 
     Returns:
         ``True`` only when every value the role needs is proven.
@@ -108,22 +106,11 @@ def serves_role(capabilities: ModelCapabilities, role: SetupRole) -> bool:
             capabilities.supports_embeddings is True
             and capabilities.input_cost_per_million_tokens_usd is not None
         )
-    if not _priced_completion_model(capabilities):
-        return False
-    if role is SetupRole.WORLD_MODEL:
-        return True
-    if role is SetupRole.JUDGE:
-        return capabilities.supports_structured_output
-    return (
-        capabilities.cached_input_cost_per_million_tokens_usd is not None
-        and capabilities.cache_write_cost_per_million_tokens_usd is not None
-        and capabilities.context_window_tokens is not None
-        and capabilities.maximum_output_tokens is not None
-    )
+    return _priced_completion_model(capabilities)
 
 
 def served_roles(capabilities: ModelCapabilities) -> tuple[SetupRole, ...]:
-    """List every build role one capability snapshot can serve.
+    """List the priced operations supported by a capability snapshot.
 
     Args:
         capabilities: Verified capability, limit, and price snapshot.

@@ -1,8 +1,8 @@
 # Local trace input
 
-`exp build PROJECT --traces PATH --source SOURCE` normalizes a local corpus, commits it to
-`<root>/gateway/traffic.db` (default root: `.exp`), then mines scenarios and prepares world-model
-grounding from that saved evidence. Each source is declared, never guessed:
+Use `exp build prepare PROJECT --traces FILE --source FORMAT` to normalize and redact a
+local export. The command saves the sanitized corpus in `<root>/gateway/traffic.db` and
+publishes a quality report, mappings and an immutable checkpoint. The default root is `.exp`.
 
 | `--source` | Local input |
 |---|---|
@@ -16,7 +16,6 @@ grounding from that saved evidence. Each source is declared, never guessed:
 | `phoenix` | Phoenix and OpenInference spans, native nested, flat dotted, or OTLP JSON. |
 | `chat-json` | OpenAI-style chat conversations, one object, an array, or bare message arrays. |
 | `experiential` | Completed native JSON Chat Completions capture exports. |
-| `gateway` | Retained native captures in a local SQLite database, with required `--identity ID`. |
 
 Every file source accepts JSON or JSONL. A malformed JSONL line is never skipped silently: it is
 retained as an explicit normalization issue. Every normalized trace keeps the immutable source
@@ -42,17 +41,16 @@ result = load_trace_source("langfuse", Path("export.jsonl"))
 
 The file-source table is explicit, so an undeclared name fails closed rather than being detected.
 File parsing, normalization, provenance and persistence live in `exp/common/traces/ingest/` and
-do not import runtime or simulation code. Gateway capture and protocol adapters live in
-`exp/runtime/gateway/ingest/`; the CLI selects the adapter for `--source gateway`.
+are independent of the runtime. The Python gateway adapter lives in
+`exp/runtime/gateway/ingest/`.
 
 ## Stored evidence
 
 The ingestion stage writes canonical traces and provenance into the same SQLite content database as
 local gateway capture. Source files stay at the caller's path. The database owns normalized trace
 records, immutable imports, ordered import membership and project associations. The same database
-also owns project configuration, immutable dataset/scenario and judge versions, evaluation runs,
-checkpoints, judgments, and result metadata. The lower-level Python import API does not require an
-existing project configuration; the build command also prepares project state and scenarios.
+also owns project configuration and checkpoint manifests. The lower-level Python import API
+can ingest traces without a project configuration.
 
 Canonical content is hashed independently of per-import source provenance, so overlapping exports
 can share identical normalized records. An import ID binds the source format, source digest,
@@ -67,8 +65,6 @@ the largest source record or trace, not the total archive. Compact exclusion and
 metadata is collected separately and still grows with record count. Temporary disk space is needed
 for the source snapshot, indexed records and normalized output; it is removed on ordinary completion
 or exception. An abruptly killed process can leave temporary files for operating-system cleanup.
-These memory bounds apply to source ingestion. Scenario mining and RAG preparation currently
-materialize the canonical corpus, so a complete build can use memory proportional to its size.
 
 Canonical records and import membership are written in short transactions targeting at most
 64 records or 1 MiB of serialized records per batch. These are buffer targets, not input limits:
@@ -81,14 +77,10 @@ see staging, so consumers must use the store's read methods.
 Gateway collection can acquire the writer lock between batches. Reads use their own SQLite
 snapshot. Unsupported database schemas fail before any settings or table changes.
 
-`exp build --dry-run` uses temporary SQLite for ingestion. It may checkpoint deterministic project
-artifacts, but writes no shared trace import, makes no provider calls, and selects no completed
-build. The lower-level Python import API's `dry_run=True` writes no persistent storage. Ingestion
-has no trace-count minimum or total-count ceiling and performs no model calls; build requires at
-least one valid trace and uses the configured embedder after its cost preflight.
-`--source gateway --identity ID` defaults to this root's traffic database and reads all retained
-records for that identity, copying one row at a time from one snapshot to private disk. `--traces PATH` can select
-another explicit capture database. Identity is never inferred from the project name.
+Use `exp build prepare PROJECT --traces FILE --source FORMAT --dry-run` to parse the
+file locally and preview the inventory. It writes no durable state and costs $0. Publication
+requires at least one valid trace. The lower-level Python import API also accepts
+`dry_run=True`.
 
 Python callers can restore complete normalized evidence after the original export disappears:
 
@@ -122,18 +114,6 @@ summary, receipt = ingest_gateway_capture(
     "powerset", root=Path(".exp"), path=Path(".exp/gateway/traffic.db"), identity_id="default"
 )
 ```
-
-Ingestion is the first stage of `exp build`. The command then mines representative tasks,
-selects project model roles, estimates embedding cost, builds serving and fit-only RAG indexes,
-and binds the grounded world model under the configured spend ceiling. Exact repeated builds
-reuse their saved evidence and completed indexes. Source imports and scenario artifacts remain
-immutable, preserving the evidence pinned by earlier evaluations. Preparation alone produces no
-evaluation or HTML report; those are outputs of running and judging candidate rollouts.
-
-Select an exact stored corpus with `exp build PROJECT --import-id IMPORT_ID --root ROOT`.
-The build pins that import and its declared format in its configuration and does not reread the
-original source. A later build may select an import of another format, such as trajectories
-exported from the project's own continuation studies.
 
 ## Authorized PostHog HogQL pull
 

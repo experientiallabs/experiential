@@ -52,10 +52,8 @@ from exp.common.models import (
     ModelCapabilities,
     PricingSource,
     ProviderConnection,
-    ProviderSetup,
     ReasoningEffort,
     ResolvedDiscoveredModel,
-    SetupRole,
     canonical_model_id,
     derive_connection_name,
     derive_model_alias,
@@ -106,30 +104,6 @@ class SetupCancelled(Exception):
 
 
 @dataclass(frozen=True)
-class SetupRoleInputs:
-    """Role values already chosen by command flags or present in the catalog."""
-
-    world_model: str | None = None
-    judge: str | None = None
-    embedder: str | None = None
-    candidates: tuple[str, ...] = ()
-    incumbent: str | None = None
-    world_model_reasoning_effort: ReasoningEffort | None = None
-    judge_reasoning_effort: ReasoningEffort | None = None
-    candidate_reasoning_efforts: dict[str, ReasoningEffort] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class ProviderSetupResult:
-    """One confirmed catalog update plus the router roles it also assigned."""
-
-    setup: ProviderSetup
-    candidates: tuple[str, ...] = ()
-    incumbent: str | None = None
-    candidate_reasoning_efforts: dict[str, ReasoningEffort] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class AvailableModel:
     """One model the user can configure, either already in the catalog or newly discovered.
 
@@ -144,7 +118,6 @@ class AvailableModel:
     capabilities: ModelCapabilities | None
     pricing_source: PricingSource
     configured: bool
-    retainable_roles: frozenset[SetupRole] = frozenset()
     published: DiscoveredModel | None = None
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
 
@@ -153,11 +126,8 @@ class AvailableModel:
         return self.alias
 
     def detail(self) -> str:
-        """Annotate this model with its provider, marking unknown or retain-only rows."""
+        """Annotate this model with its provider, marking unknown rows."""
         if self.capabilities is None or not served_roles(self.capabilities):
-            roles = ", ".join(sorted(role.value for role in self.retainable_roles))
-            if roles:
-                return f"{self.provider}, retain only: {roles}"
             return f"{self.provider}, {UNKNOWN_METADATA_LABEL}"
         return self.provider
 
@@ -272,7 +242,7 @@ def select_providers(
         console: Terminal used for the screen.
         environment: Process environment consulted later for credential resolution.
         configured: Whether the catalog already holds usable models, which makes provider
-            selection optional so roles can be edited offline.
+            selection optional to review configured models offline.
         read_key: Optional keyboard source used by tests instead of the controlling terminal.
         exclude: Provider keys omitted from this screen.
 
@@ -292,7 +262,7 @@ def select_providers(
             PickerOption(
                 value=_CONFIGURED_ONLY,
                 label="Keep the models already configured",
-                detail="choose models and roles",
+                detail="choose models",
             ),
         )
     preselected = list(session.providers) or ([_CONFIGURED_ONLY] if configured else [])

@@ -1,8 +1,7 @@
 # Agent guide — experiential
 
-Experiential builds immutable task evidence from agent traces, evaluates models, and serves
-explicit model aliases and routing policies on loopback. All importable
-code lives under `exp/`; benchmark data arrives as a dependency (see rule 6).
+Experiential serves model gateways, captures traffic, runs exp-code and prepares local trace
+exports. All importable Python code lives under `exp/`. Benchmark data is external input.
 
 ## Product and repository boundaries
 
@@ -38,12 +37,10 @@ uv run pytest -q
   in an explicitly named `generated/` directory and is never edited by hand.
 - Full-repository Ruff check, Ruff format check, and ty check are required on every change. No
   pre-existing lint or type failures are grandfathered.
-- Production imports follow the approved dependency direction: common may not import runtime,
-  simulation, optimize, or cli; runtime may not import simulation, optimize, or cli; simulation
-  may not import optimize or cli; optimize may not import cli. Optimize owns application
-  orchestration and may depend inward on common, runtime, and simulation. The AST gate rejects
-  every current forbidden edge directly and proves that the package graph is acyclic.
-- The root CLI command set is exact: `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`.
+- Production dependencies point inward through CLI, build, runtime and common. Build owns
+  staged application orchestration. Common has no outward dependencies. The AST gate
+  enforces this order and checks the package graph for cycles.
+- The root CLI command set is exactly `build`, `capture`, `code`, `config`, `login`, and `run`.
   An invocation without a subcommand opens the default gateway home screen.
   `exp/cli/app_test.py` and the release tests
   enforce the current command and distribution shape.
@@ -51,7 +48,7 @@ uv run pytest -q
 ## CLI package ownership
 
 - `exp/cli/app.py` owns root command composition only. Command implementations live in the
-  `build/`, `capture/`, `code/`, `config/`, `evaluation/`, `judge/`, and `gateway/` packages.
+  `build/`, `capture/`, `code/`, `config/`, and `gateway/` packages.
   Gateway serving and the default home screen live under `gateway/`.
 - `exp/cli/providers/` owns provider discovery, model selection, and catalog setup shared by
   commands. Command-specific orchestration stays with its command package.
@@ -61,36 +58,28 @@ uv run pytest -q
 - Keep the `exp/cli/` root closed to new command implementation modules. Package-wide CLI tests
   may live in `exp/cli/tests/`; module tests stay beside the module they cover.
 
-## Evidence, simulation, and routing lifecycle
+## Evidence and routing lifecycle
 
 - `exp/common/traces/ingest/` owns reusable source parsing, trace normalization, provenance,
   streaming and import persistence. Gateway-specific capture/protocol adapters live under
   `exp/runtime/gateway/ingest/` and supply canonical evidence to the shared ingestion layer.
-- `exp/simulation/` owns representative-task mining, typed simulation specs, current engines,
-  orchestration, artifact construction, and comparisons. New modules for those responsibilities
-  go inside `exp/simulation/`, never at the flat `exp/` root.
+- Stage packages under `exp/build/` own work on prepared traces. The matching command modules
+  in `exp/cli/build/` declare the interface and present results.
 - `exp build` is a group locked to `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   Each command takes `PROJECT`, `--root`, and `--dry-run`. Stage planning and checkpoint
-  contracts live in `exp/optimize/build/`; CLI modules only declare commands and present results.
+  contracts live in `exp/build/`; CLI modules only declare commands and present results.
   `prepare` takes explicit `--traces FILE --source FORMAT`, normalizes and redacts through
   common ingestion, and saves a sanitized import, quality/mapping output and exact checkpoint.
   Its dry-run parses locally, quotes $0, and writes no durable state. Downstream stages remain
   unavailable with unknown costs. `run` checks every stage before any work starts. There is
   no flat `exp build PROJECT` route or interactive build wizard.
-  Canonical ingestion, mining, retrieval, and evaluation-grounding services remain available
-  to Python callers. Imports preserve source provenance, prompts, tools, results, exclusions,
+  Imports preserve source provenance, prompts, tools, results, exclusions,
   and model identity in shared `<root>/gateway/traffic.db` storage. Each completed stage
   checkpoint binds an exact output artifact and predecessor through manifest references.
 - New file trace sources belong in `exp/common/traces/ingest/`, normalize into the `Trace` and
   `TraceSpan` contracts in `exp/common/traces/`, and register with the explicit shared source table.
   Runtime-specific source adapters stay with their runtime owner. Common ingestion never imports
-  runtime or simulation code; source selection is composed by the consuming command.
-- Python applications use `exp.evaluate_models` for plan-bound simulation and judgment.
-  Evaluation preparation, persisted runs, replay, and provider-spend enforcement belong to
-  `exp/optimize/evaluation/`. Judge setup and calibration live in its `judging/` package,
-  grounding verification in `grounding/`, and saved dataset exports in `datasets/`.
-- World-model fidelity testing is a separately invoked common-evaluation mode. Its reports
-  contain measurements only and never carry an approval, denial, gate, threshold, or decision.
+  runtime or build code. The consuming command selects its source.
 - `exp` opens the branded home screen. Its `Run Gateway` choice starts the initialized
   authenticated multi-alias gateway on loopback, running first-time setup when no gateway exists,
   while `exp --project PROJECT --root ROOT --port
@@ -105,14 +94,10 @@ uv run pytest -q
   ghost mode performs routed calls without saving traffic or replay state. Request-time embedding
   failure uses the frozen conservative baseline, and neither path mutates policy or evidence.
 
-## Worker-agent execution
+## Gateway execution
 
-- Agent execution code lives under `exp/runtime/`: whole-episode customer agents, executable
-  environments, model clients, and frozen router execution. Optimization may depend on runtime;
-  runtime code must not depend on simulation or optimization algorithms.
-- No-subcommand `exp` serves only explicit active gateway aliases. The `--project` form serves one
-  frozen router policy. Simulation callers choose an `AgentRuntime` and `EnvironmentRuntime`
-  directly, in process.
+- Runtime code under `exp/runtime/` owns model clients, capture and frozen router execution.
+  The gateway serves only explicit active aliases. The `--project` form serves one frozen policy.
 - The multi-alias worker's catalog build is per-alias fail-safe: a granted alias that cannot build
   (bad rung, missing revision, malformed capabilities, or a rung with no native wire dialect) is
   excluded and marked UNAVAILABLE (surfaced in the startup receipt and the `catalog.aliases_excluded`
@@ -122,31 +107,16 @@ uv run pytest -q
   an unservable alias is dropped, never served through some other path. The single-alias owned
   project gateway (`--project`) keeps the all-or-nothing `native_serving_blockers` gate, since its
   one alias has nothing else to serve.
-- Local Pi and process-environment adapters execute external code on the user's machine only when
-  a caller explicitly selects them. Preserve bounded processes, the explicit working directory,
-  and fail-closed support checks.
-- Customer agents implement the whole-episode `AgentRuntime` contract and receive only an injected
-  candidate model plus an execute-only `EnvironmentSession`. The built-in Pi adapter invokes an
-  externally installed executable.
-- Executable environments implement the lifecycle-owning `EnvironmentRuntime` contract. Local and
-  injected remote backends preserve exact resource identity, bounded execution, usage metering,
-  and fail-closed cleanup evidence. A remote adapter declares and implements its own finite close
-  primitive before use, and all of its cleanup runs inside that primitive. The sandbox ledger
-  releases an exact ID only after the adapter positively proves cleanup.
 
-## Optimization surfaces
+## CLI surfaces
 
-- Customer agent execution lives only in `exp/runtime/agents/`, executable environments live only
-  in `exp/runtime/environments/`, and sandbox simulation lives only in
-  `exp/simulation/engines/sandbox.py`. Agent-search and benchmark-scoring work belongs to the
-  private `agent-optimization` repo; send it there.
-- `exp/optimize/evaluation/` owns model-evaluation orchestration and immutable results.
-  Online selection and provider execution belong to `exp/runtime/router/` and the gateway.
-  Gateway kNN policy fitting and managed model training are unsupported.
-- The root CLI is locked to `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`. `code`
+- Online selection and provider execution belong to `exp/runtime/router/` and the gateway.
+  The gateway verifies pinned evidence before it loads a frozen policy. Router fitting and
+  managed model training are unsupported.
+- The root CLI is locked to `build`, `capture`, `code`, `config`, `login`, and `run`. `code`
   passes every argument to the pinned exp-code release and owns no options of its own. Capture runs
   in the foreground with no management subcommands. The config group is locked to `budget`,
-  `gateway`, `judge`, `providers`, and `telemetry`. Widening any of those command sets, whether
+  `gateway`, `providers`, and `telemetry`. Widening any of those command sets, whether
   with a command, an alias, or a flag, needs the same scrutiny as a public API change.
 - Every paid CLI command uses `exp.cli.shared.consent.require_spend_consent` after a credential-free
   conservative estimate and before credential or provider-client construction. The setting in
@@ -199,27 +169,23 @@ uv run pytest -q
    has unrelated failures, record them and keep them out of the patch; fix them only when they are
    in scope or prevent meaningful validation.
 
-2. **Tests live inline, one test file per module.** `exp/optimize/evaluation/service.py` is tested by
-   `exp/optimize/evaluation/service_test.py`, next to it. Pytest is configured (`python_files =
+2. **Tests live inline, one test file per module.** `exp/build/service.py` is tested by
+   `exp/build/service_test.py`, next to it. Pytest is configured (`python_files =
    ["*_test.py"]`) to find these, and there is no top-level `tests/` directory.
 
    - Give every module a `_test.py` beside it.
    - Leaving that file empty is fine, and better than a vacuous test.
    - Do not create a `_test.py` whose module does not exist. A test that covers a whole package
-     goes in that package's own `tests/` directory, such as `exp/simulation/tests/`.
+     goes in that package's own `tests/` directory, such as `exp/runtime/gateway/tests/`.
 
 3. **Avoid generic types.** Do not use `Any`, bare `dict`/`object`, or untyped `**kwargs` where a
    concrete type is practical. Prefer explicit pydantic models and fields; for genuinely arbitrary
    JSON use `exp.common.core.artifacts.JsonObject`, not `Any`.
 
-4. **Keep the structure coherent and the command surface intentional.** Agent execution is nested
-   under `exp/runtime/`; evidence construction and simulation are nested under `exp/simulation/`;
-   evaluation application orchestration is nested under `exp/optimize/evaluation/`, staged build
-   application orchestration under `exp/optimize/build/`; shared
-   contracts, model metadata, minimal configuration, and product telemetry are under `exp/common/`.
-   Provider execution belongs under `exp/runtime/models/providers/`. Common, runtime, and simulation
-   must not import optimize. Keep the locked CLI small and do not return production modules to the
-   flat `exp/` namespace.
+4. **Keep the structure coherent and the command surface intentional.** Staged build code lives
+   in `exp/build/`. Shared contracts, metadata, configuration and telemetry belong under
+   `exp/common/`. Provider execution belongs under `exp/runtime/models/providers/`.
+   Keep application code out of the flat `exp/` namespace.
    Provider-neutral gateway request, stream-event, target, and persistence interfaces live under
    `exp/runtime/gateway/`. `lifecycle.py` composes them only for the explicit local launch. Exact
    deployment metadata and singleton catalog normalization live under `exp/common/models/`.
@@ -283,11 +249,8 @@ uv run pytest -q
    under Research). When such work matures, promote its durable output into a real surface:
    writeup → `docs/research/`, verified how-to → `docs/reference/`, reusable code → `exp/`.
 
-6. **Benchmark data is external input, not a repository directory.** Ingestion takes an explicit
-   local source export. `build prepare` accepts canonical file exports; downstream stages remain
-   unavailable. Use retained Python services and the locked `config` and `eval` surfaces for
-   existing grounded projects.
-   Do not vendor benchmark data, gold dirs, or capture scripts.
+6. **Benchmark data is external input.** `exp build prepare` consumes a declared local source
+   export. Downstream stages remain unavailable. Do not vendor benchmark inputs or capture scripts.
 
 7. **Give reusable workflows a clear owner.** A workflow has exactly one home, inside `exp/`.
    If a workflow is generally useful, implement it in `exp/` and expose it through the CLI. When a
@@ -297,7 +260,7 @@ uv run pytest -q
 8. **Keep imports explicit and fail-fast.** Put imports at module scope unless moving them is
    required to break a real circular dependency. Declaration-only CLI command modules may defer
    their execution-module import until command dispatch to satisfy the startup-isolation gate:
-   help and configuration must not load optimization machinery. Execution modules keep imports
+   help and configuration must not load build execution machinery. Execution modules keep imports
    at module scope. Do not defer imports for optional convenience, and do not catch
    `ImportError`/`ModuleNotFoundError` to silently fall back to alternate behavior.
 
@@ -311,8 +274,7 @@ uv run pytest -q
    ill-fitting seam or accumulate special-case flags. Error messages are part of the interface: a
    failure a user can hit must say what went wrong *and* what to do about it.
 
-10. **Tests protect behavior.** Add regression coverage for evidence, simulation, runtime, routing,
-    and evaluation changes. When practical, start with a failing test. Bug fixes should capture the repro
+10. **Tests protect behavior.** Add regression coverage for evidence, runtime and routing changes. When practical, start with a failing test. Bug fixes should capture the repro
     before the fix; when that is unsafe or cannot be isolated, explain why and add the strongest
     targeted regression check available. Treat failures as a coevolution loop: a failing test
     means the test or implementation may be wrong. If a test encodes an outdated expectation,
@@ -369,49 +331,23 @@ uv run pytest -q
 
     | Concern | Owner | Use |
     | --- | --- | --- |
-    | Staged build planning and checkpoint handoffs | `exp/optimize/build/service.py`, `exp/optimize/build/contracts.py`, `exp/optimize/build/checkpoints.py` | `plan_build` previews one stage or all scheduled stages; `execute_build` preflights availability, then binds each actual predecessor before execution; `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests, and predecessor lineage. CLI handlers delegate to this owner. |
-    | Deterministic build preparation | `exp/optimize/build/prepare.py`, `exp/optimize/build/prepare_contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. No implicit latest checkpoint or mutation of existing evaluation/model/build selection. |
+    | Staged build planning and checkpoint handoffs | `exp/build/service.py`, `exp/build/contracts.py`, `exp/build/checkpoints.py` | `plan_build` previews one stage or all scheduled stages; `execute_build` preflights availability, then binds each actual predecessor before execution; `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests, and predecessor lineage. CLI handlers delegate to this owner. |
+    | Deterministic build preparation | `exp/build/prepare/service.py`, `exp/build/prepare/contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. Do not implicitly select the latest checkpoint or change the project configuration. |
     | Recorded evidence credential redaction | `exp/common/core/artifacts.py` | `redact_recorded_json` reuses the secret-boundary owners for structured fields, embedded JSON, assignments and diagnostics; explicit tool-schema slots preserve parameter labels while redacting credential literals. Generic schema-looking data retains the ordinary boundary. |
     | OpenAI safety identifiers | `exp/runtime/models/providers/openai_payloads.py` | Forward the explicit caller or authority-supplied value to direct OpenAI inference endpoints. |
     | Gemini safety identifiers | `exp/runtime/models/providers/gemini_requests.py` | Attach the host-authorized label only to direct Gemini API and Vertex AI generation requests. |
     | Inline PDF text in gateway requests | `exp/runtime/gateway/pdf_text.py`, `exp/runtime/gateway/pdf_text_worker.py` | Use `expand_inline_pdfs` before search and prompt sizing. It checks native route eligibility and delegates bounded local extraction to the isolated reader. |
     | Progress of a long-running command | `exp/cli/shared/progress.py` | `progress_display` for one phase, `progress_phases` for several; services report through `exp/common/progress.py` `report` |
-    | Executable evaluation cost inventory | `exp/optimize/evaluation/executable/costs.py`, `exp/optimize/evaluation/executable/model_costs.py` (runtime-free per-role pricing and fidelity runs) | Credential-free estimates for actors, simulator dependencies and review stages; unknown components remain explicit |
-    | Provider-free continuation operator inputs | `exp/cli/evaluation/operator_inputs.py`, `exp/optimize/evaluation/executable/workbook_operator.py` | Print pinned model snapshots and artifact references, allowlisted review contents, native initial-workbook captures with evaluator-only answer verifiers, and classified rubric trajectories; never a provider call |
-    | Temporary guidance from recorded originals | `exp/simulation/world_model/session_guidance.py` | `SessionGuidance` synthesizes bounded, source-cited notes for one session and saves replay evidence; never publishes the notes into learned memory or treats another instance's values as current facts |
-    | Grounding embedding dispatch | `exp/optimize/evaluation/grounding/embedding_admission.py`, `exp/runtime/models/providers/admitted_transport.py` | Both indexes reuse one input schedule and existing dispatch/spend owners; actual sync/async sends retain canonical request ancestry, physical receipts and unknown liabilities; completed vectors replay without redispatch |
     | Latency subprocess output lifetime | `exp/runtime/gateway/latency_measure.py` | `GatewayProcess`: keep one stdout reader; stop and wait for the process, join its reader, then close the pipe; startup failures use the same bounded owner |
-    | Trusted runtime-file loading | `exp/optimize/evaluation/executable/loader.py` | `load_runtime_definition` returns a `ContinuationRuntime`; only operator-selected source at its reviewed digest executes, and a provider grant selects the trial_runtime factory; whoever loads a runtime closes it in a with block, and a factory that starts processes or composes runtimes passes their release hook, never a finalizer |
-    | Deferred evaluation child execution | `exp/optimize/evaluation/executable/deferral.py` | Retain known lease contention separately from unknown dispatch; retry the same durable child only |
     | Spend consent and cost warnings | `exp/cli/shared/consent.py` | `require_spend_consent` |
-    | One dollar ceiling across every paid role of an operation | `exp/runtime/models/spend_ceiling.py`, `exp/optimize/evaluation/spending.py`, `exp/cli/evaluation/spend_ceiling.py` | `OperationSpendCeiling`: each admitted-transport request reserves its worst-case cost (`alias_tariffs` from the catalog) before its intent, settles on response, keeps unknown outcomes and refuses unpriced requests beyond an explicit `SpendPolicy` attempt ceiling; consent installs it (`ContinuationContext.consent`, `enforced_ceiling`) and saves `runtime/spend/<operation>/receipt.json`; never a second operation dollar cap |
-    | Command results and saved detail | `exp/optimize/evaluation/export.py`, `exp/cli/evaluation/learning_summary.py` | A short summary on the terminal; the full output saved atomically beside the saved run under the project's runtime directory (`export_report`, `save_details`), then a `Report: <path>` line |
+    | Paid model requests | `exp/runtime/models/spend_ceiling.py`, `exp/runtime/models/dispatch_ledger.py` | `OperationSpendCeiling` reserves physical attempts and accounts for unknown outcomes. `DispatchLedger` bounds attempts. |
+    | Build reports | `exp/cli/build/execute.py` | Write report details atomically under the checkpoint identity and print the report path. |
     | Usage errors | `exp/cli/shared/options.py` | `usage_error` |
     | Interactive choices | `exp/cli/shared/picker.py` | `choose_one` |
     | Terminal styling | `exp/cli/shared/theme.py` | `EXP_THEME` |
-    | Disclosed trajectory sources | `exp/simulation/world_model/experience_sources.py` | Validate action/reply inventory and task lineage before persisting an immutable original-observation source; publication and repair reuse the same digest and validation owner. |
-    | Evidence qualification exclusions | `exp/optimize/evaluation/analysis/source_access.py` | `exclude_source_from_qualification` records an immutable exact-source exclusion and audit reference; `refuse_known_ineligible_sources` checks roots and ancestry before memory freezing, serving or fidelity reuse. Diagnostic development access and privacy classification remain separate. |
-    | Task similarity and source lineage | `exp/simulation/mining/descriptors.py`, `exp/simulation/mining/lineage.py` | Similarity uses normalized task intent; declared task identity is source/customer scoped and preserves conversation groups transitively. Shared tools/context remain exact task inputs. Bump `DESCRIPTOR_EMBEDDING` when grouping changes; stored build reviews must explicitly pin the current version. |
-    | Trajectory-count selection and confirmation | `exp/optimize/evaluation/learning/sample_count.py` | Register the grid, order, metric and criterion first; select on development audits; confirm the frozen checkpoint only on an independent audit of untouched lineages; operators use the `sample-count` continuation |
-    | Forgetting a memory summary | `exp/simulation/world_model/experience_memory.py` `forget_summary`, `exp/optimize/evaluation/learning/forgetting.py` | `forget_memory_summary` checks eligibility (built current generation, one reason, no registered trajectory-count study still learning the memory) and records against the head; it applies from the next version; operators use the `forget-summary` continuation |
-    | Fixed-output judge challenges | `exp/optimize/evaluation/tasks/challenges.py`, `exp/optimize/evaluation/tasks/challenge_runs.py` | A registered study declares its irrelevant factors and its defect kinds (a generic check at declared JSON pointers); `run_challenge` judges every output through the dual evaluator from the `challenge-judges` continuation |
-    | Learning-miss screening and lesson-library edits | `exp/optimize/evaluation/learning/screening.py`, `exp/optimize/evaluation/learning/lessons.py`, `exp/optimize/evaluation/learning/lesson_evolution.py` | `screen_lessons` (one typed decision per miss; `fit_threshold` over a registered grid on the fit split) and `evolve_lessons` (one edit through `evolve_library` in `exp/optimize/simulation/evolution.py`), from the `repair-learning` continuation |
-    | Agent memory from outcome-labelled traces | `exp/optimize/evaluation/learning/agent_memory.py`, `exp/optimize/evaluation/learning/agent_memory_contracts.py`, `exp/optimize/evaluation/learning/agent_memory_requests.py`, `exp/optimize/evaluation/learning/agent_memory_export.py` | Lessons for a future agent (task contracts, preferences, environment rules, procedures, pitfalls) learned from a chat JSON export with `exp.outcome.status`, never from simulator replays: extract per batch, merge per kind, screen with `screening_score` (`exp/optimize/evaluation/learning/screening.py`) against a registered threshold; every call is a structured completion on the admitted transport under the plan's budget, refused or unknown answers are recorded and never redrawn; costs come from `model_cost` (`exp/optimize/evaluation/executable/model_costs.py`); operators use the `learn-agent-memory` continuation, which writes `MEMORY.md` and one file per kind |
-    | Learning traces that cannot be learned | `exp/optimize/evaluation/learning/retirement.py` | `settle_refusal` retires after `RETIREMENT_FAILURES` identical refusals, at most `automatic_retirement_limit` per lineage before stopping as systemic, whose code is in `DETERMINISTIC_REFUSALS` (`exp/simulation/evaluation/workflow.py`); operators use the `repair-learning` `retire-trace` resolution; retired traces stay counted as not learned, never scored |
-    | Unknown recall recovery | `exp/optimize/evaluation/learning/profile.py` | Exact original intent plus an explicit single-attempt permit; preserve ambiguity and refuse a second unknown replacement |
-    | Trajectory-derived judge rubric for paired comparisons | `exp/optimize/evaluation/equivalence/rubric.py` | `derive-equivalence-rubric` admits development ancestry and cites public chronology; `freeze-equivalence-rubric` records the explicit review; `EquivalenceSpec.rubric` is cited by the comparison registration and excludes development families (grouped by the pinned policy's families); judge ratings stay diagnostic, admission stays with the admission policy |
-    | Per-call reasoning profiles | `exp/runtime/models/reasoning_view.py` `reasoning_catalog` | Validate explicit efforts against the frozen alias and clone only its local capabilities; authoring and grounded predictor callers retain original catalog/model identities and save effective request/profile evidence; None preserves existing defaults |
-    | Complete task-quality evidence framing | `exp/optimize/evaluation/factory/quality_evidence.py` | Exact shared-value encoding with tagged original containers, visible source citations and original digest; bounded cycle-free expansion round-trips every value without summary or truncation |
-    | Task-factory quality review before packaging | `exp/optimize/evaluation/factory/quality.py`, `exp/optimize/evaluation/factory/quality_proxy.py` | Six protected axes; `review_task_quality` judges each mechanically qualified candidate through a frozen LLM rubric proxy (default: the last panel model) over the shared factory author transport (`exp/optimize/evaluation/factory/authoring.py` `author_response`), or an approved human `TaskQualityReview` replaces it; only all-pass packages; mechanical qualification alone is insufficient. Separate from task validity and hardening, which screen scenario-search variants mechanically |
-    | Diagnostic source admission | `exp/optimize/evaluation/analysis/source_access.py` | Exact operator classifications over the complete dependency graph; unknown and protected sources refuse |
-    | Recorded-reply kinds in exact-reply breakdowns | `exp/optimize/evaluation/fidelity/replay.py` | `reply_kind`: trivial (empty or under 60 characters), text, structured |
-    | Deterministic held-out split of independent units | `exp/common/evaluations/splits.py` | `held_out_count` and `salted_order` over whole lineages or leakage components; never split a unit |
-| Uncertainty over independent units | `exp/common/evaluations/uncertainty.py` | `wilson_interval` and summaries at the declared unit count (lineage, component or case), or `paired_bootstrap_summary` for a paired case bootstrap; repeats of one unit are averaged first; unknown outcomes stay bounds, never intervals |
+    | Frozen gateway routing evidence | `exp/common/routing/evidence.py`, `exp/runtime/gateway/project_activation.py` | Validate the selected policy's input graph and digests before activation. |
     | Process-local reuse of verified immutable content | `exp/common/core/verified_cache.py` | `VerifiedCache` keyed only by a digest just recomputed from the bytes in hand; only successes are kept, so changed content is fully re-verified |
-    | Durable candidate state and its history | `exp/runtime/sessions/store.py`, `exp/runtime/sessions/edits.py` | `SessionStore` commits ordered structural edits (set, delete, append, copy; the interpreter is `apply_edits`) and hands out revision-bound state references; read one path of one revision, pin history before exposing it, collect only unowned nodes; never a second state codec or a parallel full-state column |
-    | Releasing checkpoint history and reclaiming session state | `exp/optimize/evaluation/state_retention.py` | `retire_checkpoint` releases a world checkpoint's pins only after an operator retirement and only when no saved artifact references it; `collect_state_garbage` (dry run reports every pin and what it alone keeps) sweeps every session database; operators use the `retire-checkpoint` and `collect-garbage` continuations; never an automatic release |
     | Saved-result identity | `exp/common/core/artifacts.py` | `stable_id` over content; never over paths or source files |
-    | Ordering between saved artifacts | `exp/common/project/causality.py`, `exp/optimize/evaluation/audit/receipts.py` | `cites` / `require_cites`: the later artifact cites the earlier one by ID and manifest SHA-256 in its inputs, written before its work starts; among audit receipts, the receipt sequence read under `receipts_held`. Never compare created_at, opened_at or other wall-clock times for order; they are informational |
     | Local identifiers in paths | `exp/common/project/paths.py` | `validate_local_id` |
     | Atomic file writes | `exp/common/core/files.py` | `write_text_atomic` |
     | Launching exp-code | `exp/cli/code/launcher.py` | `launch`; the agent itself lives in `agent/` |
@@ -422,13 +358,11 @@ uv run pytest -q
     | exp-code desktop installers and release drafts | `agent/desktop/scripts/package.mjs`, `agent/desktop/scripts/release.mjs` | Stage only built public assets; package Apple Silicon macOS and Linux x64. The manual desktop-release workflow verifies a main-reachable version tag and creates a draft only. Publication requires explicit human approval. |
     | Reusable SQLite connections and lock contention | `exp/common/sqlite/connection.py`, `exp/common/project/database.py` | `persistent_connection` keeps one connection per thread, path and configuration, forgets inherited handles after fork and reopens a replaced file; project state goes through `project_connection`, which validates once per connection and schema change and retries only uncommitted lock refusals with bounded jittered backoff before `ProjectDatabaseBusyError` |
     | Cross-process locks, leases and the single-host assumption | `exp/common/core/locks.py`, `exp/common/core/host_scope.py` | `CoordinationLock` or `file_write_lock`, never a bare filelock lock; each checks `require_host_scope` (the directory's owning machine, network filesystems refused unless `EXP_SINGLE_WRITER=1`; the machine is `EXP_MACHINE_ID=<id>` when set, else the platform machine-id, else an EXP-generated id created once at the account home's `.local/state/exp/machine-id`, so a container whose project outlives it pins `EXP_MACHINE_ID=<id>`); a lease records `current_host` and is judged stale only on that machine (`require_same_host`) |
-| Local process containment | `exp/runtime/environments/containment/host.py` | `host_containment` selects the host backend; its `ContainmentReport` (`exp/common/rollouts/containment.py`) is enforced per session or refused, and sandbox bindings record its `ContainmentLevel` |
     | Model choice | `exp/common/models/catalog_roles.py` | Catalog roles, not new flags |
     | Providers admitted for physical-attempt evidence | `exp/runtime/models/providers/admitted_transport.py` | `require_admitted_transport` before credentials; `ADMITTED_TRANSPORT_PROVIDERS`, never a hand-typed provider set |
     | Provider calls and retries | `exp/runtime/models/registry.py`, `exp/runtime/models/providers/transport.py` | `RuntimeModelCatalog`, `RetryPolicy` (full-jitter backoff under its registered cap; Retry-After is a minimum) |
     | Host-wide provider concurrency and overload circuit breaking | `exp/runtime/models/providers/backpressure.py` | `HostProviderAdmission`, entered only by the admitted transport before its ledger claim; limits registered in `provider-admission.toml`; refusals are `ProviderAdmissionRefused`, recorded as not dispatched and resumed, never scored |
     | Provider idempotency keys | `exp/runtime/models/call_evidence.py`, `exp/runtime/models/providers/transport.py` | `intent_idempotency_key` binds safe retries on declared deduplicating wires; a lost completed keyed result is terminal unknown and never rotates identity. Other wires use `classify_unrepeatable_retry`: only trusted certified non-dispatch may retry, never an HTTP status alone |
-    | Infrastructure failures in scored workflows | `exp/simulation/evaluation/workflow.py` | `INFRASTRUCTURE_STOPS` are raised, never scored; the run stays incomplete and resumes in place |
     | Producer revision | `exp/common/release_revision.py` | `installed_release_revision` |
     | Host presentation of the serving rung on response headers | `exp/runtime/gateway/execution_snapshot.py` (`public_providers`), `exp/runtime/gateway/native_server.py` (`publish_deployment_header`), `exp/runtime/gateway/native/src/waterfall/wire.rs` (`header_provider`), `exp/runtime/gateway/native/src/server.rs` | A route's host labels change only `x-gateway-provider` (an unnamed rung of a labelled route sends none); routing, attempts, settlement and capture keep the real provider. `x-gateway-deployment` is removed by the outermost layer, after capture has read it. Never a second header-rewrite path |
     | Gateway execution bindings | `exp/runtime/gateway/native/src/execution_binding.rs`, `exp/runtime/gateway/native/src/bridge.rs` | Hosts explicitly supply callback targets and resource handles; bound bridges retain them through requests, callbacks and detached cleanup. Individual execution uses the direct process bridge. Hosted identity and allocation policy belong to the host |
@@ -446,24 +380,6 @@ uv run pytest -q
     | Candidate capability fit | `exp/common/models/capability_fit.py` | `capabilities_support`, shared by learned and tag-rules routing |
     | Fleet-wide lane admission | `exp/runtime/gateway/fleet_lanes.py` | `FleetLaneGate` (host-injected through `NativeControlPlane(fleet_lane_gate=)`) decides `GatewayRungDispatchPolicy.fleet` after the worker's own rung admission; `FleetLeases` releases each lease once |
     | Public-only destinations for the gateway's own Python HTTP calls | `exp/runtime/gateway/public_egress.py`, `exp/runtime/gateway/native_server.py` | one process-wide flag that only turns ON: `serve_native_gateway(public_upstreams_only=True)` and a hosted embedder (before constructing a control plane) call `require_public_upstreams`, never undone because pollers and overlapping serves outlive a serve; `provider_client` reads it per call and, when on, returns `public_only_client` (the native ranges at connect time, whole-resolution refusal, connect to the vetted address, original hostname for TLS); a new Python provider client uses `provider_client` rather than a second check or flag |
-    | Manual prompt hill climbing | `exp/optimize/evaluation/hillclimb/rounds.py`, `exp/optimize/evaluation/hillclimb/proposals.py`, `exp/optimize/evaluation/hillclimb/report.py` | `run_climb_round` measures one edit (train screen, fresh test confirm, keep on a paired interval excluding zero and above the A/A floor); `run_edit_proposals` reads train failures and keep bits only; `run_climb_report` is the final fresh test line; never an automatic optimizer |
-    | Model-written transition programs: execution, acceptance and serving | `exp/simulation/induction/sandbox.py`, `exp/simulation/induction/validation.py`, `exp/simulation/induction/backend.py` | Execute programs only in `ProgramSandbox`; accept only through `validate_programs` (exact replay of fit episodes, ownership closed so no tool spans owners); serve through `InducedWorldFactory` over the grounded predictor; induce for a project with the `induce-transitions` continuation (`exp/optimize/evaluation/induction/service.py` `induce_transitions`) |
-    | Trajectory admission policy and calibration | `exp/optimize/evaluation/equivalence/policy.py`, `exp/optimize/evaluation/equivalence/verdicts.py` | `register_admission_policy` before results, pinned in their registration (`require_policy_precedes` checks the citation); `admit_trajectory` per dimension (admitted, refused or unassessable, never silently passed); margins judged over task families with the uncertainty owner, and only an in-scope calibration admits simulated observations |
-    | Generated trajectories as trace evidence | `exp/optimize/evaluation/continuations/traces.py` | `export_trajectory_traces` over saved continuation studies; only native-owned replies become learning evidence, and the build refuses simulation provenance |
-| Harbor Unix isolation | `exp/optimize/evaluation/executable/task.py`, `exp/optimize/evaluation/executable/package.py`, `exp/optimize/evaluation/harbor/export.py`, `exp/optimize/evaluation/harbor/bridge.py`, `exp/optimize/evaluation/harbor/client.py` | Opt-in frozen Unix/no-network transport canonically binds both separate environments to one socket-only mount; existing role capabilities and bounded server cleanup remain authoritative, while default HTTP task serialization stays unchanged |
-| Native witnesses in the task factory | `exp/optimize/evaluation/factory/candidates.py`, `exp/optimize/evaluation/factory/runner.py` | Frozen replay_native_records explicitly permits the existing qualification owner to replay native controls; default false preserves old identities and cached validation uses the same permission, without bypassing the quality proxy |
-| Per-tool argument policy | `exp/simulation/evaluation/tasks.py`, `exp/simulation/evaluation/admission.py`, `exp/optimize/evaluation/equivalence/dimensions.py` | `TaskVerifier` and `RuleVerifierDraft` carry bounded argument_schemas; `grade` checks every observed named-tool argument. Unavailable or incomplete inventories never pass, canonical identity and exports retain constraints, and absent policies preserve legacy serialization |
-| Development tasks of a build | `exp/simulation/development_scope.py` | `development_tasks` lists fit tasks and `development_task` refuses held-out ones by ID; every consumer checks `require_development_task` |
-| Simulated worlds grounded in a build | `exp/optimize/evaluation/executable/grounding.py` | `grounded_capture` fills the world model, learned memory, catalog digest and optional trace facts into a capture of the built-in grounded runtime |
-| Independent specifications and witnessed qualification controls | `exp/optimize/evaluation/executable/controls.py` | `register_specification`; `witness_controls` records each control's witness and re-verifies it with qualification's admission check |
-| Complete native workbook output recognition | `exp/optimize/evaluation/executable/qualification.py`, `exp/optimize/evaluation/executable/workbook.py` | Only maintained runtime bytes and the exact private probe can bind all-sheet, non-fallback digest equalities for every declared writable output. Scope is ordered typed cells and their observed rectangle, not binary metadata or host containment. |
-| Recorded external workbook evidence | `exp/simulation/evaluation/admission.py` | The typed `external-workbook-source-v1` format verifies file identity, attached bytes and provenance metadata, then retains complete ancestry checks. Archive hashes record provenance declarations, not authenticity, human review or native label authority. |
-| Actor output-allowance exhaustion in continuation reports | `exp/optimize/evaluation/continuations/study.py` | A `ContinuationBranch` whose actor stopped at its allowance with no complete tool call records the actor_budget_exhausted stop; reports count it with `actor_budget_exhausted`, never by parsing provider bodies; grading is unchanged |
-| Prepared continuation operations | `exp/cli/evaluation/continuation_context.py` | `emit_operation` prints a ready operation and saves it to a new operation file after `require_new_operation_file` |
-    | Task validity before a factory task is kept | `exp/optimize/evaluation/factory/validity.py`, `exp/optimize/evaluation/factory/leakage.py` | `run_task_validity` (controls, `produced_values` leak check, quoted judge, closed-book draws) from the `check-task-validity` continuation; never tunes a verifier |
-| Hardening saturated factory worlds | `exp/optimize/evaluation/factory/hardening.py`, `exp/optimize/evaluation/factory/difficulty.py` | `run_task_hardening` from the `harden-tasks` continuation; `panel_difficulty` applies the registered `SaturationRule` and reports the `PassBand`; variants keep the seed lineage |
-| Instance facts from task input files | `exp/runtime/environments/facts_derivers.py`, `exp/optimize/evaluation/fidelity/fact_derivation.py` | A backend implements `InstanceFactsDeriver` from `exp/common/tasks/facts.py` and joins `FactsDeriverDefinition`, whose models import their decoder (the workbook backend's `derive_workbook_facts` in `exp/runtime/environments/workbook_facts.py`) only when deriving, so specs validate without optional extras and a missing extra is a named error, never a refusal; the `derive-facts` continuation runs `derive_facts`, then `attach_trace_package` for a chat JSON trace package and `save_derived_facts` for runtime definitions; unrepresentable content is refused or listed, never dropped |
-    | Decision-cascade fitting, confirmation and deployment | `exp/runtime/agents/cascade.py`, `exp/optimize/evaluation/analysis/decision_points.py`, `exp/optimize/evaluation/analysis/decision_cascade.py`, `exp/optimize/evaluation/analysis/cascade_confirmation.py` | `CascadeModelClient` under an explicit versioned `CascadePolicy`, accepting only by the shared `delegates` rule; `extract_decision_points` labels reached states; `run_cascade_fit` selects from a registered grid and objective, never a default threshold; `run_cascade_confirmation` runs both arms in episodes on held-out lineages |
 
     Keep this table current. A change that introduces an owner for a new concern adds its row in
     the same commit.
@@ -486,7 +402,7 @@ Rules of the road:
   sources or distributions may be added.
 - **Exact pins only**: every requirement in `[project.dependencies]` and the extras is an `==`
   pin, except `openai`, which callers' own code imports and which stays the certified
-  `>=3.0,<4` range, and the `dev` extra's unversioned `experiential[sft]` self-reference. A
+  `>=3.0,<4` range. A
   version moves only by a reviewed edit, and `[tool.uv] exclude-newer` keeps every resolved
   release at least 7 days old. Only packages this project publishes are exempt; an urgent
   security fix gets a dated `exclude-newer-package` cutoff with a removal date, never `false`.

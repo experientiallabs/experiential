@@ -105,7 +105,7 @@ class BoundedSyncModelClientAdapter:
         self._permits = asyncio.Semaphore(maximum_outstanding_calls)
 
     def complete(self, request: ModelRequest) -> ModelResponse:
-        """Preserve the existing synchronous completion contract for optimizer callers.
+        """Execute a provider request through the synchronous client.
 
         Args:
             request: Existing provider-independent model request.

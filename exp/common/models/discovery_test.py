@@ -99,9 +99,7 @@ def test_cache_prices_are_never_inferred_from_the_base_input_price() -> None:
     capabilities = resolved.capabilities
     assert capabilities.cached_input_cost_per_million_tokens_usd is None
     assert capabilities.cache_write_cost_per_million_tokens_usd is None
-    assert not serves_role(resolved.capabilities, SetupRole.ROUTER_CANDIDATE)
-    assert serves_role(resolved.capabilities, SetupRole.WORLD_MODEL)
-    assert serves_role(resolved.capabilities, SetupRole.JUDGE)
+    assert serves_role(resolved.capabilities, SetupRole.COMPLETION)
 
 
 def test_provider_denial_overrides_maintained_capability() -> None:
@@ -115,19 +113,7 @@ def test_provider_denial_overrides_maintained_capability() -> None:
     )
 
     assert not resolved.capabilities.supports_structured_output
-    assert not serves_role(resolved.capabilities, SetupRole.JUDGE)
-    assert serves_role(resolved.capabilities, SetupRole.WORLD_MODEL)
-
-
-def test_router_candidate_role_requires_prices_and_both_token_limits() -> None:
-    """Router candidates need complete price and limit evidence before they are offered."""
-    resolved = resolve_discovered_model(DiscoveredModel(provider="openai", model="gpt-5.6-luna"))
-
-    assert served_roles(resolved.capabilities) == (
-        SetupRole.WORLD_MODEL,
-        SetupRole.JUDGE,
-        SetupRole.ROUTER_CANDIDATE,
-    )
+    assert serves_role(resolved.capabilities, SetupRole.COMPLETION)
 
 
 def test_catalog_request_shaping_capability_reaches_openai_runtime_metadata() -> None:
@@ -188,13 +174,13 @@ def test_discovery_preserves_complete_generation_parameter_contracts() -> None:
     assert pro.capabilities.reasoning_effort == "high"
 
 
-def test_openai_pro_models_without_structured_output_are_not_offered_as_judges() -> None:
-    """Unsupported structured-output roles stay hidden while world-model use remains available."""
+def test_openai_pro_models_keep_their_declared_output_capabilities() -> None:
+    """A priced completion can have structured output disabled."""
     for model in ("gpt-5.4-pro", "gpt-5.2-pro"):
         resolved = resolve_discovered_model(DiscoveredModel(provider="openai", model=model))
 
-        assert not serves_role(resolved.capabilities, SetupRole.JUDGE)
-        assert served_roles(resolved.capabilities) == (SetupRole.WORLD_MODEL,)
+        assert not resolved.capabilities.supports_structured_output
+        assert served_roles(resolved.capabilities) == (SetupRole.COMPLETION,)
 
 
 def test_embedder_role_requires_priced_embedding_support() -> None:

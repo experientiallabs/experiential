@@ -21,6 +21,7 @@ from exp.common.models import ModelCatalog
 from exp.common.project import ArtifactStore, ArtifactStoreError, artifact_input
 from exp.common.project.request_budget import validate_provider_response
 from exp.runtime.models.call_evidence import current_call_intent, current_consumer
+from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.attempt_timeouts import ATTEMPT_TIMEOUT_PROTOCOL
 from exp.runtime.models.providers.backpressure import (
     AdmissionSlot,
@@ -39,7 +40,6 @@ from exp.runtime.models.spend_ceiling import (
     current_spend_ceiling,
     is_embedding_endpoint,
 )
-from exp.runtime.sessions.dispatch_ledger import DispatchLedger
 
 ADMITTED_TRANSPORT_PROVIDERS = frozenset(
     {"anthropic", "azure", "gemini", "openai", "openai-compatible", "openrouter"}
@@ -48,8 +48,8 @@ ADMITTED_TRANSPORT_PROVIDERS = frozenset(
 
 The registry builds these clients on its ``transport_factory``, so wrapping that factory in
 :class:`AdmittedJsonTransport` admits, bounds and retains each physical request. The other
-registry providers fall outside it: ``bedrock`` and ``tinker`` dispatch through their own SDK
-runtimes, ``typesafe``, ``elevenlabs`` and ``deepgram`` serve no completion (the native gateway
+registry providers have other execution paths. ``bedrock`` uses its own SDK,
+ ``typesafe``, ``elevenlabs`` and ``deepgram`` serve no completion (the native gateway
 owns their wire), and ``vertex`` mints its OAuth bearer token over Google's own HTTP client.
 """
 

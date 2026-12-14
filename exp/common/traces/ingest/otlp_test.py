@@ -13,7 +13,6 @@ import pytest
 from exp.common.core.artifacts import SourceIdentity
 from exp.common.models import ConnectionConfig
 from exp.common.traces.ingest.otlp import load_otlp_file, normalize_otlp_payload
-from exp.simulation.mining.descriptors import routing_descriptor
 
 _TRACE_ID = "1" * 32
 _CALL_SPAN_ID = "2" * 16
@@ -541,7 +540,12 @@ def test_otlp_routing_tags_ignore_late_request_tags() -> None:
     result = normalize_otlp_payload(_payload_with_late_request(), source=_source())
 
     assert result.issues == ()
-    assert routing_descriptor(result.traces[0]).tags == ("domain:travel",)
+    tags = next(
+        span.attributes["exp.request.tags"]
+        for span in result.traces[0].spans
+        if "exp.request.tags" in span.attributes
+    )
+    assert (json.loads(tags) if isinstance(tags, str) else tags) == ["domain:travel"]
 
 
 def test_otlp_ignores_a_non_text_conversation_id() -> None:

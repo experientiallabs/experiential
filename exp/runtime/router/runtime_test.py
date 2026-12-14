@@ -16,12 +16,6 @@ import numpy as np
 import pytest
 
 from exp.common.core.artifacts import canonical_json_bytes, sha256_json
-from exp.common.evaluations import (
-    EvaluationCell,
-    EvaluationDatasetManifest,
-    EvaluationPlan,
-    EvaluationProtocol,
-)
 from exp.common.models import (
     AssistantAction,
     BillingSource,
@@ -46,6 +40,12 @@ from exp.common.routing.bank import (
     KnnBankManifest,
     KnnEvidenceBank,
     bank_bytes,
+)
+from exp.common.routing.evidence import (
+    EvaluationCell,
+    EvaluationDatasetManifest,
+    EvaluationPlan,
+    EvaluationProtocol,
 )
 from exp.common.routing.features import ROUTER_FEATURE_SCHEMA_SHA256
 from exp.common.tasks import TaskCase, TaskSet

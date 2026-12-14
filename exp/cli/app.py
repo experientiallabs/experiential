@@ -12,7 +12,6 @@ from exp.cli.build.app import build_app
 from exp.cli.capture.app import capture_app
 from exp.cli.code.app import CODE_CONTEXT_SETTINGS, CODE_HELP, code
 from exp.cli.config.app import config_app
-from exp.cli.evaluation.app import evaluate
 from exp.cli.gateway.home import default_gateway
 from exp.cli.gateway.serve import (
     DEFAULT_GATEWAY_PORT,
@@ -25,12 +24,11 @@ from exp.common.config import load_env_file
 from exp.common.core.host_scope import HostScopeError
 
 app = typer.Typer(
-    help="Build grounded simulations, evaluate models, and serve models locally.",
+    help="Prepare traces, run the coding agent, and serve models locally.",
     invoke_without_command=True,
 )
 app.add_typer(config_app, name="config")
 app.add_typer(capture_app, name="capture")
-app.command("eval", help="Evaluate models on a project and inspect saved results.")(evaluate)
 app.add_typer(build_app, name="build")
 app.command("run", help="Run the local gateway, optionally with one project-backed alias.")(run)
 app.command("code", help=CODE_HELP, context_settings=CODE_CONTEXT_SETTINGS, add_help_option=False)(

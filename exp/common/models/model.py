@@ -94,8 +94,8 @@ DEFAULT_REASONING_EFFORT: Final[ReasoningEffort] = "medium"
 OpenAI documents ``medium`` as the balanced default effort and recommends lowering effort for
 latency- and throughput-sensitive workloads, so provider setup pins ``medium`` on every
 reasoning-capable model unless the user picks a different effort for that entry. Every request
-through the resolved client, serving and optimization alike, uses the entry's pinned effort;
-models without a pinned effort never receive the parameter.
+through the resolved client uses the configured effort.
+Models without a pinned effort never receive the parameter.
 """
 
 
@@ -122,7 +122,7 @@ class ModelSnapshot(ContractModel):
 
 
 class RoutedCandidateSnapshot(ContractModel):
-    """A stable local alias paired with the model identity used at evaluation time."""
+    """A stable local alias paired with the model identity used for routing."""
 
     alias: ModelAlias
     model: ModelSnapshot
@@ -311,8 +311,7 @@ def _sum_measurements(
 class ToolCall(ContractModel):
     """One complete tool invocation emitted by an assistant.
 
-    ``arguments`` retains the existing parsed-object contract used by environments and
-    optimization artifacts. The excluded replay fields preserve the provider's exact arguments,
+    ``arguments`` holds the parsed object. Replay fields preserve the provider's exact arguments,
     item identity, and output position for immediate protocol replay. They remain absent from
     immutable artifacts but join gateway idempotency identity explicitly.
 
@@ -786,7 +785,7 @@ class ModelCapabilities(ContractModel):
         """Hash capabilities that identify the provider model protocol.
 
         Workflow-only completion, structured-output, sampling, and pricing declarations are
-        excluded from provider model identity. Router evaluation freezes its exact execution
+        excluded from provider model identity. The router freezes its execution
         declarations in a separate candidate capability digest and freezes prices in the pricing
         snapshot.
 

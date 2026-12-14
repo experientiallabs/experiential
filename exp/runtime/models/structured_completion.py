@@ -34,7 +34,6 @@ from exp.common.tasks import ToolSchema
 from exp.common.traces.ingest.json_strict import reject_duplicate_json_keys
 from exp.runtime.models.budget import RequestBudget
 from exp.runtime.models.call_evidence import (
-    call_consumer,
     canonical_call,
     current_call_intent,
     current_consumer,
@@ -274,7 +273,7 @@ class StructuredCompletion:
             raise CompletionNotDispatched("completion deadline reached before dispatch")
 
     def complete_request(self, request: ModelRequest, logical_id: str) -> ModelResponse:
-        """Retain and meter a typed request, including actor tool calls, through one owner.
+        """Retain and meter a typed request, including tool calls, through one owner.
 
         This boundary preserves length stops for the caller. Only the structured JSON
         adapter requires a fully completed, tool-free output.
@@ -343,49 +342,6 @@ class StructuredCompletion:
         if self.plan.served_model_id is None:
             return None
         return self.plan.model.model_copy(update={"model_id": self.plan.served_model_id})
-
-    def as_model_client(self, episode_id: str) -> ModelClient:
-        """Bind one sequential actor episode to the same request and budget boundary."""
-        if not episode_id:
-            raise ValueError("actor episode identity is required before dispatch")
-        return _EpisodeClient(self, episode_id)
-
-
-class ModelCompletion:
-    """Preserve typed requests and raw responses at the durable proposal seam.
-
-    The engine's own parser validates the returned model output. This adapter never
-    strips prose, repairs JSON, or turns a returned invalid proposal into a lost reply.
-    """
-
-    def __init__(self, owner: StructuredCompletion) -> None:
-        """Reuse one configured provider, request ledger and physical-attempt owner."""
-        self._owner = owner
-
-    def preflight(self, body: JsonObject) -> None:
-        """Validate the actual typed request before the session claims dispatch."""
-        self._owner.preflight_request(ModelRequest.model_validate(body))
-
-    def __call__(self, body: JsonObject, logical_id: str) -> JsonObject:
-        """Retain the raw response under the session's exact logical operation identity."""
-        return self._owner.complete_request(
-            ModelRequest.model_validate(body), logical_id
-        ).model_dump(mode="json")
-
-
-class _EpisodeClient:
-    """Give the maintained actor a typed client without another provider or retry loop."""
-
-    def __init__(self, owner: StructuredCompletion, episode_id: str) -> None:
-        """Start at turn zero; reconstructing this adapter replays the same saved requests."""
-        self._owner, self._episode_id, self._turn = owner, episode_id, 0
-
-    def complete(self, request: ModelRequest) -> ModelResponse:
-        """Consume one exact turn coordinate before calling the existing budget owner."""
-        turn = self._turn
-        self._turn += 1
-        with call_consumer("actor"):
-            return self._owner.complete_request(request, f"{self._episode_id}/actor-{turn}")
 
 
 def _utc_now() -> datetime:

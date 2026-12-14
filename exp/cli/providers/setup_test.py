@@ -21,7 +21,6 @@ from exp.common.models import (
     BillingSource,
     ConnectionConfig,
     DiscoveredModel,
-    ModelCapabilities,
     ModelCatalog,
     ModelRecord,
     ModelRoles,
@@ -99,8 +98,18 @@ def _model_json(
     )
 
 
-def test_noninteractive_setup_collects_many_connections_models_and_roles(tmp_path: Path) -> None:
-    """Automation supplies repeatable collections before independent role aliases.
+@pytest.mark.parametrize("option", ["--world-model", "--judge", "--embedder"])
+def test_provider_setup_rejects_workflow_flags(option: str, tmp_path: Path) -> None:
+    """Unsupported role assignment fails before provider discovery or a catalog write."""
+    root = tmp_path / "new"
+    result = _RUNNER.invoke(app, ["config", "providers", "--root", str(root), option, "model"])
+    assert result.exit_code == 2
+    assert "No such option" in result.output
+    assert not root.exists()
+
+
+def test_noninteractive_setup_collects_many_connections_models(tmp_path: Path) -> None:
+    """Automation supplies repeatable collections without role assignments.
 
     Args:
         tmp_path: Temporary EXP root receiving the model catalog.
@@ -124,12 +133,6 @@ def test_noninteractive_setup_collects_many_connections_models_and_roles(tmp_pat
             _model_json("judge", "openai", "judge-id"),
             "--model-json",
             _model_json("embed", "gemini", "embed-id", embeddings=True),
-            "--world-model",
-            "world",
-            "--judge",
-            "judge",
-            "--embedder",
-            "embed",
         ],
     )
 
@@ -137,7 +140,7 @@ def test_noninteractive_setup_collects_many_connections_models_and_roles(tmp_pat
     catalog = load_model_catalog(root / "models.toml")
     assert tuple(sorted(catalog.connections)) == ("gemini", "openai")
     assert tuple(sorted(catalog.models)) == ("embed", "judge", "world")
-    assert catalog.roles == ModelRoles(world_model="world", judge="judge", embedder="embed")
+    assert catalog.roles == ModelRoles()
 
 
 def test_noninteractive_setup_persists_a_served_model_pin(tmp_path: Path) -> None:
@@ -180,12 +183,6 @@ def test_noninteractive_setup_persists_a_served_model_pin(tmp_path: Path) -> Non
             hosted,
             "--model-json",
             pinned,
-            "--world-model",
-            "candidate",
-            "--judge",
-            "candidate",
-            "--embedder",
-            "candidate",
         ],
     )
 
@@ -256,12 +253,6 @@ def test_noninteractive_setup_accepts_azure_and_bedrock_connections(tmp_path: Pa
             completion,
             "--model-json",
             embed,
-            "--world-model",
-            "gpt",
-            "--judge",
-            "gpt",
-            "--embedder",
-            "titan",
         ],
     )
 
@@ -360,7 +351,7 @@ def test_explicit_providers_skip_the_opening_list_and_still_discover_models(
 
     console, catalog = _setup(
         root,
-        "all\n\n1\n\n1\n\n2\n\ny\n",
+        "all\n\ny\n",
         monkeypatch=monkeypatch,
         options=options,
     )
@@ -369,10 +360,10 @@ def test_explicit_providers_skip_the_opening_list_and_still_discover_models(
     assert "Providers" not in unstyle(console.output)
     saved = load_model_catalog(root / "models.toml")
     assert set(saved.connections) == {"openai"}
-    assert saved.roles.embedder == "text-embedding-3-small"
+    assert "text-embedding-3-small" in saved.models
 
 
-def test_noninteractive_setup_reports_every_missing_collection_and_role(tmp_path: Path) -> None:
+def test_noninteractive_setup_reports_every_missing_collection(tmp_path: Path) -> None:
     """One failure lists the complete remediation instead of serial missing prompts.
 
     Args:
@@ -389,16 +380,13 @@ def test_noninteractive_setup_reports_every_missing_collection_and_role(tmp_path
     for value in (
         "at least one --connection-json",
         "at least one --model-json",
-        "--world-model",
-        "--judge",
-        "--embedder",
     ):
         assert value in output
     assert not (tmp_path / ".exp" / "models.toml").exists()
 
 
 def test_setup_preserves_router_candidates_and_unrelated_entries(tmp_path: Path) -> None:
-    """Editing build roles does not consume or mutate router candidate selection.
+    """Editing the catalog does not consume or mutate router candidate selection.
 
     Args:
         tmp_path: Temporary EXP root containing preserved catalog state.
@@ -434,12 +422,6 @@ def test_setup_preserves_router_candidates_and_unrelated_entries(tmp_path: Path)
             _connection_json("openai", "openai", "OPENAI_API_KEY"),
             "--model-json",
             _model_json("all", "openai", "all-id", embeddings=True),
-            "--world-model",
-            "all",
-            "--judge",
-            "all",
-            "--embedder",
-            "all",
         ],
     )
 
@@ -448,48 +430,6 @@ def test_setup_preserves_router_candidates_and_unrelated_entries(tmp_path: Path)
     assert catalog.roles.candidates == ("candidate",)
     assert catalog.roles.incumbent == "candidate"
     assert catalog.models["candidate"].model == "vendor/candidate"
-
-
-def test_structured_input_rejects_openai_compatible_without_capabilities(tmp_path: Path) -> None:
-    """Private compatible endpoints cannot acquire provider-wide capability guesses.
-
-    Args:
-        tmp_path: Temporary EXP root receiving rejected structured input.
-    """
-    connection = json.dumps(
-        {
-            "name": "private",
-            "provider": "openai-compatible",
-            "api_key_env": "PRIVATE_API_KEY",
-            "base_url": "https://models.example.test/v1",
-        }
-    )
-    model = json.dumps({"alias": "private", "connection": "private", "model": "private-model"})
-
-    result = _RUNNER.invoke(
-        app,
-        [
-            "config",
-            "providers",
-            "--root",
-            str(tmp_path / ".exp"),
-            "--non-interactive",
-            "--connection-json",
-            connection,
-            "--model-json",
-            model,
-            "--world-model",
-            "private",
-            "--judge",
-            "private",
-            "--embedder",
-            "private",
-        ],
-    )
-
-    assert result.exit_code == 2
-    assert "must declare embedding support" in result.output
-    assert not (tmp_path / ".exp" / "models.toml").exists()
 
 
 def test_noninteractive_setup_authors_openai_compatible_identity_metadata(
@@ -550,20 +490,12 @@ def test_noninteractive_setup_authors_openai_compatible_identity_metadata(
             chat,
             "--model-json",
             embed,
-            "--world-model",
-            "hosted-chat",
-            "--judge",
-            "hosted-chat",
-            "--embedder",
-            "hosted-embed",
         ],
     )
 
     assert result.exit_code == 0, result.output
     catalog = load_model_catalog(root / "models.toml")
-    assert catalog.roles.world_model == "hosted-chat"
-    assert catalog.roles.judge == "hosted-chat"
-    assert catalog.roles.embedder == "hosted-embed"
+    assert catalog.roles == ModelRoles()
     chat_caps = catalog.models["hosted-chat"].capabilities
     assert chat_caps is not None
     assert chat_caps.supports_completions is True
@@ -580,7 +512,6 @@ def _setup(
     monkeypatch: pytest.MonkeyPatch,
     lister: _FakeLister | None = None,
     options: ProviderSetupOptions | None = None,
-    offer_recommended_defaults: bool = False,
 ) -> tuple[ScriptedConsole, ModelCatalog | None]:
     """Run one scripted interactive setup session against injected provider listings.
 
@@ -589,8 +520,7 @@ def _setup(
         answers: Newline-separated answers for every screen.
         monkeypatch: Patch fixture supplying canonical credentials.
         lister: Injected provider listing seam, defaulting to the OpenAI fixture.
-        options: Optional role flags or automation values.
-        offer_recommended_defaults: Whether one verified default assignment is offered.
+        options: Optional provider choices or automation values.
 
     Returns:
         The scripted console and the committed catalog, or ``None`` when setup aborted.
@@ -606,132 +536,10 @@ def _setup(
             replace=False,
             console=console,
             lister=lister or _FakeLister(),
-            offer_recommended_defaults=offer_recommended_defaults,
         )
     except typer.Abort:
         return console, None
     return console, catalog
-
-
-def test_wizard_recommended_setup_needs_only_provider_and_one_default_choice(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verified discovery fills every role after the top-level recommended choice.
-
-    Args:
-        tmp_path: Temporary EXP root receiving the secret-free catalog.
-        monkeypatch: Pytest patch fixture supplying an existing canonical credential.
-    """
-    root = tmp_path / ".exp"
-    console, catalog = _setup(
-        root,
-        "2\n\n\n",
-        monkeypatch=monkeypatch,
-        offer_recommended_defaults=True,
-    )
-
-    assert catalog is not None
-    assert catalog.roles.world_model == "gpt-5-6-luna"
-    assert catalog.roles.judge == "gpt-5-6-luna"
-    assert catalog.roles.embedder == "text-embedding-3-large"
-    assert catalog.roles.candidates == ("gpt-5-6-luna", "gpt-5-6-terra")
-    assert catalog.roles.incumbent == "gpt-5-6-luna"
-    transcript = unstyle(console.output)
-    assert transcript.count("Use these recommended models?") == 1
-    assert "Select the models to configure" not in transcript
-    assert "Save this configuration?" not in transcript
-    persisted = (root / "models.toml").read_text(encoding="utf-8")
-    assert "OPENAI_API_KEY" in persisted
-    assert "openai-secret" not in transcript
-    assert "openai-secret" not in persisted
-
-
-def test_wizard_recommended_setup_prefers_provider_diversity_for_router_candidates(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A verified second provider supplies the alternative without displacing Luna defaults.
-
-    Args:
-        tmp_path: Temporary EXP root receiving the selected multi-provider catalog.
-        monkeypatch: Pytest patch fixture supplying both canonical credentials.
-    """
-    lister = _FakeLister(
-        {
-            "openai": (
-                DiscoveredModel(provider="openai", model="gpt-5.6-luna"),
-                DiscoveredModel(provider="openai", model="gpt-5.6-terra"),
-                DiscoveredModel(provider="openai", model="text-embedding-3-large"),
-            ),
-            "anthropic": (DiscoveredModel(provider="anthropic", model="claude-sonnet-5"),),
-        }
-    )
-
-    console, catalog = _setup(
-        tmp_path / ".exp",
-        "2,3\n\n\n",
-        monkeypatch=monkeypatch,
-        lister=lister,
-        offer_recommended_defaults=True,
-    )
-
-    assert catalog is not None
-    assert catalog.roles.world_model == "gpt-5-6-luna"
-    assert catalog.roles.judge == "gpt-5-6-luna"
-    assert catalog.roles.embedder == "text-embedding-3-large"
-    assert catalog.roles.candidates == ("gpt-5-6-luna", "claude-sonnet-5")
-    assert catalog.roles.incumbent == "gpt-5-6-luna"
-    summary = unstyle(console.output)
-    assert "gpt-5-6-luna" in summary
-    assert "claude-sonnet-5" in summary
-
-
-def test_wizard_recommended_setup_falls_back_by_verified_capability_and_cost(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Absent ranked IDs use stable capability and price metadata from discovery.
-
-    Args:
-        tmp_path: Temporary EXP root receiving deterministic fallback choices.
-        monkeypatch: Pytest patch fixture supplying the canonical OpenAI credential.
-    """
-    monkeypatch.setenv("GEMINI_API_KEY", "gemini-secret")
-    lister = _FakeLister(
-        {
-            "anthropic": (
-                DiscoveredModel(
-                    provider="anthropic",
-                    model="claude-sonnet-4-6",
-                    context_window_tokens=200_000,
-                    maximum_output_tokens=32_000,
-                ),
-                DiscoveredModel(
-                    provider="anthropic",
-                    model="claude-opus-4-8",
-                    context_window_tokens=200_000,
-                    maximum_output_tokens=32_000,
-                ),
-            ),
-            "gemini": (DiscoveredModel(provider="gemini", model="gemini-embedding-001"),),
-        }
-    )
-
-    _console, catalog = _setup(
-        tmp_path / ".exp",
-        "3,4\n\n\n",
-        monkeypatch=monkeypatch,
-        lister=lister,
-        offer_recommended_defaults=True,
-    )
-
-    assert catalog is not None
-    assert catalog.roles.world_model == "claude-sonnet-4-6"
-    assert catalog.roles.judge == "claude-sonnet-4-6"
-    assert catalog.roles.embedder == "gemini-embedding-001"
-    assert catalog.roles.candidates == ("claude-sonnet-4-6", "claude-opus-4-8")
-    assert catalog.roles.incumbent == "claude-sonnet-4-6"
 
 
 class _FakeLister:
@@ -767,11 +575,11 @@ class _FakeLister:
         return self._catalogs[endpoint.provider]
 
 
-def test_interactive_setup_saves_providers_models_and_roles_it_derived(
+def test_interactive_setup_saves_providers_models_it_derived(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The normal path asks only for providers, models, roles, and one confirmation.
+    """The normal path asks only for providers, models, and one confirmation.
 
     Args:
         tmp_path: Temporary EXP root receiving the saved catalog.
@@ -779,20 +587,14 @@ def test_interactive_setup_saves_providers_models_and_roles_it_derived(
     """
     root = tmp_path / ".exp"
 
-    console, catalog = _setup(
-        root, "2\n\n1,2,3\n\n1\n\n1\n\n1\n1,2\n\n\n\n1\ny\n", monkeypatch=monkeypatch
-    )
+    console, catalog = _setup(root, "2\n\n1,2,3\n\ny\n", monkeypatch=monkeypatch)
 
     assert catalog is not None
     saved = load_model_catalog(root / "models.toml")
     assert set(saved.connections) == {"openai"}
     assert saved.connections["openai"].api_key_env == "OPENAI_API_KEY"
     assert set(saved.models) == {"gpt-5-6-luna", "gpt-5-6-terra", "text-embedding-3-small"}
-    assert saved.roles.world_model == "gpt-5-6-luna"
-    assert saved.roles.judge == "gpt-5-6-luna"
-    assert saved.roles.embedder == "text-embedding-3-small"
-    assert saved.roles.candidates == ("gpt-5-6-luna", "gpt-5-6-terra")
-    assert saved.roles.incumbent == "gpt-5-6-luna"
+    assert saved.roles == ModelRoles()
     luna = saved.models["gpt-5-6-luna"].capabilities
     assert luna is not None
     assert luna.supports_tools
@@ -811,7 +613,7 @@ def test_interactive_setup_saves_providers_models_and_roles_it_derived(
     assert "openai-secret" not in printed
 
 
-def test_selected_models_without_build_roles_are_saved_for_later_evaluation(
+def test_all_selected_models_are_saved_without_role_assignment(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -819,7 +621,7 @@ def test_selected_models_without_build_roles_are_saved_for_later_evaluation(
     root = tmp_path / ".exp"
     console, catalog = _setup(
         root,
-        "1,2,3\n\n1\n\n1\n\n1\n\ny\n",
+        "1,2,3\n\ny\n",
         options=ProviderSetupOptions(providers=("openai",)),
         monkeypatch=monkeypatch,
     )
@@ -827,9 +629,10 @@ def test_selected_models_without_build_roles_are_saved_for_later_evaluation(
     assert catalog is not None
     saved = load_model_catalog(root / "models.toml")
     assert set(saved.models) == {"gpt-5-6-luna", "gpt-5-6-terra", "text-embedding-3-small"}
-    assert saved.roles.world_model == saved.roles.judge == "gpt-5-6-luna"
+    assert saved.roles == ModelRoles()
     assert saved.roles.candidates == ()
-    assert console.output.index("Models to configure") < console.output.index("World model")
+    output = console.output
+    assert output.index("Models to configure") < output.index("Save this configuration?")
 
 
 def test_interactive_final_rejection_writes_no_catalog(
@@ -844,7 +647,7 @@ def test_interactive_final_rejection_writes_no_catalog(
     """
     root = tmp_path / ".exp"
 
-    console, catalog = _setup(root, "2\n\nall\n\n1\n\n1\n\n1\n\nn\n", monkeypatch=monkeypatch)
+    console, catalog = _setup(root, "2\n\nall\n\nn\n", monkeypatch=monkeypatch)
 
     assert catalog is None
     assert "Configuration" in console.output
@@ -893,7 +696,7 @@ def test_back_from_the_model_screen_reselects_providers_without_losing_answers(
 
     console, catalog = _setup(
         root,
-        "2\n\nb\n3\n\nall\n\n1\n\n1\n\n1\n1,2\n\n\n\n1\ny\n",
+        "2\n\nb\n3\n\nall\n\ny\n",
         monkeypatch=monkeypatch,
         lister=lister,
     )
@@ -903,7 +706,7 @@ def test_back_from_the_model_screen_reselects_providers_without_losing_answers(
     saved = load_model_catalog(root / "models.toml")
     assert set(saved.connections) == {"openai", "anthropic"}
     assert set(saved.models) == {"claude-sonnet-5", "gpt-5-6-luna", "text-embedding-3-small"}
-    assert saved.roles.embedder == "text-embedding-3-small"
+    assert "text-embedding-3-small" in saved.models
     assert "verifying anthropic" in unstyle(console.output)
 
 
@@ -911,7 +714,7 @@ def test_rerunning_setup_preserves_unrelated_models_and_router_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A second session reassigns build roles without disturbing other catalog state.
+    """A second session adds models without disturbing other catalog state.
 
     Args:
         tmp_path: Temporary EXP root containing preserved catalog state.
@@ -936,7 +739,7 @@ def test_rerunning_setup_preserves_unrelated_models_and_router_state(
         ),
     )
 
-    _, catalog = _setup(root, "3\n\n2,4\n\n1\n\n1\n\n1\n\n\ny\n", monkeypatch=monkeypatch)
+    _, catalog = _setup(root, "2\n\n1,3\n\ny\n", monkeypatch=monkeypatch)
 
     assert catalog is not None
     saved = load_model_catalog(root / "models.toml")
@@ -944,7 +747,7 @@ def test_rerunning_setup_preserves_unrelated_models_and_router_state(
     assert saved.models["candidate"].model == "vendor/candidate"
     assert saved.roles.candidates == ("candidate",)
     assert saved.roles.incumbent == "candidate"
-    assert saved.roles.world_model == "gpt-5-6-luna"
+    assert "gpt-5-6-luna" in saved.models
 
 
 def test_setup_preserves_entries_owned_by_providers_it_does_not_configure(
@@ -975,326 +778,11 @@ def test_setup_preserves_entries_owned_by_providers_it_does_not_configure(
         ),
     )
 
-    console, catalog = _setup(root, "2\n\nall\n\n1\n\n1\n\n1\n\ny\n", monkeypatch=monkeypatch)
+    console, catalog = _setup(root, "2\n\nall\n\ny\n", monkeypatch=monkeypatch)
 
     assert catalog is not None
     saved = load_model_catalog(root / "models.toml")
     assert saved.connections["tinker"].api_key_env == "TINKER_API_KEY"
     assert saved.models["sft-run"].model == "tinker://sampling/run"
-    assert saved.roles.world_model == "gpt-5-6-luna"
+    assert "gpt-5-6-luna" in saved.models
     assert "sft-run" not in unstyle(console.output)
-
-
-class _UnavailableLister:
-    """One provider listing seam that fails if setup requests any provider."""
-
-    def list_models(self, endpoint: ProviderEndpoint) -> tuple[DiscoveredModel, ...]:
-        """Refuse every listing call.
-
-        Args:
-            endpoint: Provider kind, credential, and optional base URL setup resolved.
-
-        Raises:
-            AssertionError: Setup issued a provider request it did not need.
-        """
-        raise AssertionError(f"unexpected listing request for {endpoint.provider}")
-
-
-def test_configured_models_are_reassignable_without_any_provider_request(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Roles in a complete catalog can be edited offline, with no credential or listing.
-
-    Args:
-        tmp_path: Temporary EXP root containing a complete catalog.
-        monkeypatch: Patch fixture removing every canonical credential.
-    """
-    root = tmp_path / ".exp"
-    root.mkdir()
-    chat = ModelCapabilities(
-        supports_tools=True,
-        supports_structured_output=True,
-        supports_completions=True,
-        context_window_tokens=200_000,
-        maximum_output_tokens=32_000,
-        input_cost_per_million_tokens_usd=1.0,
-        output_cost_per_million_tokens_usd=4.0,
-        cached_input_cost_per_million_tokens_usd=0.1,
-        cache_write_cost_per_million_tokens_usd=1.25,
-    )
-    embedding = ModelCapabilities(
-        supports_embeddings=True,
-        context_window_tokens=8_192,
-        input_cost_per_million_tokens_usd=0.02,
-    )
-    write_model_catalog(
-        root / "models.toml",
-        ModelCatalog(
-            connections={
-                "openai": ConnectionConfig(provider="openai", api_key_env="OPENAI_API_KEY")
-            },
-            models={
-                "chat": ModelRecord(
-                    billing_source=BillingSource.CUSTOMER_MANAGED,
-                    connection="openai",
-                    model="chat-id",
-                    capabilities=chat,
-                ),
-                "backup": ModelRecord(
-                    billing_source=BillingSource.CUSTOMER_MANAGED,
-                    connection="openai",
-                    model="backup-id",
-                    capabilities=chat,
-                ),
-                "embed": ModelRecord(
-                    billing_source=BillingSource.CUSTOMER_MANAGED,
-                    connection="openai",
-                    model="embed-id",
-                    capabilities=embedding,
-                ),
-            },
-            roles=ModelRoles(world_model="chat", judge="chat", embedder="embed"),
-        ),
-    )
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    console = ScriptedConsole("\nall\n\n1\n1\n1\n1,2\n\n1\ny\n")
-
-    catalog = run_provider_setup(
-        root,
-        ProviderSetupOptions(),
-        non_interactive=False,
-        replace=False,
-        console=console,
-        lister=_UnavailableLister(),
-    )
-
-    assert catalog is not None
-    saved = load_model_catalog(root / "models.toml")
-    assert set(saved.models) == {"backup", "chat", "embed"}
-    assert saved.roles.world_model != "chat"
-    assert saved.roles.embedder == "embed"
-    assert "Keep the models already configured" in unstyle(console.output)
-
-
-def test_offline_roles_include_models_on_tinker_without_provider_requests(tmp_path: Path) -> None:
-    """Configured-only editing does not discard Tinker aliases outside the setup picker.
-
-    Args:
-        tmp_path: Temporary EXP root containing a complete custom-provider catalog.
-    """
-    root = tmp_path / ".exp"
-    root.mkdir()
-    chat = ModelCapabilities(
-        supports_completions=True,
-        supports_structured_output=True,
-        input_cost_per_million_tokens_usd=1.0,
-        output_cost_per_million_tokens_usd=4.0,
-    )
-    embedding = ModelCapabilities(
-        supports_embeddings=True,
-        input_cost_per_million_tokens_usd=0.02,
-    )
-    write_model_catalog(
-        root / "models.toml",
-        ModelCatalog(
-            connections={
-                "custom": ConnectionConfig(
-                    provider="tinker",
-                    api_key_env="TINKER_API_KEY",
-                ),
-                "openai": ConnectionConfig(
-                    provider="openai",
-                    api_key_env="OPENAI_API_KEY",
-                ),
-            },
-            models={
-                "chat": ModelRecord(
-                    billing_source=BillingSource.CUSTOMER_MANAGED,
-                    connection="custom",
-                    model="chat-id",
-                    capabilities=chat,
-                ),
-                "embed": ModelRecord(
-                    billing_source=BillingSource.CUSTOMER_MANAGED,
-                    connection="openai",
-                    model="embed-id",
-                    capabilities=embedding,
-                ),
-            },
-            roles=ModelRoles(world_model="chat", judge="chat", embedder="embed"),
-        ),
-    )
-    console = ScriptedConsole("\n\n1\n1\n1\n\ny\n")
-
-    catalog = run_provider_setup(
-        root,
-        ProviderSetupOptions(),
-        non_interactive=False,
-        replace=False,
-        console=console,
-        lister=_UnavailableLister(),
-    )
-
-    assert catalog.roles == ModelRoles(world_model="chat", judge="chat", embedder="embed")
-    assert set(catalog.connections) == {"custom", "openai"}
-    assert set(catalog.models) == {"chat", "embed"}
-    printed = unstyle(console.output)
-    assert "world model  chat" in printed
-    assert "embedder     embed" in printed
-
-
-def test_offline_roles_retain_assigned_tinker_alias_without_capabilities(tmp_path: Path) -> None:
-    """A current role may retain an unverified alias without provider access or record changes.
-
-    Args:
-        tmp_path: Temporary EXP root containing an assigned legacy Tinker alias.
-    """
-    root = tmp_path / ".exp"
-    root.mkdir()
-    embedding = ModelCapabilities(
-        supports_embeddings=True,
-        input_cost_per_million_tokens_usd=0.02,
-    )
-    original = ModelCatalog(
-        connections={
-            "tinker": ConnectionConfig(provider="tinker", api_key_env="TINKER_API_KEY"),
-            "openai": ConnectionConfig(provider="openai", api_key_env="OPENAI_API_KEY"),
-        },
-        models={
-            "legacy": ModelRecord(
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                connection="tinker",
-                model="tinker://sampling/run",
-            ),
-            "embed": ModelRecord(
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                connection="openai",
-                model="embed-id",
-                capabilities=embedding,
-            ),
-        },
-        roles=ModelRoles(world_model="legacy", judge="legacy", embedder="embed"),
-    )
-    write_model_catalog(root / "models.toml", original)
-    console = ScriptedConsole("\n\n\n\n\ny\n")
-
-    saved = run_provider_setup(
-        root,
-        ProviderSetupOptions(),
-        non_interactive=False,
-        replace=False,
-        console=console,
-        lister=_UnavailableLister(),
-    )
-
-    assert saved == original
-    assert load_model_catalog(root / "models.toml") == original
-    printed = unstyle(console.output)
-    assert "world model  legacy" in printed
-    assert "retain only: judge, world_model" in printed
-
-
-def test_offline_setup_preserves_exact_unverified_router_roles_without_revalidation(
-    tmp_path: Path,
-) -> None:
-    """Exact retained candidates persist without partial writes or capability invention.
-
-    Args:
-        tmp_path: Temporary EXP root containing complete build roles and legacy candidates.
-    """
-    root = tmp_path / ".exp"
-    root.mkdir()
-    chat = ModelCapabilities(
-        supports_completions=True,
-        supports_structured_output=True,
-        input_cost_per_million_tokens_usd=1.0,
-        output_cost_per_million_tokens_usd=4.0,
-        cached_input_cost_per_million_tokens_usd=0.0,
-        cache_write_cost_per_million_tokens_usd=0.0,
-    )
-    embedding = ModelCapabilities(
-        supports_embeddings=True,
-        input_cost_per_million_tokens_usd=0.02,
-    )
-    original = ModelCatalog(
-        connections={
-            "tinker": ConnectionConfig(provider="tinker", api_key_env="TINKER_API_KEY"),
-            "openai": ConnectionConfig(provider="openai", api_key_env="OPENAI_API_KEY"),
-        },
-        models={
-            "legacy-a": ModelRecord(
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                connection="tinker",
-                model="tinker://sampling/a",
-            ),
-            "legacy-b": ModelRecord(
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                connection="tinker",
-                model="tinker://sampling/b",
-            ),
-            "chat": ModelRecord(
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                connection="openai",
-                model="chat-id",
-                capabilities=chat,
-            ),
-            "embed": ModelRecord(
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                connection="openai",
-                model="embed-id",
-                capabilities=embedding,
-            ),
-        },
-        roles=ModelRoles(
-            candidates=("legacy-a", "legacy-b"),
-            incumbent="legacy-a",
-            world_model="chat",
-            judge="chat",
-            embedder="embed",
-        ),
-    )
-    write_model_catalog(root / "models.toml", original)
-
-    saved = run_provider_setup(
-        root,
-        ProviderSetupOptions(),
-        non_interactive=False,
-        replace=False,
-        console=ScriptedConsole("\n\n\n\n\n\n\n\ny\n"),
-        lister=_UnavailableLister(),
-    )
-
-    assert saved == original
-    assert load_model_catalog(root / "models.toml") == original
-
-
-def test_role_flags_preselect_the_roles_the_picker_offers(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Explicit role flags are offered as defaults an empty line accepts.
-
-    Args:
-        tmp_path: Temporary EXP root receiving the saved catalog.
-        monkeypatch: Patch fixture supplying the canonical credential.
-    """
-    root = tmp_path / ".exp"
-    options = ProviderSetupOptions(
-        world_model="gpt-5-6-terra",
-        judge="gpt-5-6-terra",
-        embedder="text-embedding-3-small",
-    )
-
-    _, catalog = _setup(
-        root,
-        "2\n\n1,2,3\n\n\n\n\n\n\n\ny\n",
-        monkeypatch=monkeypatch,
-        options=options,
-    )
-
-    assert catalog is not None
-    saved = load_model_catalog(root / "models.toml")
-    assert saved.roles.world_model == "gpt-5-6-terra"
-    assert saved.roles.judge == "gpt-5-6-terra"
-    assert saved.roles.embedder == "text-embedding-3-small"

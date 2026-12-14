@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from pydantic import Field, ValidationError, model_validator
 
-from exp.common.core.artifacts import ArtifactInput, ContractModel, Sha256, sha256_json
+from exp.common.core.artifacts import ContractModel, Sha256, sha256_json
 from exp.common.models.catalog import (
     BillingSource,
     ConnectionConfig,
@@ -20,7 +20,6 @@ from exp.common.models.catalog import (
     GatewayTokenPrices,
     ModelCatalog,
     ModelRecord,
-    SFTModelProvenance,
 )
 from exp.common.models.dispatch_policy import GatewayThrottleRedialPolicy
 from exp.common.models.gateway_catalog import (
@@ -44,7 +43,7 @@ from exp.common.models.gateway_chains import (
     expand_model_chain,
 )
 from exp.common.models.gateway_pools import GatewayEquivalenceCertification, GatewayPoolRecord
-from exp.common.models.model import ModelCapabilities, ModelSnapshot
+from exp.common.models.model import ModelCapabilities
 
 _DIGEST = "a" * 64
 
@@ -762,59 +761,6 @@ def test_normalized_deployment_rejects_inconsistent_reasoning_metadata() -> None
                 )
             ),
         )
-
-
-def test_tinker_and_sft_records_are_not_gateway_deployments() -> None:
-    """Training handles retain provenance without being treated as operational model routes."""
-    sampling_handle = "tinker://sampling/run-1"
-    provenance = SFTModelProvenance(
-        source_dataset=ArtifactInput(artifact_id="dataset", sha256=_DIGEST),
-        optimization_config=ArtifactInput(artifact_id="config", sha256="b" * 64),
-        training_spec_sha256="c" * 64,
-        run_id="run-1",
-        model_id="model-1",
-        model_sha256="d" * 64,
-        result_id="result-1",
-        result_sha256="e" * 64,
-        base_model=ModelSnapshot(
-            provider="tinker",
-            model_id="base",
-            billing_source=BillingSource.CUSTOMER_MANAGED,
-            capabilities_sha256="f" * 64,
-            connection_sha256="0" * 64,
-        ),
-        connection_config_sha256="1" * 64,
-        sampling_handle_sha256=sha256_json({"sampling_handle": sampling_handle}),
-    )
-    catalog = ModelCatalog(
-        connections={
-            "openai": ConnectionConfig(provider="openai"),
-            "tinker": ConnectionConfig(provider="tinker"),
-        },
-        models={
-            "regular": ModelRecord(
-                connection="openai",
-                model="gpt-coding",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-            ),
-            "training": ModelRecord(
-                connection="openai",
-                model=sampling_handle,
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-                sft_provenance=provenance,
-            ),
-            "tinker-handle": ModelRecord(
-                connection="tinker",
-                model="base",
-                billing_source=BillingSource.CUSTOMER_MANAGED,
-            ),
-        },
-    )
-
-    normalized = normalize_gateway_catalog(catalog)
-
-    assert tuple(item.source_alias for item in normalized.deployments) == ("regular",)
-    assert normalized.identity_sha256() == normalize_gateway_catalog(catalog).identity_sha256()
 
 
 def test_operator_certified_pool_preserves_explicit_deployment_order_and_provenance() -> None:

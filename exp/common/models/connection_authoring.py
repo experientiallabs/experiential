@@ -35,8 +35,7 @@ def sync_provider_models(
 ) -> ModelCatalog:
     """Atomically register one provider and its authenticated model identities.
 
-    This role-free path is used by account login synchronization. It keeps every discovered
-    model visible without forcing the optimizer's world-model, judge, or embedder roles.
+    Account login synchronizes discovered models while preserving existing routing choices.
 
     Args:
         path: Local ``models.toml`` path.

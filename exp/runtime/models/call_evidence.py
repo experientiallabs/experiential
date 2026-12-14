@@ -8,7 +8,7 @@ from typing import Literal
 from exp.common.core.artifacts import ArtifactInput, JsonObject, sha256_json
 
 _INTENT: ContextVar[ArtifactInput | None] = ContextVar("canonical_call_intent", default=None)
-Consumer = Literal["simulator", "actor", "selector", "investigator", "analyst", "unknown"]
+Consumer = Literal["build", "selector", "unknown"]
 _CONSUMER: ContextVar[Consumer] = ContextVar("call_consumer", default="unknown")
 
 

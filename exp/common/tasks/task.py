@@ -26,12 +26,7 @@ class ToolSchema(ContractModel):
 
 
 class TaskCase(ContractModel):
-    """One evaluated task with request-visible inputs and provenance.
-
-    A mined task is selected from captured traffic and names the traces it represents. An
-    authored task is written or imported by the caller: it has no source traces, so every
-    trace-sized step (cost estimates, tool-call checks, judge calibration samples) treats it
-    from its declared inputs alone.
+    """A task record pinned by a gateway policy's evidence graph.
 
     Attributes:
         task_id: Stable task identity.
@@ -43,8 +38,7 @@ class TaskCase(ContractModel):
         workload_weight: Positive finite traffic weight.
         source_trace_ids: Captured traces behind a mined task; empty for an authored task.
         origin: ``mined`` (the default, omitted from serialized records) or ``authored``.
-        reference_answer: Optional expected answer for an authored task. The judge sees it;
-            the candidate and the world model never do. Omitted from records when absent.
+        reference_answer: Optional reference for an authored task.
     """
 
     task_id: ArtifactId

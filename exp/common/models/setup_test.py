@@ -68,13 +68,10 @@ def _setup(*, judge_model: str = "judge-id") -> ProviderSetup:
                 ),
             ),
         ),
-        world_model="world",
-        judge="judge",
-        embedder="embed",
     )
 
 
-def test_setup_writes_named_models_and_independent_roles(tmp_path: Path) -> None:
+def test_setup_writes_named_models_without_assigning_roles(tmp_path: Path) -> None:
     """Collected aliases remain reusable instead of becoming fixed role-named records.
 
     Args:
@@ -86,7 +83,7 @@ def test_setup_writes_named_models_and_independent_roles(tmp_path: Path) -> None
     second = configure_provider_catalog(path, _setup())
 
     assert second == first
-    assert first.roles == ModelRoles(world_model="world", judge="judge", embedder="embed")
+    assert first.roles == ModelRoles()
     assert first.models["world"].capabilities == ModelCapabilities(supports_tools=True)
     assert first.models["judge"].capabilities == ModelCapabilities(supports_structured_output=True)
     assert first.models["embed"].capabilities == ModelCapabilities(
@@ -149,7 +146,7 @@ def test_conflicting_alias_requires_replace_and_protected_alias_never_replaces(
         }
     )
     write_model_catalog(path, protected)
-    with pytest.raises(ProviderSetupError, match="router or training role"):
+    with pytest.raises(ProviderSetupError, match="router role"):
         configure_provider_catalog(path, _setup(judge_model="other"), replace=True)
 
 
@@ -207,29 +204,8 @@ def test_non_role_alias_collision_fails_without_writing(tmp_path: Path) -> None:
     assert path.read_bytes() == payload
 
 
-def test_embedder_role_requires_explicit_embedding_capability() -> None:
-    """Provider identity never implies per-model embedding support.
-
-    The regression validates the complete setup model without writing catalog state.
-    """
-    setup = _setup()
-    replacement = ModelCapabilities(input_cost_per_million_tokens_usd=0.25)
-    models = tuple(
-        model.model_copy(update={"capabilities": replacement}) if model.alias == "embed" else model
-        for model in setup.models
-    )
-    with pytest.raises(ValueError, match="must declare embedding support"):
-        ProviderSetup(
-            connections=setup.connections,
-            models=models,
-            world_model="world",
-            judge="judge",
-            embedder="embed",
-        )
-
-
 def test_embedding_model_requires_explicit_input_price() -> None:
-    """Build consent never relies on an invented or silently absent embedding price.
+    """Embedding-capable entries require an explicit price.
 
     The regression covers both rejected unknown pricing and explicit zero pricing.
     """

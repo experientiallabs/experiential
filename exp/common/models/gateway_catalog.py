@@ -267,7 +267,7 @@ def normalize_gateway_catalog(catalog: ModelCatalog) -> NormalizedGatewayCatalog
 
     Unclaimed eligible aliases remain singleton pools. Multi-deployment pools exist only when the
     authored catalog names their exact ordered aliases and carries operator equivalence evidence.
-    Tinker and SFT sampling handles remain excluded from gateway deployment normalization.
+    Unsupported upstreams are excluded from the serving catalog.
 
     Args:
         catalog: Validated authored provider and model catalog.
@@ -278,7 +278,7 @@ def normalize_gateway_catalog(catalog: ModelCatalog) -> NormalizedGatewayCatalog
     deployments: list[ExactModelDeployment] = []
     for alias, record in sorted(catalog.models.items()):
         connection = catalog.connections[record.connection]
-        if connection.provider in GATEWAY_EXCLUDED_PROVIDERS or record.sft_provenance is not None:
+        if connection.provider in GATEWAY_EXCLUDED_PROVIDERS:
             continue
         capabilities_sha256 = _capability_declaration_sha256(record.capabilities)
         exact_model_id = (

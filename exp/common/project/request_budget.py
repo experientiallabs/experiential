@@ -58,12 +58,12 @@ def validate_provider_response(payload: str) -> None:
         raise ArtifactStoreError(
             "provider response violates the secret boundary (credential-like content). "
             "Remove credential-bearing fields, assignments, and secret values from the output, "
-            "then start a fresh evaluation. The rejected response was not saved."
+            "then start a fresh operation. The rejected response was not saved."
         ) from exc
     except RecursionError as exc:
         raise ArtifactStoreError(
             "provider response exceeds the JSON nesting supported by the decoder. "
-            "Simplify the nested JSON output, then start a fresh evaluation. "
+            "Simplify the nested JSON output, then start a fresh operation. "
             "The rejected response was not saved."
         ) from exc
 
@@ -75,7 +75,7 @@ def _response_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]
         if key in value:
             raise ArtifactStoreError(
                 "provider response violates the secret boundary (duplicate JSON keys). "
-                "Remove duplicate keys from the encoded output, then start a fresh evaluation. "
+                "Remove duplicate keys from the encoded output, then start a fresh operation. "
                 "The rejected response was not saved."
             )
         value[key] = nested

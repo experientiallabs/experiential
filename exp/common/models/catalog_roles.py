@@ -9,25 +9,16 @@ from exp.common.models.model import ReasoningEffort
 
 
 class ModelRoles(ContractModel):
-    """Project roles that select stable aliases without revealing credentials.
+    """Candidate identities bound to a frozen gateway selector.
 
-    Each completion role may carry its own reasoning-effort choice, so one alias can use
-    different efforts as world model, judge, or router candidate. An absent role effort means
-    the alias's catalog capability pin applies unchanged. ``memory_recall`` names the native
-    decision model that recalls simulator memory while learning; when absent, the build picks
-    one from the catalog.
+    Attributes:
+        candidates: Ordered aliases for this policy.
+        incumbent: Optional baseline from the candidate set.
+        candidate_reasoning_efforts: Optional overrides for individual candidates.
     """
 
     candidates: tuple[str, ...] = ()
     incumbent: str | None = None
-    world_model: str | None = None
-    judge: str | None = None
-    rubric_proposer: str | None = None
-    embedder: str | None = None
-    teacher: str | None = None
-    memory_recall: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    world_model_reasoning_effort: ReasoningEffort | None = None
-    judge_reasoning_effort: ReasoningEffort | None = None
     candidate_reasoning_efforts: dict[str, ReasoningEffort] = Field(default_factory=dict)
 
     @field_validator("candidates")
@@ -48,10 +39,6 @@ class ModelRoles(ContractModel):
         Raises:
             ValueError: An effort is declared for an unassigned role or unknown candidate.
         """
-        if self.world_model_reasoning_effort is not None and self.world_model is None:
-            raise ValueError("world_model_reasoning_effort requires an assigned world_model")
-        if self.judge_reasoning_effort is not None and self.judge is None:
-            raise ValueError("judge_reasoning_effort requires an assigned judge")
         unknown = sorted(set(self.candidate_reasoning_efforts).difference(self.candidates))
         if unknown:
             raise ValueError(

@@ -17,7 +17,6 @@ import pytest
 from exp.common.auth import ProviderAuthStore, StoredCredentialBinding, StoredOAuthTokens
 from exp.common.core.artifacts import sha256_json
 from exp.common.models import (
-    AssistantAction,
     BillingSource,
     ConnectionConfig,
     ModelCapabilities,
@@ -26,9 +25,7 @@ from exp.common.models import (
     ModelRecord,
     ModelRequest,
     ModelRoles,
-    ModelSnapshot,
     ToolChoice,
-    Usage,
 )
 from exp.common.models.catalog import GatewayDeploymentMetadata, GatewayTokenPrices
 from exp.common.models.gateway_catalog import NormalizedGatewayCatalog, normalize_gateway_catalog
@@ -58,11 +55,6 @@ from exp.runtime.models.providers.base import ProviderHttpClient
 from exp.runtime.models.providers.chatgpt_subscription import ChatGptSubscriptionClient
 from exp.runtime.models.providers.openai import OpenAIClient
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
-from exp.runtime.models.providers.tinker_sampling import (
-    TinkerOptionalDependencyError,
-    TinkerSample,
-    TinkerSampler,
-)
 from exp.runtime.models.providers.transport import (
     JsonHttpResponse,
     ProviderTransportError,
@@ -271,18 +263,6 @@ def test_native_vertex_retains_atomic_source_receipt_across_bearer_refresh_and_r
     assert str(first.binding_id) not in repr(original)
 
 
-class _FakeTinkerSampler:
-    """A completed-model sampler returned by the injected factory."""
-
-    def sample(self, request: ModelRequest) -> TinkerSample:
-        """Return a fixed action without invoking a Tinker service."""
-        del request
-        return TinkerSample(
-            output=AssistantAction(content="sampled"),
-            usage=Usage(input_tokens=2, output_tokens=1),
-        )
-
-
 def _catalog(
     *,
     provider: str = "openai",
@@ -320,7 +300,7 @@ def _catalog(
     )
 
 
-@pytest.mark.parametrize("role", ["world_model", "judge", "candidate"])
+@pytest.mark.parametrize("role", [None, "candidate"])
 @pytest.mark.parametrize(
     "base_url,explicit_transport,expected",
     [
@@ -334,7 +314,7 @@ def _catalog(
 )
 def test_default_catalog_trusts_only_official_authenticated_gateway(
     monkeypatch: pytest.MonkeyPatch,
-    role: CatalogRoleName,
+    role: CatalogRoleName | None,
     base_url: str,
     explicit_transport: bool,
     expected: bool,
@@ -857,64 +837,6 @@ def test_model_capability_snapshot_has_exact_limits_and_stays_permissive_when_ab
     )
     with pytest.raises(ModelCapabilityError, match="declares no tool call support"):
         declared_unsupported.preflight("fixture-model", CapabilityRequirement(requires_tools=True))
-
-
-def test_tinker_resolution_uses_runtime_owned_default_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A cataloged Tinker handle resolves normally while tests can replace only its SDK seam."""
-    constructed: list[tuple[str, str]] = []
-
-    def runtime_sampler(
-        model: ModelSnapshot,
-        api_key: str,
-        base_url: str | None,
-    ) -> TinkerSampler:
-        constructed.append((model.model_id, api_key))
-        assert base_url is None
-        return _FakeTinkerSampler()
-
-    monkeypatch.setattr("exp.runtime.models.registry.create_tinker_sampler", runtime_sampler)
-    catalog = RuntimeModelCatalog(
-        _catalog(provider="tinker"),
-        environment={"FIXTURE_API_KEY": "fixture-tinker-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    resolved = catalog.resolve("fixture-model")
-
-    assert constructed == [("fixture-model", "fixture-tinker-key")]
-    assert resolved.embedding_client is None
-    assert (
-        resolved.client.complete(
-            ModelRequest(messages=(ModelMessage(role="user", content="hello"),))
-        ).output.content
-        == "sampled"
-    )
-
-
-def test_tinker_resolution_reports_a_missing_optional_dependency(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A normal catalog construction explains how to install the sampling-only dependency."""
-
-    def missing_tinker(
-        model: ModelSnapshot,
-        api_key: str,
-        base_url: str | None,
-    ) -> TinkerSampler:
-        del model, api_key, base_url
-        raise TinkerOptionalDependencyError("install with uv sync --extra sft")
-
-    monkeypatch.setattr("exp.runtime.models.registry.create_tinker_sampler", missing_tinker)
-    catalog = RuntimeModelCatalog(
-        _catalog(provider="tinker"),
-        environment={"FIXTURE_API_KEY": "fixture-tinker-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    with pytest.raises(ModelConnectionError, match="uv sync --extra sft"):
-        catalog.resolve("fixture-model")
 
 
 def test_resolution_threads_reasoning_content_native_to_compatible_rungs() -> None:

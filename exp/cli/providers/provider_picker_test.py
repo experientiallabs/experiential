@@ -695,7 +695,7 @@ def test_openai_compatible_keeps_verified_and_unknown_identities() -> None:
     assert set(by_model) == {"hosted-chat", "hosted-preview"}
     assert by_model["hosted-chat"].pricing_source is PricingSource.PROVIDER
     assert by_model["hosted-chat"].capabilities is not None
-    assert serves_role(by_model["hosted-chat"].capabilities, SetupRole.WORLD_MODEL)
+    assert serves_role(by_model["hosted-chat"].capabilities, SetupRole.COMPLETION)
     assert by_model["hosted-preview"].capabilities is None
     assert by_model["hosted-preview"].pricing_source is PricingSource.UNKNOWN
     assert f"2 models, 1 with {provider_picker.UNKNOWN_METADATA_LABEL}" in console.output
@@ -722,9 +722,7 @@ def test_discovered_metadata_and_roles_come_from_the_maintained_table() -> None:
     assert chat.capabilities.context_window_tokens == 1_050_000
     assert embedder.capabilities is not None
     assert serves_role(embedder.capabilities, SetupRole.EMBEDDER)
-    assert serves_role(chat.capabilities, SetupRole.WORLD_MODEL)
-    assert serves_role(chat.capabilities, SetupRole.JUDGE)
-    assert serves_role(chat.capabilities, SetupRole.ROUTER_CANDIDATE)
+    assert serves_role(chat.capabilities, SetupRole.COMPLETION)
     assert chat.detail() == "openai"
     assert embedder.detail() == "openai"
 
@@ -1417,7 +1415,7 @@ def test_experiential_cloud_lists_through_the_openai_compatible_family() -> None
     assert [model.model for model in models] == ["deepseek-v4-flash"]
     assert models[0].provider == "openai-compatible"
     assert models[0].capabilities is not None
-    assert serves_role(models[0].capabilities, SetupRole.WORLD_MODEL)
+    assert serves_role(models[0].capabilities, SetupRole.COMPLETION)
     assert "xpl_test_key" not in console.output
     assert "https://gateway.example.test" not in console.output
 

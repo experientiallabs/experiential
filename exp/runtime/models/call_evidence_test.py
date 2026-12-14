@@ -23,7 +23,7 @@ def test_nested_call_restores_context_after_failure() -> None:
 
 
 def test_parallel_call_evidence_never_crosses_consumers() -> None:
-    """Concurrent actor and simulator sessions retain distinct physical parentage."""
+    """Concurrent selector and build calls retain distinct physical parentage."""
     barrier = Barrier(2)
 
     def run(name: str) -> ArtifactInput | None:
@@ -33,5 +33,5 @@ def test_parallel_call_evidence_never_crosses_consumers() -> None:
             return current_call_intent()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(run, ("actor", "simulator")))
-    assert [row.artifact_id for row in results if row is not None] == ["actor", "simulator"]
+        results = list(pool.map(run, ("selector", "build")))
+    assert [row.artifact_id for row in results if row is not None] == ["selector", "build"]

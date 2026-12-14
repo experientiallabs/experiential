@@ -70,7 +70,7 @@ def capture_protocol(method: str, path: str) -> CaptureProtocol | None:
 def normalize_exchange(
     exchange: CapturedExchange, *, max_body_bytes: int
 ) -> tuple[bytes, tuple[int, int] | None, str]:
-    """Build one OTLP envelope without importing the simulation ingestion layer.
+    """Build an OTLP envelope from one provider exchange.
 
     Args:
         exchange: A complete bounded copy of one model request and its reply.

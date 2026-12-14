@@ -13,8 +13,6 @@ from exp.common.core.artifacts import (
     envelope_matches_manifest,
     sha256_json,
 )
-from exp.common.evaluations import load_evaluation_dataset
-from exp.common.evaluations.evidence import read_evaluation_plan
 from exp.common.models import PricingSnapshot, load_pricing_snapshot
 from exp.common.project import (
     ArtifactCorruptionError,
@@ -26,6 +24,7 @@ from exp.common.project import (
 )
 from exp.common.routing import KnnRouterPolicy
 from exp.common.routing.bank import KnnBankManifest, KnnEvidenceBank, bank_bytes, load_knn_bank
+from exp.common.routing.evidence import load_evaluation_dataset, read_evaluation_plan
 from exp.common.tasks import load_task_set
 from exp.runtime.gateway.tag_router import (
     TAG_RULES_POLICY_ARTIFACT_TYPE,

@@ -20,7 +20,6 @@ from pydantic import (
 
 from exp.common.core.artifacts import (
     ArtifactId,
-    ArtifactInput,
     ContractModel,
     JsonObject,
     SecretBoundaryError,
@@ -62,7 +61,6 @@ from exp.common.models.gateway_pools import GatewayPoolRecord
 from exp.common.models.model import (
     BillingSource,
     ModelCapabilities,
-    ModelSnapshot,
     ReasoningEffort,
 )
 from exp.common.models.nano_usd_upgrade import (
@@ -402,27 +400,11 @@ class ConnectionConfig(ContractModel):
         return serialized
 
 
-class SFTModelProvenance(ContractModel):
-    """Immutable W12, W13, and base-model bindings for one registered SFT sampling handle."""
-
-    source_dataset: ArtifactInput
-    optimization_config: ArtifactInput
-    training_spec_sha256: Sha256
-    run_id: str = Field(min_length=1, max_length=128)
-    model_id: str = Field(min_length=1, max_length=128)
-    model_sha256: Sha256
-    result_id: str = Field(min_length=1, max_length=128)
-    result_sha256: Sha256
-    base_model: ModelSnapshot
-    connection_config_sha256: Sha256
-    sampling_handle_sha256: Sha256
-
-
 class GatewayDeploymentCapabilities(ContractModel):
     """Gateway protocol capabilities declared for one provider deployment.
 
     These fields are intentionally separate from ``ModelCapabilities``. The latter participates
-    in frozen optimizer and runtime identities, while this declaration can evolve with the
+    in frozen router identities, while this declaration can evolve with the
     gateway protocol without invalidating existing router artifacts.
 
     Attributes:
@@ -719,7 +701,6 @@ class ModelRecord(ContractModel):
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
     discovery: DiscoveredModel | None = None
     gateway: GatewayDeploymentMetadata | None = None
-    sft_provenance: SFTModelProvenance | None = None
 
     @property
     def token_prices(self) -> GatewayTokenPrices | None:
@@ -760,12 +741,6 @@ class ModelRecord(ContractModel):
             raise ValueError(
                 "gateway reasoning metadata requires model capabilities.supports_reasoning=true"
             )
-        if (
-            self.sft_provenance is not None
-            and self.sft_provenance.sampling_handle_sha256
-            != sha256_json({"sampling_handle": self.model})
-        ):
-            raise ValueError("SFT provenance does not bind this model sampling handle")
         try:
             assert_secret_free(
                 {
@@ -785,11 +760,6 @@ class ModelRecord(ContractModel):
                     "discovery": (
                         self.discovery.model_dump(mode="json")
                         if self.discovery is not None
-                        else None
-                    ),
-                    "sft_provenance": (
-                        self.sft_provenance.model_dump(mode="json")
-                        if self.sft_provenance is not None
                         else None
                     ),
                 }
@@ -895,18 +865,7 @@ class ModelCatalog(ContractModel):
                     f"{connection.provider} model alias {alias!r} needs an explicit capabilities "
                     "declaration because provider names do not imply protocol support or prices"
                 )
-        assigned_aliases = self.roles.candidates + tuple(
-            alias
-            for alias in (
-                self.roles.incumbent,
-                self.roles.world_model,
-                self.roles.judge,
-                self.roles.rubric_proposer,
-                self.roles.embedder,
-                self.roles.teacher,
-            )
-            if alias is not None
-        )
+        assigned_aliases = self.roles.candidates
         unknown_aliases = sorted(set(assigned_aliases).difference(self.models))
         if unknown_aliases:
             raise ValueError(f"roles name unknown model aliases: {', '.join(unknown_aliases)}")
@@ -926,7 +885,7 @@ class ModelCatalog(ContractModel):
                         f"gateway pool {pool_id!r} names unknown model alias {alias!r}"
                     )
                 connection = self.connections[record.connection]
-                if connection.provider == "tinker" or record.sft_provenance is not None:
+                if connection.provider == "tinker":
                     raise ValueError(
                         f"gateway pool {pool_id!r} cannot contain training handle {alias!r}"
                     )

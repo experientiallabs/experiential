@@ -49,7 +49,7 @@ def test_upsert_provider_connection_error_lists_every_servable_provider(tmp_path
 
 
 def test_upsert_provider_connection_rejects_gateway_excluded_providers(tmp_path: Path) -> None:
-    """Runtime-only providers whose records never serve are rejected at configuration."""
+    """Unsupported providers are rejected at configuration."""
     manager = GatewayManagement(tmp_path)
     manager.initialize()
 
@@ -60,7 +60,7 @@ def test_upsert_provider_connection_rejects_gateway_excluded_providers(tmp_path:
         )
 
     assert manager.provider_connections() == ()
-    assert "tinker" in SUPPORTED_PROVIDERS
+    assert "tinker" not in SUPPORTED_PROVIDERS
     assert "tinker" in GATEWAY_EXCLUDED_PROVIDERS
 
 

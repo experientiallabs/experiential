@@ -34,48 +34,11 @@ from exp.runtime.models.providers.openai import (
 )
 from exp.runtime.models.providers.openai_compatible import OpenRouterClient
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.tinker_sampling import (
-    TinkerSample,
-    TinkerSampler,
-    TinkerSamplingClient,
-    TinkerSdkSampler,
-    create_tinker_sampler,
-)
 from exp.runtime.models.providers.transport import (
     JsonHttpResponse,
     RetryPolicy,
     ScriptedJsonTransport,
 )
-
-
-class _FakeTinkerSampler:
-    """Represents a completed trained handle without importing training code."""
-
-    def __init__(self) -> None:
-        self.requests: list[ModelRequest] = []
-
-    def sample(self, request: ModelRequest) -> TinkerSample:
-        """Return one frozen action and preserve the typed request."""
-        self.requests.append(request)
-        return TinkerSample(
-            output=AssistantAction(content="sampled from completed handle"),
-            usage=Usage(input_tokens=8, output_tokens=4),
-            served_model_id="tinker://completed-handle-v2",
-        )
-
-
-def test_default_tinker_factory_constructs_a_lazy_sdk_sampler_without_sampling() -> None:
-    """The runtime-owned factory uses the installed dependency but creates no provider session."""
-    pytest.importorskip("tinker")
-    pytest.importorskip("tinker_cookbook")
-
-    sampler = create_tinker_sampler(
-        model=_snapshot("tinker", "tinker://completed-handle-v2"),
-        api_key="fixture-tinker-key",
-        base_url="https://tinker.fixture",
-    )
-
-    assert isinstance(sampler, TinkerSdkSampler)
 
 
 def test_openai_responses_client_preserves_native_tool_wire_usage_and_identity() -> None:
@@ -505,24 +468,6 @@ def test_gemini_uses_native_function_calls_usage_identity_and_embeddings() -> No
         "functionCallingConfig": {"mode": "ANY", "allowedFunctionNames": ["create_ticket"]}
     }
     assert transport.requests[1][0].endswith(":batchEmbedContents")
-
-
-def test_tinker_sampling_client_requires_only_a_completed_handle_sampler() -> None:
-    """The Tinker client adapts a sampler without importing or exposing training behavior."""
-    sampler = _FakeTinkerSampler()
-    client = TinkerSamplingClient(
-        model=_snapshot("tinker", "tinker://completed-handle-v1"),
-        sampler=sampler,
-    )
-
-    response = client.complete(_request())
-
-    assert isinstance(sampler, TinkerSampler)
-    assert isinstance(client, ModelClient)
-    assert not isinstance(client, EmbeddingClient)
-    assert sampler.requests == [_request()]
-    assert response.model.model_id == "tinker://completed-handle-v2"
-    assert response.economics.usage == Usage(input_tokens=8, output_tokens=4)
 
 
 def _reasoning_only_response() -> JsonHttpResponse:

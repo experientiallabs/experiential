@@ -14,7 +14,6 @@ from exp.common.models import (
     ModelClient,
     ModelFinishReason,
     ModelRecord,
-    ModelRoles,
 )
 from exp.runtime.models.credentials import ModelCredentialError
 from exp.runtime.models.providers.azure import (
@@ -445,7 +444,6 @@ def test_catalog_resolution_pairs_one_endpoint_with_its_key() -> None:
                     ),
                 )
             },
-            roles=ModelRoles(world_model="gpt", judge="gpt", embedder="gpt"),
         ),
         environment={
             AZURE_OPENAI_API_KEY_ENV: _SECRET,

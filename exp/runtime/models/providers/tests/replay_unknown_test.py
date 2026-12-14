@@ -13,6 +13,7 @@ from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.common.project.request_budget import RequestBudgetStore
 from exp.runtime.models.budget import RequestBudget
+from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _snapshot
@@ -22,7 +23,6 @@ from exp.runtime.models.providers.transport import (
     RetryPolicy,
 )
 from exp.runtime.models.structured_completion import CompletionPlan, StructuredCompletion
-from exp.runtime.sessions.dispatch_ledger import DispatchLedger
 
 
 def test_lost_keyed_result_never_rotates_or_buys_available_third_response(tmp_path: Path) -> None:
