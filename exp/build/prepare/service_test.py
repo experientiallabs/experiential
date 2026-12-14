@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from exp.build.checkpoints import load_checkpoint
-from exp.build.contracts import BuildStage
+from exp.build.base.checkpoints import load_checkpoint
+from exp.build.base.contracts import BuildStage
+from exp.build.base.errors import StageUnavailableError
 from exp.build.prepare import service as prepare
-from exp.build.prepare.contracts import PrepareInput, PrepareReport
+from exp.build.prepare.contracts import PrepareInput, PreparePlan, PreparePreview, PrepareReport
 from exp.build.prepare.service import (
     REPORT_PATH,
     execute_prepare,
@@ -17,7 +18,6 @@ from exp.build.prepare.service import (
     plan_prepare,
 )
 from exp.build.service import execute_build, plan_build
-from exp.build.stage import StageUnavailableError
 from exp.common.core.artifacts import ArtifactInput, JsonObject, canonical_json_bytes, sha256_json
 from exp.common.project import ArtifactStore, ProjectConfig, ProjectStore, artifact_input
 from exp.common.traces.ingest.braintrust_test import _rows
@@ -98,11 +98,11 @@ def test_preview_execution_replay_preserve_actions_and_exclusions(tmp_path: Path
     preview = plan_build("support", root=root, stage=BuildStage.PREPARE, prepare_input=inputs)
     item = preview.stages[0]
     assert item.estimated_cost_usd == 0.0 and not item.blockers
-    assert item.prepare is not None
-    assert item.prepare.report.source_records == 3
-    assert item.prepare.report.duplicate_records == 1
-    assert item.prepare.report.accepted_traces == 1
-    assert item.prepare.report.exclusion_diagnostics == 1
+    assert isinstance(item, PreparePlan)
+    assert item.preview.report.source_records == 3
+    assert item.preview.report.duplicate_records == 1
+    assert item.preview.report.accepted_traces == 1
+    assert item.preview.report.exclusion_diagnostics == 1
     assert not root.exists()
     store, reference = execute(root, inputs)
     output = load_prepared_corpus(store, reference)
@@ -121,7 +121,7 @@ def test_preview_execution_replay_preserve_actions_and_exclusions(tmp_path: Path
     assert "failed lookup" in trace.model_dump_json()
     assert trace.spans[1].attributes["gen_ai.tool.is_error"] is True
     assert trace.spans[3].attributes["gen_ai.tool.is_error"] is True
-    assert report_for(store, reference) == item.prepare.report
+    assert report_for(store, reference) == item.preview.report
     assert execute(root, inputs)[1] == reference
     assert plan_prepare(store, inputs).checkpoint == reference
     assert len(store.artifacts.list_ids()) == 2
@@ -508,3 +508,23 @@ def test_malformed_schema_shaped_metadata_cannot_publish_a_credential_value(tmp_
     for path in root.rglob("*"):
         if path.is_file():
             assert b"synthetic-unrecognized-value" not in path.read_bytes()
+
+
+def test_source_change_during_pipeline_preflight_blocks_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file replacement between initial and exact planning must stop before execution."""
+    inputs = source_file(tmp_path, [conversation()])
+    root = tmp_path / "root"
+    original = prepare.plan_prepare
+
+    def replace_after_preview(store: ProjectStore, inputs: PrepareInput) -> PreparePreview:
+        """Swap the source after the stage has computed its first immutable output identity."""
+        preview = original(store, inputs)
+        inputs.path.write_bytes(canonical_json_bytes(conversation("changed")))
+        return preview
+
+    monkeypatch.setattr(prepare, "plan_prepare", replace_after_preview)
+    with pytest.raises(ValueError, match="changed during preflight"):
+        execute(root, inputs)
+    assert not root.exists()

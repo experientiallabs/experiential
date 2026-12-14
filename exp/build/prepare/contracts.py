@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
+from exp.build.base.contracts import BuildStage, StagePlan
 from exp.common.core.artifacts import ArtifactEnvelope, ArtifactInput, ContractModel, Sha256
 from exp.common.traces.ingest.sources import CANONICAL_TRACE_SOURCES
 
@@ -100,6 +101,23 @@ class PreparePreview(ContractModel):
     output_id: str
     checkpoint: ArtifactInput | None = None
     expected_saved_bytes: int = Field(ge=0)
+
+
+class PreparePlan(StagePlan):
+    """A preparation plan with a parsed and content-addressed preview.
+
+    Attributes:
+        stage: Always preparation.
+        preview: Typed local inventory and exact prospective output.
+    """
+
+    stage: Literal[BuildStage.PREPARE] = BuildStage.PREPARE
+    preview: PreparePreview
+
+    @property
+    def planned_output_id(self) -> str:
+        """Bind execution to the source, policy and producer observed during preflight."""
+        return self.preview.output_id
 
 
 class PreparedCorpus(ArtifactEnvelope):

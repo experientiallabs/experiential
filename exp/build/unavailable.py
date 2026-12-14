@@ -1,29 +1,24 @@
-"""Build stage planning and the default unavailable behavior."""
+"""Stage implementation for commands without an executable handler."""
 
 from dataclasses import dataclass
 
-from exp.build.contracts import BuildStage, StagePlan
+from exp.build.base.contracts import BuildStage, StagePlan
+from exp.build.base.errors import StageUnavailableError
 from exp.common.core.artifacts import ArtifactInput
 from exp.common.project import ProjectStore
 
 
-class StageUnavailableError(ValueError):
-    """The selected build stage has no executable implementation."""
-
-
 @dataclass(frozen=True)
-class Stage:
-    """One stage's preview and execution boundary.
+class UnavailableStage:
+    """A stage that reports pending prerequisites and always refuses execution.
 
     Attributes:
         name: Stable stage command name.
         purpose: Output the stage is responsible for constructing.
-        prerequisite: Required predecessor, or None for prepare.
     """
 
     name: BuildStage
     purpose: str
-    prerequisite: BuildStage | None
 
     def plan(
         self,
@@ -40,15 +35,14 @@ class Stage:
             predecessor_scheduled: Whether the full run will produce the predecessor first.
         """
         blockers = [f"{self.name.value}: not implemented"]
-        pending = (
-            self.prerequisite is not None and predecessor_scheduled and input_checkpoint is None
-        )
-        if self.prerequisite is not None and input_checkpoint is None and not pending:
-            blockers.append(f"requires a completed {self.prerequisite.value} checkpoint")
+        previous = self.name.prerequisite
+        pending = previous is not None and predecessor_scheduled and input_checkpoint is None
+        if previous is not None and input_checkpoint is None and not pending:
+            blockers.append(f"requires a completed {previous.value} checkpoint")
         return StagePlan(
             stage=self.name,
             purpose=self.purpose,
-            prerequisite=self.prerequisite,
+            prerequisite=previous,
             input_checkpoint=input_checkpoint,
             input_pending=pending,
             blockers=tuple(blockers),

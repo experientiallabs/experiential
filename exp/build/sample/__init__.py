@@ -1,6 +1,6 @@
 """Declare the sample stage and its required input."""
 
-from exp.build.contracts import BuildStage
-from exp.build.stage import Stage
+from exp.build.base.contracts import BuildStage
+from exp.build.unavailable import UnavailableStage
 
-STAGE = Stage(BuildStage.SAMPLE, "Construct and validate tasks and rubrics", BuildStage.GROUND)
+STAGE = UnavailableStage(BuildStage.SAMPLE, "Construct and validate tasks and rubrics")

@@ -6,10 +6,11 @@ import typer
 from rich.console import Console
 from rich.text import Text
 
-from exp.build.checkpoints import load_checkpoint
-from exp.build.contracts import BuildPlan, BuildStage
-from exp.build.prepare.contracts import PrepareInput, PrepareReport
+from exp.build.base.checkpoints import load_checkpoint
+from exp.build.base.contracts import BuildStage
+from exp.build.prepare.contracts import PrepareInput, PreparePlan, PrepareReport
 from exp.build.prepare.service import REPORT_PATH, load_prepared_corpus
+from exp.build.registry import BuildPlan
 from exp.build.service import execute_build, plan_build
 from exp.cli.shared.options import usage_error
 from exp.cli.shared.theme import EXP_THEME
@@ -89,18 +90,18 @@ def render_plan(plan: BuildPlan) -> None:
             "unavailable" if item.estimated_cost_usd is None else f"${item.estimated_cost_usd:.6f}"
         )
         _console.print(Text(f"    Estimated cost: {estimate}"))
-        if item.prepare is not None:
-            _render_prepare(item.prepare.report)
+        if isinstance(item, PreparePlan):
+            _render_prepare(item.preview.report)
             _console.print(
                 Text(
-                    f"    Expected saved payload: {item.prepare.expected_saved_bytes} bytes "
+                    f"    Expected saved payload: {item.preview.expected_saved_bytes} bytes "
                     "(excluding storage overhead)"
                 )
             )
             _console.print(
                 Text(
                     "    Reuse: "
-                    + ("exact completed checkpoint" if item.prepare.checkpoint else "new handoff")
+                    + ("exact completed checkpoint" if item.preview.checkpoint else "new handoff")
                 )
             )
         for reason in item.blockers:

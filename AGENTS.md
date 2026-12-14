@@ -63,8 +63,10 @@ uv run pytest -q
 - `exp/common/traces/ingest/` owns reusable source parsing, trace normalization, provenance,
   streaming and import persistence. Gateway-specific capture/protocol adapters live under
   `exp/runtime/gateway/ingest/` and supply canonical evidence to the shared ingestion layer.
-- Stage packages under `exp/build/` own work on prepared traces. The matching command modules
-  in `exp/cli/build/` declare the interface and present results.
+- Stage packages under `exp/build/` own their typed inputs, previews and execution. The
+  registry binds those inputs and lists the concrete plan types for serialization. The
+  pipeline depends only on the stage protocol and shared contracts in `exp/build/base/`.
+  The matching command modules in `exp/cli/build/` declare the interface and present results.
 - `exp build` is a group locked to `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   Each command takes `PROJECT`, `--root`, and `--dry-run`. Stage planning and checkpoint
   contracts live in `exp/build/`; CLI modules only declare commands and present results.
@@ -348,7 +350,8 @@ uv run pytest -q
     | Request ledger transitions | `exp/runtime/gateway/ledger.py`, `exp/runtime/gateway/ledger_requests.py` | `SQLiteAttemptLedger` owns authority checks and transaction scope. `record_request` and `finish_request` use its open connection. |
     | Protocol field declarations | `exp/runtime/google_protocol/wire_models.py`, `exp/runtime/openai_protocol/wire_models.py`, `exp/runtime/openai_protocol/chat_wire.py`, `exp/runtime/openai_protocol/responses_wire.py` | Keep shared OpenAI message types separate from endpoint schemas. Decode embeddings in `exp/runtime/openai_protocol/embeddings_requests.py`. |
     | Durable router journal | `exp/runtime/router/journal_events.py`, `exp/runtime/router/journal.py`, `exp/runtime/router/journal_validation.py` | `RuntimeInteractionJournal` coordinates persistence. The event models and content identities are shared with the state transition checks. |
-    | Staged build planning and checkpoint handoffs | `exp/build/service.py`, `exp/build/contracts.py`, `exp/build/checkpoints.py` | `plan_build` previews one stage or all scheduled stages; `execute_build` preflights availability, then binds each actual predecessor before execution; `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests, and predecessor lineage. CLI handlers delegate to this owner. |
+    | Build stage composition | `exp/build/service.py`, `exp/build/registry.py`, `exp/build/base/interfaces.py`, `exp/build/unavailable.py` | `plan_build` and `execute_build` use `select_stages` to bind request inputs once. Each handler implements `Stage`. Use `UnavailableStage` for a stage that cannot run yet. |
+    | Staged build planning and checkpoint handoffs | `exp/build/pipeline.py`, `exp/build/base/contracts.py`, `exp/build/base/checkpoints.py`, `exp/build/base/errors.py` | `plan_stages` previews the selected handlers. `execute_stages` checks every blocker before starting, then verifies each exact input and planned output identity. `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests and predecessor lineage. |
     | Deterministic build preparation | `exp/build/prepare/service.py`, `exp/build/prepare/contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. Do not implicitly select the latest checkpoint or change the project configuration. |
     | Recorded evidence credential redaction | `exp/common/core/artifacts.py` | `redact_recorded_json` reuses the secret-boundary owners for structured fields, embedded JSON, assignments and diagnostics; explicit tool-schema slots preserve parameter labels while redacting credential literals. Generic schema-looking data retains the ordinary boundary. |
     | OpenAI safety identifiers | `exp/runtime/models/providers/openai_payloads.py` | Forward the explicit caller or authority-supplied value to direct OpenAI inference endpoints. |

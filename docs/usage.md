@@ -77,10 +77,13 @@ new path reuse the same result; changed evidence, policy or producer create a ne
 handoff. Prepare initializes an absent project and preserves its existing configuration.
 The printed checkpoint identifies this exact output. The CLI prints a concrete `Report: <path>` containing full diagnostics.
 
-Python uses `PrepareInput` from `exp.build.prepare.contracts` and the same
-`plan_build` and `execute_build` services from `exp.build.service`. Pass `stage=BuildStage.PREPARE` and
+Python callers import `BuildStage` from `exp.build.base.contracts`, `PrepareInput` and
+`PreparePlan` from `exp.build.prepare.contracts`, and `plan_build` and `execute_build` from
+`exp.build.service`. Pass `stage=BuildStage.PREPARE` and
 `prepare_input=PrepareInput(path=Path("traces.jsonl"), source="chat-json")` alongside
-`project` and `root`. Execution returns the exact checkpoint reference. Pass it to
+`project` and `root`. When a stage in `plan_build(...).stages` is a `PreparePlan`, its
+`preview` contains the parsed report, expected output identity and reuse information.
+Execution returns a tuple of checkpoint references. Pass the preparation reference to
 `load_prepared_corpus(ProjectStore(root, project), checkpoint)` from
 `exp.build.prepare.service` to verify the canonical import before downstream use.
 

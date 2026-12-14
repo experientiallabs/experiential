@@ -1,6 +1,6 @@
 """Declare the export stage and its required input."""
 
-from exp.build.contracts import BuildStage
-from exp.build.stage import Stage
+from exp.build.base.contracts import BuildStage
+from exp.build.unavailable import UnavailableStage
 
-STAGE = Stage(BuildStage.EXPORT, "Export runnable Harbor task packages", BuildStage.SAMPLE)
+STAGE = UnavailableStage(BuildStage.EXPORT, "Export runnable Harbor task packages")

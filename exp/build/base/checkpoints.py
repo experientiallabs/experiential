@@ -1,6 +1,6 @@
 """Verify stage handoffs through the shared immutable artifact store."""
 
-from exp.build.contracts import BuildStage, StageCheckpoint
+from exp.build.base.contracts import BuildStage, StageCheckpoint
 from exp.common.core.artifacts import ArtifactInput, envelope_matches_manifest
 from exp.common.project import ArtifactStore, artifact_input
 
@@ -41,7 +41,6 @@ def load_checkpoint(
         raise ValueError("build checkpoint output changed; select verified saved evidence")
     if output.manifest.artifact_type == CHECKPOINT_TYPE:
         raise ValueError("stage output must be a domain artifact, not another build checkpoint")
-    if checkpoint.upstream is not None:
-        previous = tuple(BuildStage)[tuple(BuildStage).index(stage) - 1]
-        load_checkpoint(store, checkpoint.upstream, stage=previous)
+    if checkpoint.upstream is not None and stage.prerequisite is not None:
+        load_checkpoint(store, checkpoint.upstream, stage=stage.prerequisite)
     return checkpoint

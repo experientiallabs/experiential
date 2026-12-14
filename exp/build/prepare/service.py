@@ -11,17 +11,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import ClassVar
 
-from exp.build.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
-from exp.build.contracts import BuildStage, StageCheckpoint, StagePlan
+from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
+from exp.build.base.contracts import BuildStage, StageCheckpoint, StagePlan
 from exp.build.prepare.contracts import (
     PreparedCorpus,
     PrepareInput,
     PrepareIssue,
+    PreparePlan,
     PreparePreview,
     PrepareReport,
 )
-from exp.build.stage import Stage
 from exp.common.core.artifacts import (
     ArtifactInput,
     JsonObject,
@@ -353,13 +354,15 @@ def _prepare(inputs: PrepareInput) -> Iterator[_Prepared]:
 
 
 @dataclass(frozen=True)
-class PrepareStage(Stage):
+class PrepareStage:
     """Executable provider-free preparation stage with explicit file selection.
 
     Attributes:
         prepare_input: Explicit source file and format; absence is an actionable blocker.
     """
 
+    name: ClassVar[BuildStage] = BuildStage.PREPARE
+    purpose: ClassVar[str] = "Clean and normalize traces"
     prepare_input: PrepareInput | None = None
 
     def plan(
@@ -382,12 +385,11 @@ class PrepareStage(Stage):
                 ),
             )
         preview = plan_prepare(store, self.prepare_input)
-        return StagePlan(
-            stage=self.name,
+        return PreparePlan(
             purpose=self.purpose,
             prerequisite=None,
             estimated_cost_usd=0.0,
-            prepare=preview,
+            preview=preview,
             blockers=()
             if preview.report.accepted_traces
             else ("prepare has no accepted traces; fix the reported exclusions and export again",),
@@ -395,8 +397,8 @@ class PrepareStage(Stage):
 
     def execute(self, store: ProjectStore, plan: StagePlan) -> ArtifactInput:
         """Publish only the exact locally previewed and sanitized evidence."""
-        if self.prepare_input is None or plan.prepare is None:
+        if self.prepare_input is None or not isinstance(plan, PreparePlan):
             raise ValueError(
                 "prepare requires explicit parsed source inputs; preview the source first"
             )
-        return execute_prepare(store, self.prepare_input, plan.prepare)
+        return execute_prepare(store, self.prepare_input, plan.preview)
