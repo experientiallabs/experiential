@@ -1,4 +1,4 @@
-"""Tests for explicit model construction, capability preflight, and resolved identity."""
+"""Tests for explicit model construction and resolved identity."""
 
 from __future__ import annotations
 
@@ -41,7 +41,6 @@ from exp.runtime.models.credentials import (
     ModelCredentialError,
 )
 from exp.runtime.models.credentials_test import AtomicEnvironment
-from exp.runtime.models.preflight import CapabilityRequirement, ModelCapabilityError
 from exp.runtime.models.providers import async_transport
 from exp.runtime.models.providers.anthropic import AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicSubscriptionClient
@@ -666,21 +665,6 @@ def test_snapshot_connection_digest_is_normalized_and_endpoint_specific() -> Non
     assert "FIXTURE_API_KEY" not in serialized
 
 
-def test_preflight_rejects_capability_before_reading_missing_credentials() -> None:
-    """A known unsupported requirement fails locally and cannot trigger a paid request."""
-    catalog = RuntimeModelCatalog(
-        _catalog(provider="anthropic", capabilities=ModelCapabilities(supports_embeddings=False)),
-        environment={},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    with pytest.raises(ModelCapabilityError, match="declares no embedding support"):
-        catalog.preflight(
-            "fixture-model",
-            CapabilityRequirement(requires_embeddings=True),
-        )
-
-
 def test_resolution_requires_named_credential_without_exposing_its_value() -> None:
     """A missing local key reports only the configured environment variable name."""
     catalog = RuntimeModelCatalog(
@@ -783,60 +767,6 @@ def test_resolution_carries_the_cataloged_served_model_identity() -> None:
     )
 
     assert default.resolve("fixture-model").served_model_id is None
-
-
-def test_model_capability_snapshot_has_exact_limits_and_stays_permissive_when_absent() -> None:
-    """Explicit declarations bound preflight while an undeclared model stays usable."""
-    capabilities = ModelCapabilities(
-        supports_tools=True,
-        context_window_tokens=32_768,
-        maximum_output_tokens=16_000,
-    )
-    catalog = RuntimeModelCatalog(
-        _catalog(capabilities=capabilities),
-        environment={"FIXTURE_API_KEY": "fixture-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    catalog.preflight(
-        "fixture-model",
-        CapabilityRequirement(
-            requires_tools=True,
-            minimum_context_window_tokens=32_768,
-            minimum_output_tokens=16_000,
-        ),
-    )
-    with pytest.raises(ModelCapabilityError, match="below required 16001"):
-        catalog.preflight(
-            "fixture-model",
-            CapabilityRequirement(minimum_output_tokens=16_001),
-        )
-    with pytest.raises(ModelCapabilityError, match="below required 32769"):
-        catalog.preflight(
-            "fixture-model",
-            CapabilityRequirement(minimum_context_window_tokens=32_769),
-        )
-
-    unknown = RuntimeModelCatalog(
-        _catalog(capabilities=None),
-        environment={"FIXTURE_API_KEY": "fixture-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-    assert unknown.snapshot("fixture-model")[1] == ModelCapabilities()
-    assert unknown.resolve("fixture-model").embedding_client is not None
-    unknown.preflight("fixture-model", CapabilityRequirement(requires_tools=True))
-    unknown.preflight(
-        "fixture-model",
-        CapabilityRequirement(minimum_context_window_tokens=1),
-    )
-
-    declared_unsupported = RuntimeModelCatalog(
-        _catalog(capabilities=ModelCapabilities(supports_tools=False)),
-        environment={"FIXTURE_API_KEY": "fixture-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-    with pytest.raises(ModelCapabilityError, match="declares no tool call support"):
-        declared_unsupported.preflight("fixture-model", CapabilityRequirement(requires_tools=True))
 
 
 def test_resolution_threads_reasoning_content_native_to_compatible_rungs() -> None:

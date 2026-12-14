@@ -21,9 +21,13 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.dialect_dispatch import (
     CACHE_CONTROL_NOT_FORWARDED_SUFFIX,
+    _apply_vertex_anthropic_envelope,
     dialect_stream_payload,
 )
 from exp.runtime.models.providers.errors import ProviderCapabilityError
+from exp.runtime.models.providers.vertex import (
+    VERTEX_ANTHROPIC_VERSION,
+)
 
 
 def test_cache_control_disclosure_names_where_cache_reads_show_up() -> None:
@@ -665,3 +669,57 @@ def test_novita_claude_sampling_anthropic_forbids_beside_thinking_keeps_thinking
         _novita_profile(), _chat("high", temperature=1.0, top_p=0.95)
     )
     assert compatible["thinking"] == {"type": "adaptive", "display": "summarized"}
+
+
+def test_dispatch_refuses_an_anthropic_files_handle() -> None:
+    """A Files handle (no Files API on Vertex) fails clearly so admission reroutes."""
+    with pytest.raises(ProviderCapabilityError):
+        _apply_vertex_anthropic_envelope(
+            {
+                "model": "claude-opus-4-5@20250514",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "document", "source": {"type": "file", "file_id": "file_x"}}
+                        ],
+                    }
+                ],
+            },
+            VERTEX_ANTHROPIC_VERSION,
+        )
+
+
+def test_dispatch_allows_tool_calls_whose_args_mention_file_keys() -> None:
+    """Caller JSON in tool_use.input / tool_result is NOT a Files handle; allowed."""
+    payload: JsonObject = {
+        "model": "claude-opus-4-5@20250514",
+        "messages": [
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "tu_1",
+                        "name": "lookup",
+                        "input": {"file_id": "abc", "nested": {"type": "file"}},
+                    }
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "tu_1",
+                        "content": [{"type": "text", "text": '{"file_id": "abc"}'}],
+                    }
+                ],
+            },
+        ],
+    }
+
+    _apply_vertex_anthropic_envelope(payload, VERTEX_ANTHROPIC_VERSION)
+
+    assert "model" not in payload
+    assert payload["anthropic_version"] == VERTEX_ANTHROPIC_VERSION

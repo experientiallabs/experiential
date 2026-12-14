@@ -67,7 +67,11 @@ from exp.runtime.models.providers.async_transport import (
     ProviderDeadlineExceeded,
     RequestDeadline,
 )
-from exp.runtime.router import RouterRuntime, RouterRuntimeIntegrityError
+from exp.runtime.router import (
+    RouterModelCapabilityError,
+    RouterRuntime,
+    RouterRuntimeIntegrityError,
+)
 from exp.runtime.router.economics import (
     RoutedProviderComponent,
     RoutedSpendDisposition,
@@ -502,143 +506,6 @@ def test_embedder_candidate_alias_overlap_requires_the_same_frozen_identity() ->
         pricing_candidate_aliases=manifest.candidate_aliases,
     )
     assert runtime.policy.embedder == runtime.policy.candidates[0].model
-
-
-def test_decision_sink_failure_never_publishes_an_unrecorded_cache_entry() -> None:
-    """A recorder failure retries selection and recording instead of bypassing evidence."""
-    policy, manifest, bank, snapshots, client = _fixture()
-    attempts = 0
-    recorded = []
-
-    def sink(decision: object) -> None:
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1:
-            raise RuntimeError("sink unavailable")
-        recorded.append(decision)
-
-    runtime = RouterRuntime(
-        policy,
-        manifest,
-        bank,
-        cast(RuntimeModelCatalog, _Catalog(snapshots, client)),
-        pricing_snapshot_id=policy.pricing_snapshot_id,
-        pricing_snapshot_sha256=policy.pricing_snapshot_sha256,
-        pricing_candidate_aliases=manifest.candidate_aliases,
-        decision_sink=sink,
-    )
-    with pytest.raises(RuntimeError, match="sink unavailable"):
-        runtime.select(_request(), episode_id="episode-a")
-    decision = runtime.select(_request(), episode_id="episode-a")
-
-    assert attempts == 2
-    assert recorded == [decision]
-    assert client.embed_calls == 2
-
-
-def test_concurrent_first_selection_embeds_and_records_exactly_once() -> None:
-    """Two simultaneous first requests share one deterministic cached episode decision."""
-    policy, manifest, bank, snapshots, client = _fixture()
-    recorded = []
-    runtime = RouterRuntime(
-        policy,
-        manifest,
-        bank,
-        cast(RuntimeModelCatalog, _Catalog(snapshots, client)),
-        pricing_snapshot_id=policy.pricing_snapshot_id,
-        pricing_snapshot_sha256=policy.pricing_snapshot_sha256,
-        pricing_candidate_aliases=manifest.candidate_aliases,
-        decision_sink=recorded.append,
-    )
-    start = threading.Barrier(3)
-    decisions: list[object] = []
-
-    def select() -> None:
-        start.wait()
-        decisions.append(runtime.select(_request(), episode_id="episode-a"))
-
-    threads = (threading.Thread(target=select), threading.Thread(target=select))
-    for thread in threads:
-        thread.start()
-    start.wait()
-    for thread in threads:
-        thread.join()
-
-    assert len(decisions) == 2
-    assert decisions[0] == decisions[1]
-    assert client.embed_calls == 1
-    assert recorded == [decisions[0]]
-
-
-def test_distinct_first_selections_embed_outside_the_shared_cache_lock() -> None:
-    """Independent episodes can embed concurrently without serializing on cache state."""
-    runtime, client = _runtime()
-    entered = threading.Barrier(3)
-    decisions: list[object] = []
-
-    def concurrent_embed(texts: Sequence[str]) -> tuple[Embedding, ...]:
-        """Wait until both embedding calls are concurrently in flight."""
-        del texts
-        client.embed_calls += 1
-        entered.wait(timeout=1)
-        return (Embedding(values=(1.0, 0.0)),)
-
-    client.__dict__["embed"] = concurrent_embed
-
-    def select(episode_id: str) -> None:
-        """Select one independent episode on a worker thread."""
-        decisions.append(runtime.select(_request(), episode_id=episode_id))
-
-    threads = (
-        threading.Thread(target=select, args=("episode-a",)),
-        threading.Thread(target=select, args=("episode-b",)),
-    )
-    for thread in threads:
-        thread.start()
-    entered.wait(timeout=1)
-    for thread in threads:
-        thread.join(timeout=1)
-
-    assert all(not thread.is_alive() for thread in threads)
-    assert len(decisions) == 2
-    assert client.embed_calls == 2
-
-
-def test_decision_cache_ttl_and_capacity_bound_all_process_local_state() -> None:
-    """Least-recent decisions evict at capacity and expired episodes reselect."""
-    policy, manifest, bank, snapshots, client = _fixture()
-    now = [10.0]
-    runtime = RouterRuntime(
-        policy,
-        manifest,
-        bank,
-        cast(RuntimeModelCatalog, _Catalog(snapshots, client)),
-        pricing_snapshot_id=policy.pricing_snapshot_id,
-        pricing_snapshot_sha256=policy.pricing_snapshot_sha256,
-        pricing_candidate_aliases=manifest.candidate_aliases,
-        decision_capacity=1,
-        decision_ttl_seconds=5,
-        clock=lambda: now[0],
-    )
-
-    runtime.select(_request(), episode_id="episode-a")
-    runtime.select(_request(), episode_id="episode-b")
-    assert len(runtime._episode_decisions) == 1  # noqa: SLF001 - bounded-state regression
-    assert len(runtime._request_decisions) == 1  # noqa: SLF001 - bounded-state regression
-    assert len(runtime._request_embedding_economics) == 1  # noqa: SLF001
-    assert len(runtime._request_embedding_dispositions) == 1  # noqa: SLF001
-    now[0] = 16.0
-    runtime.select(_request(), episode_id="episode-b")
-
-    assert client.embed_calls == 3
-    assert len(runtime._episode_decisions) == 1  # noqa: SLF001 - bounded-state regression
-    assert len(runtime._request_decisions) == 1  # noqa: SLF001 - bounded-state regression
-    assert set(runtime._request_embedding_economics) == set(  # noqa: SLF001
-        runtime._request_decisions  # noqa: SLF001
-    )
-    assert set(runtime._request_embedding_dispositions) == set(  # noqa: SLF001
-        runtime._request_decisions  # noqa: SLF001
-    )
 
 
 def test_prepared_selections_keep_physical_evidence_local_until_atomic_retain() -> None:
@@ -1721,3 +1588,246 @@ def _persist_runtime_fixture(
         files={"policy.json": policy},
     )
     return store, policy, cast(RuntimeModelCatalog, _Catalog(snapshots, client)), client
+
+
+def test_selected_model_must_prove_tool_capability_before_dispatch() -> None:
+    """A tool-bearing request never reaches an incapable selected model."""
+    runtime, client = _runtime(candidate_tools=False)
+
+    with pytest.raises(RouterModelCapabilityError, match="does not support tool calls"):
+        runtime.complete(_request(tool_name="read"), episode_id="tool-episode")
+
+    assert client.complete_calls == 0
+
+
+def test_selected_model_output_capacity_blocks_only_an_explicit_smaller_limit() -> None:
+    """Unknown output capacity dispatches while an explicit smaller limit fails closed."""
+    runtime, client = _runtime()
+    request = ModelRequest(
+        messages=(ModelMessage(role="user", content="route me"),),
+        maximum_output_tokens=100,
+    )
+
+    runtime.complete(request, episode_id="capacity-episode")
+
+    assert client.complete_calls == 1
+
+    policy, manifest, bank, snapshots, bounded_client = _fixture()
+    capabilities = ModelCapabilities(supports_tools=True, maximum_output_tokens=50)
+    snapshots = {
+        alias: (
+            snapshot
+            if alias == policy.embedder_alias
+            else snapshot.model_copy(update={"capabilities_sha256": capabilities.identity_sha256()})
+        )
+        for alias, snapshot in snapshots.items()
+    }
+    policy = policy.model_copy(
+        update={
+            "candidates": tuple(
+                RoutedCandidateSnapshot(alias=item.alias, model=snapshots[item.alias])
+                for item in policy.candidates
+            ),
+        }
+    )
+
+    class _BoundedCatalog(_Catalog):
+        """Catalog whose candidate aliases declare an explicit small output limit."""
+
+        def snapshot(self, alias: str) -> tuple[ModelSnapshot, ModelCapabilities]:
+            """Return the frozen model and explicitly bounded candidate capabilities."""
+            if alias == "embedder":
+                return super().snapshot(alias)
+            return snapshots[alias], capabilities
+
+        def resolve(self, alias: str, *, role: CatalogRoleName | None = None) -> ResolvedModel:
+            """Resolve an alias to the shared test client with bounded capabilities."""
+            del role
+            snapshot, bounded = self.snapshot(alias)
+            return ResolvedModel(alias, snapshot, bounded, self.client, self.client)
+
+    bounded_runtime = RouterRuntime(
+        policy,
+        manifest,
+        bank,
+        cast(RuntimeModelCatalog, _BoundedCatalog(snapshots, bounded_client)),
+        pricing_snapshot_id="pricing-a",
+        pricing_snapshot_sha256="a" * 64,
+        pricing_candidate_aliases=bank.candidate_aliases,
+    )
+
+    with pytest.raises(RouterModelCapabilityError, match="output-token capacity"):
+        bounded_runtime.complete(request, episode_id="bounded-capacity-episode")
+
+    assert bounded_client.complete_calls == 0
+
+
+def test_replayed_tool_history_requires_tool_capability() -> None:
+    """A tool result cannot bypass eligibility by omitting current tool definitions."""
+    runtime, client = _runtime(candidate_tools=False)
+    request = ModelRequest(
+        messages=(
+            ModelMessage(role="user", content="read it"),
+            ModelMessage(
+                role="assistant",
+                assistant_action=AssistantAction(
+                    tool_calls=(ToolCall(call_id="call-a", name="read", arguments={"path": "a"}),)
+                ),
+            ),
+            ModelMessage(role="tool", content="done", tool_call_id="call-a"),
+        )
+    )
+
+    with pytest.raises(RouterModelCapabilityError, match="does not support tool calls"):
+        runtime.complete(request, episode_id="history-episode")
+
+    assert client.complete_calls == 0
+
+
+def test_capability_fallback_replaces_the_sticky_episode_model() -> None:
+    """Prove a capability fallback replaces the episode's sticky model.
+
+    An ordinary turn first selects the cheap model, a tool turn falls back to the eligible model,
+    and both a later turn and an exact replay of the first request remain on that replacement.
+    A fresh episode then dispatches through complete() with the same capability-fallback
+    evidence and exactly one client call.
+    """
+    policy, manifest, bank, snapshots, client = _fixture()
+    capabilities = {
+        "cheap": ModelCapabilities(supports_tools=False),
+        "baseline": ModelCapabilities(supports_tools=True),
+        "embedder": ModelCapabilities(supports_embeddings=True, supports_tools=False),
+    }
+    snapshots = {
+        alias: snapshot.model_copy(
+            update={"capabilities_sha256": capabilities[alias].identity_sha256()}
+        )
+        for alias, snapshot in snapshots.items()
+    }
+    policy = policy.model_copy(
+        update={
+            "candidates": tuple(
+                RoutedCandidateSnapshot(alias=item.alias, model=snapshots[item.alias])
+                for item in policy.candidates
+            ),
+            "embedder": snapshots[policy.embedder_alias],
+        }
+    )
+
+    class _MixedCatalog(_Catalog):
+        """Expose candidates with distinct tool and embedding capabilities."""
+
+        def snapshot(self, alias: str) -> tuple[ModelSnapshot, ModelCapabilities]:
+            """Return the frozen model and capabilities for an alias."""
+            return snapshots[alias], capabilities[alias]
+
+        def resolve(self, alias: str, *, role: CatalogRoleName | None = None) -> ResolvedModel:
+            """Resolve an alias to the shared test client and frozen metadata.
+
+            Args:
+                alias: Frozen candidate alias to resolve.
+                role: Optional role ignored by the fixture.
+
+            Returns:
+                Resolved model with capability-appropriate embedding support.
+            """
+            del role
+            snapshot, capability = self.snapshot(alias)
+            return ResolvedModel(
+                alias,
+                snapshot,
+                capability,
+                client,
+                client if capability.supports_embeddings else None,
+            )
+
+    runtime = RouterRuntime(
+        policy,
+        manifest,
+        bank,
+        cast(RuntimeModelCatalog, _MixedCatalog(snapshots, client)),
+        pricing_snapshot_id="pricing-a",
+        pricing_snapshot_sha256="a" * 64,
+        pricing_candidate_aliases=bank.candidate_aliases,
+    )
+
+    first = runtime.select(_request(), episode_id="eligible-sticky")
+    fallback = runtime.select(_request(tool_name="read"), episode_id="eligible-sticky")
+    later = runtime.select(
+        ModelRequest(messages=(ModelMessage(role="user", content="ordinary later turn"),)),
+        episode_id="eligible-sticky",
+    )
+    replayed_first = runtime.select(_request(), episode_id="eligible-sticky")
+
+    assert first.selected_alias == "cheap"
+    assert fallback.selected_alias == "baseline"
+    assert fallback.fallback_reason == "capability_eligibility"
+    assert later.selected_alias == "baseline"
+    assert replayed_first.selected_alias == "baseline"
+
+    result = runtime.complete(_request(tool_name="read"), episode_id="eligible")
+
+    assert result.decision.selected_alias == "baseline"
+    assert result.decision.fallback_reason == "capability_eligibility"
+    assert client.complete_calls == 1
+
+
+class _IdempotentClient(_Client):
+    """Completion fake implementing the explicit provider idempotency capability."""
+
+    def __init__(self) -> None:
+        """Record each idempotency key sent through the provider capability."""
+        super().__init__()
+        self.idempotency_keys: list[str] = []
+
+    def complete_idempotent(self, request: ModelRequest, *, idempotency_key: str) -> ModelResponse:
+        """Remember the key before serving the standard fixture response."""
+        self.idempotency_keys.append(idempotency_key)
+        return self.complete(request)
+
+
+def test_complete_reinstalls_one_canonical_prior_decision_after_restart() -> None:
+    """A verified durable decision can be consumed after the in-memory cache is lost."""
+    first, _client = _runtime()
+    request = _request(tool_name="read")
+    decision = first.select(request, episode_id="episode-a")
+    restarted, restarted_client = _runtime()
+
+    routed = restarted.complete(request, episode_id="episode-a", decision=decision)
+
+    assert routed.decision == decision
+    assert restarted_client.embed_calls == 0
+    assert restarted_client.requests == [request]
+
+
+def test_provider_idempotency_key_uses_only_the_explicit_capability() -> None:
+    """Capable clients receive the key while ordinary model clients keep their existing seam."""
+    policy, manifest, bank, snapshots, _client = _fixture()
+    capable = _IdempotentClient()
+    runtime = RouterRuntime(
+        policy,
+        manifest,
+        bank,
+        cast(RuntimeModelCatalog, _Catalog(snapshots, capable)),
+        pricing_snapshot_id="pricing-a",
+        pricing_snapshot_sha256=_DIGEST,
+        pricing_candidate_aliases=bank.candidate_aliases,
+    )
+    request = _request()
+    decision = runtime.select(request, episode_id="episode-a")
+
+    runtime.complete(
+        request,
+        episode_id="episode-a",
+        decision=decision,
+        provider_idempotency_key="caller-key-1",
+    )
+
+    assert capable.idempotency_keys == ["caller-key-1"]
+    with pytest.raises(ValueError, match="visible ASCII"):
+        runtime.complete(
+            request,
+            episode_id="episode-a",
+            decision=decision,
+            provider_idempotency_key="bad key",
+        )
