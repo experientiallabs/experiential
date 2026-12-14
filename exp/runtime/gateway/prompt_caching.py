@@ -70,8 +70,23 @@ def with_cache_affinity(
         return provider_request
     organization_id = str(authorization.organization_id)
     identity_id = str(authorization.identity_id)
+    # Some Responses models append per-turn instructions after input. For
+    # those models, key on the same initial input that survives a continuation.
+    # Keep the regular key on every other wire and when the caller pins one.
+    input_key = None
+    if (
+        provider_request.prompt_cache_key is None
+        and provider_request.messages
+        and provider_request.messages[0].responses_instructions
+    ):
+        input_key = provider_prompt_cache_key(
+            provider_request.model_copy(update={"messages": provider_request.messages[1:]}),
+            organization_id=organization_id,
+            identity_id=identity_id,
+        )
     return provider_request.model_copy(
         update={
+            "provider_input_cache_key": input_key,
             "provider_prompt_cache_key": provider_prompt_cache_key(
                 provider_request, organization_id=organization_id, identity_id=identity_id
             ),

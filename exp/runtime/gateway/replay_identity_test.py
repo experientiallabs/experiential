@@ -17,6 +17,25 @@ from exp.runtime.gateway.replay_identity import (
     shared_provider_replay_authority,
 )
 from exp.runtime.google_protocol.requests import decode_generate_content
+from exp.runtime.openai_protocol.requests import decode_responses
+
+
+def test_request_only_instructions_are_distinct_from_a_developer_input_item() -> None:
+    """Changing instruction placement changes provider input and continuation history."""
+    temporary = decode_responses(
+        {"model": "alias", "instructions": "Be brief.", "input": "Hello"}
+    ).request
+    persistent = decode_responses(
+        {
+            "model": "alias",
+            "input": [
+                {"role": "developer", "content": "Be brief."},
+                {"role": "user", "content": "Hello"},
+            ],
+        }
+    ).request
+    assert temporary.model_dump() == persistent.model_dump()
+    assert canonical_request_sha256(temporary) != canonical_request_sha256(persistent)
 
 
 def test_caller_operation_uses_only_the_standard_opt_in_key() -> None:

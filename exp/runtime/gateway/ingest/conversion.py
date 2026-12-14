@@ -167,9 +167,18 @@ def _restore_linked_reasoning(
         context = parent.request.get("exp_context")
         if not isinstance(context, dict):
             return lineage, parent_id
-        request = GatewayRequest.model_validate(restore_capture_context(context).get("request"))
+        context = restore_capture_context(context)
+        request = GatewayRequest.model_validate(context.get("request"))
+        # Top-level instructions are visible in the captured request but do
+        # not occupy a position in the child's retained input history.
+        provider = context.get("provider_context")
+        replay = provider.get("provider_replay") if isinstance(provider, dict) else None
+        has_instructions = isinstance(replay, list) and any(
+            isinstance(item, dict) and item.get("responses_instructions") is True for item in replay
+        )
+        retained = len(request.messages) - int(has_instructions)
         outputs = _linked_output_turns(parent)
-        for position, output in enumerate(outputs, start=len(request.messages)):
+        for position, output in enumerate(outputs, start=retained):
             if position >= len(messages):
                 raise ValueError("response lineage exceeds expanded history")
             target = messages[position]
