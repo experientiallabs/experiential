@@ -112,7 +112,7 @@ def _authorize(
         root=root,
         yes=yes,
         estimated_cost_usd=estimate,
-        command="exp optimize model support",
+        command="exp eval support",
         non_interactive=non_interactive,
         previously_confirmed=previously_confirmed,
     )
@@ -152,7 +152,7 @@ def test_estimate_just_above_half_requires_a_clear_confirmation(
     assert _authorize(console, root, estimate=10.000001)
     assert len(answer.asked) == 1
     prompt = answer.asked[0]
-    assert "exp optimize model support" in prompt
+    assert "exp eval support" in prompt
     assert "$10.01" in prompt
     assert answer.defaults == [False]
 

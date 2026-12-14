@@ -1,6 +1,6 @@
 # W16 router and sandbox evidence
 
-W16 verifies the current public router workflow and the text-versus-sandbox comparison path with
+This historical W16 report measured the router workflow and the text-versus-sandbox comparison path with
 deterministic injected clients. The evidence invokes no hosted provider, E2B, Tinker, credential,
 or paid service. It does not claim provider quality or cloud-environment parity.
 
@@ -36,11 +36,11 @@ The report therefore keeps one sandbox failure in the denominator instead of sil
 Replay performs zero additional model, world-model, or local-process dispatches and leaves no
 workspace process directory. Terminal agreement is structural, not a task-quality judgment.
 
-Run the evidence with:
+The optimizer workflow and its regression module have been removed. The recorded router
+measurements above describe that historical implementation. Run the retained sandbox evidence with:
 
 ```console
-uv run pytest -q exp/optimize/router/tests/composition_evidence_test.py \
-  exp/simulation/tests/comparison_evidence_test.py
+uv run pytest -q exp/simulation/tests/comparison_evidence_test.py
 ```
 
 The local process case is skipped, with the detected reason, on hosts that refuse local process

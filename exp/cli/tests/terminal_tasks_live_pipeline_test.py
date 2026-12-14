@@ -1,24 +1,15 @@
-"""Live end-to-end walk of every locked CLI path against real OpenAI providers.
+"""Live trace-build and judge-calibration coverage against real OpenAI providers.
 
-The module skips itself unless ``EXP_RUN_LIVE_TESTS=1`` and ``OPENAI_API_KEY`` are both set, so
-no bare ``pytest exp/...`` run can spend against a real provider. It configures an OpenAI
-catalog around gpt-5.6-luna at pinned maximum reasoning effort, builds immutable evidence from
-the pinned public terminal-tasks export, calibrates the judge with real provider calls,
-optimizes a router over an attributed copy of the export, serves the frozen policy over the
-OpenAI-compatible loopback surface, and proves ``optimize model`` fails closed without a
-persisted SFT configuration. Every provider budget is explicit and bounded, and no credential
-is ever written to disk.
+The module skips itself unless ``EXP_RUN_LIVE_TESTS=1`` and ``OPENAI_API_KEY`` are both set.
+It configures the catalog, builds evidence from the pinned terminal-tasks export, and calibrates
+the judge. Provider budgets are explicit, and no credential is written to disk.
 """
 
 from __future__ import annotations
 
 import hashlib
-import http.client
 import json
 import os
-import subprocess
-import sys
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -32,7 +23,7 @@ from exp.common.judging.provenance import read_artifact_json
 from exp.common.models.catalog import load_model_catalog
 from exp.common.project import ProjectStore
 from exp.common.traces.ingest.environment_capture import canonicalize_environment_capture_payloads
-from exp.optimize.router.judging.service import prepare_manual_judge_calibration
+from exp.optimize.evaluation.judging.service import prepare_manual_judge_calibration
 from exp.runtime.models.registry import RuntimeModelCatalog
 
 TRACES_URL = (
@@ -41,13 +32,10 @@ TRACES_URL = (
 )
 TRACES_SHA256 = "21c62cba7e3372cbf03df051dc2408699fbf8ea3561ba661b599e4949f0e5d42"
 _PROJECT = "terminal-tasks"
-_INCUMBENT_ALIAS = "mini"
+_OBSERVED_MODEL_ALIAS = "mini"
 _CALIBRATION_SAMPLE_SIZE = 10
 _CALIBRATION_CEILING_USD = "8"
-_ROUTER_CEILING_USD = "60"
 _COMMAND_BUDGET_USD = "75"
-_ROUTER_JUDGMENTS = "60"
-_SERVER_PORT = 8399
 _MODELS: tuple[dict[str, object], ...] = (
     {
         "alias": "world",
@@ -193,12 +181,12 @@ def _walk_telemetry(runner: CliRunner, root: Path) -> None:
 def _attribute_export(root: Path, export: Path, destination: Path) -> None:
     """Write a copy of the export whose agent spans declare the incumbent identity.
 
-    The public export intentionally carries no model identity, so router fidelity correctly
+    The public export intentionally carries no model identity, so trace provenance correctly
     fails closed on it. This derives a live-test-only attributed copy by declaring the
     configured incumbent on every canonical ``invoke_agent`` span.
     """
     catalog = RuntimeModelCatalog(load_model_catalog(root / "models.toml"))
-    snapshot, _ = catalog.snapshot(_INCUMBENT_ALIAS)
+    snapshot, _ = catalog.snapshot(_OBSERVED_MODEL_ALIAS)
     payloads = [json.loads(raw) for raw in export.read_text().splitlines()]
     canonical = canonicalize_environment_capture_payloads(payloads)
     assert canonical is not None, "pinned export no longer matches the capture profile"
@@ -285,111 +273,8 @@ def _calibrate_judge(runner: CliRunner, root: Path) -> None:
     assert "Approved judge calibration" in result.output
 
 
-def _http_json(
-    port: int,
-    method: str,
-    route: str,
-    payload: dict[str, object] | None = None,
-    headers: dict[str, str] | None = None,
-) -> tuple[int, dict[str, object]]:
-    """Send one loopback JSON request and return the status code and parsed body."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=600)
-    try:
-        body = json.dumps(payload) if payload is not None else None
-        request_headers = {"Content-Type": "application/json", **(headers or {})}
-        connection.request(method, route, body=body, headers=request_headers)
-        response = connection.getresponse()
-        parsed = json.loads(response.read().decode("utf-8"))
-        assert isinstance(parsed, dict)
-        return response.status, parsed
-    finally:
-        connection.close()
-
-
-def _wait_for_server(port: int, process: subprocess.Popen[bytes]) -> None:
-    """Poll the models route until the loopback server answers or the process dies."""
-    deadline = time.monotonic() + 120
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise AssertionError(f"exp gateway exited early with code {process.returncode}")
-        try:
-            status, _ = _http_json(port, "GET", "/v1/models")
-        except (ConnectionError, OSError):
-            time.sleep(1)
-            continue
-        if status == 200:
-            return
-        time.sleep(1)
-    raise AssertionError("exp gateway never became ready on loopback")
-
-
-def _serve_and_exercise(root: Path, *, ghost: bool) -> None:
-    """Serve the frozen policy and walk the OpenAI-compatible endpoint surface."""
-    command = [
-        sys.executable,
-        "-m",
-        "exp",
-        "--project",
-        _PROJECT,
-        "--root",
-        str(root),
-        "--port",
-        str(_SERVER_PORT),
-    ]
-    if ghost:
-        command.append("--ghost")
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        _wait_for_server(_SERVER_PORT, process)
-        status, models = _http_json(_SERVER_PORT, "GET", "/v1/models")
-        assert status == 200
-        listed = models["data"]
-        assert isinstance(listed, list) and listed
-
-        chat_payload: dict[str, object] = {
-            "model": _PROJECT,
-            "messages": [{"role": "user", "content": "Reply with the single word ready."}],
-        }
-        key = f"live-{'ghost' if ghost else 'durable'}-{int(time.time())}"
-        status, first = _http_json(
-            _SERVER_PORT,
-            "POST",
-            "/v1/chat/completions",
-            chat_payload,
-            {"Idempotency-Key": key},
-        )
-        assert status == 200, first
-        choices = first["choices"]
-        assert isinstance(choices, list) and choices
-
-        if not ghost:
-            status, replay = _http_json(
-                _SERVER_PORT,
-                "POST",
-                "/v1/chat/completions",
-                chat_payload,
-                {"Idempotency-Key": key},
-            )
-            assert status == 200, replay
-            assert replay["id"] == first["id"]
-
-        status, response = _http_json(
-            _SERVER_PORT,
-            "POST",
-            "/v1/responses",
-            {"model": _PROJECT, "input": "Reply with the single word ready."},
-        )
-        assert status == 200, response
-        assert response["status"] == "completed"
-    finally:
-        process.terminate()
-        process.wait(timeout=30)
-
-
-def test_live_openai_pipeline_covers_every_locked_cli_path(
-    pinned_traces: Path, tmp_path: Path
-) -> None:
-    """Walk providers, telemetry, build, judge, router, run, and optimize model live."""
+def test_live_openai_build_and_judge_pipeline(pinned_traces: Path, tmp_path: Path) -> None:
+    """Walk provider setup, telemetry, trace build, and judge calibration live."""
     root = tmp_path / ".exp"
     root.mkdir()
     runner = CliRunner()
@@ -416,35 +301,3 @@ def test_live_openai_pipeline_covers_every_locked_cli_path(
     )
     assert setup.exit_code == 0, setup.output
     _calibrate_judge(runner, root)
-
-    optimize = runner.invoke(
-        app,
-        [
-            "optimize",
-            "router",
-            _PROJECT,
-            "--root",
-            str(root),
-            "--candidate",
-            "mini",
-            "--candidate",
-            "nano",
-            "--incumbent",
-            _INCUMBENT_ALIAS,
-            "--maximum-provider-cost-usd",
-            _ROUTER_CEILING_USD,
-            "--maximum-judgments",
-            _ROUTER_JUDGMENTS,
-            "--maximum-model-calls",
-            "8",
-            "--yes",
-            "--non-interactive",
-        ],
-    )
-    assert optimize.exit_code == 0, optimize.output
-
-    _serve_and_exercise(root, ghost=False)
-    _serve_and_exercise(root, ghost=True)
-
-    sft = runner.invoke(app, ["optimize", "model", _PROJECT, "--root", str(root), "--yes"])
-    assert sft.exit_code != 0

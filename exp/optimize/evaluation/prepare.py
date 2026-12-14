@@ -30,24 +30,24 @@ from exp.common.project import ProjectStore, artifact_input
 from exp.common.tasks import load_task_set
 from exp.common.traces import load_trace_dataset
 from exp.optimize.evaluation.contracts import EvaluationSetup
+from exp.optimize.evaluation.grounding.build import completed_project_build
 from exp.optimize.evaluation.judge_selection import select_judge_model
+from exp.optimize.evaluation.judging.contracts import (
+    JudgeSetupArtifact,
+    ManualJudgeSetupArtifact,
+    ProvisionalJudgeSetupArtifact,
+)
+from exp.optimize.evaluation.judging.defaults import (
+    _judge_request_reservation,
+    prepare_provisional_judge,
+)
 from exp.optimize.evaluation.learning.profile import EvaluationMemory, learned_evaluation_memory
 from exp.optimize.evaluation.planning import EvaluationCostPlan, estimate_model_evaluation
-from exp.optimize.router.automatic.provisional import (
-    _judge_request_reservation,
-    prepare_hosted_provisional_judge,
-)
-from exp.optimize.router.automatic.reservations import (
+from exp.optimize.evaluation.reservations import (
     retrieval_embedding_reservation,
     retrieval_query_input_limit,
     simulation_completion_reservations,
     simulation_input_token_estimate,
-)
-from exp.optimize.router.evaluation.build import completed_project_build
-from exp.optimize.router.judging.contracts import (
-    JudgeSetupArtifact,
-    ManualJudgeSetupArtifact,
-    ProvisionalJudgeSetupArtifact,
 )
 from exp.runtime.agents import agent_factory_sha256
 from exp.runtime.models import RuntimeModelCatalog
@@ -212,7 +212,7 @@ def prepare_model_evaluation(
         raise ValueError("supply both judge setup and calibration, or omit both for task success")
     report(progress, "Preparing judge")
     if judge_setup is None:
-        default = prepare_hosted_provisional_judge(
+        default = prepare_provisional_judge(
             project,
             catalog,
             maximum_input_tokens=options.maximum_judge_input_tokens,

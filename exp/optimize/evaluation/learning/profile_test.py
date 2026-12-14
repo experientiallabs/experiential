@@ -43,6 +43,7 @@ from exp.optimize.evaluation.audit.panel_test import (
 from exp.optimize.evaluation.contracts import EvaluationBudget
 from exp.optimize.evaluation.fidelity.runner import FidelityRetrieval, FidelitySpec
 from exp.optimize.evaluation.fidelity.runner_test import source_project
+from exp.optimize.evaluation.judging.defaults import prepare_provisional_judge
 from exp.optimize.evaluation.learning import profile as learned_memory
 from exp.optimize.evaluation.learning.profile import (
     NO_MEMORY_NOTE,
@@ -64,7 +65,6 @@ from exp.optimize.evaluation.runs import (
 )
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
 from exp.optimize.evaluation.tests.fidelity_memory_test import memory_project
-from exp.optimize.router.automatic.provisional import prepare_hosted_provisional_judge
 from exp.runtime.gateway.decisions_contracts import DecisionRequest, NoulQuestion
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.providers.transport import (
@@ -254,7 +254,7 @@ def built_project(
         )
     catalog = catalog.model_copy(update={"models": models})
     write_model_catalog(path, catalog)
-    prepare_hosted_provisional_judge(
+    prepare_provisional_judge(
         store,
         catalog,
         maximum_input_tokens=None,

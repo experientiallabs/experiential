@@ -46,8 +46,8 @@ from exp.common.project import ProjectStore
 from exp.common.project.testing import RawArtifact
 from exp.common.rollouts import RolloutArtifact
 from exp.common.traces import load_trace_dataset
-from exp.optimize.router.judging.contracts import ManualJudgeTraceReviewArtifact
-from exp.optimize.router.judging.service import prepare_manual_judge_calibration
+from exp.optimize.evaluation.judging.contracts import ManualJudgeTraceReviewArtifact
+from exp.optimize.evaluation.judging.service import prepare_manual_judge_calibration
 from exp.runtime.models import CatalogRoleName, ResolvedModel
 from exp.runtime.models.providers.transport import JsonHttpResponse, JsonHttpTransport
 from exp.runtime.models.registry import ProviderTransport, RuntimeModelCatalog

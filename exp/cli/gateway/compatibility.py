@@ -11,7 +11,6 @@ from exp.cli.gateway.key_output import (
     recover_key_output,
     settle_key_output,
 )
-from exp.optimize.router.activation import verify_automatic_router_policy
 from exp.runtime.gateway.management import GatewayManagement
 from exp.runtime.gateway.project_activation import LocalArtifactProjectActivationRepository
 from exp.runtime.gateway.project_alias import prepare_project_gateway_alias
@@ -51,7 +50,6 @@ def prepare_project_gateway(
         policy_id=policy_id,
         project_repository=LocalArtifactProjectActivationRepository(
             root,
-            verifier=verify_automatic_router_policy,
         ),
     )
     manager = GatewayManagement(root)

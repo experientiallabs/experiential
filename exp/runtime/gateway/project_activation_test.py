@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from exp.common.core.artifacts import ArtifactEnvelope, sorted_unique_inputs
+from exp.common.evaluations.evidence import read_evaluation_plan
 from exp.common.models import ModelMessage, ModelRequest
-from exp.common.project import ProjectConfig, ProjectStore
+from exp.common.project import ProjectConfig, ProjectStore, artifact_input
 from exp.runtime.gateway.project_activation import (
     LocalArtifactProjectActivationRepository,
     ProjectActivation,
+    ProjectActivationError,
+    _verify_policy_inputs,
     load_project_activation,
 )
 from exp.runtime.models import RuntimeModelCatalog
@@ -68,6 +74,44 @@ def test_caller_supplied_activation_selects_without_a_local_project_directory(
     )
     assert decision.selected_alias == "cheap"
     assert client.embed_calls == 1
+    assert client.complete_calls == 0
+
+
+@pytest.mark.parametrize(
+    "artifact_type", ["router-execution-contract", "router-runtime-capabilities"]
+)
+def test_optimizer_policy_inputs_fail_closed_without_an_owner(
+    tmp_path: Path, artifact_type: str
+) -> None:
+    """An optimizer policy cannot bypass its removed verifier or make a provider call."""
+    store, policy, catalog, client = _persist_runtime_fixture(tmp_path)
+    plan, _ = read_evaluation_plan(store, policy.evaluation_plan_id)
+    contract_manifest = store.write_json(
+        artifact_id="automatic-input",
+        artifact_type=artifact_type,
+        envelope=ArtifactEnvelope(
+            schema_version=1, created_at=plan.created_at, code_revision=plan.code_revision
+        ),
+        files={"contract.json": {}},
+    )
+    automatic_plan = plan.model_copy(
+        update={
+            "plan_id": "automatic-plan",
+            "inputs": sorted_unique_inputs(*plan.inputs, artifact_input(contract_manifest)),
+        }
+    )
+    store.write_json(
+        artifact_id=automatic_plan.plan_id,
+        artifact_type="evaluation-plan",
+        envelope=automatic_plan,
+        files={"plan.json": automatic_plan},
+    )
+    automatic_policy = policy.model_copy(update={"evaluation_plan_id": automatic_plan.plan_id})
+
+    with pytest.raises(ProjectActivationError, match="configure a direct gateway alias"):
+        _verify_policy_inputs(store, automatic_policy, catalog, verifier=None)
+
+    assert client.embed_calls == 0
     assert client.complete_calls == 0
 
 

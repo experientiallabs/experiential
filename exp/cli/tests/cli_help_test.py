@@ -14,6 +14,7 @@ from exp.cli.app import app
     [
         ["--help"],
         ["build", "--help"],
+        ["eval", "--help"],
         ["run", "--help"],
         ["login", "--help"],
         ["config", "telemetry", "--help"],
@@ -21,12 +22,11 @@ from exp.cli.app import app
         ["config", "providers", "--help"],
         ["config", "judge", "setup", "--help"],
         ["config", "judge", "calibrate", "--help"],
-        ["optimize", "router", "--help"],
-        ["optimize", "model", "--help"],
     ],
     ids=[
         "root",
         "build",
+        "eval",
         "run",
         "login",
         "telemetry",
@@ -34,8 +34,6 @@ from exp.cli.app import app
         "providers",
         "judge-setup",
         "judge-calibrate",
-        "router",
-        "model",
     ],
 )
 def test_help_renders_only_user_facing_descriptions(argv: list[str]) -> None:
@@ -51,9 +49,8 @@ def test_help_renders_only_user_facing_descriptions(argv: list[str]) -> None:
     "argv",
     [
         ["build", "--help"],
+        ["eval", "--help"],
         ["config", "judge", "calibrate", "--help"],
-        ["optimize", "router", "--help"],
-        ["optimize", "model", "--help"],
     ],
 )
 def test_every_paid_command_exposes_deterministic_agent_flags(argv: list[str]) -> None:

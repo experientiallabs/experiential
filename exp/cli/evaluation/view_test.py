@@ -26,7 +26,7 @@ from exp.optimize.evaluation.runs import (
     save_run,
 )
 from exp.optimize.evaluation.runs_test import _twenty_scenarios
-from exp.optimize.router.automatic.service_test import _REVISION, _RuntimeCatalog
+from exp.optimize.evaluation.tests.build_fixtures_test import _REVISION, _RuntimeCatalog
 from exp.runtime.models import RuntimeModelCatalog
 
 

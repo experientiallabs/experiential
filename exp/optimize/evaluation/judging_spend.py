@@ -3,9 +3,9 @@
 from exp.common.core.artifacts import ArtifactInput
 from exp.common.evaluations.evidence import read_rollout
 from exp.common.project import ProjectStore
+from exp.optimize.evaluation.judging.protocol import judge_probe_id
 from exp.optimize.evaluation.judging_resume import read_judging_revision
 from exp.optimize.evaluation.prepare import PreparedModelEvaluation, read_evaluation_judge
-from exp.optimize.router.judging.protocol import judge_probe_id
 
 
 def judge_request_coordinates(

@@ -33,8 +33,8 @@ from exp.common.project import ArtifactAlreadyExistsError, ProjectStore, artifac
 from exp.common.tasks import TaskCase
 from exp.optimize.evaluation.fidelity.memory import refuse_ineligible_memory
 from exp.optimize.evaluation.fidelity.runner import FidelityRetrieval
+from exp.optimize.evaluation.grounding.build import completed_project_build
 from exp.optimize.evaluation.learning.traces import Scope, learning_plan, recorded_plan
-from exp.optimize.router.evaluation.build import completed_project_build
 from exp.runtime.gateway.decisions_contracts import DecisionRequest
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.call_evidence import canonical_call

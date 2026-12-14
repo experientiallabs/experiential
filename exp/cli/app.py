@@ -20,25 +20,16 @@ from exp.cli.gateway.serve import (
     DEFAULT_MAX_ACTIVE_REQUESTS,
     run,
 )
-from exp.cli.shared.defer import add_deferred_typer
 from exp.cli.shared.options import ROOT_OPTION
 from exp.common.config import load_env_file
 from exp.common.core.host_scope import HostScopeError
 
 app = typer.Typer(
-    help="Build grounded simulations, optimize model use, and serve routers locally.",
+    help="Build grounded simulations, evaluate models, and serve models locally.",
     invoke_without_command=True,
 )
 app.add_typer(config_app, name="config")
 app.add_typer(capture_app, name="capture")
-add_deferred_typer(
-    app,
-    name="optimize",
-    module="exp.cli.optimize.app",
-    attr="optimize_app",
-    help="Optimize supported frozen project artifacts.",
-    known_names=("router", "model"),
-)
 app.command("eval", help="Evaluate models on a project and inspect saved results.")(evaluate)
 app.command("build", help="Import traces, mine scenarios, and build a grounded world model.")(build)
 app.command("run", help="Run the local gateway, optionally with one project-backed alias.")(run)

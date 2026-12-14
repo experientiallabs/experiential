@@ -15,8 +15,8 @@ from exp.optimize.evaluation.contracts import EvaluationBudget
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions, prepare_model_evaluation
 from exp.optimize.evaluation.prepare_test import _prepare
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
-from exp.optimize.router.automatic import service_test as build_fixtures
-from exp.optimize.router.automatic.service_test import (
+from exp.optimize.evaluation.tests import build_fixtures_test as build_fixtures
+from exp.optimize.evaluation.tests.build_fixtures_test import (
     _REVISION,
     _TIME,
     _CompletionClient,

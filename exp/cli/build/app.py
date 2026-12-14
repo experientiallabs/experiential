@@ -154,15 +154,6 @@ def build(
             "automation that learns needs it."
         ),
     ),
-    maximum_router_cost_usd: float | None = typer.Option(
-        None,
-        "--max-router-cost-usd",
-        min=0.01,
-        help=(
-            "Optional router warning budget for the interactive build; omitted uses "
-            "the exact conservative schedule reservation."
-        ),
-    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -219,7 +210,6 @@ def build(
         top_k: Positive serving retrieval result limit.
         maximum_build_cost_usd: Embedding budget requiring confirmation when exceeded.
         yes: Explicit confirmation for the estimate, including any budget warning.
-        maximum_router_cost_usd: Optional router budget requiring confirmation when exceeded.
         dry_run: Print the complete preflight and stop before credentials or selection.
         no_interactive: Disable inline setup and cost questions even at a terminal.
         provider: Repeatable provider names that skip the opening list during setup.
@@ -250,7 +240,7 @@ def build(
         if evidence_reading:
             raise typer.BadParameter(
                 "--evidence-reading requires --traces PATH or --import-id ID; "
-                "the interactive router wizard does not run this learning profile"
+                "the interactive build wizard does not run this learning profile"
             )
         if dry_run or no_interactive or not can_prompt(_console):
             raise typer.BadParameter(
@@ -270,7 +260,6 @@ def build(
                     embedder=embedder,
                     top_k=top_k,
                     maximum_build_cost_usd=maximum_build_cost_usd,
-                    maximum_router_cost_usd=maximum_router_cost_usd,
                     providers=tuple(provider or ()),
                     console=_console,
                     retry_incomplete=retry_incomplete,

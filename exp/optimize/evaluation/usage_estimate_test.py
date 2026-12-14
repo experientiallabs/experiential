@@ -6,6 +6,8 @@ from exp.common.models import Usage
 from exp.common.tasks import TaskCase
 from exp.common.traces import Trace
 from exp.common.traces.ingest.chat_json_test import _inline_history, _two_request_trace
+from exp.optimize.evaluation.tests.build_fixtures_test import _trace
+from exp.optimize.evaluation.tests.simulation_fixtures_test import _completion_reservation
 from exp.optimize.evaluation.usage_estimate import (
     AUTHORED_ANSWER_TOKENS,
     AUTHORED_TOOL_TURN_TOKENS,
@@ -14,8 +16,6 @@ from exp.optimize.evaluation.usage_estimate import (
     task_usage,
     token_estimate,
 )
-from exp.optimize.router.automatic.service_test import _trace
-from exp.optimize.router.composition_test import _completion_reservation
 from exp.simulation.retrieval.tests.retrieval_test import _tool_trace
 
 

@@ -23,7 +23,6 @@ from exp.common.models import (
 )
 from exp.common.models.known_models import known_model_metadata
 from exp.common.project import ArtifactStoreError, ProjectStore, ProjectStoreError
-from exp.optimize.router.activation import load_project_router
 from exp.runtime.gateway.catalog_authority import (
     authored_snapshot_path,
     parse_deployment,
@@ -42,6 +41,7 @@ from exp.runtime.gateway.tag_router import (
     TagRulesSelector,
 )
 from exp.runtime.models import RuntimeModelCatalog
+from exp.runtime.router.application import load_project_router
 
 alias_app = typer.Typer(help="Manage public gateway model aliases.", no_args_is_help=True)
 _JSON_OPTION = typer.Option(False, "--json")
@@ -730,7 +730,7 @@ def _project_policy(
     Both kinds are verified against ``snapshot``, the exact catalog this alias
     revision will serve, so a catalog edit between the check and the snapshot
     cannot activate a revision the gateway then refuses. A learned policy is loaded
-    once, through the optimizer-owned verification.
+    once, through runtime-owned verification.
     """
     try:
         store = ProjectStore(root, project)

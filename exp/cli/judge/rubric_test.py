@@ -14,7 +14,7 @@ from exp.cli.judge.rubric import (
 )
 from exp.common.core.artifacts import JsonObject
 from exp.common.judging import default_task_success_axis
-from exp.optimize.router.judging.template_bind import default_judge_template
+from exp.optimize.evaluation.judging.template_bind import default_judge_template
 
 
 def _raw_score_bounds(schema: JsonObject) -> tuple[int, int]:

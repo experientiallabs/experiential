@@ -240,7 +240,6 @@ def _run_gateway(
 
     from exp.cli.gateway.compatibility import prepare_project_gateway
     from exp.cli.gateway.setup import interactive_gateway_setup
-    from exp.optimize.router.activation import verify_automatic_router_policy
     from exp.runtime.gateway.guardrails.config import load_guardrail_engine
     from exp.runtime.gateway.lifecycle import (
         gateway_instance_lock,
@@ -280,7 +279,6 @@ def _run_gateway(
             with gateway_instance_lock(root, port=port):
                 project_repository = LocalArtifactProjectActivationRepository(
                     root,
-                    verifier=verify_automatic_router_policy,
                 )
                 components = load_gateway_components(
                     root,

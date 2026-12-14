@@ -18,10 +18,13 @@ from exp.common.project import ArtifactManifest
 from exp.common.project.records import ProjectRecords
 from exp.common.rollouts import RolloutArtifact
 from exp.optimize.evaluation.contracts import EvaluationBudget
+from exp.optimize.evaluation.judging import protocol
+from exp.optimize.evaluation.judging.contracts import JudgePromptTemplate, ManualJudgeError
 from exp.optimize.evaluation.judging_resume import (
     prepare_judging_revision,
     read_judging_revision,
 )
+from exp.optimize.evaluation.judgment_budget import JudgmentExclusionRecord
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions
 from exp.optimize.evaluation.prepare_test import _prepare
 from exp.optimize.evaluation.runs import (
@@ -35,17 +38,14 @@ from exp.optimize.evaluation.runs import (
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
 from exp.optimize.evaluation.runtime_test import _ScheduledRuntimeCatalog
 from exp.optimize.evaluation.service import ModelEvaluationResult
-from exp.optimize.router.automatic import service_test as automatic_fixtures
-from exp.optimize.router.automatic.service_test import (
+from exp.optimize.evaluation.tests import build_fixtures_test as automatic_fixtures
+from exp.optimize.evaluation.tests.build_fixtures_test import (
     _REVISION,
     _TIME,
     _completed_project,
     _CompletionClient,
     _RuntimeCatalog,
 )
-from exp.optimize.router.judging import protocol
-from exp.optimize.router.judging.contracts import JudgePromptTemplate, ManualJudgeError
-from exp.optimize.router.judgment_budget import JudgmentExclusionRecord
 from exp.runtime.models import RuntimeModelCatalog
 
 

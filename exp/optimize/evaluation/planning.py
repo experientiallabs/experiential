@@ -13,9 +13,9 @@ from exp.common.project import ProjectStore
 from exp.common.tasks import load_task_set
 from exp.common.traces import load_trace_dataset
 from exp.optimize.evaluation.contracts import EvaluationSetup, evaluated_tasks
+from exp.optimize.evaluation.grounding.build import completed_project_build
+from exp.optimize.evaluation.grounding.setup import verify_evaluation_setup
 from exp.optimize.evaluation.usage_estimate import expected_completion_cost, task_usage
-from exp.optimize.router.evaluation.build import completed_project_build
-from exp.optimize.router.evaluation.setup import verify_router_evaluation_setup
 from exp.simulation.engines.text.grounding import maximum_query_reservation
 from exp.simulation.engines.text.resume import MAXIMUM_CELL_ATTEMPTS
 from exp.simulation.retrieval.store import load_rag_index
@@ -118,7 +118,7 @@ def estimate_model_evaluation(
         or calibration.rubric_id != setup.simulation_protocol.rubric_id
     ):
         raise ValueError("evaluation judge status or rubric differs from persisted evidence")
-    verify_router_evaluation_setup(
+    verify_evaluation_setup(
         completed=completed,
         fit_rag_input=setup.fit_rag_input,
         grounded_world_model_input=setup.world_model_settings.grounded_world_model_input,

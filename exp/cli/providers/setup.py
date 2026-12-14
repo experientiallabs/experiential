@@ -357,34 +357,6 @@ def _recommendation_key(
     return recommendation_key(item.provider, item.model, item.capabilities, role)
 
 
-def _recommended_router_selection(catalog: ModelCatalog) -> RouterCandidateSelection:
-    """Choose existing-catalog router defaults through the shared recommendation policy.
-
-    Args:
-        catalog: Secret-free catalog with verified provider, model, and capability metadata.
-
-    Returns:
-        Two deterministic candidates and the eligible world model as incumbent when possible.
-
-    Raises:
-        ValueError: The catalog has fewer than two eligible completion candidates.
-    """
-    models = tuple(
-        _RecommendationModel(
-            alias=alias,
-            provider=catalog.connections[record.connection].provider,
-            model=record.model,
-            capabilities=record.capabilities,
-        )
-        for alias, record in catalog.models.items()
-        if record.capabilities is not None
-    )
-    return _recommended_router_selection_from_models(
-        models,
-        world_alias=catalog.roles.world_model,
-    )
-
-
 def _recommended_router_selection_from_models(
     models: tuple[_RecommendationModel, ...],
     *,

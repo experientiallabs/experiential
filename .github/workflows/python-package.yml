@@ -237,11 +237,10 @@ jobs:
           from exp.runtime.router import RouterRuntime
           from exp.simulation import SimulationSpec, compare_text_and_sandbox
           from exp.simulation.engines import SandboxSimulator
-          from exp.optimize.router import RouterCompositionResult
 
-          assert callable(exp.compose_router) and callable(exp.load_project_router) and callable(exp.load_router)
+          assert callable(exp.evaluate_models) and callable(exp.load_project_router) and callable(exp.load_router)
           assert callable(decode_chat) and callable(completed_body)
-          assert exp.RouterRuntime is RouterRuntime and exp.RouterCompositionResult is RouterCompositionResult
+          assert exp.RouterRuntime is RouterRuntime
           assert 'create_project_router_app' not in exp.__all__
           assert callable(compare_text_and_sandbox)
           assert SimulationSpec.__module__ == 'exp.simulation.specs.simulation'

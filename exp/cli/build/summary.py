@@ -50,4 +50,4 @@ def render_completed_build(
     if learning.outcome is not None:
         console.print(f"next: exp eval {project} --audit N  [dim](check on held-out traces)[/dim]")
     else:
-        console.print(f"next: exp optimize router {project}")
+        console.print(f"next: exp eval {project}")

@@ -7,9 +7,9 @@ from exp.cli.evaluation.view import heading
 from exp.cli.shared.picker import PickerOption, choose_many, choose_one
 from exp.common.models import ModelCatalog, SetupRole, serves_role
 from exp.common.project import ProjectStore
+from exp.optimize.evaluation.judging.artifacts import read_review_state
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions, read_evaluation_judge
 from exp.optimize.evaluation.runs import EvaluationDefaults
-from exp.optimize.router.judging.artifacts import read_review_state
 
 
 def configure_evaluation(

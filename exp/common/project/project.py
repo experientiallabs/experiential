@@ -314,7 +314,6 @@ class ProjectConfig(ContractModel):
     router_policy: ProjectRouterPolicyArtifacts | None = None
     router_report: ProjectRouterReportArtifacts | None = None
     agent: AgentConfiguration | None = None
-    model_optimization_config: ArtifactInput | None = None
     evaluation_tasks: tuple[ArtifactInput, ...] = ()
     redacted_field_names: tuple[str, ...] = ()
 

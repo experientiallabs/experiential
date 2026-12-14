@@ -17,7 +17,9 @@ from exp.common.progress import ProgressHook, report
 from exp.common.project import ProjectStore, artifact_input
 from exp.optimize.evaluation.continuation import EvaluationRuntimeContract, validate_continuation
 from exp.optimize.evaluation.contracts import EvaluationBudget, EvaluationServices
+from exp.optimize.evaluation.grounding.build import completed_project_build
 from exp.optimize.evaluation.judge import DurableEvaluationJudge
+from exp.optimize.evaluation.judging.runtime import AutomaticEvaluationJudge, ReservedJudgeClient
 from exp.optimize.evaluation.judging_resume import revised_judge_setup
 from exp.optimize.evaluation.judging_spend import judge_request_coordinates
 from exp.optimize.evaluation.learning.profile import bind_evaluation_memory
@@ -25,8 +27,6 @@ from exp.optimize.evaluation.planning import estimate_model_evaluation
 from exp.optimize.evaluation.prepare import PreparedModelEvaluation, read_evaluation_judge
 from exp.optimize.evaluation.service import ModelEvaluationResult, evaluate_models
 from exp.optimize.evaluation.spending import BudgetedCompletion, BudgetedEmbedding
-from exp.optimize.router.automatic.judge import AutomaticRouterJudge, ReservedJudgeClient
-from exp.optimize.router.evaluation.build import completed_project_build
 from exp.runtime.agents import agent_factory_sha256, preflight_agent_factory, resolve_agent_factory
 from exp.runtime.models import CapabilityRequirement, ResolvedModel, RuntimeModelCatalog
 from exp.runtime.models.budget import RequestBudget
@@ -235,7 +235,7 @@ def run_prepared_model_evaluation(
         maximum_provider_calls=quote.judgment_count * calls_per_rollout,
         served_model_id=judge_model.served_model_id,
     )
-    judge = AutomaticRouterJudge(
+    judge = AutomaticEvaluationJudge(
         bounded_judge,
         selected,
         created_at=selected.created_at if judging_revision else created_at,

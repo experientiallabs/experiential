@@ -23,23 +23,23 @@ from exp.common.judging.provenance import read_artifact_json
 from exp.common.models import load_model_catalog
 from exp.common.project import ProjectStore
 from exp.common.release_revision import installed_release_revision
-from exp.optimize.router.judging.artifacts import read_audit, require_review_state
-from exp.optimize.router.judging.contracts import (
+from exp.optimize.evaluation.judging.artifacts import read_audit, require_review_state
+from exp.optimize.evaluation.judging.contracts import (
     JudgePromptTemplate,
     ManualJudgeAxisDecision,
     ManualJudgeCalibrationResult,
     ManualJudgeSetupArtifact,
 )
-from exp.optimize.router.judging.labels import (
+from exp.optimize.evaluation.judging.labels import (
     calibration_sample_digest,
     read_label_draft,
 )
-from exp.optimize.router.judging.review import (
+from exp.optimize.evaluation.judging.review import (
     ManualJudgeReviewer,
     ManualJudgeTraceProposal,
     completed_trace_review_count,
 )
-from exp.optimize.router.judging.service import (
+from exp.optimize.evaluation.judging.service import (
     DEFAULT_JUDGE_TEMPLATE,
     ManualJudgeError,
     ManualJudgeSetupPlan,

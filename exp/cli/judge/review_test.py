@@ -20,12 +20,12 @@ from exp.common.judging import Rubric, RubricDimension
 from exp.common.judging.judgment import Judgment
 from exp.common.models import BillingSource, ModelSnapshot
 from exp.common.traces import Trace, TraceOutcome, TraceSource, TraceSpan
-from exp.optimize.router.judging.contracts import (
+from exp.optimize.evaluation.judging.contracts import (
     JudgeTracePreview,
     ManualJudgeSetupArtifact,
 )
-from exp.optimize.router.judging.review import ManualJudgeTraceProposal
-from exp.optimize.router.judging.service import default_judge_dimensions
+from exp.optimize.evaluation.judging.review import ManualJudgeTraceProposal
+from exp.optimize.evaluation.judging.service import default_judge_dimensions
 
 
 class _ConfirmAnswers:

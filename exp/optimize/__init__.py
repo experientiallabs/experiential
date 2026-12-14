@@ -1,1 +1,1 @@
-"""Offline router fitting and persisted model-training domains."""
+"""Application orchestration for model evaluation and saved evidence."""

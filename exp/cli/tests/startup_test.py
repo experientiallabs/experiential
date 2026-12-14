@@ -125,23 +125,23 @@ assert load_world_model.__module__ == "exp.simulation.world_model.application"
     )
 
 
-def test_router_selection_and_optimizer_activation_imports_resolve_lazily() -> None:
+def test_router_selection_imports_resolve_lazily() -> None:
     """Expose selection activation without restoring a router HTTP server."""
     _run(
         """
 import exp.runtime.router as router
-import exp.optimize.router as optimizer
+import exp
 assert not {"create_router_endpoint", "create_project_router_app"}.intersection(dir(router))
-assert {"load_project_router", "load_router"}.issubset(dir(optimizer))
+assert {"load_project_router", "load_router"}.issubset(dir(exp))
 try:
     getattr(router, "p17_unknown_router_export")
 except AttributeError:
     pass
 else:
     raise AssertionError("unknown router export resolved")
-from exp.optimize.router import load_router
-from exp.optimize.router.activation import load_router as nested_load_router
-assert load_router.__module__ == "exp.optimize.router.activation"
+from exp import load_router
+from exp.runtime.router.application import load_router as nested_load_router
+assert load_router.__module__ == "exp.runtime.router.application"
 assert load_router is nested_load_router
 """
     )

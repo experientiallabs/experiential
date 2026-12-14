@@ -85,9 +85,9 @@ from exp.optimize.evaluation.continuations.selection import (
     persist_selection_plan,
     selection_jobs,
 )
+from exp.optimize.evaluation.datasets.builder import build_sft_dataset, write_sft_dataset
+from exp.optimize.evaluation.datasets.contracts import SFTBuildSpec
 from exp.optimize.evaluation.equivalence.policy import load_admission_policy
-from exp.optimize.model.sft.builder import build_sft_dataset, write_sft_dataset
-from exp.optimize.model.sft.contracts import SFTBuildSpec
 
 
 class ContinuationExport(ContractModel):

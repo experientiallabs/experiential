@@ -15,10 +15,11 @@ from exp.common.progress import ProgressEvent
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.common.tasks import load_task_set
 from exp.optimize.evaluation.contracts import EvaluationBudget, EvaluationServices, EvaluationSetup
+from exp.optimize.evaluation.errors import JudgeDispatchExhaustedError
+from exp.optimize.evaluation.grounding.build import reconstruct_completed_project_build
+from exp.optimize.evaluation.judging.defaults import _persist_lineage_split
 from exp.optimize.evaluation.service import evaluate_models
-from exp.optimize.router.automatic.provisional import _persist_lineage_split
-from exp.optimize.router.composition import RouterCompositionBudget
-from exp.optimize.router.composition_test import (
+from exp.optimize.evaluation.tests.simulation_fixtures_test import (
     _COMPACT_MINING_SPEC,
     _TIME,
     _bind_completed_build,
@@ -32,11 +33,9 @@ from exp.optimize.router.composition_test import (
     _snapshot,
     _TargetedTransportFailureClient,
 )
-from exp.optimize.router.composition_test import (
+from exp.optimize.evaluation.tests.simulation_fixtures_test import (
     _Judge as _RouterTestJudge,
 )
-from exp.optimize.router.errors import JudgeDispatchExhaustedError
-from exp.optimize.router.evaluation.build import reconstruct_completed_project_build
 from exp.runtime.models.providers.errors import ProviderTransportError
 
 
@@ -230,7 +229,7 @@ def _prepared(root: Path, *, multiple: bool = False) -> tuple[ProjectStore, Eval
         project, normalized, revision="test-revision", mining_spec=_COMPACT_MINING_SPEC
     )
     build = reconstruct_completed_project_build(project, normalized, created_at=_TIME)
-    budget = RouterCompositionBudget(maximum_simulation_cost_usd=10, maximum_judgments=100)
+    budget = EvaluationBudget(maximum_cost_usd=10, maximum_judgments=100)
     review = _ReviewSupplier()(project, build, budget)
     supplier = _ReservedSetupSupplier() if multiple else _SetupSupplier()
     router_setup = supplier(project, build, review, budget)

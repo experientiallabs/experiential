@@ -13,8 +13,8 @@ from exp.common.traces import Trace
 from exp.optimize.evaluation.planning import estimate_model_evaluation
 from exp.optimize.evaluation.prepare_test import _prepare
 from exp.optimize.evaluation.service_test import _prepared
-from exp.optimize.router.automatic import service_test as build_fixtures
-from exp.optimize.router.composition_test import _completion_reservation
+from exp.optimize.evaluation.tests import build_fixtures_test as build_fixtures
+from exp.optimize.evaluation.tests.simulation_fixtures_test import _completion_reservation
 from exp.simulation.engines.text.grounding import maximum_query_reservation
 from exp.simulation.engines.text.resume import MAXIMUM_CELL_ATTEMPTS
 from exp.simulation.specs import load_simulation_completion_contract

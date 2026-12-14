@@ -278,7 +278,7 @@ from exp.optimize.evaluation.executable.qualification import _pins_native_workbo
 from exp.optimize.evaluation.executable.task import ExecutableTask
 from exp.cli.app import app
 from typer.testing import CliRunner
-result=CliRunner().invoke(app,['optimize','--help'])
+result=CliRunner().invoke(app,['eval','--help'])
 assert result.exit_code==0,(result.output,result.exception)
 assert 'openpyxl' not in sys.modules
 cases=json.load(open(sys.argv[1]))

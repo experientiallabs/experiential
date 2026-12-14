@@ -23,19 +23,23 @@ from exp.simulation.build import ProjectBuild
 
 @dataclass(frozen=True)
 class WizardWorkflowSelection:
-    """Wizard steps explicitly selected before any provider or model question."""
+    """Wizard steps selected before provider or model questions.
+
+    Attributes:
+        build: Whether to import and prepare traces, enabled by default.
+        judge_rubric: Whether to edit the rubric, disabled by default.
+        judge_calibration: Whether to review judge examples, disabled by default.
+    """
 
     build: bool = True
     judge_rubric: bool = False
     judge_calibration: bool = False
-    router: bool = False
 
 
 _WORKFLOW_STEPS: tuple[tuple[str, str, bool], ...] = (
     ("build", "import traces, mine scenarios and prepare the world model", True),
     ("judge rubric", "edit the judge rubric; off keeps the task-success default", False),
     ("judge calibration", "review and approve judge examples by hand", False),
-    ("router optimization", "simulate, judge, and fit the router", False),
 )
 
 
@@ -89,7 +93,6 @@ def select_workflow(*, console: Console) -> WizardWorkflowSelection:
                 build=1 in chosen,
                 judge_rubric=2 in chosen,
                 judge_calibration=3 in chosen,
-                router=4 in chosen,
             )
         console.print(f"[red]error[/red] enter step numbers between 1 and {len(_WORKFLOW_STEPS)}")
 
@@ -139,13 +142,3 @@ def select_trace(initial_source: str | None, *, console: Console) -> tuple[str, 
             else:
                 console.print(f"[dim]Format: {source}[/dim]")
         return source, path
-
-
-def render_completed_replay(*, console: Console) -> None:
-    """Render one verified completed chain without opening planning or consent.
-
-    Args:
-        console: Terminal receiving the replay summary.
-    """
-    console.print("[green]\u2713[/green] reused every verified project artifact")
-    console.print("[green]Complete[/green]")

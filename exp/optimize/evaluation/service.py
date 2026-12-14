@@ -33,16 +33,16 @@ from exp.optimize.evaluation.contracts import (
     EvaluationSetup,
     evaluated_tasks,
 )
-from exp.optimize.evaluation.simulation import run_or_load_simulation
-from exp.optimize.router.errors import RouterCompositionError
-from exp.optimize.router.evaluation.build import completed_project_build
-from exp.optimize.router.evaluation.setup import verify_router_evaluation_setup
-from exp.optimize.router.evaluation.simulation_spec import build_router_simulation_spec
-from exp.optimize.router.evaluation.spend import verified_simulation_spend
-from exp.optimize.router.judgment_budget import (
+from exp.optimize.evaluation.errors import ModelEvaluationError
+from exp.optimize.evaluation.grounding.build import completed_project_build
+from exp.optimize.evaluation.grounding.setup import verify_evaluation_setup
+from exp.optimize.evaluation.grounding.simulation_spec import build_evaluation_simulation_spec
+from exp.optimize.evaluation.grounding.spend import verified_simulation_spend
+from exp.optimize.evaluation.judgment_budget import (
     JudgmentExclusionRecord,
     complete_cell_evidence,
 )
+from exp.optimize.evaluation.simulation import run_or_load_simulation
 from exp.simulation.specs import SimulationSpec
 
 
@@ -135,7 +135,7 @@ def evaluate_models(
         raise ValueError("evaluation judge status or rubric differs from persisted evidence")
     if services.judge.model != calibration.judge_model:
         raise ValueError("configured evaluation judge differs from the persisted judge model")
-    verify_router_evaluation_setup(
+    verify_evaluation_setup(
         completed=completed,
         fit_rag_input=setup.fit_rag_input,
         grounded_world_model_input=setup.world_model_settings.grounded_world_model_input,
@@ -166,7 +166,7 @@ def evaluate_models(
         code_revision=code_revision,
     )
     plan_input = artifact_input(project.artifacts.read(plan.plan_id).manifest)
-    spec = build_router_simulation_spec(
+    spec = build_evaluation_simulation_spec(
         plan,
         plan_input,
         completed.task_set,
@@ -281,7 +281,7 @@ def evaluate_models(
 def _reject_overspend(stop: bool, error: str, detail: str) -> None:
     """Keep the shared executor's evaluation branch unconditionally fail-closed."""
     del stop, detail
-    raise RouterCompositionError(error)
+    raise ModelEvaluationError(error)
 
 
 def _execution_contract(

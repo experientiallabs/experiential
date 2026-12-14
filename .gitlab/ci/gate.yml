@@ -80,19 +80,16 @@ gate-lint:
     - uv run ruff check .
     - uv run ruff format --check .
     - uv run ty check
-    # Tinker SDK adapter tests, which the shards ignore.
-    - uv run pytest -q -k "not live" exp/optimize/model/sft/tinker_test.py
 
 gate-tests:
   extends: [.gate]
   # Balanced as in .github/workflows/gate.yml. A path a shard ignores must be
-  # another shard's path, or run elsewhere: Tinker in gate-lint, and the two
-  # evidence suites (comparison_evidence, composition_evidence) in the macOS
+  # another shard's path, or the sandbox comparison evidence in the macOS
   # evidence job, which GitLab does not run. The matrix carries only the shard
   # name, because GitLab writes matrix values into the job name.
   parallel:
     matrix:
-      - SHARD: [rest, router-hosted, router, gateway, evaluation]
+      - SHARD: [rest, gateway, evaluation]
   script:
     - |
       case "$SHARD" in
@@ -102,15 +99,9 @@ gate-tests:
           # freshly built wheels plus git-pinned capture dependencies into a new
           # environment and fails in this setup; .github/workflows/gate.yml deselects
           # it from the Linux shards too.
-          paths="exp --ignore=exp/optimize/router --ignore=exp/runtime/gateway
-            --ignore=exp/optimize/evaluation --ignore=exp/optimize/model/sft/tinker_test.py
+          paths="exp --ignore=exp/runtime/gateway --ignore=exp/optimize/evaluation
             --ignore=exp/simulation/tests/comparison_evidence_test.py
             --deselect=exp/tests/release_test.py::test_installed_wheel_no_spend_release_evidence" ;;
-        router-hosted)
-          paths="exp/optimize/router/hosted_test.py exp/optimize/router/automatic" ;;
-        router)
-          paths="exp/optimize/router --ignore=exp/optimize/router/hosted_test.py
-            --ignore=exp/optimize/router/automatic" ;;
         gateway)
           paths="exp/runtime/gateway" ;;
         evaluation)
@@ -121,4 +112,4 @@ gate-tests:
       # One worker per CPU: the small runner has two, and oversubscribing it
       # trips the suite's deadline- and garbage-collection-timed tests.
       # Word splitting of $paths is intended: it holds paths and pytest flags.
-      uv run pytest -n "$(nproc)" --dist worksteal -q -k "not live" $paths --ignore=exp/optimize/router/tests/composition_evidence_test.py
+      uv run pytest -n "$(nproc)" --dist worksteal -q -k "not live" $paths

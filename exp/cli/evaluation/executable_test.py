@@ -19,12 +19,12 @@ from exp.optimize.evaluation.continuations.admission import (
 )
 from exp.optimize.evaluation.continuations.job import continuation_result_reference
 from exp.optimize.evaluation.continuations.job_test import job_fixture
+from exp.optimize.evaluation.datasets.builder import load_verified_sft_dataset
+from exp.optimize.evaluation.datasets.contracts import SFTBuildSpec
 from exp.optimize.evaluation.equivalence.policy_test import registered_policy
 from exp.optimize.evaluation.executable.qualification import qualify_executable_task
 from exp.optimize.evaluation.executable.qualification_test import qualified_fixture
 from exp.optimize.evaluation.executable.trial_test import _post
-from exp.optimize.model.sft.builder import load_verified_sft_dataset
-from exp.optimize.model.sft.contracts import SFTBuildSpec
 from exp.runtime.environments.tests.world_conformance_test import workbook_case
 
 

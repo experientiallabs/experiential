@@ -20,19 +20,19 @@ from exp.common.models.catalog_prices import (
 )
 from exp.common.progress import ProgressEvent
 from exp.optimize.evaluation.contracts import EvaluationBudget
+from exp.optimize.evaluation.errors import ModelEvaluationError
+from exp.optimize.evaluation.judging.defaults import prepare_provisional_judge
 from exp.optimize.evaluation.prepare import ModelEvaluationOptions, prepare_model_evaluation
 from exp.optimize.evaluation.prepare_test import _prepare
 from exp.optimize.evaluation.runtime import run_prepared_model_evaluation
 from exp.optimize.evaluation.spending import BudgetedCompletion
-from exp.optimize.router.automatic.provisional import prepare_hosted_provisional_judge
-from exp.optimize.router.automatic.service_test import (
+from exp.optimize.evaluation.tests.build_fixtures_test import (
     _REVISION,
     _TIME,
     _completed_project,
     _CompletionClient,
     _RuntimeCatalog,
 )
-from exp.optimize.router.errors import RouterCompositionError
 from exp.runtime.models import CatalogRoleName, ResolvedModel, RuntimeModelCatalog
 from exp.runtime.models.budget import SpendLimitReached
 from exp.simulation.engines.text import simulator
@@ -71,7 +71,7 @@ def test_finite_preflight_rejects_incomplete_judge_before_any_runtime_work(
             }
         }
     )
-    judge = prepare_hosted_provisional_judge(
+    judge = prepare_provisional_judge(
         project,
         catalog,
         maximum_input_tokens=32_768,
@@ -201,7 +201,7 @@ def test_full_schedule_preparation_execution_report_and_lower_cap_replay(
             }
         }
     )
-    judge = prepare_hosted_provisional_judge(
+    judge = prepare_provisional_judge(
         project,
         catalog,
         maximum_input_tokens=32_768,
@@ -540,7 +540,7 @@ def test_catalog_runtime_supersedes_legacy_interrupted_cells_with_its_actual_unc
             code_revision=_REVISION,
         )
     before_partial = (project.artifacts.list_ids(), len(state.completion_calls))
-    with pytest.raises(RouterCompositionError, match="before new judgment dispatch"):
+    with pytest.raises(ModelEvaluationError, match="before new judgment dispatch"):
         run_prepared_model_evaluation(
             project,
             prepared,

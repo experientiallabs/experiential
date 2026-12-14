@@ -8,7 +8,7 @@ results, and plans do not live here.
 | File | Purpose |
 |---|---|
 | [exp-code desktop](reference/exp-code-desktop.md) | macOS and Linux downloads, installation, sign-in, local execution, updates, and release preparation. |
-| `usage.md` | CLI map for build, bounded optimize model, optimize router, run, config, login, code, and foreground macOS capture. |
+| `usage.md` | CLI map for build, eval, run, config, login, code, and foreground macOS capture. |
 | `reference/prompt-hill-climbing.md` | Manual one-edit-per-round system-prompt hill climbing: lineage split, A/A floor, keep rule, train-only analyst proposals and the final fresh test line. |
 | `reference/learning-retirement.md` | Retiring a learning trace whose identical request is refused deterministically, or by operator: bound, evidence, reports and limits. |
 | `reference/task-hardening.md` | Task-validity checks (leakage, closed-book, controls) and bounded hardening of saturated factory worlds: specs, rules, bands and limits. |
@@ -41,8 +41,7 @@ results, and plans do not live here.
 | `reference/incremental-session-state.md` | Incremental session state: content-addressed nodes, immutable event log, structural edits, retention pins, collection, measured effect and the schema 4 cutover. |
 | `reference/immutable-real-trace-rag.md` | Immutable real-trace retrieval provenance, leakage, persistence, and historical restoration contract. |
 | `reference/induced-transitions.md` | Exact per-tool transition programs induced from fit traces: induce and validate actions, validation rules, sandboxed execution, serving with the grounded simulator and paired replay measurement. |
-| `reference/router_optimization_config.md` | Exact completed-evidence configuration recipe for router optimization. |
 | `release-scope.md` | Supported and explicitly excluded release claims. |
 | `gitlab-ci.md` | GitLab CI pipeline areas, triggers, runners, releases, and PyPI publishing. |
-| `research/w16-router-sandbox-evidence.md` | Deterministic W16 router and local sandbox evidence, limits, and replay commands. |
+| `research/w16-router-sandbox-evidence.md` | Historical W16 router measurements and retained local sandbox evidence. |
 | `research/rust-gateway-engine.md` | Native (Rust) gateway data-plane benchmarks: streaming concurrency, the shared SQLite durability ceiling, and horizontal-scaling guidance. |

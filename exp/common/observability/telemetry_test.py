@@ -98,8 +98,8 @@ def test_capture_honors_explicit_posthog_host_override(
     monkeypatch.setenv("EXP_POSTHOG_HOST", "https://eu.i.posthog.com/")
 
     assert capture(
-        "exp router completed",
-        {"success": True, "fit_cell_count": 1},
+        "exp simulation completed",
+        {"success": True, "rollout_count": 1},
         root=tmp_path / ".exp",
     )
 
@@ -204,9 +204,7 @@ def test_capture_rejects_unapproved_events_and_unsafe_properties(
     ("event", "properties"),
     [
         ("exp build completed", {"success": True, "input_trace_count": 2}),
-        ("exp router completed", {"success": True, "candidate_count": 2}),
         ("exp simulation completed", {"success": True, "rollout_count": 2}),
-        ("exp sft completed", {"success": True, "training_step_count": 2}),
     ],
 )
 def test_only_final_product_event_schemas_accept_metadata(
@@ -248,20 +246,20 @@ def test_completion_capture_persists_receipt_before_exactly_one_delivery(
 
     assert capture_completion_once(
         "exp simulation completed",
-        "router-report-abc123",
+        "simulation-result-abc123",
         properties,
         root=root,
     )
     assert not capture_completion_once(
         "exp simulation completed",
-        "router-report-abc123",
+        "simulation-result-abc123",
         properties,
         root=root,
     )
 
     receipts = tuple((root / "telemetry-receipts").glob("*.json"))
     assert len(receipts) == 1
-    assert b"router-report-abc123" in receipts[0].read_bytes()
+    assert b"simulation-result-abc123" in receipts[0].read_bytes()
     assert len(clients) == 1
     assert len(clients[0].calls) == 1
     _event, kwargs = clients[0].calls[0]
@@ -277,18 +275,18 @@ def test_completion_receipt_closes_delivery_crash_window(
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
     root = tmp_path / ".exp"
-    properties = {"success": True, "training_step_count": 2}
+    properties = {"success": True, "rollout_count": 2}
 
     assert not capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-abc123",
+        "exp simulation completed",
+        "simulation-result-abc123",
         properties,
         root=root,
     )
     _FakePosthog.raise_on_capture = False
     assert capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-abc123",
+        "exp simulation completed",
+        "simulation-result-abc123",
         properties,
         root=root,
     )
@@ -311,9 +309,9 @@ def test_concurrent_completion_capture_delivers_one_deterministic_event(
 
     def send() -> bool:
         return capture_completion_once(
-            "exp router completed",
-            "router-report-concurrent123",
-            {"success": True, "candidate_count": 2},
+            "exp simulation completed",
+            "simulation-result-concurrent123",
+            {"success": True, "rollout_count": 2},
             root=root,
         )
 
@@ -334,11 +332,11 @@ def test_synchronous_completion_keeps_pending_state_on_refused_http_then_retries
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
     monkeypatch.setenv("EXP_POSTHOG_HOST", "http://127.0.0.1:1")
     root = tmp_path / ".exp"
-    properties = {"success": True, "training_step_count": 2}
+    properties = {"success": True, "rollout_count": 2}
 
     assert not capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-refused123",
+        "exp simulation completed",
+        "simulation-result-refused123",
         properties,
         root=root,
     )
@@ -347,8 +345,8 @@ def test_synchronous_completion_keeps_pending_state_on_refused_http_then_retries
 
     clients = _install_fake_posthog(monkeypatch)
     assert capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-refused123",
+        "exp simulation completed",
+        "simulation-result-refused123",
         properties,
         root=root,
     )
@@ -366,9 +364,9 @@ def test_completion_capture_honors_opt_out_without_persisting_a_receipt(
     root = tmp_path / ".exp"
 
     assert not capture_completion_once(
-        "exp router completed",
-        "router-report-abc123",
-        {"success": True, "candidate_count": 1},
+        "exp simulation completed",
+        "simulation-result-abc123",
+        {"success": True, "rollout_count": 1},
         root=root,
     )
 
@@ -386,16 +384,16 @@ def test_tampered_completion_receipt_fails_closed_without_delivery(
     root = tmp_path / ".exp"
     receipt = telemetry._completion_receipt_path(
         root,
-        "exp sft completed",
-        "tinker-sft-result-abc123",
+        "exp simulation completed",
+        "simulation-result-abc123",
     )
     receipt.parent.mkdir(parents=True)
     receipt.write_text('{"email":"customer@example.com"}\n', encoding="utf-8")
 
     assert not capture_completion_once(
-        "exp sft completed",
-        "tinker-sft-result-abc123",
-        {"success": True, "training_step_count": 2},
+        "exp simulation completed",
+        "simulation-result-abc123",
+        {"success": True, "rollout_count": 2},
         root=root,
     )
 

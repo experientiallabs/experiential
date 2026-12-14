@@ -82,10 +82,8 @@ def test_darwin_scope_skips_version_bumps_but_not_dependency_changes(
     assert output.read_text() == f"required={str(required).lower()}\n"
 
 
-# Run by their own steps: Tinker in the gate job, the evidence suites on macOS.
+# The bounded-process evidence runs in its own macOS step.
 DEDICATED_TEST_FILES = {
-    "exp/optimize/model/sft/tinker_test.py",
-    "exp/optimize/router/tests/composition_evidence_test.py",
     "exp/simulation/tests/comparison_evidence_test.py",
 }
 
@@ -110,5 +108,4 @@ def test_gate_shards_together_run_the_whole_non_live_suite() -> None:
         assert paths - DEDICATED_TEST_FILES <= others, paths - DEDICATED_TEST_FILES - others
     for paths in selected:
         assert all((ROOT / path).exists() for path in paths), paths
-    assert "tinker_test.py" in text.split("\n  gate-shards:\n", 1)[0]
     assert "\n      - name: non-live tests\n" not in text.split("\n  gate-shards:\n", 1)[0]
