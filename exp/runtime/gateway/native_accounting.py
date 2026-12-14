@@ -478,8 +478,7 @@ class NativeAttemptAccounting:
             if reasoning_repair:
                 ladder = (current_depth,)
             last_failure = None
-        spill = partial(sideways_claim, failover, self._health, keys, ladder, throttle_probe=probe)
-        unclaimed = ladder
+        spill = partial(sideways_claim, failover, self._health, keys, throttle_probe=probe)
         forced_overflow = False
         capacity_refused = False
         shed_records: dict[int, RungShed] = {}
@@ -529,7 +528,7 @@ class NativeAttemptAccounting:
                     forced_overflow = True
             if route.snapshot.stage_for_depth(candidate).pool_id in entry.denied_destination_pools:
                 self._health.release_probe(keys[candidate])
-                candidate = spill(candidate)
+                candidate = spill(ladder, candidate)
                 continue
             if not entry.attempt_policy.permits(
                 entry.total_attempts, entry.attempt_counts[candidate]
@@ -597,7 +596,7 @@ class NativeAttemptAccounting:
                         self._rung_saturation_refusals += 1
                     break
                 if not forced_overflow:
-                    candidate = spill(candidate)
+                    candidate = spill(ladder, candidate)
                 continue
             throttle_backoff = candidate == redial_depth
             dispatch_reason, preferred_deployment = dispatch_disclosure(
@@ -650,7 +649,7 @@ class NativeAttemptAccounting:
                     entry.denied_destination_pools.add(denied_pool)
                     last_failure = budget_quota_failure()
                     forced_overflow = False
-                    candidate = spill(candidate)
+                    candidate = spill(ladder, candidate)
                     continue
                 if exc.scope_kind is not BudgetScopeKind.DEPLOYMENT:
                     error = (
@@ -662,7 +661,10 @@ class NativeAttemptAccounting:
                     with self._lock:
                         discard_guardrails(self._fence.drop(self._inflight, request_id))
                     raise error from exc
-                skipped, candidate = candidate, spill(candidate)
+                # Only the rejected depth leaves the ladder. Earlier sheds can
+                # still overflow or refuse, and throttle windows still apply.
+                ladder = tuple(d for d in ladder if d != candidate)
+                skipped, candidate = candidate, spill(ladder, candidate)
                 if exc.deployment_failure is None:
                     last_failure = (
                         budget_quota_failure()
@@ -673,12 +675,10 @@ class NativeAttemptAccounting:
                     # Never overflow back onto a deployment that refused to reserve.
                     if forced_overflow:
                         policy_sheds = [shed for shed in policy_sheds if shed[0] != skipped]
-                    if candidate is None:
-                        unclaimed = (
-                            failover.ladder if failover else tuple(d for d in ladder if d > skipped)
-                        )
-                        if not unclaimed:
-                            last_failure = exc.deployment_failure
+                        shed_records.pop(skipped, None)
+                    remaining = failover.ladder if failover is not None else ladder
+                    if candidate is None and not remaining:
+                        last_failure = exc.deployment_failure
                 forced_overflow = False
                 continue
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
@@ -730,10 +730,10 @@ class NativeAttemptAccounting:
             return started_attempt_payload(
                 attempt_id, candidate, attempt_output_pace(entry, deployment, self._loads)
             )
-        # Only unclaimed depths contribute to the circuit or throttle verdict.
-        exhaustion = last_failure or self._health.circuit_failure(keys, unclaimed)
+        # Only eligible depths contribute to the circuit or throttle verdict.
+        exhaustion = last_failure or self._health.circuit_failure(keys, ladder)
         exhaustion = exhaustion or unclaimed_route_failure(
-            self._health, keys, unclaimed, route, first=selected_first, repair=reasoning_repair
+            self._health, keys, ladder, route, first=selected_first, repair=reasoning_repair
         )
         certified = active and self.finish_request_quietly(
             entry.authorization,

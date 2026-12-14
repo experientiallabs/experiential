@@ -1249,8 +1249,11 @@ def test_price_rejection_leaves_a_later_deployment_free_to_serve() -> None:
 
 
 @pytest.mark.parametrize("refuse", [False, True])
-def test_price_skip_preserves_the_next_deployments_capacity_policy(refuse: bool) -> None:
-    """A later full deployment may overflow or return its own retryable refusal."""
+@pytest.mark.parametrize("full_depth", [0, 1])
+def test_price_skip_preserves_the_other_deployments_capacity_policy(
+    refuse: bool, full_depth: int
+) -> None:
+    """A full sibling may overflow or refuse in either order relative to the skip."""
     ledger = _RecordingLedger()
     registry = NativeAttemptAccounting(ledger)
     pair = (
@@ -1263,12 +1266,14 @@ def test_price_skip_preserves_the_next_deployments_capacity_policy(refuse: bool)
             else GatewayRungDispatchPolicy(concurrency_bound=1),
         ),
     )
+    if full_depth == 0:
+        pair = pair[::-1]
     ledger.budget_rejections["deployment-a"] = _MissingPrice(
         scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
     )
     for request_id in ("holder", "caller"):
         _admit(registry, pair, request_id=request_id)
-    assert _start(registry, ordinal=0, request_id="holder")["route_depth"] == 1
+    assert _start(registry, ordinal=0, request_id="holder")["route_depth"] == full_depth
     result = _start(registry, ordinal=0, request_id="caller")
     if refuse:
         assert result["exhausted"] is True
@@ -1277,19 +1282,21 @@ def test_price_skip_preserves_the_next_deployments_capacity_policy(refuse: bool)
         assert terminal.retry_after_seconds
         assert registry.rung_admission_counters() == (1, 0, 1)
     else:
-        assert result["route_depth"] == 1
+        assert result["route_depth"] == full_depth
         assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
         assert not ledger.finished_requests
 
 
-def test_price_skip_preserves_a_later_provider_throttle_window() -> None:
+@pytest.mark.parametrize("throttled_depth", [0, 1])
+def test_price_skip_preserves_a_siblings_provider_throttle_window(throttled_depth: int) -> None:
     """The only remaining candidate was unclaimable for a known retry interval."""
     registry, ledger, entry = _registry()
-    ledger.budget_rejections["deployment-a"] = _MissingPrice(
+    missing = entry.route.deployments[1 - throttled_depth]
+    ledger.budget_rejections[missing.deployment_id] = _MissingPrice(
         scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
     )
     registry.health.failed(
-        deployment_health_key(entry.authorization, entry.route.deployments[1]),
+        deployment_health_key(entry.authorization, entry.route.deployments[throttled_depth]),
         GatewayFailure(
             failure_class=GatewayFailureClass.THROTTLED,
             safe_message="provider throttled the request",
@@ -1302,6 +1309,32 @@ def test_price_skip_preserves_a_later_provider_throttle_window() -> None:
     assert "throttle window" in terminal.safe_message
     assert terminal.retry_after_seconds
     assert not ledger.started
+
+
+def test_price_skip_of_a_forced_failover_retires_its_previous_shed() -> None:
+    """Once capacity was granted the final reservation failure owns the result."""
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)
+    backup, lead = _bounded_pair(1)
+    _admit(registry, (backup,), request_id="holder")
+    _admit(registry, (lead, backup), request_id="request-one")
+    _start(registry, ordinal=0, request_id="holder")
+    first = _start(registry, ordinal=0)
+    failure: JsonObject = {**_retryable_failure(), "retryable_same_deployment": False}
+    _settle(
+        registry,
+        attempt_id=str(first["attempt_id"]),
+        outcome="failed",
+        finalize=False,
+        failure=failure,
+    )
+    ledger.budget_rejections[backup.deployment_id] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
+    )
+    result = _start(registry, ordinal=1, current_depth=0, failure=failure)
+    assert result["exhausted"] is True
+    assert ledger.finished_requests == [_MissingPrice.deployment_failure]
+    assert registry.loads.inflight(("deployment-a", "b" * 64)) == 1
 
 
 @pytest.mark.parametrize("price_last", [False, True])
