@@ -111,15 +111,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN", "BLE", "T20"]
-extend-select = ["D100", "D101", "D102", "D103", "D104"]
+# Apply the stable Google docstring rules to application code, tests and fixtures.
+extend-select = ["D"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.ruff.lint.per-file-ignores]
-# Test modules are fixtures and assertions rather than public package APIs. Production modules
-# still require a module docstring and Google-style public API documentation.
-"**/*_test.py" = ["D"]
 [tool.ty.environment]
 python-version = "3.12"
 

@@ -146,6 +146,10 @@ uv run pytest -q
   and behavioral caveats. Include overridden fields. Document inherited fields at their owner.
   Class variables, initialization-only parameters and Pydantic private attributes are not fields.
   Keep field declarations together and do not place standalone strings after them.
+- Ruff checks Google formatting and documented parameters. Run
+  `uv run pytest -q exp/tests/repo_docstrings_test.py` to check private and nested definitions,
+  model fields and inline strings across tracked Python files. Review explanations for accuracy
+  and check user-facing command help when editing Typer docstrings.
 - **Never `print`.** All diagnostic/progress output goes through a module logger
   (`logging.getLogger(__name__)`), never the `print` builtin — enforced by ruff's `T20` rules.
   The one exception is deliberate user-facing CLI presentation, which goes through a local rich
@@ -336,6 +340,14 @@ uv run pytest -q
 
     | Concern | Owner | Use |
     | --- | --- | --- |
+    | Python documentation checks | `pyproject.toml`, `exp/tests/repo_docstrings_test.py` | Ruff checks Google style. The repository test checks private definitions and declared model fields without importing application code. |
+    | Provider-neutral usage and cost aggregation | `exp/common/models/economics.py` | `combine_economics` preserves measurement provenance and distinguishes missing counts from observed zeros. |
+    | Gateway input validation | `exp/runtime/gateway/message_validation.py`, `exp/runtime/gateway/request_surface_fields.py` | The model validators call `require_message_coherence` for each turn and `require_request_coherence` for the complete request. |
+    | Gateway platform authority | `exp/runtime/gateway/platform/interfaces.py`, `exp/runtime/gateway/sqlite/platform.py` | `GatewayPlatform` combines the storage-neutral protocols. `SQLiteGatewayPlatform` implements them locally. Keep public views in `exp/runtime/gateway/management_views.py`. |
+    | Gateway retry and load policy | `exp/runtime/gateway/native_retry.py`, `exp/runtime/gateway/rung_load.py`, `exp/runtime/gateway/rung_admission.py` | `next_route_candidate` selects retries. `RungLoadRegistry` owns locking and ticket lifetimes for rate and cache updates. |
+    | Request ledger transitions | `exp/runtime/gateway/ledger.py`, `exp/runtime/gateway/ledger_requests.py` | `SQLiteAttemptLedger` owns authority checks and transaction scope. `record_request` and `finish_request` use its open connection. |
+    | Protocol field declarations | `exp/runtime/google_protocol/wire_models.py`, `exp/runtime/openai_protocol/wire_models.py`, `exp/runtime/openai_protocol/chat_wire.py`, `exp/runtime/openai_protocol/responses_wire.py` | Keep shared OpenAI message types separate from endpoint schemas. Decode embeddings in `exp/runtime/openai_protocol/embeddings_requests.py`. |
+    | Durable router journal | `exp/runtime/router/journal_events.py`, `exp/runtime/router/journal.py`, `exp/runtime/router/journal_validation.py` | `RuntimeInteractionJournal` coordinates persistence. The event models and content identities are shared with the state transition checks. |
     | Staged build planning and checkpoint handoffs | `exp/build/service.py`, `exp/build/contracts.py`, `exp/build/checkpoints.py` | `plan_build` previews one stage or all scheduled stages; `execute_build` preflights availability, then binds each actual predecessor before execution; `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests, and predecessor lineage. CLI handlers delegate to this owner. |
     | Deterministic build preparation | `exp/build/prepare/service.py`, `exp/build/prepare/contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. Do not implicitly select the latest checkpoint or change the project configuration. |
     | Recorded evidence credential redaction | `exp/common/core/artifacts.py` | `redact_recorded_json` reuses the secret-boundary owners for structured fields, embedded JSON, assignments and diagnostics; explicit tool-schema slots preserve parameter labels while redacting credential literals. Generic schema-looking data retains the ordinary boundary. |

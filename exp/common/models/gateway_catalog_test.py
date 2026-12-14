@@ -238,7 +238,11 @@ class _PreChainSchema5(ContractModel):
 
 
 class _PreChainSchema4(_PreChainSchema5):
-    """Older stable reader uses tolerant parsing for schema-five documents."""
+    """Read newer catalog fields using the version-four fixture.
+
+    Attributes:
+        schema_version: Positive format identifier, defaulting to four.
+    """
 
     schema_version: int = Field(default=4, ge=1)
 
