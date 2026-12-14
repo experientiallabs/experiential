@@ -15,13 +15,8 @@ from exp.common.core.artifacts import (
     stable_id,
 )
 from exp.common.models.catalog_prices import GatewayTokenPrices
-from exp.common.models.model import (
-    ModelAlias,
-    ModelCapabilities,
-    ModelSnapshot,
-    NumericMeasurement,
-    OperationEconomics,
-)
+from exp.common.models.economics import NumericMeasurement, OperationEconomics
+from exp.common.models.model import ModelAlias, ModelCapabilities, ModelSnapshot
 from exp.common.models.token_cost import (
     schedule_maximum_cost_nano_usd,
     schedule_prices_complete,

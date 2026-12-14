@@ -36,6 +36,12 @@ from exp.common.models.discovery import (
     serves_role,
 )
 from exp.common.models.dispatch_policy import GatewayFleetLanePolicy, GatewayRungDispatchPolicy
+from exp.common.models.economics import (
+    NumericMeasurement,
+    OperationEconomics,
+    Usage,
+    combine_economics,
+)
 from exp.common.models.gateway_catalog import (
     FIRST_NANO_USD_SNAPSHOT_SCHEMA_VERSION,
     GATEWAY_EXCLUDED_PROVIDERS,
@@ -75,16 +81,12 @@ from exp.common.models.model import (
     ModelRequest,
     ModelResponse,
     ModelSnapshot,
-    NumericMeasurement,
-    OperationEconomics,
     RawEmbedding,
     RawEmbeddingBatch,
     ReasoningEffort,
     RoutedCandidateSnapshot,
     ToolCall,
     ToolChoice,
-    Usage,
-    combine_economics,
 )
 from exp.common.models.pricing import (
     CandidateTokenPrice,
