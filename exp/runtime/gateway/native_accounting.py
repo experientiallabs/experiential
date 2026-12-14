@@ -56,15 +56,7 @@ from exp.runtime.gateway.native_accounting_recovery import (
 from exp.runtime.gateway.native_attempt_pricing import deployment_priced_at, priced_attempt
 from exp.runtime.gateway.native_commit_observation import commit_observation_kwargs
 from exp.runtime.gateway.native_components import SyncWriteLedger
-from exp.runtime.gateway.native_execution import (
-    THROTTLE_BACKOFF,
-    THROTTLE_FAILOVER_COLD,
-    THROTTLE_SURFACED_CACHE_PRESERVING,
-    InflightRequest,
-    ThrottleDisposition,
-    deployment_health_key,
-    dispatch_disclosure,
-)
+from exp.runtime.gateway.native_execution import InflightRequest, deployment_health_key
 from exp.runtime.gateway.native_fallback_rules import eligible_ladder, rule_fallback_reason
 from exp.runtime.gateway.native_recovery import (
     observe_reserved_attempt,
@@ -75,6 +67,13 @@ from exp.runtime.gateway.native_recovery import (
 )
 from exp.runtime.gateway.native_request_policy import unclaimed_route_failure
 from exp.runtime.gateway.native_request_settlement import RequestSettlements
+from exp.runtime.gateway.native_retry import (
+    THROTTLE_BACKOFF,
+    THROTTLE_FAILOVER_COLD,
+    THROTTLE_SURFACED_CACHE_PRESERVING,
+    ThrottleDisposition,
+    dispatch_disclosure,
+)
 from exp.runtime.gateway.native_rung_policy import (
     bind_sticky_dispatch,
     ejection_disclosure,

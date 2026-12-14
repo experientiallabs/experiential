@@ -54,13 +54,13 @@ from exp.runtime.gateway.native_decisions import (
     no_image_decisions_error,
 )
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_TOTAL_ATTEMPTS,
     InflightRequest,
     NativeDialectUnavailableError,
     deployment_wire_entry,
     dispatchable_route_profiles,
     select_route_deployments,
 )
+from exp.runtime.gateway.native_retry import MAXIMUM_TOTAL_ATTEMPTS
 from exp.runtime.gateway.native_settlement import gateway_updating_failure, optional_text
 from exp.runtime.gateway.openai_decisions_contracts import (
     OpenAIDecisionRequest,

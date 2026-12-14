@@ -18,10 +18,7 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.health import DeploymentHealthRegistry, claim_route_from
-from exp.runtime.gateway.native_execution import (
-    deployment_health_key,
-    next_route_candidate,
-)
+from exp.runtime.gateway.native_execution import deployment_health_key
 from exp.runtime.gateway.native_fallback_rules import (
     FALLBACK_REASON_PREFIX,
     PROVIDER_REFUSAL_FALLBACK_REASON,
@@ -41,6 +38,7 @@ from exp.runtime.gateway.native_fallback_rules import (
     rung_family_index,
     untried_depths,
 )
+from exp.runtime.gateway.native_retry import next_route_candidate
 from exp.runtime.gateway.routing import GatewayRoute
 
 
