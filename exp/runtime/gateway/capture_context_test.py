@@ -1,18 +1,33 @@
 """Effective context capture preserves tools and never mutates serving input."""
 
 import json
+from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 
 import pytest
+from pydantic_core import to_json
 
 from exp.runtime.anthropic_protocol.requests import decode_messages
 from exp.runtime.gateway.capture_context import (
     capture_context_document,
     restore_capture_context,
 )
-from exp.runtime.gateway.contracts import GatewayRequest
-from exp.runtime.gateway.replay_identity import canonical_request_sha256, provider_replay_authority
+from exp.runtime.gateway.contracts import (
+    AuthorizationSnapshot,
+    DirectTarget,
+    GatewayApiSurface,
+    GatewayRequest,
+)
+from exp.runtime.gateway.native_capture import CaptureController
+from exp.runtime.gateway.replay_identity import (
+    canonical_request_sha256,
+    provider_replay_authority,
+    shared_provider_replay_authority,
+)
 from exp.runtime.openai_protocol.requests import decode_chat
+
+if TYPE_CHECKING:
+    from exp_gateway_native import CaptureCollector
 
 
 @pytest.mark.parametrize("session_id", [None, "harness-session-123"])
@@ -213,3 +228,77 @@ def test_lossless_context_retains_colliding_keys() -> None:
     context = capture_context_document(request)
     restored = GatewayRequest.model_validate(restore_capture_context(context)["request"])
     assert restored.messages[0].content == "a\0b"
+
+
+_AUTHORIZATION = AuthorizationSnapshot(
+    request_id="request",
+    organization_id="org",
+    identity_id="identity",
+    virtual_key_id="key",
+    alias="coding",
+    alias_revision_id="revision",
+    target=DirectTarget(pool_id="pool"),
+    surface=GatewayApiSurface.CHAT_COMPLETIONS,
+    catalog_sha256="a" * 64,
+    canonical_request_sha256="b" * 64,
+    deadline_monotonic=1.0,
+)
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["plain text", "Compare α and 雪.", "a\x00b", "lone \ud800 surrogate", "both \x00 and \udfff"],
+)
+def test_prepared_capture_bytes_equal_the_scanned_document(content: str) -> None:
+    """Serializing before the scan changes no byte of the envelope, clean or exceptional."""
+    request = decode_chat({"model": "coding", "messages": [{"role": "user", "content": content}]})
+    controller = CaptureController(
+        cast("CaptureCollector", None), application_for=lambda _auth: "app"
+    )
+    prepared = controller.prepare(_AUTHORIZATION, request.request, "model", session_id="episode")
+    expected = to_json(
+        {
+            "request_id": "request",
+            "scope": {"organization_id": "org", "identity_id": "identity", "application_id": "app"},
+            "protocol": "chat_completions",
+            "model_id": "model",
+            "context": capture_context_document(request.request, session_id="episode"),
+        },
+        inf_nan_mode="null",
+    )
+    assert prepared == expected
+
+
+def test_capture_never_edits_the_shared_replay_envelope() -> None:
+    """Capture's visible-reasoning merge leaves the walk the digest and reservation reuse intact."""
+    request = decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 128,
+            "messages": [
+                {"role": "user", "content": "Inspect."},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "thinking", "thinking": "visible", "signature": ""},
+                        {"type": "tool_use", "id": "call-1", "name": "lookup", "input": {}},
+                        {
+                            "type": "redacted_thinking",
+                            "data": "x-experiential-hunyuan-reasoning-v1:ZGVwbG95bWVudC0x:c2VhbGVk",
+                        },
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "call-1", "content": "ok"}],
+                },
+            ],
+        }
+    ).request
+    shared = shared_provider_replay_authority(request)
+    before = json.dumps(shared, sort_keys=True)
+    capture_context_document(request)
+    capture_context_document(request)
+    after = shared_provider_replay_authority(request)
+    assert json.dumps(after, sort_keys=True) == before
+    assert after == provider_replay_authority(request)

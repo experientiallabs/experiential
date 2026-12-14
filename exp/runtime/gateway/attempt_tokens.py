@@ -39,7 +39,7 @@ from exp.runtime.gateway.decisions_contracts import DecisionRequest
 from exp.runtime.gateway.embeddings_contracts import EmbeddingsRequest, ServingRequest
 from exp.runtime.gateway.images_contracts import ImagesRequest
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
-from exp.runtime.gateway.replay_identity import provider_replay_authority
+from exp.runtime.gateway.replay_identity import shared_provider_replay_authority
 from exp.runtime.gateway.reservation_tokenizer import reservation_token_bound
 from exp.runtime.gateway.video.contracts import VideoRequest
 from exp.runtime.models.providers.generation_parameter_validation import require_output_bound
@@ -144,6 +144,34 @@ class PromptTokenMemo:
     def __init__(self) -> None:
         """Start with nothing tokenized."""
         self._last: tuple[str, int] | None = None
+        self._walk: tuple[tuple[object, ...], _PromptCounter] | None = None
+
+    def counter(self, request: GatewayRequest) -> _PromptCounter:
+        """Return :func:`_prompt_counter` of ``request``, walking an equal prompt once.
+
+        The public and provider requests share their message and tool tuples
+        and, unless shaping changed a provider setting, an equal replay
+        envelope (whose carrier lists are one shared walk), so the reservation
+        reuses the admission's walk. The key holds every input the walk reads.
+        """
+        key = (
+            request.messages,
+            request.tools,
+            request.json_object_output,
+            request.structured_text,
+            shared_provider_replay_authority(request),
+        )
+        last = self._walk
+        if (
+            last is not None
+            and last[0][0] is key[0]
+            and last[0][1] is key[1]
+            and last[0][2:] == key[2:]
+        ):
+            return last[1]
+        counter = _prompt_counter(request)
+        self._walk = (key, counter)
+        return counter
 
     def bound(self, text: str) -> int:
         """Return :func:`reservation_token_bound` of ``text``, tokenizing at most once per text."""
@@ -162,6 +190,7 @@ class PromptTokenMemo:
         """
         tokens = worst_case_input_tokens(request, self)
         self._last = None
+        self._walk = None
         return tokens
 
 
@@ -180,7 +209,7 @@ def worst_case_input_tokens(request: ServingRequest, memo: PromptTokenMemo | Non
     """
     if isinstance(request, DecisionRequest):
         return request.input_token_reservation
-    return _prompt_counter(request).total(memo)
+    return _counter(request, memo).total(memo)
 
 
 def counted_input_tokens(request: ServingRequest, memo: PromptTokenMemo | None = None) -> int:
@@ -195,7 +224,14 @@ def counted_input_tokens(request: ServingRequest, memo: PromptTokenMemo | None =
     expose their byte-based planning count here, never a provider usage report.
     ``memo`` is the same optional tokenizer-pass reuse as for the reservation.
     """
-    return _prompt_counter(request).counted(memo)
+    return _counter(request, memo).counted(memo)
+
+
+def _counter(request: ServingRequest, memo: PromptTokenMemo | None) -> _PromptCounter:
+    """Walk ``request``'s prompt, through ``memo`` for a completion request."""
+    if memo is not None and isinstance(request, GatewayRequest):
+        return memo.counter(request)
+    return _prompt_counter(request)
 
 
 def _prompt_counter(request: ServingRequest) -> _PromptCounter:
@@ -276,7 +312,7 @@ def _count_completion_prompt(request: GatewayRequest, counter: _PromptCounter) -
     # Excluded provider carriers (replayed reasoning, native items, verbatim
     # configs, retained raw arguments) are provider-read input the plain
     # message fields miss; the replay envelope holds exactly that set.
-    replay_envelope = provider_replay_authority(request)
+    replay_envelope = shared_provider_replay_authority(request)
     if replay_envelope is not None:
         counter.json(replay_envelope)
 

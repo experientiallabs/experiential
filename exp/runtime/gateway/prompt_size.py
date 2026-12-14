@@ -22,6 +22,7 @@ own rules and is left to the provider.
 from __future__ import annotations
 
 import json
+import threading
 from typing import TYPE_CHECKING
 
 from exp.common.core.artifacts import JsonValue
@@ -66,6 +67,24 @@ def prompt_text_bytes(request: GatewayRequest) -> int:
         Bytes across message text, tool-call arguments, echoed provider items,
         and tool definitions. Inline media parts contribute nothing.
     """
+    # Admission sizes one prompt three or four times (the output clamp, the
+    # window check before and after shaping, the prompt cap) over the same
+    # immutable tuples; shaping copies share them, so identity finds the repeat.
+    key = (request.messages, request.tools, request.provider_server_tools)
+    last: tuple[tuple[object, object, object], int] | None = getattr(_LAST_SIZED, "value", None)
+    if last is not None and all(a is b for a, b in zip(last[0], key, strict=True)):
+        return last[1]
+    total = _count_text_bytes(request)
+    # The slot is per thread and holds only the newest request's tuples.
+    _LAST_SIZED.value = (key, total)
+    return total
+
+
+_LAST_SIZED = threading.local()
+
+
+def _count_text_bytes(request: GatewayRequest) -> int:
+    """Count :func:`prompt_text_bytes` from scratch."""
     total = 0
     for message in request.messages:
         if message.content is not None:

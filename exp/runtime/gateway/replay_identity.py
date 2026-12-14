@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 from typing import assert_never
 
 from exp.common.core.artifacts import JsonObject, Sha256, sha256_json
@@ -53,6 +54,45 @@ def provider_replay_authority(request: GatewayRequest) -> JsonObject | None:
         The envelope of excluded provider input, or ``None`` when the plain
         serialization already covers everything.
     """
+    return _replay_envelope(request, *_replay_carriers(request))
+
+
+def shared_provider_replay_authority(request: GatewayRequest) -> JsonObject | None:
+    """Return :func:`provider_replay_authority`, sharing one request's carrier walk per thread.
+
+    One admission reads the envelope several times over the same immutable
+    message and tool tuples (the replay digest, the reservation's prompt walk,
+    the capture context); the per-message walk is the expensive part, so it
+    runs once per request. The envelope's carrier lists are shared with the
+    next call for the same request and must never be mutated: a caller that
+    edits the envelope uses :func:`provider_replay_authority`, or copies
+    what it changes.
+
+    Args:
+        request: Canonical gateway request as decoded from the public wire.
+
+    Returns:
+        The same envelope :func:`provider_replay_authority` returns, read-only.
+    """
+    key = (request.messages, request.tools)
+    last: tuple[tuple[object, object], tuple[list[JsonObject], list[JsonObject]]] | None = getattr(
+        _LAST_CARRIERS, "value", None
+    )
+    if last is not None and last[0][0] is key[0] and last[0][1] is key[1]:
+        carriers = last[1]
+    else:
+        carriers = _replay_carriers(request)
+        # Per thread, holding only the newest request's tuples, so an identity
+        # match can never be a recycled object.
+        _LAST_CARRIERS.value = (key, carriers)
+    return _replay_envelope(request, *carriers)
+
+
+_LAST_CARRIERS = threading.local()
+
+
+def _replay_carriers(request: GatewayRequest) -> tuple[list[JsonObject], list[JsonObject]]:
+    """Walk the messages and tools into their excluded carriers (replay entries, retained tools)."""
     replay: list[JsonObject] = []
     for message_index, message in enumerate(request.messages):
         authority: JsonObject = {"message_index": message_index}
@@ -141,6 +181,13 @@ def provider_replay_authority(request: GatewayRequest) -> JsonObject | None:
         if tool.input_examples is not None:
             retained_tool["input_examples"] = list(tool.input_examples)
         retained_tools.append(retained_tool)
+    return replay, retained_tools
+
+
+def _replay_envelope(
+    request: GatewayRequest, replay: list[JsonObject], retained_tools: list[JsonObject]
+) -> JsonObject | None:
+    """Fold the carriers and the request's excluded settings into the envelope."""
     if (
         not replay
         and not retained_tools
@@ -263,7 +310,7 @@ def canonical_request_sha256(request: ServingRequest) -> Sha256:
         ):
             return sha256_json(request)
         case GatewayRequest():
-            envelope = provider_replay_authority(request)
+            envelope = shared_provider_replay_authority(request)
             policy = None if request.gateway is None else request.gateway.replay_identity()
             if envelope is None and not policy:
                 return sha256_json(request)
