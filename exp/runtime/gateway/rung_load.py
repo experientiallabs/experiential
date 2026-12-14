@@ -177,6 +177,10 @@ def prune_cache_fractions(rung: _RungLoad, now: float) -> None:
     sweep is amortized: between intervals the map is only read (O(1) per
     lookup), keeping the hot path independent of how many organizations
     settled on the rung in the last hour.
+
+    Args:
+        rung: Mutable cache estimates owned by the locked admission registry.
+        now: Monotonic time at which to check the retention horizon.
     """
     if now - rung.cache_pruned_at < EWMA_PRUNE_INTERVAL_SECONDS:
         return
@@ -192,7 +196,12 @@ def prune_cache_fractions(rung: _RungLoad, now: float) -> None:
 
 
 def prune_window(rung: _RungLoad, now: float) -> None:
-    """Slide one rung's dispatch window forward, keeping totals exact."""
+    """Expire reservations at or before the start of the sliding rate window.
+
+    Args:
+        rung: Load counters and ordered reservations held under the registry lock.
+        now: Monotonic time at which to enforce the request and token limits.
+    """
     horizon = now - RATE_WINDOW_SECONDS
     window = rung.window
     while window and window[0][0] <= horizon:

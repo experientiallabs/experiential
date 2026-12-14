@@ -279,7 +279,17 @@ def _interaction_identity(
     request: ModelRequest,
     conversation_id: str | None,
 ) -> RuntimeInteractionIdentity:
-    """Build stable secret-free interaction and lineage identities."""
+    """Derive request and conversation identities without retaining the raw caller key.
+
+    Args:
+        project_id: Local project that owns the journal.
+        idempotency_key: Caller key identifying this operation within the project.
+        request: Canonical input retained with its content digest.
+        conversation_id: Shared lineage key, defaulting to the operation key when absent.
+
+    Returns:
+        The interaction identity with digests for the caller key, input and lineage.
+    """
     key_sha256 = hashlib.sha256(idempotency_key.encode("utf-8"), usedforsecurity=False).hexdigest()
     lineage_value = conversation_id or idempotency_key
     lineage_sha256 = hashlib.sha256(

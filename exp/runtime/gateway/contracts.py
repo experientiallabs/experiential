@@ -721,13 +721,13 @@ class GatewayRequest(ContractModel):
 
     @model_validator(mode="after")
     def _require_coherent_tools(self) -> GatewayRequest:
-        """Require named and required tool choices to reference available tools.
+        """Check tool choices, attachment limits and API-specific request fields.
 
         Returns:
             The validated canonical request.
 
         Raises:
-            ValueError: Tool definitions or tool choice are incoherent.
+            ValueError: The selected surface cannot represent the supplied combination.
         """
         require_request_coherence(self)
         return self

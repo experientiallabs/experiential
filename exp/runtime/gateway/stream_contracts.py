@@ -547,7 +547,7 @@ class GatewayFailure(ContractModel):
             data plane reports it only while nothing reached the caller and
             makes the first one per request both failover-eligible and
             redialable; like ``TRANSPORT``, an untried sibling is preferred
-            over the redial (``native_execution.next_route_candidate``).
+            over the redial (``native_retry.next_route_candidate``).
         provider_account_suspended: A ``PROVIDER_AUTHENTICATION`` failure on which the
             provider said it SUSPENDED the account behind the rung (Google's
             ``TOS_VIOLATION``): never redialed, and the host pulls the account instead of
