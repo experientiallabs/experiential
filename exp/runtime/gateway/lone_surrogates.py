@@ -33,6 +33,19 @@ It also matches the escape text inside a nested JSON string (``\\\\ud83d``), so
 one search of the raw body gates both levels."""
 _ESCAPED_ASCII = re.compile(r"\\u00[2-7][0-9a-fA-F]")
 """A printable ASCII character written as an escape, which can spell a nested escape."""
+_LAYERED_SURROGATE = re.compile(r"\\\\u[dD][89a-fA-F]")
+"""A backslash right before a surrogate escape: a run that may reach a nested layer."""
+_UNPAIRED_SURROGATE = re.compile(
+    r"\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F])"
+    r"|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2}"
+)
+"""An outer-layer high escape no low follows, or a low escape no high precedes."""
+_SURROGATE_PAIR = re.compile(
+    r"\\u([dD][89a-fA-F][0-9a-fA-F]{2})(?:(\\+)u[dD][c-fC-F][0-9a-fA-F]{2})?"
+)
+"""A surrogate escape and the low escape (with its backslash run) right after it, if any."""
+_SPELLED_ESCAPE_PART = re.compile(r"\\u00(?:3[0-9]|4[1-6]|6[1-6]|5[cC]|75)")
+"""An escape spelling a digit, ``A``-``F``, ``a``-``f``, a backslash or ``u``: escape material."""
 LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 """A surrogate left in decoded text, which ``json.loads`` leaves only when it was unpaired."""
 REPLACED_LONE_SURROGATE = "->replaced(lone_surrogate)"
@@ -202,12 +215,56 @@ class LoneSurrogateRefusal(ValueError):
 def may_hold_lone_surrogate(body: str) -> bool:
     """Whether raw JSON ``body`` can decode to a lone surrogate at any nesting level.
 
-    True when the body holds a surrogate escape, or an escaped printable ASCII
-    character (``\\u005c`` for a backslash, ``\\u0075`` for ``u``) that can
-    spell one inside nested JSON text such as tool-call ``arguments``. Bodies
-    with neither skip the walk.
+    False only when no JSON string, at any layer of nested JSON text (a tool
+    call's ``arguments``, double-encoded or not), can hold an unpaired
+    surrogate, so the walk would change and refuse nothing and is skipped.
+    A surrogate escape is ``\\`` run + ``u`` + four hex digits: a run of
+    ``r`` backslashes reaches that escape at layer ``1 +`` (the number of
+    times 2 divides ``r``), and a high surrogate is paired only when a low one
+    follows immediately at the same layer (the run that layer's escape needs,
+    ``2 ** (layer - 1)`` backslashes, with nothing between), exactly as each
+    layer's ``json.loads`` pairs them. Valid pairs, such as an emoji an
+    ASCII-only encoder escaped, therefore skip the walk. A body whose escapes
+    spell a backslash, a ``u`` or a hex digit (``\\u005c``, ``\\u0075``,
+    ``\\u0030``) can compose an escape one layer down that no raw pattern
+    shows, so it keeps the walk. Escaped ``<``, ``>`` and ``&`` (``\\u003c``,
+    the HTML-safe spelling some encoders use) cannot, and do not. A body
+    text that already holds a surrogate character (only a ``str`` body can;
+    UTF-8 bytes cannot) keeps the walk too.
     """
-    return SURROGATE_ESCAPE.search(body) is not None or _ESCAPED_ASCII.search(body) is not None
+    if SURROGATE_ESCAPE.search(body) is None and _ESCAPED_ASCII.search(body) is None:
+        return False
+    if _SPELLED_ESCAPE_PART.search(body) is not None or _holds_surrogate_character(body):
+        return True
+    if _LAYERED_SURROGATE.search(body) is None:
+        # Every surrogate escape is a real one at the outer layer: a high is
+        # paired exactly when a low escape follows it, a low exactly when a
+        # high precedes it, as json.loads pairs them left to right.
+        return _UNPAIRED_SURROGATE.search(body) is not None
+    # Each match is a surrogate escape and, when one follows at once, the
+    # low escape after it with that low's whole backslash run. The pattern
+    # starts with a literal, so the scan skips every other backslash in C.
+    for escape in _SURROGATE_PAIR.finditer(body):
+        if int(escape.group(1), 16) >= 0xDC00 or escape.group(2) is None:
+            return True
+        start = escape.start()
+        while start and body[start - 1] == "\\":
+            start -= 1
+        run = escape.start() + 1 - start
+        if len(escape.group(2)) != run & -run:
+            return True
+    return False
+
+
+def _holds_surrogate_character(text: str) -> bool:
+    """Whether ``text`` holds a surrogate character; a strict encode finds one in C."""
+    if text.isascii():
+        return False
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 def has_lone_surrogate(text: str) -> bool:
