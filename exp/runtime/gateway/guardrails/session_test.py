@@ -702,25 +702,35 @@ def test_optional_input_has_one_response_wait_budget_across_subjects(overlap: bo
     try:
         session = _session(engine)
         request = _request()
-        if overlap:
-            session.prepare_dispatch((request,), overlap=True)
-            assert classifier.started.wait(1)
-            time.sleep(0.30)
-            assert session.input_decision()["action"] == "pending"
-            started = time.monotonic()
-            session.begin_input_wait()
-            _await(session)
-        else:
-            started = time.monotonic()
-            assert session.inspect_input(request) == request
-        assert time.monotonic() - started < 0.40
-        assert session.input_decision()["action"] == "allow"
-        assert session.settlement_failure() is None
-        calls = len(classifier.requests)
-        started = time.monotonic()
-        assert session.inspect_input(_request("tool result")) == _request("tool result")
-        assert time.monotonic() - started < 0.10
-        assert len(classifier.requests) == calls
+        # The classifier is held until the finally block, so only the optional budget
+        # can settle the input: no wall-clock bound is needed (or reliable on a loaded
+        # runner) to prove which path ended the wait.
+        with patch.object(engine, "record_input_expiry") as expiry:
+            if overlap:
+                session.prepare_dispatch((request,), overlap=True)
+                assert classifier.started.wait(1)
+                # Moderation alone never starts the budget: still pending, nothing expired.
+                time.sleep(0.30)
+                assert session.input_decision()["action"] == "pending"
+                assert expiry.call_count == 0
+                session.begin_input_wait()
+                _await(session)
+            else:
+                assert session.inspect_input(request) == request
+            # The budget expired once and served the request (the request deadline would
+            # have denied it instead).
+            assert expiry.call_count == 1
+            assert expiry.call_args.args[0].policy_id == policy.policy_id
+            assert session.input_decision()["action"] == "allow"
+            assert session.settlement_failure() is None
+            boundary = session._input_wait._boundary.result()
+            calls = len(classifier.requests)
+            assert session.inspect_input(_request("tool result")) == _request("tool result")
+            # A later subject neither renews the grace nor waits on the classifier again:
+            # the spent budget expires its check at once, recorded as its own expiry.
+            assert session._input_wait._boundary.result() == boundary
+            assert len(classifier.requests) == calls
+            assert expiry.call_count == 2
         session.cancel(capture_unavailable_failure())
         assert session.input_decision()["action"] == "error"
     finally:
@@ -1200,7 +1210,10 @@ def test_optional_block_record_waits_for_native_denial_acceptance(boundary: str)
             optional.model_copy(
                 update={
                     "policy_id": "later",
-                    "input_max_wait_ms": 250,
+                    # Distinct from the 50 ms policy; the largest allowed budget, so the
+                    # later allow verdict is never raced against the real clock once
+                    # the earlier policy's boundary has started.
+                    "input_max_wait_ms": 5000,
                     "checks": (optional.checks[0].model_copy(update={"adapter_id": "allow"}),),
                 }
             ),
@@ -1221,7 +1234,11 @@ def test_optional_block_record_waits_for_native_denial_acceptance(boundary: str)
     native = Mock()
     native.decision_json.return_value = '{"action":"pending"}'
     native.expired.return_value = False
-    native.elapsed_seconds.return_value = 0.001
+    # The response boundary has not started while the classifier decides, so the
+    # verdict is never raced against a real-time optional budget (a late-scheduled
+    # verdict on a loaded runner expired the check fail-open, CI 2026-12-14). The
+    # boundary cases below move this mocked clock explicitly.
+    native.elapsed_seconds.return_value = None
     native.publish.return_value = True
     released: JsonObject = {"action": "pending"}
     native.decision_json.side_effect = lambda: json.dumps(released)
@@ -1323,7 +1340,10 @@ def test_later_input_block_records_its_own_committed_gate(boundary: str) -> None
     native = Mock()
     native.decision_json.return_value = '{"action":"allow"}'
     native.expired.return_value = False
-    native.elapsed_seconds.return_value = 0.251 if boundary == "expired" else 0.001
+    # Unstarted (None) unless the case is expired: a started boundary would race the
+    # classifier's verdict against the real 250 ms optional budget (see the
+    # denial-acceptance test); expiry is decided by this mocked clock alone.
+    native.elapsed_seconds.return_value = 0.251 if boundary == "expired" else None
     session.native_input = native
     flush = session._flush_input_rejection
 
