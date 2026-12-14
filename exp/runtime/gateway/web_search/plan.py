@@ -179,20 +179,22 @@ def derive_query(request: GatewayRequest) -> str:
     Returns:
         The query, or an empty string when no user text exists.
     """
+    has_document = False
     for message in reversed(request.messages):
+        if has_document and message.role == "assistant":
+            # An attachment alone cannot renew a search from an earlier turn.
+            return ""
         if message.role != "user":
             continue
-        pieces: list[str] = []
-        if message.content:
-            pieces.append(message.content)
-        pieces.extend(
-            text
-            for text in (getattr(part, "text", None) for part in message.content_parts)
-            if isinstance(text, str) and text
-        )
-        query = _WHITESPACE.sub(" ", " ".join(pieces)).strip()
+        # The content field already flattens the parts. Read the text once,
+        # keeping a word boundary where a caller placed an attachment.
+        text = message.content or ""
+        if message.content_parts:
+            text = " ".join(part.text for part in message.content_parts if part.kind == "text")
+        query = _WHITESPACE.sub(" ", text).strip()
         if query:
             return query[:MAXIMUM_QUERY_CHARACTERS]
+        has_document = has_document or bool(message.documents)
     return ""
 
 
@@ -335,6 +337,7 @@ def plan_web_search(
     backend: WebSearchBackend | None,
     *,
     deadline_monotonic: float,
+    query_override: str | None = None,
 ) -> WebSearchPlan:
     """Resolve the caller's web-search request against the admitted route.
 
@@ -343,6 +346,8 @@ def plan_web_search(
         dialects: Wire dialects of the admitted route's rungs, in order.
         backend: Configured search backend, or ``None``.
         deadline_monotonic: The request's overall deadline.
+        query_override: Query derived from inspected caller text before attachment
+            expansion. An empty string explicitly suppresses the gateway search.
 
     Returns:
         The request to dispatch plus the admission facts when the gateway searched.
@@ -368,7 +373,7 @@ def plan_web_search(
         return _disclosed(request, DROPPED_TOOL_CALL_BUDGET)
     if backend is None:
         return _disclosed(request, DROPPED_UNAVAILABLE)
-    query = derive_query(request)
+    query = derive_query(request) if query_override is None else query_override
     if not query:
         return _disclosed(request, DROPPED_NO_QUERY)
     remaining = deadline_monotonic - time.monotonic()

@@ -141,7 +141,7 @@ from exp.runtime.gateway.surfaces import reasoning_carrier_parameter
 from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.backend import WebSearchBackend, default_web_search_backend
-from exp.runtime.gateway.web_search.plan import plan_web_search
+from exp.runtime.gateway.web_search.plan import derive_query, plan_web_search
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
@@ -488,9 +488,17 @@ class NativeControlPlane(
             resolved_wires = dispatchable.resolved_wires
             # Inspect extracted text before any search, prompt sizing or provider work.
             expanded = expand_inline_pdfs(route, resolved_wires, request, deadline=deadline)
+            # Only the inspected caller text can supply a gateway search query.
+            query_override = None
+            if expanded is not request and request.web_search is not None:
+                query_override = derive_query(request)
             if expanded is not request and guardrails is not None:
                 try:
-                    expanded = guardrails.inspect_input(expanded, defer=parallel_guardrail)
+                    inspected = guardrails.inspect_input(expanded, defer=parallel_guardrail)
+                    if inspected.messages != expanded.messages:
+                        # A rewrite can change the question. Never search the old wording.
+                        query_override = ""
+                    expanded = inspected
                 except GuardrailRejected as exc:
                     reject_admitted_input(self, authorization, exc.failure, pending_capture)
             request = expanded
@@ -508,6 +516,7 @@ class NativeControlPlane(
                 [profile.dialect for profile, _client in resolved_wires],
                 self._web_search,
                 deadline_monotonic=deadline,
+                query_override=query_override,
             )
             request, web_search_admission = searched.request, searched.admission
             # Caller-declared tool search on a route with no native one (tool_search.plan).

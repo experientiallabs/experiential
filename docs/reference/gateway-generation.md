@@ -65,8 +65,9 @@ Linux gateways extract the embedded text locally and put it in the same position
 user message. Other systems require native PDF input or pasted text because the local
 reader requires an enforced address-space limit. The response discloses
 `messages.content.document->text` in `x-experiential-ignored-parameters`. The extracted text
-goes through input checks and counts toward the prompt budget. Images, page layout and
-handwriting require a model with native PDF support.
+goes through input checks and counts toward the prompt budget. Gateway web search derives
+its query from the caller's text before PDF expansion. A PDF alone supplies no search query.
+Images, page layout and handwriting require a model with native PDF support.
 
 Text extraction accepts unencrypted files with selectable text on every page. The request
 limit is 8 MiB of PDFs, 100 pages and 512 KiB of extracted UTF-8 text in total. If any page
