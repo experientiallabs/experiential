@@ -536,8 +536,11 @@ def test_terminal_from_settlement_carries_the_provider_detail() -> None:
 
 
 def test_terminal_from_settlement_carries_the_refusal_reason() -> None:
-    """A refusal settlement threads the bounded category through, and an
-    unknown token fails closed to None instead of raising."""
+    """Keep the provider refusal category through settlement.
+
+    A refusal settlement threads the bounded category through, and an
+    unknown token fails closed to None instead of raising.
+    """
     _terminal, failure = terminal_from_settlement(
         {
             "outcome": "failed",

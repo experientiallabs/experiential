@@ -656,7 +656,7 @@ def test_typed_answers_preserve_alias_and_settle_exact_owned_usage(
 def test_lone_surrogate_escapes_are_replaced_disclosed_and_settled(
     engine: _ServingEngine,
 ) -> None:
-    """A Node body sliced inside an emoji is served with U+FFFD, not refused.
+    r"""A Node body sliced inside an emoji is served with U+FFFD, not refused.
 
     Node's well-formed ``JSON.stringify`` writes the orphaned half of a surrogate
     pair as a ``\\udXXX`` escape. The body is sent as those exact bytes.

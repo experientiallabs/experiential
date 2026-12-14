@@ -95,10 +95,13 @@ def test_rejected_singleton_deployment_leaves_the_authored_catalog_unchanged(
 
 
 def test_write_catalog_snapshot_repairs_a_stale_content_addressed_file(tmp_path: Path) -> None:
-    """C1 root-cause fix: a normalized snapshot whose on-disk bytes no longer
+    """Repair stale snapshot bytes under their content identity.
+
+    C1 root-cause fix: a normalized snapshot whose on-disk bytes no longer
     serialize the catalog its content-addressed name pins (a stale or partially
     written file) is rewritten instead of blindly trusted, so a self-inconsistent
-    snapshot can never be pinned by this write path."""
+    snapshot can never be pinned by this write path.
+    """
     catalog = ModelCatalog(
         connections={"openai": ConnectionConfig(provider="openai")},
         models={

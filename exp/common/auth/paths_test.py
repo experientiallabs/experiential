@@ -28,7 +28,7 @@ def test_linux_default_matches_opencode_local_share(tmp_path: Path) -> None:
 
 
 def test_darwin_uses_application_support_when_xdg_is_unset(tmp_path: Path) -> None:
-    """macOS uses the native application-support directory when XDG is absent."""
+    """On macOS, use the native application-support directory when XDG is absent."""
     path = default_auth_path(environment={}, home=tmp_path, platform="darwin")
 
     assert path == tmp_path / "Library" / "Application Support" / "exp" / AUTH_FILE_NAME

@@ -1,4 +1,4 @@
-"""Lone surrogate escapes on the native Chat, Messages, and Responses surfaces.
+r"""Lone surrogate escapes on the native Chat, Messages, and Responses surfaces.
 
 Node's well-formed ``JSON.stringify`` writes a string sliced inside an emoji as
 a lone ``\\udXXX`` escape. Each body is sent as those exact ASCII bytes through

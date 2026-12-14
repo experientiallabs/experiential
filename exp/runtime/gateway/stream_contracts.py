@@ -499,8 +499,7 @@ class GatewayFailureClass(StrEnum):
 
 
 class GatewayRefusalReason(StrEnum):
-    """The bounded category of a provider refusal, mirroring the native
-    ``RefusalReason``.
+    """The bounded category of a provider refusal, mirroring the native ``RefusalReason``.
 
     A refusal answer names WHICH policy declined the content as a closed
     vocabulary, so a client can branch on it and the control plane can count
@@ -517,7 +516,9 @@ class GatewayRefusalReason(StrEnum):
 
 
 class GatewayHeaderTimeout(StrEnum):
-    """Which bound ended a dial waiting for response headers, mirroring the
+    """Deadline responsible for ending the response header wait.
+
+    Which bound ended a dial waiting for response headers, mirroring the
     native ``HeaderTimeout``.
 
     ``allowance``: the rung's own first-byte allowance expired, a hung-lane

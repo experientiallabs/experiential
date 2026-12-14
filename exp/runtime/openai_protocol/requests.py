@@ -679,7 +679,8 @@ def _messages(messages: tuple[_Message, ...], prefix: str) -> tuple[GatewayMessa
 def _tool_call(call: _AssistantToolCall) -> ToolCall:
     """Parse one replayed call, keeping its exact text; text naming no object gets a stand-in.
 
-    Each rung's wire then takes the raw text or the stand-in (``history_tool_arguments``)."""
+    Each rung's wire then takes the raw text or the stand-in (``history_tool_arguments``).
+    """
     # Some SDK stacks echo a zero-argument call as an empty string; the
     # canonical empty object mirrors the streaming completion seed, since no
     # provider wire accepts empty argument bytes.

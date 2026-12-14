@@ -498,7 +498,7 @@ def test_tool_input_examples_hold_caller_content() -> None:
 
 
 def test_a_unicode_spelled_backslash_in_double_encoded_arguments_is_repaired() -> None:
-    """``\\u005c`` one layer down spells the backslash of the innermost escape."""
+    r"""``\\u005c`` one layer down spells the backslash of the innermost escape."""
     arguments = json.dumps(json.dumps({"q": "x\ud83d"})).replace("\\\\", "\\u005c")
     assert "\\\\ud83d" not in arguments
     assert json.loads(json.loads(arguments)) == {"q": "x\ud83d"}
@@ -701,7 +701,7 @@ def test_a_literal_backslash_u_one_layer_down_is_not_an_escape() -> None:
 
 
 def test_a_unicode_spelled_inner_backslash_keeps_the_other_outer_bytes() -> None:
-    """``\\u005c`` before ``ud83d`` is repaired in place; ``\\u0020`` elsewhere is kept."""
+    r"""``\\u005c`` before ``ud83d`` is repaired in place; ``\\u0020`` elsewhere is kept."""
     arguments = '"{\\"q\\":\\"\\u005cud83d\\",\\"keep\\":\\u0020 1}"'
     payload: JsonObject = {"input": [{"type": "function_call", "arguments": arguments}]}
     assert _replace(payload) == ("input.arguments->replaced(lone_surrogate)",)
@@ -727,7 +727,7 @@ def test_a_key_refusal_stops_at_a_verbatim_object() -> None:
 
 
 def test_a_unicode_spelled_inner_u_keeps_the_other_outer_bytes() -> None:
-    """``\\u0075`` spelling the ``u`` of an inner escape is repaired in place, pairs kept."""
+    r"""``\\u0075`` spelling the ``u`` of an inner escape is repaired in place, pairs kept."""
     arguments = (
         '"{\\"q\\":\\"\\\\\\u0075d83d \\\\\\u0075d83d\\\\\\u0075de00\\",\\"keep\\":\\u0020 1}"'
     )

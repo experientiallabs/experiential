@@ -266,8 +266,11 @@ def test_submit_accepts_valid_lines_and_reserves_each() -> None:
 
 
 def test_submit_quarantines_lines_the_provider_client_cannot_carry() -> None:
-    """A surface the client does not serve, or a body it cannot shape for its wire,
-    is a per-line rejection at submit, never a provider-side failure later."""
+    """Isolate unsupported lines during submission.
+
+    A surface the client does not serve, or a body it cannot shape for its wire,
+    is a per-line rejection at submit, never a provider-side failure later.
+    """
     engine, _, _, ledger, client = _engine()
     client.surfaces = ("/v1/responses",)
     file_id = _upload(engine, [_chat_line("a"), _chat_line("b")])
@@ -295,8 +298,11 @@ def test_submit_quarantines_lines_the_provider_client_cannot_carry() -> None:
 
 
 def test_rejected_lines_do_not_taint_the_provider_binding() -> None:
-    """A line rejected at the client checks never joins the provider set, so a valid
-    remainder on one provider submits instead of tripping the mixed-provider refusal."""
+    """Bind the provider using accepted lines only.
+
+    A line rejected at the client checks never joins the provider set, so a valid
+    remainder on one provider submits instead of tripping the mixed-provider refusal.
+    """
     engine, _, _, ledger, _ = _engine()
     file_id = _upload(engine, [_chat_line("a"), _chat_line("reject-me", model="kimi-k3-batch")])
     job = engine.submit(
@@ -794,8 +800,11 @@ def test_terminal_jobs_settle_partial_provider_results() -> None:
 
 
 def test_cancel_landing_during_the_poll_still_ends_cancelled() -> None:
-    """A cancellation persisted after the poller read the job but before the provider
-    answered "ended" with cut lines ends CANCELLED (cancelled_at set), never COMPLETED."""
+    """Honor cancellation received during a poll.
+
+    A cancellation persisted after the poller read the job but before the provider
+    answered "ended" with cut lines ends CANCELLED (cancelled_at set), never COMPLETED.
+    """
     partial = [
         BatchLineResult(
             custom_id="a",
@@ -873,8 +882,11 @@ def test_cancel_landing_during_the_poll_still_ends_cancelled() -> None:
 
 
 def test_cancelled_intent_with_no_cut_lines_completes() -> None:
-    """When the provider ran every line before the cancel took effect, nothing was
-    cancelled: the job completes and every line is billed."""
+    """Finish a batch when cancellation leaves every line served.
+
+    When the provider ran every line before the cancel took effect, nothing was
+    cancelled: the job completes and every line is billed.
+    """
     client = ScriptedClient(
         [
             ProviderBatchSnapshot(status=BatchStatus.IN_PROGRESS),
@@ -1107,8 +1119,11 @@ def test_direct_cancel_on_an_unsupported_provider_refuses_honestly() -> None:
 
 
 def test_responses_lines_reserve_at_their_own_output_ceiling() -> None:
-    """A Responses body names its ceiling as max_output_tokens; the reservation reads
-    it exactly as it reads a chat body's max_tokens, never falling to the default."""
+    """Reserve the output budget declared by each Responses line.
+
+    A Responses body names its ceiling as max_output_tokens; the reservation reads
+    it exactly as it reads a chat body's max_tokens, never falling to the default.
+    """
     engine, _, _, _, _ = _engine()
     line = (
         '{"custom_id": "a", "method": "POST", "url": "/v1/responses",'
@@ -1130,8 +1145,11 @@ def test_responses_lines_reserve_at_their_own_output_ceiling() -> None:
 
 
 def test_provider_without_a_client_is_a_whole_job_refusal() -> None:
-    """A catalog model on a provider this engine has no client for cannot be shaped
-    or dispatched, so the submit is refused up front."""
+    """Reject an entire batch if no client can serve it.
+
+    A catalog model on a provider this engine has no client for cannot be shaped
+    or dispatched, so the submit is refused up front.
+    """
     engine = BatchEngine(
         store=MemoryStore(),
         files=MemoryFiles(),
@@ -1155,9 +1173,12 @@ def test_provider_without_a_client_is_a_whole_job_refusal() -> None:
 
 
 def test_job_with_only_failed_provider_rows_retries_a_failed_results_fetch() -> None:
-    """A terminal batch whose provider counted only FAILED rows still has result rows
+    """Retry fetching results even when every provider row failed.
+
+    A terminal batch whose provider counted only FAILED rows still has result rows
     (their failure reasons); a fetch failure keeps settlement open, and the retry lands
-    the provider's own reasons rather than a generic job-status error."""
+    the provider's own reasons rather than a generic job-status error.
+    """
     provider_rows = [
         BatchLineResult(
             custom_id="a",
@@ -1227,8 +1248,11 @@ def test_job_with_only_failed_provider_rows_retries_a_failed_results_fetch() -> 
 
 
 def test_cancelled_job_with_served_lines_retries_a_failed_results_fetch() -> None:
-    """A cancelled batch whose provider counted served lines has results; a fetch
-    failure keeps settlement open instead of releasing the lines that ran."""
+    """Recover results for served lines after cancellation.
+
+    A cancelled batch whose provider counted served lines has results; a fetch
+    failure keeps settlement open instead of releasing the lines that ran.
+    """
     served = [
         BatchLineResult(
             custom_id="a",

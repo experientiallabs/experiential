@@ -427,9 +427,12 @@ def test_suppressed_is_a_read_only_probe() -> None:
 
 
 def test_throttled_remaining_seconds_names_a_fully_throttled_route() -> None:
-    """The longest remaining window is reported only when EVERY key is inside
+    """Report the remaining wait for a fully throttled route.
+
+    The longest remaining window is reported only when EVERY key is inside
     a throttle window; any dispatchable deployment (or an empty route) yields
-    None so the caller-facing throttled class is never invented."""
+    None so the caller-facing throttled class is never invented.
+    """
     now = [100.0]
     registry = DeploymentHealthRegistry(throttle_seconds=30.0, clock=lambda: now[0])
     first: DeploymentHealthKey = ("catalog", "deployment-one", "connection")

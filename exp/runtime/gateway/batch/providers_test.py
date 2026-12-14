@@ -269,7 +269,7 @@ def test_anthropic_submit_sends_inline_requests_with_version_header() -> None:
 
 
 def test_anthropic_poll_maps_processing_states() -> None:
-    """ended maps to completed; errored and expired count as failed."""
+    """Map provider batch statuses to completion or failure."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         """Serve the scripted provider response for this exchange."""
@@ -294,8 +294,11 @@ def test_anthropic_poll_maps_processing_states() -> None:
 
 
 def test_anthropic_chat_lines_submit_as_translated_messages_params() -> None:
-    """A Chat Completions job on the Anthropic client crosses to Messages params per line:
-    no OpenAI fields reach the wire, and the streaming flag is absent."""
+    """Send translated Messages parameters for each Chat line.
+
+    A Chat Completions job on the Anthropic client crosses to Messages params per line:
+    no OpenAI fields reach the wire, and the streaming flag is absent.
+    """
     seen: list[JsonObject] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -336,8 +339,11 @@ def _anthropic_results_client(lines: list[JsonObject]) -> AnthropicBatchClient:
 
 
 def test_anthropic_chat_job_results_render_chat_completions_with_cache_usage() -> None:
-    """Each succeeded Message renders as the caller's chat.completion; the line's usage
-    fields still come from Anthropic's own usage object (cache legs intact)."""
+    """Return Chat results with the original Messages cache usage.
+
+    Each succeeded Message renders as the caller's chat.completion; the line's usage
+    fields still come from Anthropic's own usage object (cache legs intact).
+    """
     client = _anthropic_results_client(
         [
             {
@@ -406,8 +412,11 @@ def test_anthropic_chat_job_results_render_chat_completions_with_cache_usage() -
 
 
 def test_anthropic_ended_batch_reports_the_cancelled_line_count() -> None:
-    """An ended batch is COMPLETED at the provider seam whatever the job intent; the
-    lines Anthropic cut ride the snapshot as cancelled_lines for the engine to judge."""
+    """Count cancelled lines in a finished Anthropic batch.
+
+    An ended batch is COMPLETED at the provider seam whatever the job intent; the
+    lines Anthropic cut ride the snapshot as cancelled_lines for the engine to judge.
+    """
 
     def ended(canceled: int) -> Callable[[httpx.Request], httpx.Response]:
         """Serve one ended batch object with the given canceled count."""
@@ -506,8 +515,11 @@ def test_anthropic_results_parse_succeeded_and_errored_lines() -> None:
 
 
 def test_anthropic_results_fold_cache_legs_into_input_and_name_the_subsets() -> None:
-    """Anthropic reports input_tokens EXCLUDING the cache legs; the line total folds
-    them in (as the synchronous normalizer does) and names read and creation subsets."""
+    """Preserve cache read and write subsets inside total input.
+
+    Anthropic reports input_tokens EXCLUDING the cache legs; the line total folds
+    them in (as the synchronous normalizer does) and names read and creation subsets.
+    """
     client = _anthropic_results_client(
         [
             {
@@ -583,8 +595,11 @@ def test_anthropic_canceled_and_expired_lines_carry_a_reason() -> None:
 
 
 def test_openai_results_carry_cached_and_reasoning_subsets() -> None:
-    """Chat-shaped usage names cached prompt tokens and reasoning; total_tokens decides
-    whether reasoning was reported additively (fold) or as a subset (pass through)."""
+    """Retain cached input and reasoning in OpenAI batch usage.
+
+    Chat-shaped usage names cached prompt tokens and reasoning; total_tokens decides
+    whether reasoning was reported additively (fold) or as a subset (pass through).
+    """
     subset = {
         "custom_id": "line-0",
         "response": {
@@ -657,9 +672,12 @@ def test_openai_results_carry_cached_and_reasoning_subsets() -> None:
 
 
 def test_malformed_usage_values_fail_the_line_with_a_safe_message() -> None:
-    """A negative or boolean usage count is a malformed provider response: the line
+    """Isolate invalid usage to a sanitized line failure.
+
+    A negative or boolean usage count is a malformed provider response: the line
     fails (502 malformed_response) with the synchronous lane's sanitized message and
-    zero usage, never a served line settled at no cost, and never provider text."""
+    zero usage, never a served line settled at no cost, and never provider text.
+    """
     output_line = {
         "id": "r1",
         "custom_id": "line-0",
@@ -704,8 +722,11 @@ def test_malformed_usage_values_fail_the_line_with_a_safe_message() -> None:
 
 
 def test_unrenderable_result_error_carries_only_the_sanitized_message() -> None:
-    """A served Message the renderer cannot read fails with the synchronous lane's
-    safe message, not text derived from the provider body, and keeps its usage."""
+    """Keep provider details out of rendering errors.
+
+    A served Message the renderer cannot read fails with the synchronous lane's
+    safe message, not text derived from the provider body, and keeps its usage.
+    """
     client = _anthropic_results_client(
         [
             {
@@ -731,8 +752,11 @@ def test_unrenderable_result_error_carries_only_the_sanitized_message() -> None:
 
 
 def test_progress_counts_read_tolerantly() -> None:
-    """request_counts only drive the public object and polling, never money, so a
-    malformed count reads as zero instead of wedging the poller."""
+    """Handle partial provider progress reports.
+
+    request_counts only drive the public object and polling, never money, so a
+    malformed count reads as zero instead of wedging the poller.
+    """
 
     def handler(request: httpx.Request) -> httpx.Response:
         """Serve the scripted provider response for this exchange."""
@@ -753,7 +777,7 @@ def test_progress_counts_read_tolerantly() -> None:
 
 
 def test_openrouter_submit_orders_fields_and_uses_one_model() -> None:
-    """endpoint and model serialize before requests, from the first line."""
+    """Serialize the endpoint and model from the first line before the requests."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         """Serve the scripted provider response for this exchange."""
@@ -828,8 +852,11 @@ def test_require_exact_host_accepts_the_exact_authority() -> None:
 
 
 def test_anthropic_success_without_a_message_and_unknown_result_types_name_themselves() -> None:
-    """A succeeded row lacking a message object is a malformed result with its own
-    reason; a result type Anthropic never documented is named unknown, not None."""
+    """Diagnose missing Messages results and unknown result kinds.
+
+    A succeeded row lacking a message object is a malformed result with its own
+    reason; a result type Anthropic never documented is named unknown, not None.
+    """
     client = _anthropic_results_client(
         [
             {"custom_id": "line-0", "result": {"type": "succeeded", "message": "nope"}},

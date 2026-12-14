@@ -114,8 +114,11 @@ def _with_server_tool_search(*, stream: bool) -> JsonObject:
 
 @pytest.mark.parametrize("stream", [False, True])
 def test_anthropic_passes_references_and_deferred_tools_through_verbatim(stream: bool) -> None:
-    """Native Anthropic expands references itself: the reference block and every
-    deferred tool (marker intact) forward unchanged, with nothing disclosed."""
+    """Preserve deferred tools and references on Anthropic.
+
+    Native Anthropic expands references itself: the reference block and every
+    deferred tool (marker intact) forward unchanged, with nothing disclosed.
+    """
     public_request, payload = _route("anthropic_messages", stream=stream)
 
     assert TOOL_REFERENCE_TEXT_DISCLOSURE not in public_request.ignored_parameters
@@ -134,8 +137,11 @@ def test_anthropic_passes_references_and_deferred_tools_through_verbatim(stream:
 
 @pytest.mark.parametrize("stream", [False, True])
 def test_chat_states_the_reference_and_loads_every_deferred_tool(stream: bool) -> None:
-    """Chat has no reference block or deferral: the reference becomes text and
-    every tool, deferred ones included, ships loaded with its full definition."""
+    """Expand deferred tools and describe their references on Chat.
+
+    Chat has no reference block or deferral: the reference becomes text and
+    every tool, deferred ones included, ships loaded with its full definition.
+    """
     public_request, payload = _route("openai_compatible", stream=stream)
 
     assert TOOL_REFERENCE_TEXT_DISCLOSURE in public_request.ignored_parameters
@@ -160,10 +166,13 @@ def test_chat_states_the_reference_and_loads_every_deferred_tool(stream: bool) -
 
 @pytest.mark.parametrize("stream", [False, True])
 def test_an_openai_rung_never_receives_defer_loading_without_tool_search(stream: bool) -> None:
-    """OpenAI refuses ``defer_loading`` without its hosted tool_search ("Deferred
+    """Remove deferred loading when search is absent.
+
+    OpenAI refuses ``defer_loading`` without its hosted tool_search ("Deferred
     tools require tools.tool_search", production 2026-10-22 on gpt-6-luna). A
     Messages caller searching client-side declares none, so every tool ships
-    loaded, the drop is disclosed, and the reference becomes text."""
+    loaded, the drop is disclosed, and the reference becomes text.
+    """
     public_request, payload = _route("openai_responses", stream=stream)
 
     assert TOOL_REFERENCE_TEXT_DISCLOSURE in public_request.ignored_parameters
@@ -182,10 +191,13 @@ def test_an_openai_rung_never_receives_defer_loading_without_tool_search(stream:
 def test_an_openai_rung_runs_the_gateway_search_for_a_declared_tool_search(
     dialect: str, stream: bool
 ) -> None:
-    """A Claude Code turn that also declares Anthropic's server tool search maps
+    """Use gateway search for OpenAI deployments.
+
+    A Claude Code turn that also declares Anthropic's server tool search maps
     to the documented gateway search on an OpenAI rung: the loaded tools plus
     one gateway ``tool_search`` function, deferred tools held in its corpus,
-    and no provider-native marker or declaration on the wire."""
+    and no provider-native marker or declaration on the wire.
+    """
     _public_request, payload = _route(
         dialect, stream=stream, body=_with_server_tool_search(stream=stream)
     )

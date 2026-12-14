@@ -408,7 +408,7 @@ def test_a_non_gpt_openai_compatible_image_rung_does_not_edit(tmp_path: Path) ->
 
 
 def test_an_xai_edit_converts_the_upload_to_json_and_bills_both_legs(tmp_path: Path) -> None:
-    """xAI gets data URIs as JSON; the attempt bills edited and source images."""
+    """Send xAI data URIs as JSON; the attempt bills edited and source images."""
     control, raw_key = _edit_plane(
         tmp_path,
         provider="openai-compatible",
@@ -485,7 +485,7 @@ def test_an_xai_edit_rung_without_both_rates_is_not_admitted(
 
 
 def test_an_xai_edit_refuses_a_mask_by_name(tmp_path: Path) -> None:
-    """xAI edits take no mask; the rung is excluded naming it."""
+    """Reject masks on xAI edits and identify the unsupported field."""
     control, raw_key = _edit_plane(
         tmp_path,
         provider="openai-compatible",

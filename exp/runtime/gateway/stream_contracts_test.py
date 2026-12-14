@@ -40,8 +40,11 @@ def test_attempt_observation_is_private_and_does_not_authorize_billing() -> None
 
 
 def test_gateway_failure_carries_an_optional_bounded_refusal_reason() -> None:
-    """The refusal reason is an optional typed field that round-trips through
-    the contract's JSON serialization and defaults to absent."""
+    """Preserve an optional refusal category on gateway errors.
+
+    The refusal reason is an optional typed field that round-trips through
+    the contract's JSON serialization and defaults to absent.
+    """
     bare = GatewayFailure(
         failure_class=GatewayFailureClass.PROVIDER_INTERNAL,
         safe_message="provider stream failed",

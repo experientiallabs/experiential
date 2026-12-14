@@ -437,7 +437,7 @@ def test_a_content_filter_is_a_refusal_billed_nothing(engine: _Engine) -> None:
 def test_controls_the_stability_wire_lacks_are_refused_before_dispatch(
     engine: _Engine, body: JsonObject, param: str
 ) -> None:
-    """n > 1, quality, and style are refused by name and never reach the provider."""
+    """Reject multiple images, quality and style parameters before dispatch."""
     before = _seen_count()
     response = _generate(engine, body)
     assert response.status_code == 400, response.text

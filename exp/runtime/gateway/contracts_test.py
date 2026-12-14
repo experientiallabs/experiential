@@ -481,8 +481,11 @@ def test_anthropic_tool_annotations_are_digest_free_but_bind_replay_identity() -
 
 
 def test_safeguards_are_a_messages_only_carrier_that_binds_replay() -> None:
-    """Auto-mode safeguards stay out of the serialized request but change the
-    provider's answer (it gains ``safeguard_results``), so they bind replay."""
+    """Scope safeguards to Messages and include them in replay identity.
+
+    Auto-mode safeguards stay out of the serialized request but change the
+    provider's answer (it gains ``safeguard_results``), so they bind replay.
+    """
     from exp.common.core.artifacts import sha256_json
     from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
@@ -694,8 +697,11 @@ def test_required_tool_choice_counts_native_tool_declarations() -> None:
 
 
 def test_native_tool_positions_must_tile_the_tools_array() -> None:
-    """Duplicate or out-of-range positions are construction errors, keeping
-    the native re-emission interleave total by construction."""
+    """Validate native tool positions against the combined declaration list.
+
+    Duplicate or out-of-range positions are construction errors, keeping
+    the native re-emission interleave total by construction.
+    """
     entry = GatewayProviderNativeTool(index=0, tool={"type": "web_search"})
     with pytest.raises(ValidationError, match="distinct indexes"):
         GatewayRequest(
@@ -925,8 +931,11 @@ def test_json_object_output_is_serialization_inert_but_binds_replay_identity() -
 
 
 def test_tool_messages_carry_text_image_and_document_parts() -> None:
-    """A tool screenshot or tool-returned PDF rides the tool message; other
-    media kinds stay out, and an assistant turn stays text and image only."""
+    """Accept supported multimodal parts on tool messages.
+
+    A tool screenshot or tool-returned PDF rides the tool message; other
+    media kinds stay out, and an assistant turn stays text and image only.
+    """
     from exp.common.models.content import (
         DocumentContentPart,
         ImageContentPart,

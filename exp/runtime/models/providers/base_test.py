@@ -461,8 +461,11 @@ def test_a_retry_after_a_slow_failed_attempt_gets_its_whole_attempt_timeout() ->
 
 
 def test_forwards_tier_requires_a_card_and_a_tier_capable_dialect() -> None:
-    """`forwards_tier` is the single FORWARD == BILL gate: per-tier card AND a
-    tier-capable wire dialect, with BYOK forwarding any tier."""
+    """Require both a price card and a supported wire for tier forwarding.
+
+    `forwards_tier` is the single FORWARD == BILL gate: per-tier card AND a
+    tier-capable wire dialect, with BYOK forwarding any tier.
+    """
     # Host lane carded for flex on a tier-capable dialect: flex forwards,
     # priority (no card) and auto/None do not.
     flex_host = GatewayWireProfile(

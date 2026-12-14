@@ -748,8 +748,11 @@ def test_astra_responses_capability_slots_default_off() -> None:
 
 
 def test_minimum_output_tokens_is_a_defaulted_positive_lane_fact() -> None:
-    """The provider output floor defaults off (identity-invisible, no schema
-    bump), is declared per deployment, and must be a positive count."""
+    """Preserve the identity of deployments with no output floor.
+
+    The provider output floor defaults off (identity-invisible, no schema
+    bump), is declared per deployment, and must be a positive count.
+    """
     caps = GatewayDeploymentCapabilities()
     assert caps.minimum_output_tokens is None
     assert caps.model_dump(mode="json", by_alias=True, exclude_defaults=True) == {}
@@ -759,8 +762,11 @@ def test_minimum_output_tokens_is_a_defaulted_positive_lane_fact() -> None:
 
 
 def test_for_service_tier_reprices_whole_request_for_flex_and_priority() -> None:
-    """A requested flex/priority card replaces the base schedule whole-request;
-    other tiers (and no card) leave the base schedule unchanged."""
+    """Select the complete price schedule for the requested service tier.
+
+    A requested flex/priority card replaces the base schedule whole-request;
+    other tiers (and no card) leave the base schedule unchanged.
+    """
     from exp.common.models.catalog import GatewayServiceTierPrices, GatewayTokenPrices
 
     prices = GatewayTokenPrices(
@@ -798,11 +804,14 @@ def test_for_service_tier_reprices_whole_request_for_flex_and_priority() -> None
 
 
 def test_price_rates_are_bounded_so_a_nano_usd_attempt_always_fits_int8() -> None:
-    """Every rate is integer nano-USD per million tokens, bounded at
+    """Keep the largest permitted attempt cost representable in SQLite.
+
+    Every rate is integer nano-USD per million tokens, bounded at
     ``MAXIMUM_RATE_NANO_USD_PER_MILLION_TOKENS`` ($1,000 per million tokens,
     above every published price) on the base schedule, every service-tier
     card, and every long-context tier, so no authored catalog can produce an
-    attempt cost the int8 ledger column cannot hold."""
+    attempt cost the int8 ledger column cannot hold.
+    """
     import pytest
     from pydantic import ValidationError
 
@@ -844,8 +853,11 @@ def test_price_rates_are_bounded_so_a_nano_usd_attempt_always_fits_int8() -> Non
 
 
 def test_schema_2_toml_catalog_upgrades_its_micro_usd_prices_on_load(tmp_path: Path) -> None:
-    """A ``models.toml`` authored by the micro-USD build loads with every price
-    renamed and x1000, restamped schema 3, and is written back as schema 3."""
+    """Load micro-USD catalog prices at nano-USD precision.
+
+    A ``models.toml`` authored by the micro-USD build loads with every price
+    renamed and x1000, restamped schema 3, and is written back as schema 3.
+    """
     path = tmp_path / "models.toml"
     path.write_text(
         """

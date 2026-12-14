@@ -105,7 +105,7 @@ def test_tool_calls_render_as_function_call_parts(engine: _ServingEngine) -> Non
 
 
 def test_count_tokens_and_model_listing_answer_googles_shapes(engine: _ServingEngine) -> None:
-    """countTokens is a read (no attempt); the listing names exactly the granted aliases."""
+    """Check token counts without dispatch and list only authorized aliases."""
     client = _client(engine)
     before = _completed_attempts(engine.base)
     counted = client.models.count_tokens(model="coding", contents="hello there")

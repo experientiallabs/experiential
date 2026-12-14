@@ -2019,8 +2019,11 @@ def test_long_context_settlement_reprices_the_whole_request_at_the_threshold(
 def test_long_context_tier_with_an_unknown_rate_stays_unpriced_above_threshold(
     tmp_path: Path,
 ) -> None:
-    """A tier never inherits base rates: a missing tier rate keeps a
-    threshold-crossing attempt honestly unpriced instead of under-billed."""
+    """Leave unknown long-context charges unpriced.
+
+    A tier never inherits base rates: a missing tier rate keeps a
+    threshold-crossing attempt honestly unpriced instead of under-billed.
+    """
     clock = FakeLedgerClock()
     store, ledger, raw_key = _authority_fixture(tmp_path, clock)
     incomplete_tier = _deployment().model_copy(

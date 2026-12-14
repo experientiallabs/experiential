@@ -1664,9 +1664,12 @@ def test_reservation_counts_excluded_provider_carriers_toward_the_tier_bound() -
 
 
 def test_worst_case_attempt_tokens_matches_over_the_serving_request_union() -> None:
-    """The promo token reservation is match-aware: completions reserve estimated
+    """Compare token bounds across every supported serving request.
+
+    The promo token reservation is match-aware: completions reserve estimated
     input and clamped output; embeddings and image requests reserve their
-    estimated input and zero completion output."""
+    estimated input and zero completion output.
+    """
     deployment = _deployment()
 
     completion_in, completion_out = worst_case_attempt_tokens(_request("four bytes"), deployment)

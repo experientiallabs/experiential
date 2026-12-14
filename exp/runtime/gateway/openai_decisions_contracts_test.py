@@ -35,8 +35,11 @@ def test_decoder_round_trips_string_input_and_provider_body() -> None:
 
 
 def test_every_optional_schema_field_is_accepted_and_forwarded() -> None:
-    """Unnamed questions, typed boolean values, absent descriptions, the message
-    discriminator, original image detail, and safety_identifier all cross unchanged."""
+    """Forward each supported optional schema field.
+
+    Unnamed questions, typed boolean values, absent descriptions, the message
+    discriminator, original image detail, and safety_identifier all cross unchanged.
+    """
     body: JsonObject = {
         "model": "luna-decisions",
         "input": [

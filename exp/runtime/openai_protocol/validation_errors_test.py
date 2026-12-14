@@ -1,5 +1,8 @@
-"""Tests for pydantic-to-protocol error rendering; the decoders' end-to-end
-messages are exercised in requests_test.py."""
+"""Tests for field-scoped validation errors.
+
+Tests for pydantic-to-protocol error rendering; the decoders' end-to-end
+messages are exercised in requests_test.py.
+"""
 
 from __future__ import annotations
 

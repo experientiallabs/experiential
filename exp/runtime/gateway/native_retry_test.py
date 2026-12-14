@@ -1053,8 +1053,11 @@ def test_a_content_filter_refusal_advances_only_to_another_provider(
 
 
 def test_an_unpromoted_refusal_never_advances() -> None:
-    """A refusal the data plane did not promote (the model's own, or a spent
-    failover) keeps the historical answer, whatever the providers."""
+    """Stop at a refusal that does not permit failover.
+
+    A refusal the data plane did not promote (the model's own, or a spent
+    failover) keeps the historical answer, whatever the providers.
+    """
     for flagged in (False, True):
         failure = GatewayFailure(
             failure_class=GatewayFailureClass.REFUSAL,

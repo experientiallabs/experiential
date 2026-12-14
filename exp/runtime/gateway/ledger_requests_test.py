@@ -198,11 +198,14 @@ def test_a_session_correlation_id_never_keys_duplicate_detection(tmp_path: Path)
 
 
 def test_a_failed_keyed_request_still_conflicts_a_mutated_retry(tmp_path: Path) -> None:
-    """Reusing an Idempotency-Key with a different body fails closed even
+    """Bind failed keyed requests to their original contents.
+
+    Reusing an Idempotency-Key with a different body fails closed even
     after the prior attempt failed: after a transport-ambiguous failure the
     provider may have executed, so silently running different content under
     the same operation identity is exactly what the key exists to prevent.
-    A stuck client must mint a new key rather than mutate the body."""
+    A stuck client must mint a new key rather than mutate the body.
+    """
     clock = FakeLedgerClock()
     store, ledger, raw_key = _authority_fixture(tmp_path, clock)
     failed = store.authorize_request(

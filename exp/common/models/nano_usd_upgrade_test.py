@@ -149,10 +149,13 @@ def test_constants_pin_the_one_upgradable_schema_of_each_document() -> None:
 
 
 def test_schema_3_snapshot_hydrates_to_the_prices_of_its_x1000_schema_4_twin() -> None:
-    """The roll-safety contract: a new pod hydrating the PUBLISHED schema-3
+    """Compare upgraded and current snapshot prices.
+
+    The roll-safety contract: a new pod hydrating the PUBLISHED schema-3
     snapshot reads exactly the prices the nano-USD twin carries — every key
     renamed, every integer x1000, None kept, nested tiers included — and the
-    snapshot stays a cross-version (foreign) one served under its pinned digest."""
+    snapshot stays a cross-version (foreign) one served under its pinned digest.
+    """
     document = json.dumps(_micro_snapshot_document()).encode()
     hydrated, dropped = read_normalized_snapshot_document(document)
     assert dropped == ()
@@ -211,9 +214,12 @@ def test_schema_3_snapshot_with_a_nano_key_or_non_integer_price_is_refused() -> 
 
 
 def test_schema_2_authored_catalog_hydrates_to_its_x1000_schema_3_twin() -> None:
-    """The platform hydrates the PUBLISHED authored document at boot; the
+    """Compare the same authored rates in both supported units.
+
+    The platform hydrates the PUBLISHED authored document at boot; the
     previous build's schema-2 catalog upgrades to exactly the nano twin and is
-    restamped schema 3."""
+    restamped schema 3.
+    """
     upgraded, dropped = read_model_catalog_document(json.dumps(_micro_authored_document()))
     assert dropped == ()
     assert upgraded.schema_version == MODEL_CATALOG_SCHEMA_VERSION == 3

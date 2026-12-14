@@ -587,10 +587,13 @@ def test_remember_turn_rejects_a_coerced_tool_call_namespace() -> None:
 
 
 def test_remember_turn_replays_hosted_items_at_their_provider_positions() -> None:
-    """A hosted-tool turn retained for continuation replays its verbatim
+    """Restore hosted items in provider order.
+
+    A hosted-tool turn retained for continuation replays its verbatim
     items (web_search_call and friends) at their exact output positions, so
     a ``previous_response_id`` turn re-serves the provider's own history
-    byte-for-byte on a native Responses rung."""
+    byte-for-byte on a native Responses rung.
+    """
     store = BoundedContinuationStore()
     context = _context()
     web_search: JsonObject = {

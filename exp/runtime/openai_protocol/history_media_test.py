@@ -470,8 +470,11 @@ def test_every_provider_authored_item_ends_the_latest_turn(item_type: str) -> No
 
 
 def test_an_unpaired_output_in_the_latest_turn_keeps_its_strict_media() -> None:
-    """An output that answers no call is current caller input, so an oversized
-    image in it is refused like one in the latest user message, never replaced."""
+    """Apply strict media validation to an unmatched recent result.
+
+    An output that answers no call is current caller input, so an oversized
+    image in it is refused like one in the latest user message, never replaced.
+    """
     payload: JsonObject = {
         "model": "coding",
         "input": [

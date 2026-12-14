@@ -740,9 +740,12 @@ def test_default_effort_is_always_valid_for_the_exact_model() -> None:
 
 
 def test_adaptive_only_thinking_families_match_the_live_api_boundary() -> None:
-    """The adaptive-only set was verified against the live API on 2026-08-28:
+    """Identify model families restricted to adaptive thinking.
+
+    The adaptive-only set was verified against the live API on 2026-08-28:
     the xhigh generation rejects thinking.type.enabled while the 4.6/4.5 line
-    still honors budgeted thinking verbatim."""
+    still honors budgeted thinking verbatim.
+    """
     from exp.runtime.models.providers.reasoning_compat import anthropic_adaptive_only_thinking
 
     for model in (
@@ -806,8 +809,11 @@ def test_mixed_route_narrows_thinking_off_to_rungs_that_honor_it(verbatim_model:
 def test_a_kept_substituting_rung_never_shares_a_route_with_a_verbatim_one(
     verbatim_model: str,
 ) -> None:
-    """A kept always-reasoning rung (a live reasoning pin's issuer) serves thinking-off
-    with its substitute alone: the verbatim rung would refuse the one shaped request."""
+    """Keep exact and substituted route alternatives separate.
+
+    A kept always-reasoning rung (a live reasoning pin's issuer) serves thinking-off
+    with its substitute alone: the verbatim rung would refuse the one shaped request.
+    """
     always = _anthropic_profile("claude-opus-5-5")
     verbatim = replace(_anthropic_profile(verbatim_model), reasoning_effort=None)
     request = _thinking_off_request()

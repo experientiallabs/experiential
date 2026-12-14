@@ -1276,7 +1276,9 @@ def test_exhaustion_finalizes_the_request_with_the_last_failure() -> None:
 
 
 def test_a_fully_throttled_route_exhausts_as_throttled_not_provider_internal() -> None:
-    """Pre-dispatch exhaustion caused only by provider throttle windows is
+    """Report throttling when every deployment is cooling down.
+
+    Pre-dispatch exhaustion caused only by provider throttle windows is
     caller-facing rate limiting, never platform deadness.
 
     Production signal (2026-09-04): a single-rung alias whose rung sat inside
@@ -1457,8 +1459,11 @@ def test_an_unpinned_route_fails_over_past_a_throttled_lead() -> None:
 
 
 def test_an_open_circuit_route_still_dispatches_and_never_reports_throttled() -> None:
-    """Circuit-open deployments stay dispatchable through forced claims, so
-    the throttled exhaustion class is reserved for real throttle windows."""
+    """Distinguish an open circuit from a provider throttle.
+
+    Circuit-open deployments stay dispatchable through forced claims, so
+    the throttled exhaustion class is reserved for real throttle windows.
+    """
     registry, ledger, entry = _registry()
     dead = GatewayFailure(
         failure_class=GatewayFailureClass.PROVIDER_AUTHENTICATION,
@@ -1981,7 +1986,6 @@ class TestLaneSaturation:
         self, authored: bool, staged: bool
     ) -> None:
         """Pinned reasoning cannot force a default or explicitly refusing lane past its bound."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger, default_lane_bound=1)
         policy = (
@@ -2121,7 +2125,6 @@ class TestLaneSaturation:
         self, authored: bool, conditional_child: bool
     ) -> None:
         """A full staged ladder cannot overflow or promote a failure-only child after a shed."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger, default_lane_bound=1)
         policy = (
@@ -2195,7 +2198,6 @@ class TestLaneSaturation:
         self, monkeypatch: pytest.MonkeyPatch, competing_fill: bool
     ) -> None:
         """A competing capacity fill replaces the old rate shed and terminates without spinning."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger, default_lane_bound=1)
         deployment = _deployment(
@@ -2299,7 +2301,6 @@ class TestLaneSaturation:
         self, monkeypatch: pytest.MonkeyPatch, interruption: str
     ) -> None:
         """A request ending after its initial shed cannot dispatch through a later selection."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger)
         deployment = _deployment(
@@ -3048,8 +3049,11 @@ def test_provider_detail_crosses_the_boundary_only_as_a_string() -> None:
 
 
 def test_deployment_priced_for_service_tier_overrides_only_for_a_carried_tier() -> None:
-    """A requested tier with a pass-through card reprices the deployment copy;
-    no tier, or a tier the deployment lacks, returns the deployment unchanged."""
+    """Apply tier pricing only when the tier reached the provider.
+
+    A requested tier with a pass-through card reprices the deployment copy;
+    no tier, or a tier the deployment lacks, returns the deployment unchanged.
+    """
     from exp.common.models.catalog import (
         GatewayDeploymentMetadata,
         GatewayServiceTierPrices,
@@ -3196,8 +3200,11 @@ def test_start_attempt_reprices_only_when_the_selected_depth_forwards_the_tier()
 
 
 def test_customer_owned_failures_round_trip_and_file_as_the_callers_invalid_request() -> None:
-    """A BYOK credential failure keeps its ladder class, echoes its ownership, and
-    is recorded as the caller's invalid request."""
+    """Attribute customer-managed request errors to the caller.
+
+    A BYOK credential failure keeps its ladder class, echoes its ownership, and
+    is recorded as the caller's invalid request.
+    """
     parsed = failure_from_boundary_payload(
         {
             "failure_class": "provider_authentication",

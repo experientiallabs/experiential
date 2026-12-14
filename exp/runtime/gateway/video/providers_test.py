@@ -239,7 +239,7 @@ def test_veo_lite_renders_no_4k() -> None:
 
 
 def test_xai_submit_poll_and_content() -> None:
-    """xAI's generation wire, its done shape with a duration, and keyless downloads."""
+    """Check the xAI generation payload, completion duration and keyless download."""
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -340,7 +340,7 @@ def test_xai_submit_names_the_host_upload_url_only_when_given() -> None:
 
 
 def test_xai_reports_a_fractional_duration_in_thousandths() -> None:
-    """xAI's ``video.duration`` is a JSON number; 4.04 s bills 4,040 milliseconds."""
+    """Check xAI's ``video.duration`` is a JSON number; 4.04 s bills 4,040 milliseconds."""
     payload = {"status": "done", "video": {"url": "https://vidgen.x.ai/a.mp4", "duration": 4.04}}
     snapshot = XaiVideoClient(http=_http(_answer(200, payload))).poll(_XAI, "req")
     assert (snapshot.status, snapshot.duration_milli) == (VideoStatus.COMPLETED, 4_040)

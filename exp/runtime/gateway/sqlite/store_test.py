@@ -123,8 +123,11 @@ def test_authorization_freezes_revision_scoped_refusal_policy(
 
 
 def test_authorization_freezes_the_trusted_client_ip(tmp_path: Path) -> None:
-    """The caller IP the native engine resolved from the trusted proxy hop rides
-    onto the frozen snapshot for per-key IP enforcement; absent it, it is None."""
+    """Bind the trusted address to the accepted request.
+
+    The caller IP the native engine resolved from the trusted proxy hop rides
+    onto the frozen snapshot for per-key IP enforcement; absent it, it is None.
+    """
     store, clock, raw_key = _configured_store(tmp_path)
 
     with_ip = store.authorize_request(

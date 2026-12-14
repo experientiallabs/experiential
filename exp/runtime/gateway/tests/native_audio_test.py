@@ -503,8 +503,11 @@ def test_token_priced_transcription_and_json_base64_upload(engine: _ServingEngin
 def test_wrong_surface_unsupported_fields_and_unknown_keys_are_refused(
     engine: _ServingEngine,
 ) -> None:
-    """Field-specific 400s for a wrong-surface alias, an unsupported field, or a URL
-    source; the uniform 401 for an unknown key whatever the body."""
+    """Reject unknown fields and parameters for a different surface.
+
+    Field-specific 400s for a wrong-surface alias, an unsupported field, or a URL
+    source; the uniform 401 for an unknown key whatever the body.
+    """
     auth = {"authorization": f"Bearer {engine.raw_key}"}
     chat = httpx.post(
         f"{engine.base}/v1/audio/speech",
@@ -571,8 +574,11 @@ def test_wrong_surface_unsupported_fields_and_unknown_keys_are_refused(
 def test_oversized_or_repeated_audio_request_parts_are_refused_before_the_bridge(
     engine: _ServingEngine,
 ) -> None:
-    """A second file or repeated field, or a text field past its byte cap, is a 400
-    on that field; a speech body past its cap is a 413."""
+    """Validate audio part sizes and multiplicity before dispatch.
+
+    A second file or repeated field, or a text field past its byte cap, is a 400
+    on that field; a speech body past its cap is a 413.
+    """
     auth = {"authorization": f"Bearer {engine.raw_key}"}
     twice = httpx.post(
         f"{engine.base}/v1/audio/transcriptions",

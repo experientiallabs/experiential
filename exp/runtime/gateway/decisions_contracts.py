@@ -481,7 +481,7 @@ def decode_decision_request(body: str, byte_length: int | None = None) -> Decode
 def _replace_lone_surrogates(
     raw: dict[str, JsonValue],
 ) -> tuple[dict[str, JsonValue], tuple[str, ...]]:
-    """Replace lone UTF-16 surrogates in decision content with U+FFFD, disclosed.
+    r"""Replace lone UTF-16 surrogates in decision content with U+FFFD, disclosed.
 
     JavaScript's well-formed ``JSON.stringify`` writes a string cut inside a
     surrogate pair (an emoji sliced by length) as a lone ``\\udXXX`` escape:

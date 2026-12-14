@@ -95,7 +95,6 @@ def _nonchat_components(
     chain_policy: Literal["absent", "empty", "available", "unavailable", "unrelated"],
 ) -> tuple[NativeGatewayComponents, str, JsonObject]:
     """Compose stock public SQLite components with a metadata-only remote snapshot reference."""
-
     manager = GatewayManagement(root)
     manager.initialize()
     provider = "typesafe" if surface == "decisions" else "openai-compatible"
@@ -228,7 +227,6 @@ def test_nonchat_remote_chain_refuses_before_stock_acceptance(
     chain_policy: Literal["available", "unavailable"],
 ) -> None:
     """In-memory protected roots cannot lose their authority through non-chat direct projection."""
-
     components, key, body = _nonchat_components(tmp_path, surface, chain_policy)
     control = NativeControlPlane(components)
     argument = json.dumps({"raw_key": key, "body": json.dumps(body), "idempotency_key": "same"})
@@ -255,7 +253,6 @@ def test_nonchat_plain_remote_and_mixed_catalog_keep_exact_model_serving(
     configured_host: bool,
 ) -> None:
     """Ordinary roots dispatch once per call, with fresh host checks when configured."""
-
     components, key, body = _nonchat_components(tmp_path, surface, chain_policy)
     ledger = cast(SQLiteAttemptLedger, components.ledger)
 
@@ -328,7 +325,6 @@ def test_nonchat_cached_receiptless_plain_authority_still_checks_host_floor(
     surface: Literal["embeddings", "images", "decisions"],
 ) -> None:
     """A configured host refusal is terminal before any non-chat acceptance or reservation."""
-
     components, key, body = _nonchat_components(tmp_path, surface, "absent")
     ledger = cast(SQLiteAttemptLedger, components.ledger)
 
@@ -378,7 +374,6 @@ def test_cached_receiptless_authority_checks_retained_host_floor_before_serving(
     tmp_path: Path, operation: str, protected_then_plain: bool
 ) -> None:
     """Native admission and replay cannot use a cached last-good revision to skip the host."""
-
     manager, key = _configured_pool_gateway(tmp_path)
     authored = load_model_catalog(tmp_path / "models.toml")
     catalog = normalize_gateway_catalog(authored)
@@ -488,7 +483,6 @@ def test_native_plain_authorization_works_with_or_without_concrete_host(
     tmp_path: Path, with_host: bool, operation: str
 ) -> None:
     """The mandatory host check preserves ordinary plain replay and admission without receipts."""
-
     manager, key = _configured_pool_gateway(tmp_path)
     authored = load_model_catalog(tmp_path / "models.toml")
     catalog = normalize_gateway_catalog(authored)
@@ -560,7 +554,6 @@ def test_concrete_host_cannot_drop_required_or_existing_receipt(
     prior_receipt: bool, required: bool
 ) -> None:
     """Only a confirmed independently plain result may be returned without a receipt."""
-
     auth = _route().snapshot.authorization
     if prior_receipt:
         auth = auth.model_copy(update={"model_chain_authority": _binding()})
@@ -591,7 +584,6 @@ def test_concrete_host_cannot_drop_required_or_existing_receipt(
 
 def test_plain_concrete_host_callback_is_mandatory_and_errors_are_terminal() -> None:
     """Receiptless plain authority passes only after the configured host confirms it unchanged."""
-
     auth = _route().snapshot.authorization
 
     class Host:
@@ -1308,7 +1300,6 @@ def test_preexisting_unsafe_chain_cannot_reenter_local_serving(
     tmp_path: Path, entrypoint: str
 ) -> None:
     """Even a legacy-written active chain is not served through last-good or direct APIs."""
-
     manager, raw_key = _configured_pool_gateway(tmp_path)
     store = manager.require_initialized()
     request = decode_chat(json.loads(_chat_body())).request
@@ -1453,7 +1444,6 @@ def test_model_chain_contract_marker_is_an_exact_integer(value: object) -> None:
 
 def test_local_lifecycle_never_falls_back_past_populated_active_policy(tmp_path: Path) -> None:
     """A known chain on the active revision cannot expose a prior direct alias after refusal."""
-
     manager, _key = _configured_pool_gateway(tmp_path)
     catalog = load_model_catalog(tmp_path / "models.toml")
     normalized = normalize_gateway_catalog(catalog).model_copy(

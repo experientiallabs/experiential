@@ -88,7 +88,7 @@ def test_openai_edits_refuse_stability_controls_by_name(
 
 
 def test_one_xai_source_rides_as_image_and_several_as_images() -> None:
-    """xAI takes data URIs: ``image`` for one source, ``images`` for two to five."""
+    """Encode one xAI source as an image and multiple sources as an array."""
     one = xai_image_edit_request("grok-imagine-image-2.0", _edit())
     assert one == {
         "model": "grok-imagine-image-2.0",

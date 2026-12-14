@@ -279,9 +279,12 @@ def test_audio_capability_error_explains_the_refusal(
 
 
 def test_forced_tool_choice_refusal_tells_the_caller_what_to_send_instead() -> None:
-    """The forced-choice refusal names the field AND the way out ('auto'), on
+    """Explain the supported alternatives to a forced choice.
+
+    The forced-choice refusal names the field AND the way out ('auto'), on
     every surface: the generic "remove the unsupported field" wording left 64
-    callers in two hours (2026-09-06) with nothing actionable."""
+    callers in two hours (2026-09-06) with nothing actionable.
+    """
     for surface in (
         GatewayApiSurface.CHAT_COMPLETIONS,
         GatewayApiSurface.RESPONSES,
@@ -308,9 +311,12 @@ def test_forced_tool_choice_refusal_tells_the_caller_what_to_send_instead() -> N
     ],
 )
 def test_tool_refusal_names_the_operator_fix(capability: str, flag: str) -> None:
-    """A coding agent cannot drop its tools, so "remove the field" is no way out:
+    """Identify which deployment setting would enable tools.
+
+    A coding agent cannot drop its tools, so "remove the field" is no way out:
     an alias authored without these declarations refused every Claude Code
-    request (2026-11-06). Each refusal names the declaration that is missing."""
+    request (2026-11-06). Each refusal names the declaration that is missing.
+    """
     for surface in (
         GatewayApiSurface.CHAT_COMPLETIONS,
         GatewayApiSurface.RESPONSES,
@@ -1425,7 +1431,8 @@ def test_plaintext_reasoning_degrades_on_a_route_without_exposure(
     The block is baked into the caller's transcript (an earlier exposed-rung
     turn or a client re-serialization), so admission serves the request and
     discloses the drop — previously a named 400 that killed every session
-    the moment it switched from a reasoning-exposed model to any other."""
+    the moment it switched from a reasoning-exposed model to any other.
+    """
     _manager, raw_key = _configured_gateway(
         tmp_path, capabilities=ModelCapabilities(maximum_output_tokens=128_000)
     )
@@ -2315,8 +2322,11 @@ def test_admit_marks_an_image_output_lane_on_the_wire(tmp_path: Path) -> None:
 
 
 def test_admit_decodes_builds_payload_and_settles(tmp_path: Path) -> None:
-    """Admission decodes the raw body, returns the shared upstream payload, and
-    settlement lands in the usage report."""
+    """Exercise the full admission and settlement sequence.
+
+    Admission decodes the raw body, returns the shared upstream payload, and
+    settlement lands in the usage report.
+    """
     control, raw_key = _control_plane(tmp_path)
     assert control.authenticate(json.dumps({"raw_key": raw_key})) == "{}"
 
@@ -2451,9 +2461,12 @@ def test_failed_settlement_keeps_the_attempt_retryable(tmp_path: Path) -> None:
 
 
 def test_bridge_writes_route_through_the_group_commit_writer(tmp_path: Path) -> None:
-    """Admission and settlement never use the raw ledger's one-fsync-per-write
+    """Send native bridge writes through group commit.
+
+    Admission and settlement never use the raw ledger's one-fsync-per-write
     methods; every bridge write reaches SQLite through the shared batching
-    writer and still lands in the usage report."""
+    writer and still lands in the usage report.
+    """
     control, raw_key = _control_plane(tmp_path)
     ledger = control._components.ledger  # noqa: SLF001 - wiring assertion for the test.
     direct_writes = mock.Mock(side_effect=AssertionError("bridge used the raw per-write path"))
@@ -2488,8 +2501,11 @@ def test_bridge_writes_route_through_the_group_commit_writer(tmp_path: Path) -> 
 def test_closed_writer_makes_settle_raise_and_keeps_the_entry_retryable(
     tmp_path: Path,
 ) -> None:
-    """A settle against a closed group-commit writer raises the sanitized
-    boundary error and retains the exact settlement for later replay."""
+    """Keep failed settlements available for recovery.
+
+    A settle against a closed group-commit writer raises the sanitized
+    boundary error and retains the exact settlement for later replay.
+    """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body())
     writer = control._components.write_ledger  # noqa: SLF001 - shutdown-ordering fault injection.
@@ -2514,8 +2530,11 @@ def test_closed_writer_makes_settle_raise_and_keeps_the_entry_retryable(
 
 
 def test_sweep_replays_the_original_completed_settlement(tmp_path: Path) -> None:
-    """A retained settlement lands its completed outcome and usage, never a
-    downgraded cancellation."""
+    """Replay the exact settlement recorded at completion.
+
+    A retained settlement lands its completed outcome and usage, never a
+    downgraded cancellation.
+    """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body())
     settlement = json.dumps(
@@ -2968,7 +2987,6 @@ def test_responses_native_tools_use_released_adaptation_on_stage_and_root_wires(
     tmp_path: Path, staged: bool, native_root: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Actual admission freezes tool inversion alongside unchanged stage and replay authority."""
-
     declared = GatewayDeploymentCapabilities(
         supports_streaming=True, supports_streaming_tool_arguments=True
     )
@@ -3627,7 +3645,9 @@ def test_encrypted_reasoning_pins_winning_fallback_and_rejects_credential_drift(
 def test_admission_maps_a_route_build_failure_to_a_retryable_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A route/catalog that cannot be built during a rolling deploy records a
+    """Report route construction failure as temporary unavailability.
+
+    A route/catalog that cannot be built during a rolling deploy records a
     retryable UNAVAILABLE ledger failure and answers a retryable 503, never the
     paging INTERNAL that turned the last catalog-schema roll into a fleet-wide
     incident.
@@ -3896,8 +3916,11 @@ def test_pool_claim_scope_resolves_natively(tmp_path: Path) -> None:
 
 
 def test_claim_scope_matches_the_python_replay_key(tmp_path: Path) -> None:
-    """The scope carries the same hashed caller operation and canonical digest
-    the shared decoder computes for the replay key."""
+    """Use the Python replay identity for native claims.
+
+    The scope carries the same hashed caller operation and canonical digest
+    the shared decoder computes for the replay key.
+    """
     control, raw_key = _control_plane(tmp_path)
     scope = _claim_scope(control, raw_key, _chat_body(), idempotency_key="operation-one")
     assert scope["surface"] == "chat_completions"
@@ -4002,10 +4025,13 @@ def test_claim_scope_validates_headers_with_python_parity(tmp_path: Path) -> Non
 def test_keyed_admissions_enforce_the_durable_ledger_idempotency_rows(
     tmp_path: Path,
 ) -> None:
-    """With the process-local replay store empty (as after a restart), the
+    """Apply durable idempotency checks to keyed admissions.
+
+    With the process-local replay store empty (as after a restart), the
     durable ledger fails a repeated caller operation closed exactly as the
     shared ledger enforces: a different body conflicts and an identical body
-    reports the replay unavailable, never a second provider dispatch."""
+    reports the replay unavailable, never a second provider dispatch.
+    """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body(), idempotency_key="durable-op")
     control.settle(
@@ -4451,8 +4477,11 @@ def _activate_revision_two(root: Path, manager: GatewayManagement) -> str:
 def test_admission_authorized_at_the_swap_instant_stays_pinned_to_its_revision(
     tmp_path: Path,
 ) -> None:
-    """An admission whose authority was minted just before a hot activation
-    lands, serves on the retired revision instead of failing at the boundary."""
+    """Keep in-flight authorizations on their original revision.
+
+    An admission whose authority was minted just before a hot activation
+    lands, serves on the retired revision instead of failing at the boundary.
+    """
     manager, raw_key = _configured_gateway(tmp_path)
     components = load_gateway_components(
         tmp_path,
@@ -4907,8 +4936,11 @@ def test_rust_responses_rejects_streams_without_terminals() -> None:
 
 
 def test_responses_admission_is_native_with_envelope_and_payload(tmp_path: Path) -> None:
-    """A Responses request admits natively (no escalation) with the exact
-    request-reflecting envelope and a route-safe dialect payload."""
+    """Build the native Responses envelope and upstream payload.
+
+    A Responses request admits natively (no escalation) with the exact
+    request-reflecting envelope and a route-safe dialect payload.
+    """
     from exp.runtime.gateway.native_responses import responses_envelope
 
     control, raw_key = _control_plane(tmp_path)
@@ -5063,7 +5095,9 @@ def test_responses_output_less_turn_is_continuable(tmp_path: Path) -> None:
 
 
 def test_fallback_served_alias_continuation_degrades_to_resend_not_503(tmp_path: Path) -> None:
-    """A continuation on an alias served via its last-good fallback still fails
+    """Request history again when a fallback cannot continue.
+
+    A continuation on an alias served via its last-good fallback still fails
     with the 400 'resend the full conversation' error when it cannot resolve —
     never a 503. The fallback re-key is upstream of continuation binding, so it
     adds no 5xx path; a fresh request on the same alias serves via the fallback.
@@ -5693,8 +5727,11 @@ def test_hosted_components_without_group_commit_writer_settle(
 
 
 def test_store_false_skips_continuation_retention(tmp_path: Path) -> None:
-    """A store:false response is never remembered, so continuing from it fails
-    closed with the shared previous_response_not_found error."""
+    """Omit continuation state when storage is disabled.
+
+    A store:false response is never remembered, so continuing from it fails
+    closed with the shared previous_response_not_found error.
+    """
     control, raw_key = _control_plane(tmp_path)
     first = _admit_responses(control, raw_key, _responses_body(store=False))
     assert (
@@ -5829,10 +5866,13 @@ def test_encrypted_content_bytes_survive_the_responses_encoder_exactly() -> None
 
 
 def test_keyed_store_false_never_reaches_the_continuation_store(tmp_path: Path) -> None:
-    """An Idempotency-Key on a store:false request opens no side door into
+    """Respect storage opt-out even on a keyed operation.
+
+    An Idempotency-Key on a store:false request opens no side door into
     continuation state: the retention callback stays a no-op, the response ID
     resolves to previous_response_not_found in its own namespace, and keyed
-    admission replays the operation without manufacturing stored history."""
+    admission replays the operation without manufacturing stored history.
+    """
     control, raw_key = _control_plane(tmp_path)
     body = _responses_body(store=False)
     admission = json.loads(
@@ -5894,9 +5934,12 @@ def test_keyed_store_false_never_reaches_the_continuation_store(tmp_path: Path) 
 
 
 def test_keyed_reasoning_content_joins_replay_identity(tmp_path: Path) -> None:
-    """A caller operation key reused with different replayed reasoning is a
+    """Include reasoning content in a keyed replay decision.
+
+    A caller operation key reused with different replayed reasoning is a
     conflict: opaque carriers are digest-excluded for artifact stability, so
-    replay identity must fold them back in through canonical_request_sha256."""
+    replay identity must fold them back in through canonical_request_sha256.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     def reasoning_body(encrypted_content: str) -> str:
@@ -6010,8 +6053,11 @@ def test_capability_rejection_names_the_public_request_field(
 
 
 def test_reasoning_context_reflects_in_the_envelope_only_when_sent() -> None:
-    """The response envelope echoes reasoning.context, and only when present,
-    so context-free bodies stay byte-identical to the committed goldens."""
+    """Expose reasoning context only on explicit requests.
+
+    The response envelope echoes reasoning.context, and only when present,
+    so context-free bodies stay byte-identical to the committed goldens.
+    """
     from exp.runtime.gateway.native_responses import responses_envelope
 
     with_context = decode_responses(
@@ -6478,7 +6524,6 @@ def test_bridge_carries_scoped_verified_warmth_to_registered_request(
     tmp_path: Path, trial: bool, known_region: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real admission preserves proven warmth but unknown geography only serves normally."""
-
     original_profile = OpenAICompatibleClient.gateway_wire_profile
 
     def declared_profile(client: OpenAICompatibleClient) -> GatewayWireProfile:
@@ -7931,9 +7976,12 @@ def _admitted_payload(admission: JsonObject) -> JsonObject:
 def test_codex_agent_and_compaction_items_forward_verbatim_on_an_openai_rung(
     tmp_path: Path,
 ) -> None:
-    """The real admission bridge hands a native OpenAI Responses rung every
+    """Preserve Codex agent and compaction items on OpenAI.
+
+    The real admission bridge hands a native OpenAI Responses rung every
     Codex item byte-for-byte, in place: the sub-agent task, a positional
-    configuration update, and the trailing compaction trigger."""
+    configuration update, and the trailing compaction trigger.
+    """
     control, raw_key = _openai_responses_pool_control_plane(
         tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
     )
@@ -7956,8 +8004,11 @@ def test_codex_agent_and_compaction_items_forward_verbatim_on_an_openai_rung(
 def test_codex_agent_items_translate_or_drop_with_disclosure_on_a_chat_rung(
     tmp_path: Path,
 ) -> None:
-    """A Chat rung receives the sub-agent task as a user turn in Codex's own
-    rendering, and the items no Chat wire can read are dropped and named."""
+    """Disclose translation of agent history on Chat.
+
+    A Chat rung receives the sub-agent task as a user turn in Codex's own
+    rendering, and the items no Chat wire can read are dropped and named.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     admission = _admit(
@@ -7985,9 +8036,12 @@ def test_codex_agent_items_translate_or_drop_with_disclosure_on_a_chat_rung(
 def test_a_compaction_trigger_on_a_chat_route_is_a_named_400_before_dispatch(
     tmp_path: Path,
 ) -> None:
-    """No Chat rung can answer with a compaction item, so the request is refused
+    """Identify unsupported compaction before contacting Chat.
+
+    No Chat rung can answer with a compaction item, so the request is refused
     by name, with the client-side remedy, instead of serving a billed ordinary
-    answer the client discards."""
+    answer the client discards.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     with pytest.raises(NativeBridgeError) as refused:
@@ -8007,8 +8061,11 @@ def test_a_compaction_trigger_on_a_chat_route_is_a_named_400_before_dispatch(
 
 
 def test_an_unknown_responses_item_type_is_named_at_its_type(tmp_path: Path) -> None:
-    """A genuinely unknown item is refused at ``input.N.type`` with the accepted
-    vocabulary, never at the message branch's ``role``."""
+    """Name the exact unknown Responses item type.
+
+    A genuinely unknown item is refused at ``input.N.type`` with the accepted
+    vocabulary, never at the message branch's ``role``.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     with pytest.raises(NativeBridgeError) as refused:
@@ -8037,8 +8094,11 @@ _CODEX_UNPAIRED_OUTPUT: JsonObject = {
 def test_an_unpaired_function_output_forwards_verbatim_on_an_openai_rung(
     tmp_path: Path,
 ) -> None:
-    """The real admission bridge hands a native OpenAI Responses rung the output
-    without a call_id unchanged."""
+    """Preserve unmatched function output on the native wire.
+
+    The real admission bridge hands a native OpenAI Responses rung the output
+    without a call_id unchanged.
+    """
     control, raw_key = _openai_responses_pool_control_plane(
         tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
     )
@@ -8080,8 +8140,11 @@ _CODEX_WEB_SEARCH_ECHO: JsonObject = {
 
 
 def test_a_codex_web_search_echo_forwards_verbatim_on_an_openai_rung(tmp_path: Path) -> None:
-    """The echo with Codex's omitted fields reaches the native rung unchanged,
-    never refused against the computer-use action vocabulary."""
+    """Replay hosted search items on their native route.
+
+    The echo with Codex's omitted fields reaches the native rung unchanged,
+    never refused against the computer-use action vocabulary.
+    """
     control, raw_key = _openai_responses_pool_control_plane(
         tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
     )

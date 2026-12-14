@@ -38,7 +38,6 @@ from exp.runtime.router.journal_spend import (
 
 def claim_for_existing_state(state: _InteractionState) -> JournalClaim:
     """Return the non-mutating claim represented by one validated interaction state."""
-
     terminal = state.terminal
     if isinstance(terminal, RuntimeCompletedEvent):
         return JournalClaim("completed", accepted=state.accepted, completed=terminal)
@@ -54,7 +53,6 @@ def candidate_reservation(
     accepted: RuntimeAcceptedEvent,
 ) -> RuntimeSpendCheckpointEvent | None:
     """Return the live reservation for one exact accepted candidate attempt."""
-
     try:
         return live_reservation(
             spend_events,
@@ -87,7 +85,6 @@ def require_spend_identity(
     identity: RuntimeInteractionIdentity,
 ) -> None:
     """Reject a live reservation reused for different request or lineage content."""
-
     try:
         require_sidecar_identity(event, sha256_json(identity))
     except ValueError as exc:
@@ -117,7 +114,6 @@ def validate_combined_spend(
     spend_events: tuple[RuntimeSpendCheckpointEvent, ...] | list[RuntimeSpendCheckpointEvent],
 ) -> None:
     """Cross-bind sidecar reservations to immutable route and terminal records."""
-
     try:
         validate_spend_events(spend_events)
     except ValueError as exc:
@@ -220,7 +216,6 @@ def validate_events(
     events: list[RuntimeJournalEvent] | tuple[RuntimeJournalEvent, ...],
 ) -> dict[str, _InteractionState]:
     """Validate global order, content digests, and every interaction transition."""
-
     states: dict[str, _InteractionState] = {}
     accepted_attempts: dict[tuple[str, int], RuntimeAcceptedEvent] = {}
     failed_attempts: dict[tuple[str, int], RuntimeAttemptFailedEvent] = {}
@@ -355,7 +350,6 @@ def require_identity(
     identity: RuntimeInteractionIdentity,
 ) -> None:
     """Reject reuse of one key with a different request, project, or lineage."""
-
     if accepted.identity.model_dump(mode="json") != identity.model_dump(mode="json"):
         raise RuntimeIdempotencyConflictError(
             "idempotency key was already used for different request or conversation content"
@@ -382,7 +376,6 @@ def _require_terminal_spend_extension(
     spend: RoutedSpendLedger,
 ) -> None:
     """Require a terminal attempt to append one source-bound candidate disposition."""
-
     if not _spend_contains_exact_prefix(spend.operations, accepted.spend.operations):
         raise RuntimeJournalError("attempt failure dropped or changed accepted provider spend")
     additions = spend.operations[len(accepted.spend.operations) :]

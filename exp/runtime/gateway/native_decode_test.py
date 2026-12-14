@@ -37,8 +37,11 @@ def test_invalid_json_is_a_native_decode_error() -> None:
 
 
 def test_messages_surface_threads_the_caller_beta_header() -> None:
-    """The Messages decode receives the caller anthropic-beta header so
-    allowlisted tokens (the 1M context window) survive to dispatch."""
+    """Pass caller beta headers through the Messages surface.
+
+    The Messages decode receives the caller anthropic-beta header so
+    allowlisted tokens (the 1M context window) survive to dispatch.
+    """
     decoded = decode_native_body(
         '{"model":"public-model","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}',
         surface="messages",
@@ -136,7 +139,7 @@ def test_surfaces_without_a_disclosure_channel_refuse_lone_surrogates() -> None:
 
 
 def test_an_escaped_backslash_spelling_a_nested_escape_is_still_repaired() -> None:
-    """``\\u005c`` spells the backslash of a nested escape the raw body never shows."""
+    r"""``\\u005c`` spells the backslash of a nested escape the raw body never shows."""
     arguments = '"{\\"q\\":\\"\\u005cud83d\\"}"'
     body = (
         '{"model":"m","messages":[{"role":"user","content":"hi"},'

@@ -438,9 +438,12 @@ def test_foundry_catalog_resolution_uses_model_inference_token_field() -> None:
 
 
 def test_azure_foundry_routes_a_known_anthropic_model_over_the_native_messages_wire() -> None:
-    """A known Anthropic model on an Azure (Foundry) connection dispatches over the
+    """Route supported Azure Claude deployments through Messages.
+
+    A known Anthropic model on an Azure (Foundry) connection dispatches over the
     NATIVE Anthropic Messages API at /anthropic/v1 with Bearer auth, not the
-    OpenAI-deployments wire (which 404s api_not_supported for Claude on Foundry)."""
+    OpenAI-deployments wire (which 404s api_not_supported for Claude on Foundry).
+    """
     # A `/models`-spelled Foundry endpoint must still collapse to the resource
     # root's /anthropic/v1, never `/models/anthropic/v1`.
     catalog = ModelCatalog(
@@ -483,8 +486,11 @@ def test_azure_foundry_routes_a_known_anthropic_model_over_the_native_messages_w
 
 
 def test_azure_non_anthropic_model_keeps_the_openai_deployments_wire() -> None:
-    """A non-Anthropic model on the SAME Azure connection still uses AzureClient,
-    so the mixed Foundry connection (glm/kimi/deepseek + Claude) routes per model."""
+    """Keep other Azure deployments on the OpenAI endpoint.
+
+    A non-Anthropic model on the SAME Azure connection still uses AzureClient,
+    so the mixed Foundry connection (glm/kimi/deepseek + Claude) routes per model.
+    """
     catalog = ModelCatalog(
         connections={
             "primary": ConnectionConfig(

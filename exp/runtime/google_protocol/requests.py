@@ -274,8 +274,11 @@ def _system_text(instruction: _Content | None) -> str | None:
 
 
 def _require_one_payload(part: _Part, param: str) -> None:
-    """Refuse code-execution parts and any part not carrying exactly one payload
-    (``Part`` is a protobuf ``oneof``; picking one of two would alter the content)."""
+    """Require exactly one supported payload per Gemini part.
+
+    Refuse code-execution parts and any part not carrying exactly one payload
+    (``Part`` is a protobuf ``oneof``; picking one of two would alter the content).
+    """
     if part.executable_code is not None:
         raise unsupported_field(f"{param}.executableCode")
     if part.code_execution_result is not None:
@@ -311,7 +314,8 @@ def _turn_messages(
 
     A ``functionResponse`` part is its own tool message (``tool_call_id`` lives on
     tool messages only), so a mixed user turn splits; a response without an ``id``
-    answers the oldest unanswered call of its name, as Gemini pairs them."""
+    answers the oldest unanswered call of its name, as Gemini pairs them.
+    """
     role = content.role or "user"
     out: list[GatewayMessage] = []
     thoughts_only = True
@@ -320,8 +324,11 @@ def _turn_messages(
     reasoning: list[ProviderReasoningBlock] = []
 
     def flush() -> None:
-        """Emit the pending segments, calls and reasoning as one message, in part
-        order; ``content_parts`` is retained only when media is present."""
+        """Flush buffered parts into one ordered canonical message.
+
+        Emit the pending segments, calls and reasoning as one message, in part
+        order; ``content_parts`` is retained only when media is present.
+        """
         if not segments and not calls and not reasoning:
             return
         text = "".join(part.text for part in segments if part.kind == "text")
@@ -575,7 +582,8 @@ def _tools(
 def _json_schema(schema: JsonObject, param: str) -> JsonObject:
     """Google's ``Schema`` (upper-case ``type`` enums) as plain JSON Schema.
 
-    ``param`` is the caller's field holding this schema, named by rejections."""
+    ``param`` is the caller's field holding this schema, named by rejections.
+    """
     converted: JsonObject = {}
     for key, value in schema.items():
         if key == "type" and isinstance(value, str):

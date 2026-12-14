@@ -162,9 +162,12 @@ def test_decode_drops_only_nonsemantic_cache_control() -> None:
 
 
 def test_output_config_is_carried_verbatim_and_maps_canonical_effort() -> None:
-    """The caller's output_config survives byte-for-byte and its effort rides
+    """Preserve the full output configuration alongside normalized effort.
+
+    The caller's output_config survives byte-for-byte and its effort rides
     the shared reasoning_effort field (Claude Code sends {"effort": ...} by
-    default; accepted live without a beta, 2026-08-30)."""
+    default; accepted live without a beta, 2026-08-30).
+    """
     decoded = decode_messages(_body(output_config={"effort": "high"}))
     assert decoded.request.provider_output_config == {"effort": "high"}
     assert decoded.request.reasoning_effort == "high"
@@ -227,10 +230,13 @@ def test_between_tools_rejects_every_additional_field(
 
 
 def test_interleaved_thinking_turn_keeps_its_block_order_for_replay() -> None:
-    """A thinking turn carries its blocks in the caller's order alongside the
+    """Retain the original order of text and thinking blocks.
+
+    A thinking turn carries its blocks in the caller's order alongside the
     flattened fields, so the Anthropic wire can replay it byte-for-byte:
     interleaved thinking puts thinking between tool_use blocks, and the
-    provider refuses a reordered latest assistant message."""
+    provider refuses a reordered latest assistant message.
+    """
     blocks: list[JsonObject] = [
         {"type": "thinking", "thinking": "plan", "signature": "sig-a"},
         {"type": "tool_use", "id": "call-1", "name": "read", "input": {"path": "a"}},
@@ -724,9 +730,12 @@ def test_document_blocks_inside_tool_results_ride_the_tool_message_parts() -> No
 
 
 def test_a_plain_text_document_inside_a_tool_result_stays_text() -> None:
-    """A text-source document in a tool result is the caller's text, exactly
+    """Keep textual tool documents in the text channel.
+
+    A text-source document in a tool result is the caller's text, exactly
     as on a user turn: no parts when the result is text-only, a text part
-    beside a screenshot when it is not."""
+    beside a screenshot when it is not.
+    """
     text_document: JsonObject = {
         "type": "document",
         "title": "notes.txt",
@@ -812,8 +821,11 @@ def test_document_citations_inside_a_tool_result_are_rejected_at_their_path() ->
 
 
 def test_citations_on_a_text_only_tool_result_document_are_refused_not_dropped() -> None:
-    """A text-source document is flattened to text, and its enabled citations
-    are refused exactly as on a user turn rather than silently dropped."""
+    """Refuse citations that cannot survive tool document conversion.
+
+    A text-source document is flattened to text, and its enabled citations
+    are refused exactly as on a user turn rather than silently dropped.
+    """
     with pytest.raises(OpenAIProtocolError) as excinfo:
         decode_messages(
             _body(
@@ -1380,9 +1392,12 @@ def test_context_management_is_carried_verbatim_and_shallow_validated() -> None:
 
 
 def test_thinking_display_is_carried_verbatim() -> None:
-    """The adaptive display disposition rides the verbatim thinking config
+    """Carry the caller's thinking display settings unchanged.
+
+    The adaptive display disposition rides the verbatim thinking config
     (Claude Code sends {"type": "adaptive", "display": "omitted"} by
-    default; accepted live without a beta, 2026-08-30)."""
+    default; accepted live without a beta, 2026-08-30).
+    """
     config: JsonObject = {"type": "adaptive", "display": "omitted"}
     decoded = decode_messages(_body(thinking=config))
     assert decoded.request.provider_thinking_config == config
@@ -1697,9 +1712,12 @@ def test_mid_conversation_system_turn_decodes_positionally() -> None:
 
 
 def test_the_captured_claude_code_request_shape_decodes_losslessly() -> None:
-    """Regression fixture: the field shapes real Claude Code (2.1.251) sends
+    """Preserve the full Claude Code request shape.
+
+    Regression fixture: the field shapes real Claude Code (2.1.251) sends
     by default, trimmed from a live capture (2026-08-29). Every top-level
-    field and block shape from the capture appears here."""
+    field and block shape from the capture appears here.
+    """
     decoded = decode_messages(
         {
             "model": "claude-fable-5",
@@ -1883,8 +1901,11 @@ def test_claude_code_safeguards_decode_verbatim_and_bind_their_beta_token() -> N
     ["dangerous_tool_use", {"type": "dangerous_tool_use"}, ["dangerous_tool_use"], [1], [[]]],
 )
 def test_malformed_safeguards_are_refused_on_the_field(value: JsonValue) -> None:
-    """``safeguards`` must be an array of objects; the shape inside each
-    object is the provider's and stays unvalidated."""
+    """Identify malformed safeguards at their input path.
+
+    ``safeguards`` must be an array of objects; the shape inside each
+    object is the provider's and stays unvalidated.
+    """
     with pytest.raises(OpenAIProtocolError) as raised:
         decode_messages(_body(safeguards=value))
     assert raised.value.detail.param is not None
@@ -1946,10 +1967,13 @@ def test_tool_descriptions_are_preserved_without_a_per_field_limit(length: int) 
 
 
 def test_decode_accepts_the_live_eager_input_streaming_tool_shape() -> None:
-    """Live-captured 2026-08-30: a production Claude Code session sent a tool
+    """Accept the eager tool streaming flag.
+
+    Live-captured 2026-08-30: a production Claude Code session sent a tool
     carrying ``eager_input_streaming`` and got "Invalid value for
     'tools.0.eager_input_streaming'" while api.anthropic.com accepts the field
-    bare (no beta header). The exact wire shape stays accepted."""
+    bare (no beta header). The exact wire shape stays accepted.
+    """
     decoded = decode_messages(
         _body(
             stream=True,
@@ -1973,8 +1997,11 @@ def test_decode_accepts_the_live_eager_input_streaming_tool_shape() -> None:
 
 
 def test_decode_carries_every_provider_native_tool_annotation() -> None:
-    """The provider-native tool annotations land on the canonical tool
-    (each accepted bare by the live API, verified 2026-08-30)."""
+    """Keep each native tool annotation with its declaration.
+
+    The provider-native tool annotations land on the canonical tool
+    (each accepted bare by the live API, verified 2026-08-30).
+    """
     decoded = decode_messages(
         _body(
             tools=[
@@ -2017,8 +2044,11 @@ def test_decode_carries_every_provider_native_tool_annotation() -> None:
 
 
 def test_decode_carries_top_level_cache_control_and_inference_geo() -> None:
-    """Top-level auto-caching and the inference region ride their carriers
-    verbatim (both accepted bare by the live API, verified 2026-08-30)."""
+    """Retain top-level caching and geographic constraints.
+
+    Top-level auto-caching and the inference region ride their carriers
+    verbatim (both accepted bare by the live API, verified 2026-08-30).
+    """
     decoded = decode_messages(_body(cache_control={"type": "ephemeral"}, inference_geo="us"))
     assert decoded.request.provider_cache_control == {"type": "ephemeral"}
     assert decoded.request.inference_geo == "us"
@@ -2036,8 +2066,11 @@ def test_decode_carries_top_level_cache_control_and_inference_geo() -> None:
     ["user_profile_id", "fallbacks", "fallback_credit_token", "betas"],
 )
 def test_route_identity_and_delegation_fields_stay_consciously_rejected(field: str) -> None:
-    """Fallback model swaps, body-borne beta opt-ins, and third-party
-    attribution are recorded rejections, each answered by its named 400."""
+    """Reject unsupported route and delegation controls.
+
+    Fallback model swaps, body-borne beta opt-ins, and third-party
+    attribution are recorded rejections, each answered by its named 400.
+    """
     with pytest.raises(OpenAIProtocolError) as excinfo:
         decode_messages(_body(**{field: "x"}))
     assert excinfo.value.status_code == 400
@@ -2059,11 +2092,14 @@ def test_validation_errors_state_the_expectation_not_only_the_field() -> None:
 
 
 def test_decode_carries_block_level_cache_markers_like_a_live_claude_code_turn() -> None:
-    """P0 (captured live 2026-09-01): Claude Code marks two of its three
+    """Keep cache boundaries attached to the original blocks.
+
+    P0 (captured live 2026-09-01): Claude Code marks two of its three
     system blocks and the last text block of the last user turn; agent loops
     also mark tool_result breakpoints. Flattening dropped every marker, so
     nothing through the gateway was ever cacheable (measured cache_read=0
-    across whole sessions, ~10x input billing)."""
+    across whole sessions, ~10x input billing).
+    """
     decoded = decode_messages(
         _body(
             system=[
@@ -2456,8 +2492,11 @@ def test_tool_use_caller_in_ordered_thinking_replay_is_carried_verbatim() -> Non
 
 
 def test_tool_use_caller_drops_with_disclosure_on_a_chat_route() -> None:
-    """A Chat Completions rung has no slot for ``caller``: the call is kept, the
-    attribution is dropped, and the drop is disclosed."""
+    """Report the loss of tool caller attribution on Chat.
+
+    A Chat Completions rung has no slot for ``caller``: the call is kept, the
+    attribution is dropped, and the drop is disclosed.
+    """
     decoded = decode_messages(
         _body(
             messages=_caller_history({"type": "code_execution_20260120", "tool_id": "srvtoolu_x"}),
@@ -2495,8 +2534,11 @@ def test_tool_use_caller_drops_with_disclosure_on_a_chat_route() -> None:
     ),
 )
 def test_malformed_tool_use_caller_is_still_rejected(caller: JsonValue, param: str) -> None:
-    """``caller`` is typed closed: an unknown type, a missing ``tool_id``, an
-    extra key, or a non-object stays a field-specific 400."""
+    """Reject invalid caller metadata before translation.
+
+    ``caller`` is typed closed: an unknown type, a missing ``tool_id``, an
+    extra key, or a non-object stays a field-specific 400.
+    """
     with pytest.raises(OpenAIProtocolError) as rejected:
         decode_messages(_body(messages=_caller_history(caller), tools=[_BASH_TOOL]))
     assert rejected.value.status_code == 400
@@ -2514,8 +2556,11 @@ def test_caller_is_not_admitted_on_tool_result_blocks() -> None:
 
 
 def test_forced_tool_choice_decodes_to_the_canonical_forced_forms() -> None:
-    """``any`` and a named ``tool`` reach the canonical forced forms admission
-    narrows and coerces on; ``auto`` and ``none`` stay open selectors."""
+    """Normalize forced tool choices without losing the named tool.
+
+    ``any`` and a named ``tool`` reach the canonical forced forms admission
+    narrows and coerces on; ``auto`` and ``none`` stay open selectors.
+    """
     tools = [{"name": "lookup", "input_schema": {"type": "object"}}]
     forced_any = decode_messages(_body(tool_choice={"type": "any"}, tools=tools))
     assert forced_any.request.tool_choice == "required"

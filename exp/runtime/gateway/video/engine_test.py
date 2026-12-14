@@ -1495,7 +1495,7 @@ def test_shutdown_joins_active_poll_and_does_not_start_the_next_job(setup: _Setu
 
 
 def test_xai_bills_the_rendered_seconds_never_more_than_requested(setup: _Setup) -> None:
-    """xAI reports the rendered length: a shorter render bills only its seconds."""
+    """Verify xAI reports the rendered length: a shorter render bills only its seconds."""
     job = _create(setup, alias="grok-video", seconds=6)
     assert job.dialect == "xai_videos"
     assert setup.provider.posts == ["https://api.x.ai/v1/videos/generations"]

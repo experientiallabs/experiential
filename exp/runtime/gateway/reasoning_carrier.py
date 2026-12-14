@@ -58,7 +58,9 @@ _EXACT_INTEGER_LIMIT = 2**53
 
 @dataclass(frozen=True)
 class ReasoningCarrierScheme:
-    """Per-provider carrier identity: a public prefix plus two DISTINCT domain
+    """Provider-specific identifiers for sealed reasoning history.
+
+    Per-provider carrier identity: a public prefix plus two DISTINCT domain
     separators for the AEAD key and credential fingerprint.
 
     Two providers must NEVER share a key-derivation or credential-identity
@@ -114,8 +116,7 @@ def scheme_for_carrier(value: str) -> ReasoningCarrierScheme | None:
 
 
 def scheme_for_profile(profile: GatewayWireProfile) -> ReasoningCarrierScheme | None:
-    """Return the carrier scheme a rung authorizes, or None if it is not a
-    reasoning-carrier rung.
+    """Return the carrier scheme a rung authorizes, or None if it is not a reasoning-carrier rung.
 
     At most one per-provider route gate is set on a rung, so this selects the
     exact scheme whose key domain and prefix the rung's carriers use — a Hunyuan

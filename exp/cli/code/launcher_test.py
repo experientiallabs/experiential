@@ -231,12 +231,12 @@ def test_child_environment_says_how_to_update_unless_running_a_checkout() -> Non
     ],
 )
 def test_python_install_tool_reads_the_environment_prefix(prefix: str, tool: str) -> None:
-    """uv tool and pipx installs are recognized by their environment directory."""
+    """Recognize uv tool and pipx installs by their environment directory."""
     assert python_install_tool(prefix) == tool
 
 
 def test_launch_runs_exp_code_and_returns_its_status() -> None:
-    """launch composes discovery, gateway choice and command, and returns the exit status."""
+    """The launcher composes discovery, gateway choice and command, and returns the exit status."""
     ran: list[tuple[list[str], dict[str, str]]] = []
 
     def run(command: list[str], environment: dict[str, str]) -> int:

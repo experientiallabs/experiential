@@ -325,8 +325,11 @@ def _count_content_part(
     | DocumentContentPart,
     counter: _PromptCounter,
 ) -> None:
-    """Add one multimodal part's planning tokens (text parts already flatten
-    into the message content, so they add nothing here)."""
+    """Include multimodal parts in the request token estimate.
+
+    Add one multimodal part's planning tokens (text parts already flatten
+    into the message content, so they add nothing here).
+    """
     match part:
         case TextContentPart():
             return

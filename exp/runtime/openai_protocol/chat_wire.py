@@ -147,7 +147,8 @@ class _ChatTemplateKwargs(_WireModel):
     Only ``enable_thinking`` is recognized and translated to the canonical
     reasoning control; the field is never forwarded verbatim to any wire.
     ``preserve_thinking`` (Qwen's keep-prior-reasoning template switch) is
-    accepted and disclosed as ignored, because no wire receives the object."""
+    accepted and disclosed as ignored, because no wire receives the object.
+    """
 
     enable_thinking: bool | None = None
     preserve_thinking: bool | None = None
@@ -241,7 +242,8 @@ class _ChatRequest(SamplingExtraFields, _WireModel):
 
         Several output-limit spellings together are reconciled after validation
         (``client_field_repairs.chat_output_cap``), and ``stream_options`` on a
-        non-streaming call is removed with disclosure before it."""
+        non-streaming call is removed with disclosure before it.
+        """
         if self.top_logprobs is not None and self.logprobs is not True:
             raise ValueError("top_logprobs requires logprobs=true")
         return self

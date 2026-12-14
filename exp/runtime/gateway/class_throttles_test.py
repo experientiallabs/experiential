@@ -219,7 +219,7 @@ def test_fast_is_off_by_default_and_orders_above_every_class() -> None:
 
 
 def test_upstream_priority_puts_fast_ahead_only_with_the_priority_card() -> None:
-    """vLLM runs the lowest value first: fast -1 on a carded rung, else the class or level map."""
+    """Apply the fast priority override only when the deployment prices it."""
     by_level = {2: 0, 1: 1, 0: 2}
     assert upstream_priority(_FAST, _carded(_rung()), by_level) == FAST_UPSTREAM_PRIORITY == -1
     # Without the card a fast request gets no lever at the standard price.

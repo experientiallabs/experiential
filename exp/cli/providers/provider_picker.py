@@ -637,7 +637,6 @@ def _resolve_credential(
 
     def _prompt() -> str | None:
         """Read one hidden API key, or cancel setup on a closed input stream."""
-
         prompt = f"{label} API key (hidden, empty line skips this provider): "
         try:
             platform_key = hosted_platform_login(

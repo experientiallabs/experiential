@@ -410,7 +410,7 @@ def test_gemini_generate_request_inlines_documents_in_caller_order() -> None:
 
 
 def test_gemini_folds_a_mid_conversation_system_turn_into_user_text_in_place() -> None:
-    """systemInstruction hoists only the leading run; a later instruction keeps its position.
+    """Hoist leading system instructions and keep later ones in place.
 
     Claude Code on the Chat wire injects a system turn after the first user
     turn and after every tool result; the gateway used to refuse the whole

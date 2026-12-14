@@ -1,5 +1,8 @@
-"""Tests for the shallow Responses input item models; decoding and per-wire
-translation are exercised end to end in requests_test.py and codex_tools_test.py."""
+"""Tests for shallow Responses input types.
+
+Tests for the shallow Responses input item models; decoding and per-wire
+translation are exercised end to end in requests_test.py and codex_tools_test.py.
+"""
 
 from __future__ import annotations
 

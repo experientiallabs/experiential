@@ -139,7 +139,7 @@ def test_buffer_count_equals_encode_ordinary_including_specials_and_surrogates()
 
 
 def test_newline_letter_boundaries_split_the_count_exactly() -> None:
-    """The reset the bounded count relies on: no pre-token spans "\n" + letter."""
+    r"""The reset the bounded count relies on: no pre-token spans "\n" + letter."""
     encoder = reservation_encoder()
     rng = random.Random(23)
     for _ in range(300):
