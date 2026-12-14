@@ -661,9 +661,9 @@ class NativeAttemptAccounting:
                     with self._lock:
                         discard_guardrails(self._fence.drop(self._inflight, request_id))
                     raise error from exc
-                # A route whose hard monthly allocation cannot admit this
-                # call is skipped; a later certified route may still serve.
-                last_failure = (
+                # A later reservation supersedes this deployment's refusal.
+                # Only its sanitized failure may reach the caller on exhaustion.
+                last_failure = exc.deployment_failure or (
                     budget_quota_failure()
                     if candidate == len(route.deployments) - 1
                     else all_routes_unavailable_failure()

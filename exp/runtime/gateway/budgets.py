@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, model_validator
 
@@ -33,6 +33,7 @@ from exp.runtime.gateway.ledger_valuation import (
 )
 from exp.runtime.gateway.sqlite.migrations import initialize_database
 from exp.runtime.gateway.sqlite.store import SystemGatewayClock
+from exp.runtime.gateway.stream_contracts import GatewayFailure
 
 __all__ = ["MAXIMUM_NANO_USD"]
 
@@ -141,7 +142,14 @@ class BudgetRefusalBinding(ContractModel):
 
 
 class BudgetReservationRejected(ValueError):
-    """One physical route cannot reserve beneath every applicable hard limit."""
+    """One physical route cannot reserve beneath every applicable hard limit.
+
+    A ledger subclass may supply a sanitized ``deployment_failure`` when a
+    deployment cannot reserve for a reason other than exhausted quota. It
+    applies only if that refusal ends selection. The exception text is private.
+    """
+
+    deployment_failure: ClassVar[GatewayFailure | None] = None
 
     def __init__(
         self,

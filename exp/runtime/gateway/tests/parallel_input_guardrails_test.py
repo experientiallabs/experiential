@@ -40,6 +40,7 @@ from exp.runtime.gateway.guardrails.enforcement import GuardrailEngine
 from exp.runtime.gateway.guardrails.store import MappingGuardrailStore
 from exp.runtime.gateway.lifecycle import load_gateway_components
 from exp.runtime.gateway.lifecycle_test import _configured_gateway
+from exp.runtime.gateway.native_accounting_test import _MissingPrice
 from exp.runtime.gateway.native_bridge import NativeBridgeError, NativeControlPlane
 from exp.runtime.gateway.native_bridge_test import _admit, _chat_body
 from exp.runtime.gateway.native_execution import InflightRequest, deployment_health_key
@@ -106,7 +107,7 @@ def test_customer_funded_deadline_race_terminalizes_accepted_request(
 
 
 @pytest.mark.parametrize("surface", ["chat", "responses", "messages"])
-@pytest.mark.parametrize("denial", ["quota", "capacity", "internal"])
+@pytest.mark.parametrize("denial", ["quota", "capacity", "internal", "price"])
 def test_predispatch_failure_cancels_input_and_preserves_public_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surface: str, denial: str
 ) -> None:
@@ -148,11 +149,13 @@ def test_predispatch_failure_cancels_input_and_preserves_public_error(
             Mock(return_value=RungShed(reason="queue_bound", default_bound=True)),
         )
     else:
-        failure = (
-            BudgetReservationRejected(scope_kind=BudgetScopeKind.TEAM, reason="fixture quota")
-            if denial == "quota"
-            else RuntimeError("fixture reservation failure")
-        )
+        failure = {
+            "quota": BudgetReservationRejected(
+                scope_kind=BudgetScopeKind.TEAM, reason="fixture quota"
+            ),
+            "price": _MissingPrice(scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"),
+            "internal": RuntimeError("fixture reservation failure"),
+        }[denial]
         monkeypatch.setattr(
             control._accounting._write_ledger,
             "start_attempt",  # noqa: SLF001 - synchronous ledger boundary.
@@ -196,13 +199,19 @@ def test_predispatch_failure_cancels_input_and_preserves_public_error(
             json=body,
             timeout=5,
         )
-        assert response.status_code == (500 if denial == "internal" else 429), (
+        assert response.status_code == {"internal": 500, "price": 503}.get(denial, 429), (
             response.text,
             callback_errors,
         )
         assert "Content inspection is unavailable" not in response.text
         if denial == "quota":
             assert "monthly gateway allocation is exhausted" in response.text
+        if denial == "price":
+            assert "Pricing is unavailable" in response.text
+            assert "quota" not in response.text
+            assert "private" not in response.text
+            if surface != "messages":
+                assert response.json()["error"]["code"] == "gateway_unavailable"
         assert closed_seen.is_set()
         assert classifier.cancelled.wait(2), "orphaned classifier continued after admission ended"
         with sqlite3.connect(components.ledger.database_path) as db:
