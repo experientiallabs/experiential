@@ -15,7 +15,14 @@ Source = ModuleType | type | FunctionType  # what the covered references resolve
 
 @dataclass(frozen=True)
 class Protocol:
-    """One protocol constant, the source it covers and that source's recorded digest."""
+    """One protocol constant, the source it covers and that source's recorded digest.
+
+    Attributes:
+        constant: Qualified name of the protocol constant.
+        value: Recorded version string for the protocol.
+        covers: Source references whose behavior determines the version.
+        digest: Expected digest of the covered source.
+    """
 
     constant: str  # "module:NAME"
     value: str

@@ -154,6 +154,7 @@ def test_provider_preferences_join_request_identity() -> None:
     from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
 
     def request(preferences: JsonObject | None) -> GatewayRequest:
+        """Build a Chat request with controlled replay fields."""
         return GatewayRequest(
             surface=GatewayApiSurface.CHAT_COMPLETIONS,
             messages=(GatewayMessage(role="user", content="hi"),),
@@ -175,6 +176,7 @@ def test_web_search_joins_request_identity_without_its_results() -> None:
     from exp.runtime.gateway.web_search.contracts import GatewayWebSearch
 
     def request(search: GatewayWebSearch | None) -> GatewayRequest:
+        """Vary the supplied Chat fields while keeping the conversation fixed."""
         return GatewayRequest(
             surface=GatewayApiSurface.CHAT_COMPLETIONS,
             messages=(GatewayMessage(role="user", content="hi"),),

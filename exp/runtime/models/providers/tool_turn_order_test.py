@@ -93,6 +93,7 @@ def _codex_history(outputs: tuple[JsonValue, JsonValue]) -> GatewayRequest:
 def test_codex_progress_message_folds_into_the_tool_call_message(
     outputs: tuple[JsonValue, JsonValue],
 ) -> None:
+    """Combine progress text with the assistant tool call."""
     payload = openai_compatible_stream_payload("deepseek-v4.1-flash", _codex_history(outputs))
     messages = cast(list[JsonObject], payload["messages"])
     assert [message["role"] for message in messages] == ["user", "assistant", "tool", "tool"]
@@ -113,6 +114,7 @@ def test_codex_progress_message_folds_into_the_tool_call_message(
 
 
 def test_the_rewrite_is_disclosed_on_a_chat_route_only() -> None:
+    """Disclose the ordering repair only for Chat."""
     messages = _codex_history(_STRING_OUTPUTS).messages
     chat = GatewayWireProfile(dialect="openai_compatible", url="https://chat.test")
     responses = GatewayWireProfile(dialect="openai_responses", url="https://responses.test")
@@ -125,14 +127,17 @@ def test_the_rewrite_is_disclosed_on_a_chat_route_only() -> None:
 
 
 def _call(call_id: str) -> ToolCall:
+    """Create a marker-reading invocation with a stable ID."""
     return ToolCall(call_id=call_id, name="read_marker", arguments={"index": 1})
 
 
 def _tool(call_id: str) -> GatewayMessage:
+    """Build the corresponding successful tool result."""
     return GatewayMessage(role="tool", content="ok", tool_call_id=call_id)
 
 
 def test_a_valid_order_is_returned_untouched() -> None:
+    """Return already valid tool turns without copying."""
     messages = (
         GatewayMessage(role="user", content="go"),
         GatewayMessage(role="assistant", content=_PROGRESS),
@@ -145,6 +150,7 @@ def test_a_valid_order_is_returned_untouched() -> None:
 
 
 def test_existing_content_and_a_single_reasoning_carrier_merge() -> None:
+    """Merge text without duplicating a reasoning carrier."""
     reasoning = ExposedReasoningContentBlock(content="thinking")
     messages = (
         GatewayMessage(role="user", content="go"),
@@ -160,6 +166,7 @@ def test_existing_content_and_a_single_reasoning_carrier_merge() -> None:
 
 
 def test_text_that_cannot_merge_moves_ahead_of_the_calls() -> None:
+    """Place incompatible progress text before the invocation."""
     first = ExposedReasoningContentBlock(content="one")
     second = ExposedReasoningContentBlock(content="two")
     calls = GatewayMessage(role="assistant", tool_calls=(_call("a"),), provider_reasoning=(first,))

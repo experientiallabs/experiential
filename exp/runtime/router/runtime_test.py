@@ -87,6 +87,7 @@ class _Client:
     """Deterministic embedding and completion client with captured structured requests."""
 
     def __init__(self) -> None:
+        """Initialize controlled embeddings and provider call counters."""
         self.embedding_values: tuple[Embedding, ...] | Exception = (Embedding(values=(1.0, 0.0)),)
         self.embed_calls = 0
         self.complete_calls = 0
@@ -94,6 +95,7 @@ class _Client:
         self.requests: list[ModelRequest] = []
 
     def embed(self, texts: Sequence[str]) -> tuple[Embedding, ...]:
+        """Count embedding calls and return or raise the configured result."""
         del texts
         self.embed_calls += 1
         if isinstance(self.embedding_values, Exception):
@@ -101,6 +103,7 @@ class _Client:
         return self.embedding_values
 
     def complete(self, request: ModelRequest) -> ModelResponse:
+        """Record the request and apply the configured completion outcome."""
         self.complete_calls += 1
         if self.completion_error is not None:
             error, self.completion_error = self.completion_error, None
@@ -128,18 +131,21 @@ class _Catalog:
         *,
         candidate_tools: bool = True,
     ) -> None:
+        """Bind the fixture catalog to its model snapshots and client."""
         self.snapshots = snapshots
         self.client = client
         self.candidate_tools = candidate_tools
         self.resolve_calls: list[str] = []
 
     def snapshot(self, alias: str) -> tuple[ModelSnapshot, ModelCapabilities]:
+        """Return the alias identity and its declared capabilities."""
         return self.snapshots[alias], ModelCapabilities(
             supports_tools=self.candidate_tools and alias != "embedder",
             supports_embeddings=alias == "embedder",
         )
 
     def resolve(self, alias: str, *, role: CatalogRoleName | None = None) -> ResolvedModel:
+        """Record the resolution and attach the simulated clients."""
         del role
         self.resolve_calls.append(alias)
         snapshot, capabilities = self.snapshot(alias)
@@ -388,7 +394,10 @@ def test_resolved_catalog_identity_cannot_diverge_from_snapshot_pin(drift_alias:
     policy, manifest, bank, snapshots, client = _fixture()
 
     class _SplitCatalog(_Catalog):
+        """Resolve selected aliases through distinct clients."""
+
         def resolve(self, alias: str, *, role: CatalogRoleName | None = None) -> ResolvedModel:
+            """Substitute the alternate client on the selected alias."""
             del role
             resolved = super().resolve(alias)
             if alias == drift_alias:
@@ -419,7 +428,10 @@ def test_catalog_resolution_failure_is_normalized_to_integrity_error() -> None:
     policy, manifest, bank, snapshots, client = _fixture()
 
     class _BrokenCatalog(_Catalog):
+        """Simulate a catalog that cannot construct its model clients."""
+
         def resolve(self, alias: str, *, role: CatalogRoleName | None = None) -> ResolvedModel:
+            """Raise a resolution failure identifying the alias."""
             del role
             raise RuntimeError(f"cannot resolve {alias}")
 
@@ -486,7 +498,10 @@ def test_embedder_candidate_alias_overlap_requires_the_same_frozen_identity() ->
     )
 
     class _OverlapCatalog(_Catalog):
+        """Expose overlapping capabilities for alias identity checks."""
+
         def snapshot(self, alias: str) -> tuple[ModelSnapshot, ModelCapabilities]:
+            """Return the fixture's overlapping capability declarations."""
             snapshot = self.snapshots[alias]
             return snapshot, ModelCapabilities(
                 supports_tools=alias in {"baseline", "cheap"},
@@ -1175,7 +1190,10 @@ def test_routed_completion_reconciles_alias_free_embedding_and_candidate_economi
     manifest = manifest.model_copy(update={"embedder": embedder})
 
     class _PricedCatalog(_Catalog):
+        """Serve separate frozen price metadata for the embedding model."""
+
         def snapshot(self, alias: str) -> tuple[ModelSnapshot, ModelCapabilities]:
+            """Use the embedder's independent pricing and capability metadata."""
             if alias == "embedder":
                 return embedder, embedding_capabilities
             return super().snapshot(alias)
@@ -1238,6 +1256,7 @@ def test_routed_completion_reconciles_alias_free_embedding_and_candidate_economi
 
 
 def _request(*, tool_name: str | None = None) -> ModelRequest:
+    """Construct a model request with an optional tool declaration."""
     from exp.common.tasks import ToolSchema
 
     tools = (
@@ -1249,6 +1268,7 @@ def _request(*, tool_name: str | None = None) -> ModelRequest:
 
 
 def _runtime(*, candidate_tools: bool = True) -> tuple[RouterRuntime, _Client]:
+    """Assemble a router with controllable model clients."""
     policy, manifest, bank, snapshots, client = _fixture(candidate_tools=candidate_tools)
     return (
         RouterRuntime(
@@ -1276,6 +1296,7 @@ def _fixture(
     dict[str, ModelSnapshot],
     _Client,
 ]:
+    """Build aligned routing evidence, snapshots and a recording client."""
     snapshots = {
         alias: _snapshot(alias, candidate_tools=candidate_tools)
         for alias in ("baseline", "cheap", "embedder")

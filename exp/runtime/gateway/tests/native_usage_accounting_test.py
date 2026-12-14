@@ -106,6 +106,7 @@ def test_chat_usage_accounting_on_a_stream_emits_the_final_usage_chunk(
 def test_chat_usage_accounting_malformed_is_a_typed_400_before_dispatch(
     engine: _ServingEngine, usage: JsonValue, param: str
 ) -> None:
+    """Reject malformed accounting options before opening the upstream."""
     with _SseUpstream.payloads_lock:
         before = len(_SseUpstream.payloads)
     response = _post(engine, {"model": "coding", "messages": _MESSAGES, "usage": usage})

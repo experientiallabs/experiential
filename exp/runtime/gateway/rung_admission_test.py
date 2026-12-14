@@ -370,6 +370,7 @@ class TestPriorityOverflowCeiling:
             assert isinstance(_reserve(registry, "org-a", bound=5), str)
 
         def forced() -> str | RungShed:
+            """Request forced admission for the designated organization."""
             return registry.reserve(
                 _KEY,
                 organization_id="org-paying",

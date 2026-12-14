@@ -168,6 +168,7 @@ def test_same_mode_bedrock_credential_rotation_refreshes_authored_snapshot(
     manager.initialize()
 
     def connection(secret_env: str, access_env: str) -> ConnectionConfig:
+        """Build a Bedrock connection using the supplied credential locators."""
         return ConnectionConfig(
             provider="bedrock",
             region="us-west-2",
@@ -180,6 +181,7 @@ def test_same_mode_bedrock_credential_rotation_refreshes_authored_snapshot(
     manager.upsert_provider_connection(connection_id="bedrock-main", config=old)
 
     def upsert(config: ConnectionConfig, *, replace: bool) -> Path:
+        """Publish one singleton deployment using the selected connection."""
         _normalized, snapshot, _changed = upsert_singleton_deployment(
             tmp_path,
             deployment_alias="bedrock",

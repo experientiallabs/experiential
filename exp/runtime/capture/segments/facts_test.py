@@ -29,6 +29,7 @@ def collected_record() -> FactsRecord:
     received: list[FactsRecord] = []
 
     def write(records: tuple[FactsRecord, ...]) -> list[bool]:
+        """Collect the submitted facts and acknowledge every record."""
         received.extend(records)
         return [True] * len(records)
 

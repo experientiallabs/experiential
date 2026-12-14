@@ -174,6 +174,7 @@ def test_assistant_turns_with_no_readable_text_dispatch_as_an_empty_array() -> N
 
 
 def _native_tools_request(function_names: list[str], native_indexes: list[int]) -> GatewayRequest:
+    """Build a request with native tools at caller-selected positions."""
     from exp.runtime.gateway.contracts import (
         GatewayApiSurface,
         GatewayProviderNativeTool,
@@ -195,6 +196,7 @@ def _native_tools_request(function_names: list[str], native_indexes: list[int]) 
 
 
 def _tool_labels(payload: dict) -> list[str]:
+    """Read function names and native tool types in emitted order."""
     return [
         tool["name"] if tool["type"] == "function" else f"native{tool['n']}"
         for tool in payload["tools"]
@@ -202,6 +204,7 @@ def _tool_labels(payload: dict) -> list[str]:
 
 
 def test_native_tools_keep_caller_positions_when_indexes_are_contiguous() -> None:
+    """Preserve contiguous native tool positions."""
     from exp.runtime.models.providers.wire_messages import add_openai_tools
 
     payload: dict = {}
@@ -222,6 +225,7 @@ def test_native_tools_survive_a_shrunken_function_list() -> None:
 
 
 def test_native_tools_with_extra_functions_append_the_rest() -> None:
+    """Append additional function tools after restoring native positions."""
     from exp.runtime.models.providers.wire_messages import add_openai_tools
 
     payload: dict = {}

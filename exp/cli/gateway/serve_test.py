@@ -454,6 +454,7 @@ def test_missing_extension_is_an_actionable_error(tmp_path: Path) -> None:
     real_find_spec = importlib.util.find_spec
 
     def missing_extension(name: str, package: str | None = None) -> object | None:
+        """Hide the native extension while leaving other imports available."""
         if name == "exp_gateway_native":
             return None
         return real_find_spec(name, package)

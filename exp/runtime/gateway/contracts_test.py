@@ -244,6 +244,7 @@ def test_provider_replay_identity_hashes_exact_tool_and_message_state() -> None:
     from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
     def request(*, item_id: str, raw_arguments: str, output_index: int = 2) -> GatewayRequest:
+        """Construct a Responses request with controlled replay identity."""
         return GatewayRequest(
             surface=GatewayApiSurface.RESPONSES,
             messages=(
@@ -291,6 +292,7 @@ def test_provider_replay_identity_hashes_status_phase_and_idless_call_order() ->
         phase: Literal["commentary", "final_answer"] = "commentary",
         call_status: Literal["in_progress", "completed", "incomplete"] = "incomplete",
     ) -> GatewayRequest:
+        """Vary the replayed item's status while keeping the request fixed."""
         return GatewayRequest(
             surface=GatewayApiSurface.RESPONSES,
             messages=(
@@ -448,6 +450,7 @@ def test_anthropic_tool_annotations_are_digest_free_but_bind_replay_identity() -
     from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
     def request(tool: GatewayToolDefinition) -> GatewayRequest:
+        """Wrap the supplied tool definition in a Messages request."""
         return GatewayRequest(
             surface=GatewayApiSurface.MESSAGES,
             messages=(GatewayMessage(role="user", content="hi"),),
@@ -990,6 +993,7 @@ def test_replay_identity_binds_the_function_call_namespace() -> None:
     from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
     def request(*, namespace: str | None) -> GatewayRequest:
+        """Vary the namespace on a replayed function call."""
         return GatewayRequest(
             surface=GatewayApiSurface.RESPONSES,
             messages=(
@@ -1023,6 +1027,7 @@ def test_replay_identity_binds_tool_output_attribution() -> None:
     from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
     def request(*, namespace: str | None) -> GatewayRequest:
+        """Build a Responses turn containing the selected tool result."""
         return GatewayRequest(
             surface=GatewayApiSurface.RESPONSES,
             messages=(
@@ -1048,6 +1053,7 @@ def test_replay_identity_binds_the_function_call_caller() -> None:
     from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
     def request(*, caller: JsonObject | None) -> GatewayRequest:
+        """Build a replay request for the supplied assistant item."""
         return GatewayRequest(
             surface=GatewayApiSurface.RESPONSES,
             messages=(

@@ -18,6 +18,7 @@ from exp.runtime.openai_protocol.reasoning_replay import (
 
 
 def test_text_blocks_concatenate_in_order_and_other_kinds_are_disclosed() -> None:
+    """Concatenate replayable text in order and disclose omitted blocks."""
     folded = fold_replayed_reasoning(
         reasoning_content=None,
         reasoning=None,
@@ -34,6 +35,7 @@ def test_text_blocks_concatenate_in_order_and_other_kinds_are_disclosed() -> Non
 
 
 def test_only_unreplayable_blocks_yield_no_plaintext_but_a_disclosure() -> None:
+    """Disclose a history with no replayable reasoning text."""
     folded = fold_replayed_reasoning(
         reasoning_content=None,
         reasoning=None,
@@ -44,6 +46,7 @@ def test_only_unreplayable_blocks_yield_no_plaintext_but_a_disclosure() -> None:
 
 
 def test_precedence_is_gateway_field_then_plaintext_then_blocks() -> None:
+    """Apply the documented precedence across reasoning representations."""
     blocks = (ReasoningDetail(type="reasoning.text", text="blocks"),)
     own = fold_replayed_reasoning(
         reasoning_content="own", reasoning="plain", reasoning_details=blocks
@@ -67,6 +70,7 @@ def test_precedence_is_gateway_field_then_plaintext_then_blocks() -> None:
 
 
 def test_block_types_must_be_spelled_as_reasoning_kinds() -> None:
+    """Reject unrelated block types on the reasoning channel."""
     with pytest.raises(ValueError, match="reasoning.<kind>"):
         ReasoningDetail(type="thought", text="x")
     # Unknown sibling fields ride along untouched (OpenRouter's evolving surface).
@@ -77,6 +81,7 @@ def test_block_types_must_be_spelled_as_reasoning_kinds() -> None:
 
 
 def test_text_blocks_are_bounded_while_accumulating() -> None:
+    """Enforce the replay size bound during accumulation."""
     half = "x" * (MAXIMUM_REASONING_CARRIER_BYTES // 2 + 1)
     with pytest.raises(ReplayedReasoningTooLong):
         fold_replayed_reasoning(

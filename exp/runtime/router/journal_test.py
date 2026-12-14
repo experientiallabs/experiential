@@ -65,6 +65,7 @@ _TIME = datetime(2026, 8, 13, tzinfo=UTC)
 
 
 def _snapshot() -> ModelSnapshot:
+    """Create a frozen model identity for the journal fixture."""
     return ModelSnapshot(
         billing_source=BillingSource.CUSTOMER_MANAGED,
         provider="openai",
@@ -75,10 +76,12 @@ def _snapshot() -> ModelSnapshot:
 
 
 def _request(content: str = "Help me") -> ModelRequest:
+    """Build a single-turn model request with controlled input text."""
     return ModelRequest(messages=(ModelMessage(role="user", content=content),))
 
 
 def _response() -> ModelResponse:
+    """Return a deterministic assistant completion for journal replay."""
     return ModelResponse(
         output=AssistantAction(content="Done"),
         model=_snapshot(),
@@ -238,6 +241,7 @@ def test_reloaded_claim_matches_request_after_raw_arguments_are_not_persisted(
 
 
 def _decision(lineage_id: str, request: ModelRequest | None = None) -> RoutingDecision:
+    """Compute a routing decision bound to the supplied lineage."""
     episode_sha256 = hashlib.sha256(lineage_id.encode("utf-8"), usedforsecurity=False).hexdigest()
     feature = RouterFeatureExtractor().from_request(request or _request())
     material = {
@@ -461,6 +465,7 @@ class _FakeRuntime:
         decision: RoutingDecision | None = None,
         provider_idempotency_key: str | None = None,
     ) -> RoutedModelResponse:
+        """Complete the already selected route while recording provider activity."""
         del request, episode_id
         assert decision is not None
         assert provider_idempotency_key is not None
@@ -489,6 +494,7 @@ def _service(
     wait_timeout_seconds: float = 2.0,
     stale_after_seconds: float = 30.0,
 ) -> JournaledRouterRuntime:
+    """Wrap the simulated runtime in a project-scoped interaction journal."""
     journal = RuntimeInteractionJournal(ProjectPaths(root=root, project_id="support-agent"))
     return JournaledRouterRuntime(
         cast(RouterRuntime, runtime),

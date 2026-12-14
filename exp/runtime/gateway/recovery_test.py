@@ -20,7 +20,11 @@ from exp.runtime.gateway.recovery import (
 
 @dataclass
 class Clock:
-    """Controllable epoch clock."""
+    """Controllable epoch clock.
+
+    Attributes:
+        now: Current value of the controlled clock. Defaults to 1000.
+    """
 
     now: float = 1000
 

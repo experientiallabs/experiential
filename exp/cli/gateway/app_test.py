@@ -610,6 +610,7 @@ def test_definite_key_commit_failure_is_content_free_and_removes_output(
     Args:
         tmp_path: Pytest-owned gateway root and key-output directory.
         monkeypatch: Scoped commit-failure injection.
+        commit_error: Injected database failure used to verify rollback and cleanup.
     """
     runner = CliRunner()
     manager = GatewayManagement(tmp_path)

@@ -220,7 +220,13 @@ def test_poolless_tombstone_requires_capable_reader_even_under_tolerant_loading(
 
 
 class _PreChainSchema5(ContractModel):
-    """Frozen current-main top-level reader shape without model-chain execution."""
+    """Frozen current-main top-level reader shape without model-chain execution.
+
+    Attributes:
+        schema_version: Version of the serialized record format. At least 1. Defaults to 5.
+        deployments: Serving deployments included in this snapshot. Empty by default.
+        pools: Groups of deployments serving the same exact model. Empty by default.
+    """
 
     schema_version: int = Field(default=5, ge=1)
     deployments: tuple[ExactModelDeployment, ...] = ()

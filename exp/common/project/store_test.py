@@ -34,6 +34,7 @@ from exp.common.project.testing import RawArtifact
 
 
 def _envelope() -> ArtifactEnvelope:
+    """Create the immutable artifact envelope used by the store fixture."""
     return ArtifactEnvelope(
         schema_version=1,
         created_at=datetime(2026, 8, 11, tzinfo=UTC),
@@ -187,6 +188,7 @@ def test_read_bytes_rechecks_the_exact_file_snapshot_after_full_verification(
     verified_read = store.artifacts.read
 
     def replace_after_verification(artifact_id: str) -> project_store_module.StoredArtifact:
+        """Swap the underlying artifact after the original read is verified."""
         stored = verified_read(artifact_id)
         target.write_bytes(b'{"task_ids":["task-replaced"]}')
         return stored

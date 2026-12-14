@@ -384,6 +384,7 @@ def test_a_natively_unservable_alias_is_excluded_and_the_rest_serve(
     from exp.runtime.models.providers.gemini import GeminiClient
 
     def _no_native_dialect(self: GeminiClient) -> object:
+        """Refuse native wire construction for the selected Gemini alias."""
         del self
         raise ProviderCapabilityError(capability="native_data_plane")
 
@@ -450,6 +451,7 @@ def test_an_unexpected_error_building_one_alias_excludes_only_it(
     original_load_snapshot = lifecycle_module._load_snapshot
 
     def _boom(manager: GatewayManagement, alias: GatewayAliasView) -> object:
+        """Fail one alias while allowing its siblings to build."""
         if alias.alias_name == "broken":
             raise RuntimeError("unexpected catalog build failure")
         return original_load_snapshot(manager, alias)

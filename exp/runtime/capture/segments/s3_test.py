@@ -22,17 +22,20 @@ class _Client:
     """Records the calls the uploader makes; can answer a create-only conflict or fail."""
 
     def __init__(self, *, put_error: str | None = None, fail_part: int | None = None) -> None:
+        """Configure optional single-part and multipart write failures."""
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.put_error = put_error
         self.fail_part = fail_part
         self.closed = False
 
     def _error(self, code: str, status: int, operation: str) -> ClientError:
+        """Build the SDK error for the simulated storage response."""
         return ClientError(
             {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status}}, operation
         )
 
     def put_object(self, **arguments: object) -> dict[str, object]:
+        """Record a single-object write and apply the configured failure."""
         body = cast(BinaryIO, arguments["Body"])
         self.calls.append(("put_object", {**arguments, "Body": body.read()}))
         if self.put_error is not None:
@@ -41,10 +44,12 @@ class _Client:
         return {}
 
     def create_multipart_upload(self, **arguments: object) -> dict[str, object]:
+        """Record the start of an upload and assign its fixture ID."""
         self.calls.append(("create_multipart_upload", arguments))
         return {"UploadId": "upload-1"}
 
     def upload_part(self, **arguments: object) -> dict[str, object]:
+        """Record a numbered part and fail the selected part when requested."""
         number = arguments["PartNumber"]
         self.calls.append(("upload_part", {k: v for k, v in arguments.items() if k != "Body"}))
         if number == self.fail_part:
@@ -52,18 +57,22 @@ class _Client:
         return {"ETag": f"etag-{number}"}
 
     def complete_multipart_upload(self, **arguments: object) -> dict[str, object]:
+        """Capture the final list of uploaded parts."""
         self.calls.append(("complete_multipart_upload", arguments))
         return {}
 
     def abort_multipart_upload(self, **arguments: object) -> dict[str, object]:
+        """Record cancellation of an incomplete upload."""
         self.calls.append(("abort_multipart_upload", arguments))
         return {}
 
     def close(self) -> None:
+        """Mark the storage client closed."""
         self.closed = True
 
 
 def _uploader(client: _Client, **options: object) -> S3SegmentUploader:
+    """Create an uploader backed by the recording client."""
     return S3SegmentUploader("segments-bucket", cast(BaseClient, client), **options)  # ty: ignore[invalid-argument-type]
 
 

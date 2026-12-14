@@ -21,6 +21,7 @@ _CALL_ID = "call-1"
 
 
 def _source() -> SourceIdentity:
+    """Identify the source export used in PostHog normalization tests."""
     return SourceIdentity(kind="production", source_id="posthog-fixture", sha256="b" * 64)
 
 
@@ -212,6 +213,7 @@ def _outcome_name(trace: Trace) -> str:
 
 
 def test_posthog_and_otlp_equivalent_fixtures_produce_equivalent_visible_evidence() -> None:
+    """Compare the same visible evidence across PostHog and OTLP exports."""
     posthog = normalize_posthog_payload(list(reversed(_posthog_events())), source=_source())
     otlp = normalize_otlp_payload(
         _otlp_equivalent(),
@@ -292,6 +294,7 @@ def test_posthog_rejects_an_invalid_declared_model_capability_digest() -> None:
 def test_posthog_error_and_jsonl_export_are_retained_as_canonical_failure_evidence(
     tmp_path: Path,
 ) -> None:
+    """Preserve provider failures when loading the JSONL export."""
     path = tmp_path / "posthog.jsonl"
     events = _posthog_events(errored=True)
     path.write_text(
@@ -309,6 +312,7 @@ def test_posthog_error_and_jsonl_export_are_retained_as_canonical_failure_eviden
 
 
 def test_posthog_rejects_unmatched_generated_tool_calls() -> None:
+    """Reject generated calls without a corresponding result."""
     result = normalize_posthog_payload(_posthog_events()[:1], source=_source())
 
     assert result.traces == ()
@@ -317,6 +321,7 @@ def test_posthog_rejects_unmatched_generated_tool_calls() -> None:
 
 
 def test_posthog_rejects_unmatched_explicit_tool_results() -> None:
+    """Reject explicit results without a matching invocation."""
     events = _posthog_events()
     generation_properties = _event_properties(events[0])
     generation_properties["$ai_output_choices"] = [
@@ -366,6 +371,7 @@ def test_posthog_rejects_model_only_model_identity() -> None:
 
 
 def test_posthog_same_tool_multicall_without_result_ids_is_ambiguous() -> None:
+    """Reject ambiguous results for repeated calls to the same tool."""
     events = _posthog_events()
     generation_properties = _event_properties(events[0])
     generation_properties["$ai_output_choices"] = [
@@ -415,6 +421,7 @@ def test_posthog_same_tool_multicall_without_result_ids_is_ambiguous() -> None:
 
 
 def test_posthog_generation_failures_become_trace_failure_evidence() -> None:
+    """Retain the upstream generation failure on the normalized trace."""
     events = _posthog_events()
     generation_properties = _event_properties(events[0])
     generation_properties["$ai_is_error"] = True
@@ -430,6 +437,7 @@ def test_posthog_generation_failures_become_trace_failure_evidence() -> None:
 
 
 def test_posthog_timestamp_ties_preserve_source_ordinal_and_valid_parent_links() -> None:
+    """Break timestamp ties deterministically while preserving valid parents."""
     events = _posthog_events()
     for event in events:
         event["timestamp"] = "2025-10-09T08:53:20Z"
@@ -451,6 +459,7 @@ def test_posthog_timestamp_ties_preserve_source_ordinal_and_valid_parent_links()
 
 
 def test_posthog_preserves_an_emitted_source_parent_link() -> None:
+    """Keep the parent span identifier supplied by the exporter."""
     events = _posthog_events()
     _event_properties(events[1])["$ai_parent_id"] = "root-1"
 
@@ -466,6 +475,7 @@ def test_posthog_preserves_an_emitted_source_parent_link() -> None:
 
 
 def test_posthog_ignores_late_request_visible_extensions() -> None:
+    """Exclude later extensions from the caller-visible initial context."""
     events = _posthog_events()
     late_properties = _event_properties(events[-1])
     late_properties.update(

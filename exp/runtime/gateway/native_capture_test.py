@@ -255,6 +255,7 @@ def test_full_retry_batch_does_not_exhaust_other_capture_admissions(
     persisted: set[str] = set()
 
     def write(records: tuple[bytes, ...]) -> list[bool]:
+        """Record capture identities and report the configured per-record results."""
         ids = [json.loads(value)["request"]["request_id"] for value in records]
         outcomes = []
         for request_id in ids:
@@ -283,6 +284,7 @@ def test_full_retry_batch_does_not_exhaust_other_capture_admissions(
     )
 
     def submit(request_id: str) -> bool:
+        """Submit a capture record under the supplied request identity."""
         request = json.loads(_request_json())
         request["request_id"] = request_id
         if batch_limit == "bytes" and request_id.startswith("waiting-"):
@@ -549,6 +551,7 @@ def test_batched_sink_bounds_count_and_bytes(count: int, size: int, bytes_output
     batches: list[tuple[str | bytes, ...]] = []
 
     def write(records: tuple[str | bytes, ...]) -> list[bool]:
+        """Hold a native batch until the test permits the collector to continue."""
         batches.append(records)
         entered.set()
         assert release.wait(5)
@@ -796,11 +799,13 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
     delivered = threading.Condition()
 
     def deliver(value: str) -> None:
+        """Record one delivered entry and notify waiting assertions."""
         with delivered:
             records.append(value)
             delivered.notify_all()
 
     def write_batch(values: tuple[str | bytes, ...]) -> list[bool]:
+        """Record all batch entries and acknowledge each one."""
         with delivered:
             records.extend(values)
             delivered.notify_all()

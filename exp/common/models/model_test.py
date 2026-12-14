@@ -408,13 +408,22 @@ def test_nesting_a_tool_call_parses_its_raw_arguments_once(
     adapter = model_module._JSON_OBJECT_ADAPTER
 
     class Counting:
+        """Record raw argument parsing while using the real JSON adapter."""
+
         def validate_json(self, raw: str) -> object:
+            """Record each input before forwarding it to the argument parser."""
             parses.append(raw)
             return adapter.validate_json(raw)
 
     monkeypatch.setattr(model_module, "_JSON_OBJECT_ADAPTER", Counting())
 
     class Holder(BaseModel):
+        """Revalidate tool calls inside a parent model.
+
+        Attributes:
+            calls: Invocations validated again by the enclosing model.
+        """
+
         calls: tuple[ToolCall, ...]
 
     Holder(calls=(call,))
@@ -426,6 +435,12 @@ def test_a_nested_tool_call_still_refuses_arguments_that_no_longer_match() -> No
     """The memo skips only the parse; the comparison with ``arguments`` runs on every pass."""
 
     class Holder(BaseModel):
+        """Exercise nested validation after a tool call is modified.
+
+        Attributes:
+            calls: Invocations validated again by the enclosing model.
+        """
+
         calls: tuple[ToolCall, ...]
 
     call = ToolCall(call_id="c1", name="f", arguments={"a": 1}, raw_arguments='{"a":1}')

@@ -57,6 +57,7 @@ class _FakeBedrockRuntime:
         converse_stream_response: Mapping[str, object] | None = None,
         invoke_bodies: list[Mapping[str, object]] | None = None,
     ) -> None:
+        """Initialize empty logs for Bedrock requests."""
         self.converse_calls: list[Mapping[str, object]] = []
         self.converse_stream_calls: list[Mapping[str, object]] = []
         self.invoke_calls: list[Mapping[str, object]] = []
@@ -200,6 +201,7 @@ def test_catalog_region_is_passed_to_the_runtime_factory() -> None:
     seen: list[str] = []
 
     def factory(*, region_name: str) -> BedrockRuntime:
+        """Capture the selected region when constructing the test client."""
         seen.append(region_name)
         return _FakeBedrockRuntime()
 
@@ -219,6 +221,7 @@ def test_aws_region_beats_injected_factory_when_catalog_omits_region() -> None:
     seen: list[str] = []
 
     def factory(*, region_name: str) -> BedrockRuntime:
+        """Record the chosen AWS region and return a stub runtime."""
         seen.append(region_name)
         return _FakeBedrockRuntime()
 
@@ -240,6 +243,7 @@ def test_construction_does_not_import_boto_or_hold_the_lock_during_requests(
     imported: list[str] = []
 
     def forbidden_boto3() -> object:
+        """Fail on any unexpected initialization of the AWS SDK."""
         imported.append("boto3")
         raise AssertionError("tests must not import boto3")
 
@@ -263,6 +267,7 @@ def test_concurrent_client_construction_does_not_deadlock() -> None:
     created: list[str] = []
 
     def factory(*, region_name: str) -> BedrockRuntime:
+        """Record runtime creation and reuse the controlled service."""
         created.append(region_name)
         return runtime
 
@@ -286,6 +291,7 @@ def test_unproven_throttle_does_not_redraw_on_the_same_region_and_model() -> Non
         """Fail once with a retryable transport error, then succeed."""
 
         def __init__(self) -> None:
+            """Count dispatches and retain model IDs for retry inspection."""
             super().__init__()
             self.attempts = 0
             self.seen_model: object = None
@@ -323,6 +329,7 @@ def test_a_timed_out_converse_call_is_never_redrawn() -> None:
         """Time out once after the request may have executed, then answer."""
 
         def __init__(self) -> None:
+            """Start with no simulated provider attempts."""
             super().__init__()
             self.attempts = 0
 
@@ -474,6 +481,7 @@ def test_catalog_resolves_bedrock_api_key_without_sigv4(
         aws_secret_access_key: str | None = None,
         bearer_token: str | None = None,
     ) -> BedrockRuntime:
+        """Capture the explicit region and credential pair."""
         seen.update(
             region=region_name,
             access_key_id=aws_access_key_id,
@@ -576,6 +584,7 @@ def test_snapshot_does_not_construct_a_bedrock_runtime() -> None:
     """Static identity never opens a Bedrock client or reads AWS credentials."""
 
     def forbidden(*, region_name: str) -> BedrockRuntime:
+        """Fail if inspecting a model snapshot creates a runtime."""
         del region_name
         raise AssertionError("snapshot must not construct a Bedrock runtime")
 
@@ -683,12 +692,14 @@ def test_bearer_client_construction_never_resolves_ambient_aws_credentials(
         """Capture the selected signature version."""
 
         def __init__(self, **kwargs: object) -> None:
+            """Retain the selected signing configuration."""
             self.signature_version = kwargs.get("signature_version")
 
     class _FakeSession:
         """Reject any client that was not explicitly made unsigned."""
 
         def client(self, service_name: str, *, region_name: str, config: object) -> object:
+            """Check that the session opens the expected Bedrock service."""
             assert service_name == "bedrock-runtime"
             assert region_name == "us-west-2"
             assert isinstance(config, _FakeConfig)
@@ -699,6 +710,7 @@ def test_bearer_client_construction_never_resolves_ambient_aws_credentials(
         """Session construction itself carries no ambient credential lookup."""
 
         def Session(self, **credentials: object) -> _FakeSession:
+            """Verify that client construction uses the isolated Botocore session."""
             assert credentials == {"botocore_session": isolated_session}
             return _FakeSession()
 
@@ -737,6 +749,7 @@ def test_real_bearer_client_ignores_hostile_ambient_token_and_credential_provide
     import botocore.tokens
 
     def forbidden(*_: object, **__: object) -> object:
+        """Reject any attempt to use ambient AWS authentication."""
         raise AssertionError("ambient AWS authentication was consulted")
 
     monkeypatch.setattr(
@@ -860,6 +873,7 @@ def test_real_bearer_request_emits_only_the_pinned_authorization_token() -> None
     assert "bedrock-bearer" not in str(pinned)
 
     def capture(request: object, **_: object) -> None:
+        """Observe headers immediately before the SDK sends the request."""
         headers = cast("Any", request).headers
         value = headers.get("Authorization")
         captured["authorization"] = (
@@ -1146,6 +1160,7 @@ def test_ambient_bearer_is_shared_by_buffered_and_native_paths(
         aws_secret_access_key: str | None = None,
         bearer_token: str | None = None,
     ) -> BedrockRuntime:
+        """Record the credential sources passed to the runtime factory."""
         seen.update(
             region_name=region_name,
             aws_access_key_id=aws_access_key_id,

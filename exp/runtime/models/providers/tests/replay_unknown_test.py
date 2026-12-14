@@ -32,6 +32,7 @@ def test_lost_keyed_result_never_rotates_or_buys_available_third_response(tmp_pa
     requests: list[httpx.Request] = []
 
     def response(request: httpx.Request) -> httpx.Response:
+        """Record each request and return the next scripted replay outcome."""
         requests.append(request)
         bodies = [
             (503, {"error": {"code": "deadline_exceeded"}}),

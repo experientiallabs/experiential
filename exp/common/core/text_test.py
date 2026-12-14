@@ -48,10 +48,12 @@ def _reference(value: str) -> str:
     ],
 )
 def test_matches_the_reference_loop(value: str) -> None:
+    """Compare text normalization against the character-by-character reference."""
     assert normalize_durable_text(value) == _reference(value)
 
 
 def test_matches_the_reference_loop_on_random_text() -> None:
+    """Check normalization parity over randomized Unicode inputs."""
     rng = random.Random(1585)
     alphabet = ["a", "\x00", "\ud800", "\udbff", "\udc00", "\udfff", "\ud83d", "\ude00", "é", "�"]
     for _ in range(2000):
@@ -60,5 +62,6 @@ def test_matches_the_reference_loop_on_random_text() -> None:
 
 
 def test_clean_text_is_returned_unchanged_without_a_copy() -> None:
+    """Reuse the original object when the text is already valid."""
     value = "clean text \U0001f600" * 10
     assert normalize_durable_text(value) is value

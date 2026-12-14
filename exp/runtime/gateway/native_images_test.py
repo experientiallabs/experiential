@@ -31,15 +31,18 @@ def _control_plane(root: Path, *, images: bool) -> tuple[NativeControlPlane, str
 
 
 def _admit(control: NativeControlPlane, raw_key: str, body: JsonObject) -> JsonObject:
+    """Submit a serialized image request for native admission."""
     argument = json.dumps({"raw_key": raw_key, "body": json.dumps(body)})
     return json.loads(control.admit_images(argument))
 
 
 def _public_error(exc: NativeBridgeError) -> JsonObject:
+    """Decode the public error envelope from the bridge exception."""
     return json.loads(exc.public_error_json)
 
 
 def _request_row(control: NativeControlPlane, request_id: str) -> tuple[str, str | None]:
+    """Read the persisted request state for the admitted image."""
     ledger = cast("SQLiteAttemptLedger", control._components.ledger)  # noqa: SLF001
     with sqlite3.connect(ledger.database_path) as connection:
         row = connection.execute(

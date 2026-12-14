@@ -1248,6 +1248,7 @@ def test_transport_wrapper_preserves_original_resolver_and_credentials() -> None
     seen: list[object] = []
 
     def wrapper(transport: object) -> ScriptedJsonTransport:
+        """Check that the configured transport reaches the wrapper unchanged."""
         seen.append(transport)
         assert transport is inner
         return inner

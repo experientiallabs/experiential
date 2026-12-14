@@ -370,6 +370,7 @@ def test_a_context_window_overflow_carries_openais_code_on_every_path() -> None:
 
 
 def test_a_repeatedly_broken_tool_call_is_a_400_no_sdk_retries() -> None:
+    """Stop SDK retries after repeated invalid tool output."""
     broken = public_failure_error(
         GatewayFailure(
             failure_class=GatewayFailureClass.MALFORMED_RESPONSE,

@@ -554,6 +554,7 @@ def test_close_with_running_threads_releases_the_lock(tmp_path: Path) -> None:
     results: list[object] = []
 
     def close_then_read() -> None:
+        """Read final counters immediately after the writer closes."""
         w.close(drain_seconds=1.0)
         results.append(w.counts())
         results.append(w.health())
@@ -592,6 +593,7 @@ class MemoryAnnouncer:
 def _announcing_writer(
     tmp_path: Path, clock: Clock, uploader: MemoryUploader, announcer: MemoryAnnouncer
 ) -> SegmentWriter:
+    """Wire the writer to controlled time, upload and announcement services."""
     return SegmentWriter(
         SegmentWriterSettings(directory=tmp_path / "segments", source="gateway"),
         uploader,
@@ -644,7 +646,10 @@ def test_a_crash_between_upload_and_announcement_announces_on_restart(tmp_path: 
         """The process dies."""
 
     class CrashingAnnouncer(MemoryAnnouncer):
+        """Simulate a crash between upload and announcement."""
+
         def announce(self, key: str, size: int) -> None:
+            """Crash the writer during the announcement callback."""
             raise Crash
 
     clock, uploader = Clock(), MemoryUploader()
@@ -680,6 +685,7 @@ def test_a_segment_that_cannot_be_opened_never_strands_a_lane(
     real = writer_module.SegmentFile
 
     def full_disk(*_args: object, **_kwargs: object) -> object:
+        """Fail the disk operation with a no-space error."""
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(writer_module, "SegmentFile", full_disk)
@@ -709,7 +715,10 @@ def test_retention_required_metadata_never_releases_the_retained_reserve(tmp_pat
     from exp.runtime.capture.segments.writer_types import pool_bytes
 
     class FailFirst(MemoryUploader):
+        """Reject just the first attempted upload."""
+
         def put_segment(self, key: str, file: Path, size: int) -> None:
+            """Fail once and then resume the ordinary in-memory upload path."""
             self.fail = self.attempts == 0
             super().put_segment(key, file, size)
 
@@ -750,6 +759,7 @@ def test_an_expiry_rewrite_that_fails_counts_nothing_and_retries(
     real = writer_module.write_sealed_segment
 
     def full_disk(*_args: object, **_kwargs: object) -> object:
+        """Simulate exhaustion of the local spool volume."""
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(writer_module, "write_sealed_segment", full_disk)
@@ -809,12 +819,14 @@ class _FailingSeal:
     def __init__(
         self, monkeypatch: pytest.MonkeyPatch, failures: int, *, after_close: bool = False
     ) -> None:
+        """Configure a bounded number of failures during segment sealing."""
         from exp.runtime.capture.segments import framing
 
         self.failures = failures
         real = framing.SegmentFile.seal
 
         def seal(segment: framing.SegmentFile[SegmentRecordHeader]) -> object:
+            """Inject the remaining seal failures before resuming normal writes."""
             if self.failures <= 0:
                 return real(segment)
             self.failures -= 1
@@ -896,6 +908,7 @@ def test_a_failed_seal_whose_file_cannot_be_removed_stays_charged_and_is_recover
     real_unlink = Path.unlink
 
     def refuse(path: Path, missing_ok: bool = False) -> None:
+        """Leave sealed segments on disk by denying their removal."""
         if path.suffix == ".xseg":
             raise PermissionError(13, "Permission denied")
         real_unlink(path, missing_ok=missing_ok)
@@ -926,11 +939,13 @@ def test_close_waits_for_an_append_in_flight_and_seals_its_segment(tmp_path: Pat
     started, release = threading.Event(), threading.Event()
 
     def slow_payload(write: Callable[[bytes], object]) -> None:
+        """Pause an in-progress payload while the test initiates shutdown."""
         started.set()
         release.wait(5)
         write(b"late")
 
     def header(size: int, digest: str) -> SegmentRecordHeader:
+        """Bind the batch header to the size and digest measured during writing."""
         return SegmentRecordHeader(
             kind=RecordKind.SPAN_BATCH,
             org_id=ORG,
@@ -996,6 +1011,7 @@ def test_a_lane_freed_between_the_drain_bound_and_the_flush_is_counted_once(
     real_flush = w.flush
 
     def finish_then_flush() -> None:
+        """Complete the pending append before flushing the writer."""
         w._return_lane(lane, lane.segment)  # noqa: SLF001 - the append finishes in the gap
         real_flush()
 
@@ -1008,7 +1024,10 @@ def test_close_releases_ownership_even_when_a_client_fails_to_close(tmp_path: Pa
     """One failing release (the uploader) never skips the owner lock; close stays idempotent."""
 
     class BrokenClose(MemoryUploader):
+        """Simulate a storage client whose shutdown fails."""
+
         def close(self) -> None:
+            """Raise the configured shutdown error."""
             raise OSError(5, "Input/output error")
 
     clock = Clock()
@@ -1041,6 +1060,7 @@ def test_a_writer_whose_recovery_fails_releases_its_ownership(
     from exp.runtime.capture.segments import writer as writer_module
 
     def broken(*_args: object, **_kwargs: object) -> object:
+        """Fail the storage operation with an I/O error."""
         raise OSError(5, "Input/output error")
 
     monkeypatch.setattr(writer_module, "recover_directory", broken)
@@ -1077,6 +1097,7 @@ def test_an_uploaded_segment_that_cannot_be_removed_stays_charged(
     real_unlink = Path.unlink
 
     def refuse(path: Path, missing_ok: bool = False) -> None:
+        """Keep the sealed segment in place after the upload completes."""
         if path.suffix == ".xseg":
             raise PermissionError(13, "Permission denied")
         real_unlink(path, missing_ok=missing_ok)
@@ -1098,6 +1119,7 @@ def test_shutdown_waits_for_a_segment_the_sealer_is_still_sealing(
     real_seal = framing.SegmentFile.seal
 
     def slow_seal(segment: framing.SegmentFile[SegmentRecordHeader]) -> object:
+        """Hold the seal in progress until the coordinating thread releases it."""
         sealing.set()
         release.wait(5)
         return real_seal(segment)
@@ -1160,11 +1182,13 @@ def _slow_write(
     results: list[AppendResult] = []
 
     def payload(write: Callable[[bytes], object]) -> None:
+        """Keep the append active until the test releases the payload."""
         started.set()
         release.wait(5)
         write(b"slow")
 
     def header(size: int, digest: str) -> SegmentRecordHeader:
+        """Create a batch header for the measured payload."""
         return SegmentRecordHeader(
             kind=RecordKind.SPAN_BATCH,
             org_id=ORG,
@@ -1254,6 +1278,7 @@ def test_close_counts_every_record_left_on_disk_exactly_once(
             real_seal = framing.SegmentFile.seal
 
             def slow_seal(segment: framing.SegmentFile[SegmentRecordHeader]) -> object:
+                """Delay sealing until the shutdown thread has exercised its deadline."""
                 started.set()
                 release.wait(5)
                 return real_seal(segment)

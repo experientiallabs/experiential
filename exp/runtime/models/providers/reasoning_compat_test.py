@@ -56,6 +56,7 @@ def test_valid_thinking_off_reaches_native_payload(
 
 
 def _assert_thinking_off_reaches_payload(model_id: str, effort: ReasoningEffort | None) -> None:
+    """Check that a disabled thinking request reaches the provider unchanged."""
     profile = _anthropic_profile(model_id)
     output_config: JsonObject | None = None if effort is None else {"effort": effort}
     request = GatewayRequest(
@@ -84,6 +85,7 @@ def test_unsupported_thinking_off_is_never_coerced(effort: ReasoningEffort) -> N
 
 
 def _assert_thinking_off_refused(model_id: str, effort: ReasoningEffort | None) -> None:
+    """Verify the provider rejects unsupported thinking controls."""
     profile = _anthropic_profile(model_id)
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
@@ -780,6 +782,7 @@ def test_anthropic_point_releases_inherit_their_generation_effort_contract() -> 
 
 
 def _thinking_off_request() -> GatewayRequest:
+    """Prepare a Messages request with thinking disabled."""
     return GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(GatewayMessage(role="user", content="Summarize briefly."),),

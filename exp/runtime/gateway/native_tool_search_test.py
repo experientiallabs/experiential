@@ -17,10 +17,14 @@ from exp.runtime.gateway.tool_search.round import WithheldSearchCall
 
 
 class _Accounting:
+    """Look up the one request used for the tool search round."""
+
     def __init__(self, entry: InflightRequest | None) -> None:
+        """Store the optional active request."""
         self._entry = entry
 
     def entry(self, request_id: str) -> InflightRequest | None:
+        """Return the fixture entry only for its own request ID."""
         return self._entry if request_id == "req" else None
 
 
@@ -35,6 +39,7 @@ class _Plane(NativeToolSearchMixin):
 
 
 def test_unknown_request_or_missing_state_is_a_protocol_error() -> None:
+    """Reject missing tool search state and unknown request IDs."""
     plane = _Plane(None)
     with pytest.raises(NativeBridgeError):
         plane.tool_search_round(json.dumps({"request_id": "nope", "route_depth": 0, "calls": []}))

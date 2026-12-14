@@ -229,6 +229,7 @@ def test_gemini_generate_request_replays_every_function_call_with_the_bypass_sig
 
 
 def _function_responses(content: JsonObject) -> list[tuple[str, object]]:
+    """Extract the function response parts from a Gemini turn."""
     parts = cast("list[JsonObject]", content["parts"])
     responses = [cast("JsonObject", part["functionResponse"]) for part in parts]
     return [
@@ -238,6 +239,7 @@ def _function_responses(content: JsonObject) -> list[tuple[str, object]]:
 
 
 def _parallel_calls() -> AssistantAction:
+    """Build an assistant action containing concurrent calls."""
     return AssistantAction(
         tool_calls=(
             ToolCall(call_id="call-1", name="write", arguments={"path": "a"}),

@@ -13,6 +13,13 @@ from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 
 class _Wire(BaseModel):
+    """Closed request model for testing protocol validation errors.
+
+    Attributes:
+        model: Provider model identifier. Minimum length 1.
+        max_tokens: Upper bound on tokens to generate.
+    """
+
     model_config = ConfigDict(extra="forbid")
     model: str = Field(min_length=1)
     max_tokens: int | None = None

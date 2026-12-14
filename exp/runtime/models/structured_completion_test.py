@@ -328,6 +328,7 @@ def test_physical_structured_intent_preserves_caller_and_protected_source_ancest
     )
 
     def source(identity: str, inputs: tuple[ArtifactInput, ...] = ()) -> ArtifactInput:
+        """Publish source evidence and return its verified input reference."""
         return artifact_input(
             project.artifacts.write_json(
                 artifact_id=identity,

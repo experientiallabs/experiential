@@ -213,6 +213,7 @@ class _Client:
     """A wire client whose data plane serializes the body itself (no signing)."""
 
     def __init__(self, profile: GatewayWireProfile) -> None:
+        """Retain the wire profile used for automatic caching decisions."""
         self._profile = profile
 
     def gateway_wire_profile(self) -> GatewayWireProfile:

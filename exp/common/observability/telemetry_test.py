@@ -15,10 +15,13 @@ from exp.common.observability.telemetry import capture, capture_completion_once
 
 
 class _FakePosthog:
+    """Local telemetry client that records attempts and injected delivery errors."""
+
     instances: list[_FakePosthog] = []
     raise_on_capture = False
 
     def __init__(self, project_api_key: str, **kwargs: object) -> None:
+        """Save the client settings for inspection."""
         self.project_api_key = project_api_key
         self.kwargs = kwargs
         self.calls: list[tuple[str, dict[str, object]]] = []
@@ -26,16 +29,19 @@ class _FakePosthog:
         self.instances.append(self)
 
     def capture(self, event: str, **kwargs: object) -> str:
+        """Record the event and optionally inject a delivery failure."""
         self.calls.append((event, kwargs))
         if self.raise_on_capture:
             raise RuntimeError("simulated PostHog outage")
         return "message-id"
 
     def shutdown(self) -> None:
+        """Record that the telemetry client was shut down."""
         self.shutdown_called = True
 
 
 def _install_fake_posthog(monkeypatch: pytest.MonkeyPatch) -> list[_FakePosthog]:
+    """Install a fresh recording client for this test."""
     _FakePosthog.instances = []
     _FakePosthog.raise_on_capture = False
     telemetry._CLIENTS.clear()
@@ -46,6 +52,7 @@ def _install_fake_posthog(monkeypatch: pytest.MonkeyPatch) -> list[_FakePosthog]
 def test_capture_posts_anonymous_metadata_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Send only approved anonymous metadata."""
     clients = _install_fake_posthog(monkeypatch)
 
     monkeypatch.setenv("EXP_TELEMETRY", "1")
@@ -92,6 +99,7 @@ def test_capture_posts_anonymous_metadata_event(
 def test_capture_honors_explicit_posthog_host_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Honor the explicitly configured telemetry origin."""
     clients = _install_fake_posthog(monkeypatch)
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_override")
@@ -108,6 +116,7 @@ def test_capture_honors_explicit_posthog_host_override(
 
 
 def test_capture_respects_project_opt_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Suppress telemetry after the project opts out."""
     clients = _install_fake_posthog(monkeypatch)
 
     root = tmp_path / ".exp"
@@ -123,9 +132,11 @@ def test_capture_respects_project_opt_out(monkeypatch: pytest.MonkeyPatch, tmp_p
 def test_capture_skips_when_settings_file_cannot_be_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Skip event delivery when settings cannot be read."""
     clients = _install_fake_posthog(monkeypatch)
 
     def unreadable_settings(root: str | Path) -> object:
+        """Simulate a project whose settings cannot be opened."""
         raise PermissionError
 
     monkeypatch.setattr(telemetry, "load_settings", unreadable_settings)
@@ -138,6 +149,7 @@ def test_capture_skips_when_settings_file_cannot_be_read(
 
 
 def test_do_not_track_wins_over_env_enable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Apply the global opt-out even when telemetry is explicitly enabled."""
     clients = _install_fake_posthog(monkeypatch)
 
     monkeypatch.setenv("EXP_TELEMETRY", "1")
@@ -150,9 +162,11 @@ def test_do_not_track_wins_over_env_enable(monkeypatch: pytest.MonkeyPatch, tmp_
 def test_capture_uses_unknown_version_when_distribution_metadata_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Mark an unavailable distribution version as unknown."""
     clients = _install_fake_posthog(monkeypatch)
 
     def missing_version(distribution_name: str) -> str:
+        """Simulate an installation with missing distribution metadata."""
         raise telemetry.PackageNotFoundError(distribution_name)
 
     monkeypatch.setattr(telemetry, "version", missing_version)
@@ -170,6 +184,7 @@ def test_capture_uses_unknown_version_when_distribution_metadata_is_missing(
 def test_capture_rejects_unapproved_events_and_unsafe_properties(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Refuse unknown events and content-bearing properties."""
     clients = _install_fake_posthog(monkeypatch)
     monkeypatch.setenv("EXP_TELEMETRY", "1")
     monkeypatch.setenv("EXP_POSTHOG_PROJECT_API_KEY", "phc_test")
@@ -216,6 +231,7 @@ def test_only_final_product_event_schemas_accept_metadata(
 def test_capture_isolates_posthog_delivery_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Isolate application execution from delivery errors."""
     clients = _install_fake_posthog(monkeypatch)
     _FakePosthog.raise_on_capture = True
     monkeypatch.setenv("EXP_TELEMETRY", "1")
@@ -307,6 +323,7 @@ def test_concurrent_completion_capture_delivers_one_deterministic_event(
     root = tmp_path / ".exp"
 
     def send() -> bool:
+        """Submit the same completion event through the deduplicating sender."""
         return capture_completion_once(
             "exp build completed",
             "build-result-concurrent123",

@@ -88,6 +88,7 @@ def _request(
 
 
 def _chat_arguments(payload: JsonObject) -> JsonValue:
+    """Read serialized arguments from the Chat message list."""
     messages = payload["messages"]
     assert isinstance(messages, list)
     (assistant,) = [m for m in messages if isinstance(m, dict) and m.get("tool_calls")]
@@ -100,6 +101,7 @@ def _chat_arguments(payload: JsonObject) -> JsonValue:
 
 
 def _responses_arguments(payload: JsonObject) -> JsonValue:
+    """Read serialized function arguments from Responses input items."""
     items = payload["input"]
     assert isinstance(items, list)
     (call,) = [i for i in items if isinstance(i, dict) and i.get("type") == "function_call"]

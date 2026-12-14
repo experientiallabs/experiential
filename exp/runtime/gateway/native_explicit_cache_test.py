@@ -1440,7 +1440,10 @@ def test_a_lease_whole_seconds_cannot_use_is_settled_as_failed(
     """A fractional lease ending within the resource's own expiry second is released."""
 
     class _FractionalHost(_RenewingHost):
+        """Supply a cache claim with a fractional lifetime."""
+
         def claim(self, offer: CacheOffer) -> CacheClaim:
+            """Adjust the ready claim while preserving other claim outcomes."""
             claim = super().claim(offer)
             if isinstance(claim, CacheReady) and claim.renew_until is not None:
                 return replace(claim, renew_until=claim.expires_at + 0.5)

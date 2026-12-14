@@ -283,6 +283,7 @@ def _agent_loop(*, reasoning: tuple[str | None, ...]) -> GatewayRequest:
 
 
 def _assistant_turns(payload: JsonObject) -> list[JsonObject]:
+    """Extract the assistant messages from the generated payload."""
     messages = cast("list[JsonObject]", payload["messages"])
     return [message for message in messages if message["role"] == "assistant"]
 
@@ -452,6 +453,7 @@ def test_deepseek_rungs_fold_a_trailing_system_turn_into_the_user_turn() -> None
 
 
 def test_deepseek_origin_folds_too_and_other_rungs_keep_the_trailing_system_turn() -> None:
+    """Scope trailing system message folding to the applicable provider."""
     folded = openai_compatible_stream_payload(
         "deepseek-chat", _claude_code_shape(), deepseek_reasoning_history=True
     )

@@ -641,6 +641,7 @@ def test_mixed_waterfall_drops_the_tier_to_serve_the_preserving_rung() -> None:
         recorded = 0
 
         def record_admission_coercions(self, count: int) -> None:
+            """Record the number of changes made to this request."""
             self.recorded += count
 
     accounting = _CoercionCounter()
@@ -785,6 +786,7 @@ def test_disabled_thinking_keeps_the_opus_rung_that_honors_it() -> None:
         recorded = 0
 
         def record_admission_coercions(self, count: int) -> None:
+            """Accumulate substitutions reported by the admission probe."""
             self.recorded += count
 
     accounting = _CoercionCounter()
@@ -878,9 +880,11 @@ class _AdmissionCoercionCounter:
     recovery_host = None
 
     def __init__(self) -> None:
+        """Start with no recorded admission substitutions."""
         self.recorded = 0
 
     def record_admission_coercions(self, count: int) -> None:
+        """Add the reported substitutions to the admission total."""
         self.recorded += count
 
 

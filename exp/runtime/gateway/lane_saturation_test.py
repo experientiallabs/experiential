@@ -32,6 +32,7 @@ from exp.runtime.gateway.stream_contracts import GatewayFailureClass
 def _deployment(
     deployment_id: str, dispatch: GatewayRungDispatchPolicy | None
 ) -> ExactModelDeployment:
+    """Attach the requested dispatch settings to a deployment."""
     return ExactModelDeployment(
         deployment_id=deployment_id,
         source_alias=deployment_id,
@@ -49,6 +50,7 @@ def _deployment(
 
 
 def _route(*deployments: ExactModelDeployment, priority_admission: int = 0) -> GatewayRoute:
+    """Construct an authorized route with the supplied priority."""
     authorization = AuthorizationSnapshot(
         request_id="request-one",
         organization_id="organization-one",

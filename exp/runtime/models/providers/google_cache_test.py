@@ -822,12 +822,14 @@ def test_automatic_studio_plans_offer_a_lone_system_prefix() -> None:
 
 
 def _vertex_profile() -> GatewayWireProfile:
+    """Build a wire profile for the regional Vertex endpoint."""
     return _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/publishers/google/models/{_MODEL}:streamGenerateContent"
     )
 
 
 def _tool_request(*tools: GatewayToolDefinition, tool_choice: str | None = None) -> GatewayRequest:
+    """Attach tool history to the base cache request."""
     return _request().model_copy(
         update={
             "messages": (
@@ -871,6 +873,7 @@ def test_automatic_tool_caches_are_keyed_by_the_toolset() -> None:
     profile = _vertex_profile()
 
     def digests(request: GatewayRequest) -> set[str]:
+        """Return the automatic cache identities for the selected profiles."""
         plans = build_automatic_google_cache_plans(profile, request, _payload(request))
         assert plans
         return {plan.prefix_sha256 for plan in plans}

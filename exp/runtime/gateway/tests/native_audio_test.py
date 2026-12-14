@@ -82,7 +82,15 @@ def _wav(seconds: float) -> bytes:
 
 @dataclass(frozen=True)
 class _Record:
-    """What the gateway sent the provider for one audio call."""
+    """What the gateway sent the provider for one audio call.
+
+    Attributes:
+        route: Provider route selected for the request.
+        speech: Observed speech synthesis request. Empty by default.
+        fields: Multipart form fields received by the stub. Empty by default.
+        audio_bytes: Length of the uploaded audio in bytes. Defaults to 0.
+        audio_header: Audio header received by the test server. Defaults to b''.
+    """
 
     route: str
     speech: JsonObject = field(default_factory=dict)

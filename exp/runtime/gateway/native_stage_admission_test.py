@@ -128,7 +128,11 @@ def test_native_stage_contract_accepts_only_compiled_version_one(
 
 @dataclass
 class Host:
-    """In-memory immutable observation host with explicit credential identity."""
+    """In-memory immutable observation host with explicit credential identity.
+
+    Attributes:
+        credential: Fixture credential used for the authorized request. Defaults to 'credential'.
+    """
 
     credential: str = "credential"
 
@@ -1541,6 +1545,7 @@ def _staged_route(
 def _rung(
     template: ExactModelDeployment, deployment_id: str, provider: str, *, house: bool
 ) -> ExactModelDeployment:
+    """Derive a stage deployment from the supplied template."""
     return template.model_copy(
         update={
             "deployment_id": deployment_id,
@@ -1664,7 +1669,13 @@ def test_an_unreordered_stage_keeps_its_authored_order() -> None:
 
 @dataclass
 class ObservingHost(Host):
-    """A host that also observes why admission kept a warm fallback."""
+    """A host that also observes why admission kept a warm fallback.
+
+    Attributes:
+        skips: Observed recovery skips in order.
+        fail: Whether the callback should raise. Defaults to False.
+        rebound: Deployment identifiers rebound by the simulated host.
+    """
 
     skips: list[tuple[str, str, tuple[str, ...]]] | None = None
     fail: bool = False

@@ -28,6 +28,7 @@ from exp.common.models.catalog import SANE_MAX_MODEL_CATALOG_SCHEMA_VERSION
 
 
 def _catalog() -> ModelCatalog:
+    """Build the catalog used for pricing and identity checks."""
     return ModelCatalog(
         connections={
             "openrouter": ConnectionConfig(

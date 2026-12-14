@@ -1539,6 +1539,7 @@ def test_reservation_prices_the_long_context_tier_conservatively() -> None:
     """
 
     def tiered(tier: GatewayLongContextTier | None) -> ExactModelDeployment:
+        """Attach the selected long-context pricing schedule to the deployment."""
         base = _deployment()
         return base.model_copy(
             update={

@@ -414,10 +414,12 @@ def test_a_public_only_serve_keeps_submit_and_poll_off_a_private_origin(
     asked: list[str] = []
 
     def getaddrinfo(host: str, port: int, **_kwargs: object) -> list[tuple[object, ...]]:
+        """Record hostname lookups and return the blocked fixture address."""
         asked.append(host)
         return [(2, 1, 6, "", ("169.254.169.254", port))]
 
     def connect(*_args: object, **_kwargs: object) -> None:
+        """Fail if a rejected endpoint proceeds to a network connection."""
         raise AssertionError("a refused destination must never be dialled")
 
     monkeypatch.setattr(public_egress.socket, "getaddrinfo", getaddrinfo)
@@ -440,6 +442,7 @@ def test_the_standalone_default_still_reaches_a_private_origin(
     dialled: list[tuple[str, int]] = []
 
     def connect(_self: object, host: str, port: int, **_kwargs: object) -> None:
+        """Record the attempted endpoint and stop before opening a socket."""
         dialled.append((host, port))
         raise public_egress.httpcore.ConnectError("no server in this test")
 

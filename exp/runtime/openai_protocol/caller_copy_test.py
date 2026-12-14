@@ -19,6 +19,7 @@ _INTERNAL_WORDS = ("rung", "lane", "deployment", "alias", "exact-model", "native
 def test_every_known_sentence_is_reworded_without_internal_words(
     failure_class: GatewayFailureClass, durable: str
 ) -> None:
+    """Translate every known internal message to caller-facing wording."""
     text = caller_copy(failure_class, durable)
     assert text != durable
     assert text[0].isupper() and text.endswith(".")
@@ -28,6 +29,7 @@ def test_every_known_sentence_is_reworded_without_internal_words(
 
 
 def test_the_public_error_carries_the_caller_wording_and_keeps_the_shape() -> None:
+    """Keep the public error shape while improving the message."""
     error = public_failure_error(
         GatewayFailure(
             failure_class=GatewayFailureClass.PROVIDER_INTERNAL,
@@ -44,6 +46,7 @@ def test_the_public_error_carries_the_caller_wording_and_keeps_the_shape() -> No
 
 
 def test_the_throttle_window_names_its_wait_in_seconds() -> None:
+    """Include the remaining throttle wait in seconds."""
     error = public_failure_error(
         GatewayFailure(
             failure_class=GatewayFailureClass.THROTTLED,
@@ -61,6 +64,7 @@ def test_the_throttle_window_names_its_wait_in_seconds() -> None:
 
 
 def test_a_refusal_keeps_its_category_and_a_bare_one_names_none() -> None:
+    """Preserve a refusal category only when one was supplied."""
     assert caller_copy(
         GatewayFailureClass.REFUSAL, "provider refused the request: content policy"
     ) == (
@@ -74,6 +78,7 @@ def test_a_refusal_keeps_its_category_and_a_bare_one_names_none() -> None:
 
 
 def test_a_relayed_provider_detail_keeps_the_durable_head() -> None:
+    """Retain the stable diagnostic prefix with relayed provider details."""
     error = public_failure_error(
         GatewayFailure(
             failure_class=GatewayFailureClass.INVALID_REQUEST,
@@ -91,6 +96,7 @@ def test_a_relayed_provider_detail_keeps_the_durable_head() -> None:
 def test_specific_or_unknown_sentences_pass_through(
     failure_class: GatewayFailureClass, message: str
 ) -> None:
+    """Pass through specific and unrecognized diagnostics."""
     assert caller_copy(failure_class, message) == message
 
 
@@ -104,6 +110,7 @@ def test_a_signed_throttle_wait_is_not_a_wait() -> None:
 
 
 def test_a_refusal_remediation_clause_is_not_a_category() -> None:
+    """Avoid interpreting recovery advice as a refusal category."""
     text = caller_copy(
         GatewayFailureClass.REFUSAL,
         "provider refused the request; revise the request content and retry",
@@ -115,6 +122,7 @@ def test_a_refusal_remediation_clause_is_not_a_category() -> None:
 
 
 def test_an_end_user_policy_block_names_the_block_not_authentication() -> None:
+    """Identify end-user policy failures independently of authentication."""
     text = caller_copy(
         GatewayFailureClass.REFUSAL,
         "provider blocked the request's end user for a previous policy violation",

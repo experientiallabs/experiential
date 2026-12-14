@@ -288,16 +288,22 @@ class _RenderEveryProbe(UserConversationWindow):
     """The packer before the bound: every candidate is rendered and judged."""
 
     def _beyond_budget(self, characters: int) -> bool:
+        """Force a full render on every candidate for comparison."""
         return False
 
 
 @dataclass(frozen=True)
 class _CountingWindow(UserConversationWindow):
-    """Counts the characters each probe renders (the work the bound saves)."""
+    """Counts the characters each probe renders (the work the bound saves).
+
+    Attributes:
+        rendered: Sizes of the candidates rendered during the test.
+    """
 
     rendered: list[int] | None = None
 
     def _fits(self, turns: tuple[str, ...]) -> bool:
+        """Count rendered characters before applying the real window limit."""
         assert self.rendered is not None
         self.rendered.append(sum(len(text) for text in turns))
         return super()._fits(turns)

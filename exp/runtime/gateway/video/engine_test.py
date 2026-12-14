@@ -135,7 +135,11 @@ class _Provider:
 
 @dataclass
 class _Clock:
-    """A settable wall clock."""
+    """A settable wall clock.
+
+    Attributes:
+        now: Current value of the controlled clock.
+    """
 
     now: datetime = field(default_factory=lambda: datetime(2026, 10, 18, 12, tzinfo=UTC))
 
@@ -146,7 +150,16 @@ class _Clock:
 
 @dataclass(frozen=True)
 class _Setup:
-    """The seeded components, key, engine, and its scripted provider."""
+    """The seeded components, key, engine, and its scripted provider.
+
+    Attributes:
+        components: Gateway services used by the test.
+        raw_key: One-time key material to deliver to the authorized caller.
+        engine: Video job engine under test.
+        provider: Upstream service simulated by the fixture.
+        clock: Clock controlling the timing of test events.
+        database: Test database holding job state.
+    """
 
     components: LocalGatewayComponents
     raw_key: str

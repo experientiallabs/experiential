@@ -115,6 +115,8 @@ def test_disk_room_is_checked_before_a_document_is_built(
     ensure_disk_room(tmp_path, split)
 
     class _Usage:
+        """Report a small amount of free space to the segment writer."""
+
         free = 10
 
     monkeypatch.setattr(

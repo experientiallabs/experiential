@@ -4498,6 +4498,7 @@ def test_responses_assistant_input_text_parts_keep_decoding() -> None:
     """
 
     def body(part_type: str) -> JsonObject:
+        """Build a Responses body for the selected input variant."""
         return {
             "model": "coding",
             "input": [
@@ -4658,6 +4659,7 @@ def test_chat_decoder_drops_the_streaming_index_on_replayed_tool_calls() -> None
     """
 
     def body(with_index: bool) -> JsonObject:
+        """Create a request containing a controlled function call."""
         call: JsonObject = {
             "id": "call_1",
             "type": "function",

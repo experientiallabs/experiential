@@ -546,6 +546,7 @@ def test_root_combinators_flatten_into_the_object_anthropic_accepts() -> None:
 
 
 def test_a_root_without_type_gains_object_and_everything_else_is_verbatim() -> None:
+    """Supply a missing root object type while preserving the schema."""
     typeless: JsonObject = {"properties": {"q": {"type": "string"}}}
     assert anthropic_input_schema_reshaping(typeless) == "type_object_added"
     assert anthropic_input_schema(typeless) == {

@@ -82,6 +82,7 @@ def _request(
     provider_native_tools: tuple[GatewayProviderNativeTool, ...] = (),
     messages: tuple[GatewayMessage, ...] | None = None,
 ) -> GatewayRequest:
+    """Build a Responses request for translating native tools."""
     return GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=messages if messages is not None else (GatewayMessage(role="user", content="hi"),),
@@ -91,6 +92,7 @@ def _request(
 
 
 def test_translate_hoists_functions_converts_custom_drops_hosted() -> None:
+    """Hoist functions, adapt custom tools and omit hosted declarations."""
     request = _request(
         tools=(GatewayToolDefinition(name="exec_command", parameters={"type": "object"}),),
         provider_native_tools=(
@@ -119,6 +121,7 @@ def test_translate_hoists_functions_converts_custom_drops_hosted() -> None:
 
 
 def test_mangled_name_collision_is_suffixed() -> None:
+    """Disambiguate translated names with a stable suffix."""
     request = _request(
         tools=(
             GatewayToolDefinition(
@@ -138,6 +141,7 @@ def test_mangled_name_collision_is_suffixed() -> None:
 
 
 def test_convert_history_custom_tool_call_roundtrips() -> None:
+    """Restore custom tool names and inputs on history replay."""
     request = _request(
         messages=(
             GatewayMessage(
@@ -188,6 +192,7 @@ def test_convert_history_additional_tools_dropped() -> None:
 
 
 def test_convert_history_replays_a_gateway_tool_search_round_as_a_function_pair() -> None:
+    """Translate gateway tool search history into a paired function exchange."""
     request = _request(
         messages=(
             GatewayMessage(

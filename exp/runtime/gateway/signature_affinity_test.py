@@ -31,6 +31,7 @@ from exp.runtime.gateway.sticky_affinity import AffinityPlacement
 
 
 def _deployment(deployment_id: str, provider: str) -> ExactModelDeployment:
+    """Create a deployment for a particular provider and signature route."""
     return ExactModelDeployment(
         deployment_id=deployment_id,
         source_alias=deployment_id,
@@ -48,6 +49,7 @@ def _deployment(deployment_id: str, provider: str) -> ExactModelDeployment:
 
 
 def _route(*deployment_ids: str, fallback_reason: str | None = None) -> GatewayRoute:
+    """Order the named deployments in an authenticated route."""
     deployments = tuple(_deployment(item, item.split("-")[0]) for item in deployment_ids)
     authorization = AuthorizationSnapshot(
         request_id="request-one",
@@ -78,6 +80,7 @@ def _route(*deployment_ids: str, fallback_reason: str | None = None) -> GatewayR
 
 
 def _call(call_id: str, signature: str | None) -> ToolCall:
+    """Attach the supplied thought signature to a read call."""
     return ToolCall(
         call_id=call_id,
         name="read",
@@ -91,6 +94,7 @@ def _request(
     preferences: JsonObject | None = None,
     issuer: str | None = None,
 ) -> GatewayRequest:
+    """Build a conversation containing the selected signed calls."""
     messages: list[GatewayMessage] = [GatewayMessage(role="user", content="read a.py")]
     for index, signature in enumerate(signatures):
         call = _call(f"call-{index}", signature)
@@ -105,10 +109,12 @@ def _request(
 
 
 def _ids(route: GatewayRoute) -> list[str]:
+    """List deployment identifiers in effective dispatch order."""
     return [deployment.deployment_id for deployment in route.deployments]
 
 
 def test_the_newest_real_signature_names_the_turn() -> None:
+    """Use the newest genuine signature to identify the turn."""
     assert newest_thought_signature(_request()) is None
     assert newest_thought_signature(_request("old", None)) == "old"
     assert newest_thought_signature(_request("old", "new")) == "new"
@@ -116,6 +122,7 @@ def test_the_newest_real_signature_names_the_turn() -> None:
 
 
 def test_admission_records_the_remembered_issuer_only() -> None:
+    """Retain only the issuer recorded for the presented signature."""
     issuers = {"new": "vertex-1"}
     request = with_thought_signature_issuer(_request("old", "new"), issuers.get)
     assert request.thought_signature_issuer == "vertex-1"
@@ -128,6 +135,7 @@ def test_admission_records_the_remembered_issuer_only() -> None:
 
 
 def test_the_issuing_rung_leads_a_route_speed_demotion_moved() -> None:
+    """Restore the original issuer to the lead after speed-based reordering."""
     route = _route("gemini-0", "openrouter-1", "vertex-2", fallback_reason="lane_latency_degraded")
     wires = ("w-gemini", "w-openrouter", "w-vertex")
     sticky = AffinityPlacement(sticky_preferred=True, sticky_deployment_id="gemini-0")
@@ -165,6 +173,7 @@ def test_the_issuing_rung_leads_a_route_speed_demotion_moved() -> None:
 def test_the_route_is_left_alone_when_affinity_does_not_apply(
     request_factory: Callable[[], GatewayRequest], route_update: JsonObject
 ) -> None:
+    """Keep the existing route when no signature establishes affinity."""
     route = _route("gemini-0", "vertex-1")
     if route_update.pop("failover_only", False):
         conditional = route.fallback_deployments[0]
@@ -188,6 +197,7 @@ def test_the_route_is_left_alone_when_affinity_does_not_apply(
 
 
 def test_the_data_plane_memory_answers_none_for_a_signature_it_never_relayed() -> None:
+    """Ignore a signature that has never passed through this data plane."""
     pytest.importorskip("exp_gateway_native")
     from exp.runtime.gateway.signature_affinity import native_issuer_lookup
 

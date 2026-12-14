@@ -982,7 +982,13 @@ class _ResponsesUpstream(BaseHTTPRequestHandler):
 
 @dataclass(frozen=True)
 class _ServingEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_key: One-time key material to deliver to the authorized caller.
+        root: Local artifact storage root.
+    """
 
     port: int
     raw_key: str
@@ -1705,6 +1711,7 @@ def test_count_tokens_answers_anthropic_shape_from_the_gateway_estimate(
     """
 
     def counted_requests() -> int:
+        """Read the identity-scoped count of accepted Messages requests."""
         report = httpx.get(
             f"{engine.base}/usage.json", headers={"x-api-key": engine.raw_key}, timeout=10.0
         ).json()

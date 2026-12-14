@@ -447,6 +447,7 @@ def test_index_hashes_a_shared_catalog_object_once_and_shares_its_view() -> None
     original = type(catalog).identity_sha256
 
     def counting(self: NormalizedGatewayCatalog) -> str:
+        """Count computations while delegating to the real implementation."""
         nonlocal calls
         calls += 1
         return original(self)

@@ -12,14 +12,24 @@ from exp.common.core.json_schema import expand_local_references
 
 
 class Effect(BaseModel):
-    """Nested object that pydantic emits behind a reference."""
+    """Nested object that pydantic emits behind a reference.
+
+    Attributes:
+        kind: Discriminator selecting the payload variant.
+        state: Proposed key and value assignments.
+    """
 
     kind: str
     state: dict[str, int]
 
 
 class Proposal(BaseModel):
-    """Root model with a referenced nested object."""
+    """Root model with a referenced nested object.
+
+    Attributes:
+        effect: Primary state change proposed by the fixture.
+        others: Additional state changes in the fixture. Empty by default.
+    """
 
     effect: Effect
     others: list[Effect] = []

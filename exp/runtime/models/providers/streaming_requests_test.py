@@ -4699,6 +4699,7 @@ def test_marked_system_prompt_keeps_the_exact_unmarked_text_bytes() -> None:
     """
 
     def request(marked: bool) -> GatewayRequest:
+        """Supply ordered text blocks for the cache control scenario."""
         blocks: tuple[JsonObject, ...] = (
             (
                 {"type": "text", "text": "You are Claude Code."},
@@ -5615,6 +5616,7 @@ def _exposed_reasoning_request(
 def _exposed_profile(
     *, exposed: bool, url: str = "https://tokenhub-intl.tencentcloudmaas.com/v1"
 ) -> GatewayWireProfile:
+    """Build a profile that exposes reasoning on the selected route."""
     return GatewayWireProfile(
         dialect="openai_compatible",
         url=url,

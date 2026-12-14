@@ -128,6 +128,7 @@ def test_image_parts_are_capped_across_messages() -> None:
     image = {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="}
 
     def body(images: int) -> str:
+        """Serialize a user request for the decision endpoint."""
         return json.dumps(
             {
                 "model": "m",
@@ -146,6 +147,7 @@ def test_message_arrays_are_capped_and_reserve_per_message_framing() -> None:
     question = [{"type": "predicate", "name": "a", "instructions": "i"}]
 
     def reservation(messages: int) -> int:
+        """Calculate the reservation for a decoded decision request."""
         decoded = decode_openai_decision_request(
             json.dumps(
                 {

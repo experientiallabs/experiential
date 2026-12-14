@@ -3178,6 +3178,7 @@ def test_start_attempt_reprices_only_when_the_selected_depth_forwards_the_tier()
     flex_request = _request().model_copy(update={"service_tier": "flex"})
 
     def _reserved_rate(*, forwards: bool) -> int | None:
+        """Capture the rate reserved for an attempt at this processing tier."""
         ledger = _PriceCapturingLedger()
         registry = NativeAttemptAccounting(ledger)  # type: ignore[arg-type]
         registry.register(
@@ -4845,6 +4846,7 @@ class TestToolSearchRound:
     """A gateway tool-search round re-dials the serving rung as a fresh attempt."""
 
     def test_round_reserves_the_same_rung_with_its_own_dispatch_reason(self) -> None:
+        """Distinguish a continuation round from a retry of the same deployment."""
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger)
         deployments = (
@@ -5248,6 +5250,7 @@ def test_recovery_shutdown_retains_transport_ownership_until_blocking_write_ends
     def recover(accounting: NativeAttemptAccounting) -> None:
         # Other tests may still own sweepers. Their callback cannot satisfy
         # this instance's synchronization or inherit its blocking transport.
+        """Pause recovery for the selected ledger and delegate unrelated requests."""
         if accounting._write_ledger is not ledger:
             original_recover(accounting)
             return
@@ -5297,6 +5300,7 @@ def test_observed_meter_owns_abandonment_before_waiting_for_execution_gate(
         """Run competing cleanup exactly before the observed callback takes its gate."""
 
         def __enter__(self) -> None:
+            """Enter the execution lock used by the simulated callback."""
             accounting.require_clear("organization-one")
             assert accounting.accounting_healthy
             cleanups.append(
@@ -5305,12 +5309,15 @@ def test_observed_meter_owns_abandonment_before_waiting_for_execution_gate(
             gate.acquire()
 
         def __exit__(self, *_exception: object) -> None:
+            """Release the lock after the callback."""
             gate.release()
 
         def acquire(self, *, blocking: bool) -> bool:
+            """Acquire the wrapped execution lock."""
             return gate.acquire(blocking=blocking)
 
         def release(self) -> None:
+            """Release the wrapped execution lock."""
             gate.release()
 
     monkeypatch.setattr(entry, "execution_lock", InterceptGate())
@@ -5455,16 +5462,20 @@ def test_meter_arriving_during_abandonment_stays_owned_until_exact_ack(
         """Signal after the observed callback retains its meter but before it gets the gate."""
 
         def __enter__(self) -> None:
+            """Signal that the observed callback is waiting and acquire its gate."""
             observed_waiting.set()
             gate.acquire()
 
         def __exit__(self, *_exception: object) -> None:
+            """Release the gate on leaving the callback."""
             gate.release()
 
         def acquire(self, *, blocking: bool) -> bool:
+            """Delegate explicit acquisition to the underlying gate."""
             return gate.acquire(blocking=blocking)
 
         def release(self) -> None:
+            """Delegate explicit release to the underlying gate."""
             gate.release()
 
     fail_next_observed = fail_observed_write

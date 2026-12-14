@@ -142,6 +142,7 @@ def test_dialectless_provider_alias_is_excluded_not_a_startup_blocker(
     from exp.runtime.models.providers.gemini import GeminiClient
 
     def _no_native_dialect(self: GeminiClient) -> object:
+        """Simulate a provider client with no supported native dialect."""
         del self
         raise ProviderCapabilityError(capability="native_data_plane")
 
@@ -311,6 +312,7 @@ def test_cache_marker_predicate_sees_every_marker_carrier() -> None:
     from exp.runtime.models.providers.cache_policy import request_carries_cache_markers
 
     def request(**updates: object) -> GatewayRequest:
+        """Build a Messages request with the chosen cache marker."""
         base = GatewayRequest(
             surface=GatewayApiSurface.MESSAGES,
             messages=(GatewayMessage(role="user", content="hi"),),

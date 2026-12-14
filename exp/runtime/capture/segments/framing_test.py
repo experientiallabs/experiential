@@ -36,12 +36,14 @@ DIGEST = "0" * 64
 
 
 def _consent(*, zdr: bool = False) -> SegmentConsent:
+    """Return capture consent with the requested retention restriction."""
     return SegmentConsent(
         generation=1, zdr_routed=zdr, expires_at=NOW + timedelta(hours=1), captured_at=NOW
     )
 
 
 def _capture_header(payload: bytes = b"x") -> SegmentRecordHeader:
+    """Bind a capture header to the supplied payload bytes."""
     import hashlib
 
     return SegmentRecordHeader(

@@ -3655,6 +3655,7 @@ def test_admission_maps_a_route_build_failure_to_a_retryable_unavailable(
     control, raw_key = _control_plane(tmp_path)
 
     def _raise_routing(*_args: object, **_kwargs: object) -> object:
+        """Simulate an authorization pinned to an inactive catalog snapshot."""
         raise GatewayRoutingError("authorized catalog snapshot is not active for this revision")
 
     monkeypatch.setattr(control, "_resolve_route", _raise_routing)  # noqa: SLF001
@@ -3776,12 +3777,14 @@ class _SwappingComponents:
     """
 
     def __init__(self, components: object) -> None:
+        """Wrap components with a controllable catalog swap."""
         self._components = components
         self.catalog_reads = 0
         self.swap_at: int | None = None
         self.on_swap: Callable[[], None] = lambda: None
 
     def __getattr__(self, name: str) -> object:
+        """Swap the configured catalog at the chosen read boundary."""
         if name == "runtime_catalogs":
             self.catalog_reads += 1
             if self.catalog_reads == self.swap_at:
@@ -5676,11 +5679,13 @@ class _HostedComponents:
     """
 
     def __init__(self, inner: object, *, omit_write_ledger: bool) -> None:
+        """Wrap gateway components with the requested ledger visibility."""
         self._inner = inner
         if not omit_write_ledger:
             self.write_ledger = None
 
     def __getattr__(self, name: str) -> object:
+        """Hide the write ledger and delegate other component lookups."""
         if name == "write_ledger":
             raise AttributeError(name)
         return getattr(self._inner, name)
@@ -6392,6 +6397,7 @@ def test_internal_admission_failures_log_the_real_exception(
     control, raw_key = _pool_control_plane(tmp_path)
 
     def explode(*args: object, **kwargs: object) -> object:
+        """Raise an internal deployment error during admission."""
         del args, kwargs
         message = "hydrated snapshot names a deployment this worker never registered"
         raise KeyError(message)

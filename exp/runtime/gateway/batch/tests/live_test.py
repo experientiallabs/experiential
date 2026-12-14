@@ -73,6 +73,7 @@ def _run(client: ProviderBatchClient, job: BatchJob, api_key: str) -> None:
     """Drive one live job to a terminal state and assert per-line results."""
 
     async def flow() -> None:
+        """Submit the live batch and verify the provider's response."""
         provider_batch_id = await client.submit(job=job, api_key=api_key)
         assert provider_batch_id
         live = job.model_copy(update={"provider_batch_id": provider_batch_id})

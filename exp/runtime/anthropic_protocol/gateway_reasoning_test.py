@@ -23,6 +23,14 @@ _CARRIER = "x-experiential-hunyuan-reasoning-v1:ZGVwbG95bWVudC0x:c2VhbGVkLWVudmV
 
 @dataclass(frozen=True)
 class _Thinking:
+    """Minimal visible thinking block for reasoning classification.
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant. Defaults to 'thinking'.
+        thinking: Thinking text retained for a later turn. Empty by default.
+        signature: Opaque provider signature preserved for replay.
+    """
+
     type: str = "thinking"
     thinking: str = ""
     signature: str | None = None
@@ -30,6 +38,13 @@ class _Thinking:
 
 @dataclass(frozen=True)
 class _Redacted:
+    """Minimal opaque thinking block for reasoning classification.
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant. Defaults to 'redacted_thinking'.
+        data: Opaque redacted thinking payload for replay. Empty by default.
+    """
+
     type: str = "redacted_thinking"
     data: str = ""
 
