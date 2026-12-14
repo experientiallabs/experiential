@@ -133,14 +133,19 @@ uv run pytest -q
 - Use Python 3.13+ for whole-repository development and quality gates so Capture's conditional
   dependencies are installed. Published SDK and Capture command help support remains Python 3.12;
   CI checks that minimum separately.
-- Every Python file must have a module docstring.
-- Every class, function, and method uses a Google-style docstring, including private helpers,
-  nested functions, and test helpers, so each callable states its contract locally. An absolutely
-  trivial callable may use one clear summary line.
-- Document dataclass and Pydantic model fields in a Google-style `Attributes:` section of the
-  class docstring. Do not use standalone string literals after field declarations as inline
-  attribute docstrings. Keep field declarations together below the class docstring; field
-  descriptions belong in `Attributes:`, including defaults, constraints, and behavioral caveats.
+- Every Python file has a module docstring. Give every class, function, and method a Google-style
+  docstring, including private and nested definitions, validators, protocols, tests, and fixtures.
+  Document an overloaded callable once on its implementation. In declaration-only `.pyi` files,
+  document the module and classes. Individual signatures may omit docstrings.
+- Start with a concise summary of the contract. A trivial callable can use a single line.
+  For nontrivial behavior, explain relevant inputs, outputs, side effects, and errors. Use
+  `Args:`, `Returns:` or `Yields:`, and `Raises:` where applicable. Document every parameter
+  when using `Args:` except the implicit instance or class. Keep CLI help user-facing.
+- Document every field declared by a dataclass or Pydantic model in its Google-style
+  `Attributes:` section. Use the Python field name and explain meaningful defaults, constraints,
+  and behavioral caveats. Include overridden fields. Document inherited fields at their owner.
+  Class variables, initialization-only parameters and Pydantic private attributes are not fields.
+  Keep field declarations together and do not place standalone strings after them.
 - **Never `print`.** All diagnostic/progress output goes through a module logger
   (`logging.getLogger(__name__)`), never the `print` builtin — enforced by ruff's `T20` rules.
   The one exception is deliberate user-facing CLI presentation, which goes through a local rich
