@@ -62,7 +62,7 @@ assert not bad, f"heavy modules loaded for exp --help: {bad}"
 
 
 def test_config_does_not_load_router_runtime_or_build() -> None:
-    """Telemetry configuration stays independent of router product owners."""
+    """Config help and telemetry leave the gateway command tree and router unloaded."""
     _run(
         """
 import sys
@@ -70,8 +70,10 @@ from typer.testing import CliRunner
 from exp.cli.app import app
 
 runner = CliRunner()
+assert runner.invoke(app, ["config", "--help"]).exit_code == 0
 assert runner.invoke(app, ["config", "telemetry", "status"]).exit_code == 0
 banned = (
+    "exp.cli.gateway.app",
     "exp.runtime.router",
     "exp.build",
     "fastapi",

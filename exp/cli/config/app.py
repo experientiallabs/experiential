@@ -28,7 +28,6 @@ add_deferred_typer(
     module="exp.cli.gateway.app",
     attr="gateway_app",
     help="Manage the local authenticated model gateway.",
-    known_names=("init", "status", "provider", "identity", "key", "alias", "grant", "usage"),
 )
 _console = Console(theme=EXP_THEME)
 _CONNECTION_JSON_OPTION = typer.Option(

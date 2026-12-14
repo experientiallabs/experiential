@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -63,6 +64,10 @@ def test_gateway_help_tree_is_exact_and_every_node_renders() -> None:
     for path in paths:
         result = runner.invoke(app, [*path, "--help"])
         assert result.exit_code == 0, result.output
+        if path == ["config", "gateway"]:
+            help_text = unstyle(result.output)
+            for name in EXPECTED_GATEWAY_COMMANDS | EXPECTED_GATEWAY_GROUPS.keys():
+                assert re.search(rf"^[^\w-]*{name}\s", help_text, re.MULTILINE), help_text
 
 
 def test_noninteractive_management_story_emits_stable_secret_safe_json(
