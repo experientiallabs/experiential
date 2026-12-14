@@ -20,6 +20,7 @@ from exp.runtime.gateway.batch.engine_test import (
     _chat_line,
 )
 from exp.runtime.gateway.batch.plane import BatchControlPlane
+from exp.runtime.gateway.batch.registry import default_batch_clients
 from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
 
 
@@ -58,6 +59,7 @@ def _plane() -> BatchControlPlane:
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
+        clients=default_batch_clients(),
     )
     return BatchControlPlane(engine=engine, control=MemoryControl())
 

@@ -19,7 +19,7 @@ from exp.runtime.gateway.batch.contracts import (
     BatchSurface,
 )
 from exp.runtime.gateway.batch.engine import BatchEngine
-from exp.runtime.gateway.batch.providers import ProviderBatchSnapshot
+from exp.runtime.gateway.batch.providers import AmbiguousProviderResponse, ProviderBatchSnapshot
 
 
 class MemoryStore:
@@ -198,14 +198,17 @@ class ScriptedClient:
         return list(self._results)
 
     async def cancel(self, *, job: BatchJob, api_key: str) -> None:
-        """Record the cancellation request."""
+        """Record cancellation attempts and reject unsupported requests."""
         self.cancelled += 1
+        if not self.supports_cancel:
+            raise BatchSubmitError("cancellation unsupported", code="cancel_unsupported")
 
 
 def _engine(
     *,
     ledger: MemoryLedger | None = None,
     client: ScriptedClient | None = None,
+    catalog: MemoryCatalog | None = None,
 ) -> tuple[BatchEngine, MemoryStore, MemoryFiles, MemoryLedger, ScriptedClient]:
     """Compose one engine over fresh in-memory seams."""
     store = MemoryStore()
@@ -221,7 +224,7 @@ def _engine(
     engine = BatchEngine(
         store=store,
         files=files,
-        catalog=MemoryCatalog(),
+        catalog=catalog if catalog is not None else MemoryCatalog(),
         ledger=bound_ledger,
         secrets_resolver=MemorySecrets(),
         clients={"openrouter": bound_client, "openai": bound_client},
@@ -673,13 +676,7 @@ def test_validation_and_binding_share_one_catalog_resolution() -> None:
             return deployment
 
     catalog = CountingCatalog()
-    engine = BatchEngine(
-        store=MemoryStore(),
-        files=MemoryFiles(),
-        catalog=catalog,
-        ledger=MemoryLedger(),
-        secrets_resolver=MemorySecrets(),
-    )
+    engine, _, _, _, _ = _engine(catalog=catalog)
     file_id = _upload(engine, [_chat_line("a")])
     job = engine.submit(
         organization_id="org_a",
@@ -700,13 +697,7 @@ def test_same_provider_different_connections_split_per_line() -> None:
             "credential_reference": "secret://openrouter-second-account",
         }
     )
-    engine = BatchEngine(
-        store=MemoryStore(),
-        files=MemoryFiles(),
-        catalog=catalog,
-        ledger=MemoryLedger(),
-        secrets_resolver=MemorySecrets(),
-    )
+    engine, _, _, _, _ = _engine(catalog=catalog)
     file_id = _upload(engine, [_chat_line("a"), _chat_line("b", model="gpt-oss-20b-batch")])
     job = engine.submit(
         organization_id="org_a",
@@ -720,7 +711,6 @@ def test_same_provider_different_connections_split_per_line() -> None:
 
 def test_ambiguous_submit_response_takes_the_fail_closed_path() -> None:
     """A 2xx submit response that cannot parse never counts as a rejection."""
-    from exp.runtime.gateway.batch.providers import AmbiguousProviderResponse
 
     class AmbiguousClient(ScriptedClient):
         """Client whose submit response is unparseable."""
@@ -977,7 +967,6 @@ def test_interrupted_terminal_settlement_resumes_from_open_jobs() -> None:
 
 def test_completed_job_settlement_retries_on_fetch_failure() -> None:
     """A transient results-fetch error keeps a completed job unsettled."""
-    from exp.runtime.gateway.batch.contracts import BatchSubmitError as SubmitError
 
     class FlakyResultsClient(ScriptedClient):
         """Client whose first results fetch fails, then succeeds."""
@@ -1002,7 +991,7 @@ def test_completed_job_settlement_retries_on_fetch_failure() -> None:
             """Fail the first fetch definitively, succeed afterwards."""
             self.fetches += 1
             if self.fetches == 1:
-                raise SubmitError(
+                raise BatchSubmitError(
                     "provider result download failed with status 500", code="provider_error"
                 )
             return list(self._results)
@@ -1144,7 +1133,8 @@ def test_responses_lines_reserve_at_their_own_output_ceiling() -> None:
     assert ceilings == {"a": 77, "b": 4096}
 
 
-def test_provider_without_a_client_is_a_whole_job_refusal() -> None:
+@pytest.mark.parametrize("empty", [True, False], ids=["empty", "partial"])
+def test_provider_without_a_client_is_a_whole_job_refusal(empty: bool) -> None:
     """Reject an entire batch if no client can serve it.
 
     A catalog model on a provider this engine has no client for cannot be shaped
@@ -1156,7 +1146,9 @@ def test_provider_without_a_client_is_a_whole_job_refusal() -> None:
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
-        clients={
+        clients={}
+        if empty
+        else {
             "openrouter": ScriptedClient(
                 [ProviderBatchSnapshot(status=BatchStatus.COMPLETED, results_ready=True)], []
             )

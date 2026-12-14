@@ -1,8 +1,8 @@
 """The asynchronous /v1/batches serving lane: engine, contracts, and seams.
 
-Hosts compose ``BatchEngine`` over their own stores, catalog, ledger, and
-secret resolver, expose ``BatchControlPlane`` beside the synchronous control
-plane, and own the poller task's lifecycle. Batch models are explicit-request
+Hosts supply ``BatchEngine`` with their stores, catalog, ledger, secret resolver
+and provider clients. They expose ``BatchControlPlane`` beside the synchronous control
+plane and own the poller task's lifecycle. Batch models are explicit-request
 only: they are refused on synchronous routes, and synchronous models are
 refused inside batch jobs.
 """
@@ -30,15 +30,11 @@ from exp.runtime.gateway.batch.interfaces import (
 )
 from exp.runtime.gateway.batch.plane import BatchControlPlane
 from exp.runtime.gateway.batch.providers import (
-    AnthropicBatchClient,
-    OpenAIBatchClient,
-    OpenRouterBatchClient,
     ProviderBatchClient,
     ProviderBatchSnapshot,
 )
 
 __all__ = [
-    "AnthropicBatchClient",
     "BatchCatalog",
     "BatchControlPlane",
     "BatchCounts",
@@ -57,8 +53,6 @@ __all__ = [
     "BatchStore",
     "BatchSubmitError",
     "BatchSurface",
-    "OpenAIBatchClient",
-    "OpenRouterBatchClient",
     "ProviderBatchClient",
     "ProviderBatchSnapshot",
 ]

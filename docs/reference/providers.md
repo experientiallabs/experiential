@@ -761,6 +761,39 @@ letters, digits, underscores or hyphens. The gateway adds it to
 including cache hits. Caller labels and OpenAI overrides alone never opt a request
 into Google attribution. Custom proxies, Code Assist and Google Decisions are excluded.
 
+## Batch providers for embedded gateways
+
+An application that enables `/v1/batches` and `/v1/files` supplies its own job
+store, file store, catalog, ledger and secret resolver. Pass the provider clients
+explicitly when constructing the engine. Each call to `default_batch_clients()`
+creates fresh OpenAI, Anthropic and OpenRouter clients without making a request.
+
+```python
+from exp.runtime.gateway.batch import BatchControlPlane, BatchEngine
+from exp.runtime.gateway.batch.registry import default_batch_clients
+
+engine = BatchEngine(
+    store=jobs,
+    files=files,
+    catalog=catalog,
+    ledger=ledger,
+    secrets_resolver=secrets,
+    clients=default_batch_clients(),
+)
+batches = BatchControlPlane(engine=engine, control=control_store)
+```
+
+Expose `batches` on the native gateway components and run one poller per job
+store. The poller calls `await engine.poll_once()` to dispatch, poll and settle
+jobs. Keep clients available for every provider with an unsettled job.
+
+To supply a custom `ProviderBatchClient`, pass a mapping such as
+`clients={"openai": my_client}`. Only the named providers are enabled.
+`clients={}` rejects all new submissions. Import individual adapters from
+`exp.runtime.gateway.batch.openai` (`OpenAIBatchClient`),
+`exp.runtime.gateway.batch.anthropic` (`AnthropicBatchClient`) or
+`exp.runtime.gateway.batch.openrouter` (`OpenRouterBatchClient`).
+
 ## End-user policy blocks (OpenRouter, OpenAI)
 
 "Policy Violation: this user has been blocked for a previous policy

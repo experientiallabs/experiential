@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from exp.runtime.gateway.batch import BatchControlPlane, BatchEngine, BatchStatus
-from exp.runtime.gateway.batch.contracts import BatchJob, BatchLineResult
+from exp.runtime.gateway.batch.contracts import BatchLineResult
 from exp.runtime.gateway.batch.engine_test import (
     MemoryCatalog,
     MemoryFiles,
@@ -29,7 +29,9 @@ from exp.runtime.gateway.batch.engine_test import (
     ScriptedClient,
     _chat_line,
 )
+from exp.runtime.gateway.batch.openrouter import OpenRouterBatchClient
 from exp.runtime.gateway.batch.providers import ProviderBatchSnapshot
+from exp.runtime.gateway.batch.registry import default_batch_clients
 from exp.runtime.gateway.lifecycle import LocalGatewayComponents, load_gateway_components
 from exp.runtime.gateway.native_bridge import NativeControlPlane
 from exp.runtime.gateway.native_components import BatchPlane
@@ -71,7 +73,7 @@ def test_batch_routes_serve_the_full_job_lifecycle_over_real_http(
         catalog=MemoryCatalog(),
         ledger=ledger,
         secrets_resolver=MemorySecrets(),
-        clients={"openrouter": provider, "openai": provider},
+        clients={provider.provider: provider},
     )
     port = _unused_port()
     inner = load_gateway_components(tmp_path)
@@ -175,6 +177,7 @@ def test_sync_route_refuses_a_batch_model_with_the_batches_pointer(
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
+        clients=default_batch_clients(),
     )
     port = _unused_port()
     inner = load_gateway_components(tmp_path)
@@ -246,6 +249,7 @@ def test_file_content_roundtrips_exact_bytes(
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
+        clients=default_batch_clients(),
     )
     port = _unused_port()
     inner = load_gateway_components(tmp_path)
@@ -289,6 +293,7 @@ def test_invalid_keys_never_learn_that_a_model_is_batch_only(
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
+        clients=default_batch_clients(),
     )
     port = _unused_port()
     inner = load_gateway_components(tmp_path)
@@ -328,23 +333,19 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
     monkeypatch.setenv("LOOPBACK_PROVIDER_KEY", "provider-secret")
     _manager, raw_key = _configure_gateway(tmp_path, base_url="http://127.0.0.1:9/v1")
 
-    class CancelHonestClient(ScriptedClient):
-        """Scripted lifecycle with the real OpenRouter cancel refusal."""
+    def create_batch(request: httpx.Request) -> httpx.Response:
+        """Accept only the real OpenRouter client's create request."""
+        assert request.method == "POST" and request.url.path == "/api/beta/batches"
+        return httpx.Response(202, json={"id": "prov_batch_1"})
 
-        async def cancel(self, *, job: BatchJob, api_key: str) -> None:
-            """Refuse exactly as the real OpenRouter client does."""
-            from exp.runtime.gateway.batch.providers import OpenRouterBatchClient
-
-            await OpenRouterBatchClient().cancel(job=job, api_key=api_key)
-
-    provider = CancelHonestClient([ProviderBatchSnapshot(status=BatchStatus.IN_PROGRESS)], [])
+    provider = OpenRouterBatchClient(transport=httpx.MockTransport(create_batch))
     engine = BatchEngine(
         store=MemoryStore(),
         files=MemoryFiles(),
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
-        clients={"openrouter": provider, "openai": provider},
+        clients={provider.provider: provider},
     )
     port = _unused_port()
     inner = load_gateway_components(tmp_path)
