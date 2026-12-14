@@ -226,10 +226,52 @@ def test_responses_affinity_tracks_the_prefix_the_model_can_cache() -> None:
         )
         assert payload["prompt_cache_key"] == expected
     pinned = with_cache_affinity(first.model_copy(update={"prompt_cache_key": "pin"}), authority)
-    assert pinned.provider_input_cache_key is None
+    assert pinned.provider_input_cache_key == pinned.provider_prompt_cache_key
     assert pinned.provider_prompt_cache_key not in (None, "pin")
     off = with_cache_affinity(first, _authorization(disabled=True))
     assert off.provider_prompt_cache_key is None and off.provider_input_cache_key is None
+
+
+def test_responses_affinity_ignores_instructions_after_retained_developer_history() -> None:
+    """A refusal can leave only the initial developer message in retained history."""
+    first = decode_responses(
+        {"model": "demo", "input": [{"role": "developer", "content": "Keep this."}]}
+    ).request
+    authority = _authorization(disabled=False)
+    expected = with_cache_affinity(first, authority).provider_prompt_cache_key
+    assert expected is not None
+    turn = decode_responses(
+        {"model": "demo", "instructions": "Just this once.", "input": "Try again."}
+    ).request
+    expanded = turn.model_copy(update={"messages": (*first.messages, *turn.messages)})
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol",
+        with_cache_affinity(expanded, authority),
+        supports_temperature=False,
+        forwards_prompt_cache_options=True,
+        forwards_prompt_cache_key=True,
+    )
+    assert payload["instructions"] == "Just this once."
+    assert payload["prompt_cache_key"] == expected
+
+
+def test_responses_without_reusable_input_omit_the_derived_hint() -> None:
+    """A turn opening with assistant history cannot use guidance as its cache key."""
+    request = decode_responses(
+        {
+            "model": "demo",
+            "instructions": "One turn only.",
+            "input": [{"role": "assistant", "content": "Earlier answer."}],
+        }
+    ).request
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-astra",
+        with_cache_affinity(request, _authorization(disabled=False)),
+        supports_temperature=False,
+        forwards_prompt_cache_options=True,
+        forwards_prompt_cache_key=True,
+    )
+    assert "prompt_cache_key" not in payload
 
 
 def test_best_effort_is_disclosed_unless_every_rung_caches_only_on_request() -> None:

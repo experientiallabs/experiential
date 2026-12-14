@@ -356,15 +356,16 @@ def openai_responses_stream_payload(
         # BYOK-only: the caller pays this provider directly, so their tier
         # selection (and its pricing) is between them and the provider.
         payload["service_tier"] = request.service_tier
-    if request.provider_prompt_cache_key is not None and forwards_prompt_cache_key:
+    cache_key = (
+        request.provider_input_cache_key
+        if trailing_instructions
+        else request.provider_prompt_cache_key
+    )
+    if cache_key is not None and forwards_prompt_cache_key:
         # Tenant-namespaced cache-affinity key (derived at admission): it
         # changes cache-hit cost, never semantics, so rungs that do not route
         # by it omit it structurally with no decline and no disclosure.
-        payload["prompt_cache_key"] = (
-            request.provider_input_cache_key
-            if trailing_instructions and request.provider_input_cache_key is not None
-            else request.provider_prompt_cache_key
-        )
+        payload["prompt_cache_key"] = cache_key
     # Admission reaches this wire with a lifetime only on a rung declaring
     # ``supports_prompt_cache_ttl_12h``; the defaults ("implicit", "30m") are never sent.
     cache_options = prompt_cache_options_payload(

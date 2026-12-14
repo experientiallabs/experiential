@@ -28,7 +28,12 @@ from collections.abc import Sequence
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.content import MessageContentPart
 from exp.common.models.gateway_catalog import ExactModelDeployment
-from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayMessage, GatewayRequest
+from exp.runtime.gateway.contracts import (
+    AuthorizationSnapshot,
+    GatewayApiSurface,
+    GatewayMessage,
+    GatewayRequest,
+)
 from exp.runtime.gateway.prompt_cache_affinity import (
     provider_prompt_cache_key,
     provider_session_id,
@@ -73,23 +78,31 @@ def with_cache_affinity(
     # Some Responses models append per-turn instructions after input. For
     # those models, key on the same initial input that survives a continuation.
     # Keep the regular key on every other wire and when the caller pins one.
-    input_key = None
+    key = provider_prompt_cache_key(
+        provider_request, organization_id=organization_id, identity_id=identity_id
+    )
+    input_key = key
     if (
-        provider_request.prompt_cache_key is None
-        and provider_request.messages
-        and provider_request.messages[0].responses_instructions
+        provider_request.surface == GatewayApiSurface.RESPONSES
+        and provider_request.prompt_cache_key is None
     ):
-        input_key = provider_prompt_cache_key(
-            provider_request.model_copy(update={"messages": provider_request.messages[1:]}),
-            organization_id=organization_id,
-            identity_id=identity_id,
-        )
+        # Retained history can consist solely of developer input. Only scan
+        # the leading run and reuse the digest when guidance falls outside it.
+        for message in provider_request.messages:
+            if message.role not in {"system", "developer"}:
+                break
+            if message.responses_instructions:
+                input_key = provider_prompt_cache_key(
+                    provider_request,
+                    organization_id=organization_id,
+                    identity_id=identity_id,
+                    input_only=True,
+                )
+                break
     return provider_request.model_copy(
         update={
             "provider_input_cache_key": input_key,
-            "provider_prompt_cache_key": provider_prompt_cache_key(
-                provider_request, organization_id=organization_id, identity_id=identity_id
-            ),
+            "provider_prompt_cache_key": key,
             "provider_session_id": provider_session_id(
                 provider_request, organization_id=organization_id, identity_id=identity_id
             ),
