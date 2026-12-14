@@ -39,7 +39,6 @@ from exp.runtime.gateway.native_dead_rungs import DeadRung, log_dead_rungs
 from exp.runtime.gateway.native_execution import (
     deployment_health_key,
     reorder_route_deployments,
-    request_carries_cache_markers,
     select_route_deployments,
 )
 from exp.runtime.gateway.native_fallback_rules import (
@@ -66,6 +65,7 @@ from exp.runtime.gateway.sticky_affinity import AffinityPlacement, sticky_first_
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.plan import strip_search_carriers
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.cache_policy import request_carries_cache_markers
 from exp.runtime.models.providers.capability_policy import (
     coerce_generation_parameters,
     coerce_route_rejections,

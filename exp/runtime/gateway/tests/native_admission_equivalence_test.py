@@ -51,6 +51,7 @@ from exp.runtime.gateway.native_bridge_test import (
 )
 from exp.runtime.gateway.native_components import NativeGatewayComponents
 from exp.runtime.gateway.native_image_output import image_aware_stream_payload
+from exp.runtime.gateway.reasoning_carrier import ReasoningHistoryPrefix
 from exp.runtime.gateway.reservation_tokenizer import reservation_token_bound
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.tests.certified_pool_fixture_test import upsert_certified_pool
@@ -220,10 +221,10 @@ def reference_admission(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[int]]:
             components: NativeGatewayComponents,
             authorization: AuthorizationSnapshot,
             request: GatewayRequest,
-        ) -> tuple[GatewayRequest, GatewayRoute | None]:
+        ) -> tuple[GatewayRequest, GatewayRoute | None, ReasoningHistoryPrefix]:
             """Unseal, then strip again as the third historical pass did."""
-            unsealed, route = original_unseal(components, authorization, request)
-            return _stale_strip(unsealed), route
+            unsealed, route, history = original_unseal(components, authorization, request)
+            return _stale_strip(unsealed), route, history
 
         original_unseal = native_bridge_module.unseal_reasoning_history
         patch.setattr(rung_probe.AdmissionMemo, "stream_payload", build)

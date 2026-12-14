@@ -649,3 +649,27 @@ def test_incremental_history_digest_reads_messages_replaced_before_they_are_hash
     assert digest.of_prefix(6) == reasoning_history_sha256(tuple(messages[:6]))
     with pytest.raises(ValueError, match="in order"):
         digest.of_prefix(3)
+
+
+def test_history_prefix_resumes_only_over_the_objects_it_hashed() -> None:
+    """A resumed digest equals the whole hash; any changed, missing or replaced message rehashes."""
+    messages = _tool_loop_history()
+    digest = ReasoningHistoryDigest(messages)
+    digest.of_prefix(6)
+    prefix = digest.prefix()
+    whole = tuple(messages)
+    assert prefix.digest_of(whole) == reasoning_history_sha256(whole)
+    assert prefix.digest_of(whole[:6]) == reasoning_history_sha256(whole[:6])
+    assert prefix.digest_of(whole[:3]) == reasoning_history_sha256(whole[:3])
+    assert prefix.digest_of(()) == reasoning_history_sha256(())
+    replaced = (*whole[:2], whole[2].model_copy(update={"provider_reasoning": ()}), *whole[3:])
+    assert prefix.digest_of(replaced) == reasoning_history_sha256(replaced)
+    assert prefix.digest_of(replaced) != prefix.digest_of(whole)
+    # Equal but distinct objects are rehashed, never assumed.
+    copied = tuple(message.model_copy() for message in whole)
+    assert prefix.digest_of(copied) == reasoning_history_sha256(whole)
+    # Resuming never advances the kept hash: a second resume answers the same.
+    assert prefix.digest_of(whole) == reasoning_history_sha256(whole)
+    assert ReasoningHistoryDigest(list(whole)).prefix().digest_of(whole) == (
+        reasoning_history_sha256(whole)
+    )

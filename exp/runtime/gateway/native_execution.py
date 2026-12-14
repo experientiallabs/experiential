@@ -54,7 +54,7 @@ from exp.runtime.gateway.native_fallback_rules import (
 )
 from exp.runtime.gateway.native_responses import ContinuationContext
 from exp.runtime.gateway.native_settlement import deployment_operation_key
-from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
+from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority, ReasoningHistoryPrefix
 from exp.runtime.gateway.reasoning_display import reasoning_output_hidden
 from exp.runtime.gateway.recovery import FrozenRecoveryBinding
 from exp.runtime.gateway.request_policy import RequestAttemptPolicy, attempt_policy
@@ -63,7 +63,6 @@ from exp.runtime.gateway.rung_admission import RungLoadKey
 from exp.runtime.gateway.tool_search.plan import ToolSearchState
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.providers.base import GatewayWireProfile
-from exp.runtime.models.providers.cache_policy import cache_markers
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.openrouter_routing import (
     openrouter_cache_writes_within_reads,
@@ -198,6 +197,7 @@ class InflightRequest:
             absent unless a host provides explicit cache spending authority.
         input_reservation: The reservation and the request object it counted.
         prompt_tokens: The admission's tokenizer pass, released by the first reservation.
+        reasoning_history: Admission's open history hash that sealing resumes, or None.
         guardrails: The single request-owned policy and response-release lifecycle.
         pending_capture: Public context awaiting the same session's input approval, or None.
     """
@@ -278,6 +278,7 @@ class InflightRequest:
     explicit_cache_state: NativeCacheState | None = field(default=None, repr=False)
     input_reservation: tuple[ServingRequest, int] | None = field(default=None, repr=False)
     prompt_tokens: PromptTokenMemo = field(default_factory=PromptTokenMemo, repr=False)
+    reasoning_history: ReasoningHistoryPrefix | None = field(default=None, repr=False)
 
     def reserved_input_tokens(self) -> int:
         """Return the input-token reservation, tokenizing the request's prompt at most once."""
@@ -796,11 +797,6 @@ def select_route_deployments(
             "fallback_deployments": selected[1:],
         }
     )
-
-
-def request_carries_cache_markers(request: GatewayRequest) -> bool:
-    """Whether a supported text, media, tool, or automatic marker rides the request."""
-    return bool(cache_markers(request))
 
 
 def reorder_route_deployments(

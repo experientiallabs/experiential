@@ -19,6 +19,7 @@ from exp.runtime.gateway.reasoning_carrier import (
     ReasoningCarrierAuthority,
     ReasoningCarrierTurnChangedError,
     ReasoningHistoryDigest,
+    ReasoningHistoryPrefix,
     parse_reasoning_carrier_tool_calls,
     reasoning_carrier_authority,
     reasoning_history_sha256,
@@ -175,8 +176,13 @@ def unseal_reasoning_history(
     components: NativeGatewayComponents,
     authorization: AuthorizationSnapshot,
     request: GatewayRequest,
-) -> tuple[GatewayRequest, GatewayRoute | None]:
-    """Authenticate hidden Fireworks history and recover its exact issuing rung."""
+) -> tuple[GatewayRequest, GatewayRoute | None, ReasoningHistoryPrefix]:
+    """Authenticate hidden Fireworks history and recover its exact issuing rung.
+
+    Also returns the open history hash the carrier checks built, so sealing
+    this request's winning turn resumes it instead of rehashing the whole
+    conversation (see :class:`ReasoningHistoryPrefix`).
+    """
     return _process_reasoning_history(
         components,
         authorization,
@@ -198,13 +204,14 @@ def authenticate_reasoning_history(
     assistant tool turn, while the second phase in :func:`unseal_reasoning_history` binds
     the post-guardrail canonical conversation prefix before exposing provider reasoning.
     """
-    return _process_reasoning_history(
+    request, pinned, _history = _process_reasoning_history(
         components,
         authorization,
         request,
         reveal=False,
         verify_history=False,
     )
+    return request, pinned
 
 
 def _process_reasoning_history(
@@ -214,7 +221,7 @@ def _process_reasoning_history(
     *,
     reveal: bool,
     verify_history: bool,
-) -> tuple[GatewayRequest, GatewayRoute | None]:
+) -> tuple[GatewayRequest, GatewayRoute | None, ReasoningHistoryPrefix]:
     """Validate active Fireworks carriers and optionally recover their plaintext."""
     # Authentication examines only active carriers; keep historical evidence
     # until post-guardrail capture. Execution still strips stale state on reveal.
@@ -347,7 +354,7 @@ def _process_reasoning_history(
         updates["ignored_parameters"] = tuple(
             dict.fromkeys((*request.ignored_parameters, *sorted(disclosures)))
         )
-    return request.model_copy(update=updates), pinned
+    return request.model_copy(update=updates), pinned, history.prefix()
 
 
 def _log_dropped_carrier(
@@ -411,7 +418,11 @@ def seal_reasoning_carrier_content(accounting: NativeAttemptAccounting, argument
             authority,
             issuing_request_id=request_id,
             issuing_route_depth=route_depth,
-            issuing_history_sha256=reasoning_history_sha256(entry.request.messages),
+            issuing_history_sha256=(
+                reasoning_history_sha256(entry.request.messages)
+                if entry.reasoning_history is None
+                else entry.reasoning_history.digest_of(entry.request.messages)
+            ),
             assistant_content=assistant_content,
             tool_calls=tool_calls,
             content=content,

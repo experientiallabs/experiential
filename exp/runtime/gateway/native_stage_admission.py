@@ -20,7 +20,6 @@ from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
 from exp.runtime.gateway.native_execution import (
     deployment_health_key,
     reorder_route_deployments,
-    request_carries_cache_markers,
     rung_load_key,
     select_route_deployments,
 )
@@ -37,6 +36,7 @@ from exp.runtime.gateway.recovery_binding import validated_recovery_binding
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
 from exp.runtime.gateway.sticky_affinity import AffinityPlacement
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.cache_policy import request_carries_cache_markers
 from exp.runtime.models.providers.prompt_cache_options import honors_markers
 from exp.runtime.models.providers.protocol import NativeWireClient
 
