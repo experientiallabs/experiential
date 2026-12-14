@@ -18,7 +18,16 @@ from exp.runtime.gateway.project_alias import prepare_project_gateway_alias
 
 @dataclass(frozen=True)
 class ProjectGatewayCompatibility:
-    """Persistent resources used by the project-form gateway launch."""
+    """Persistent resources used by the project-form gateway launch.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        alias_revision_id: Revision that pins the serving target for this alias.
+        identity_id: Identity granted access to the gateway.
+        key_file: File containing the key for this project gateway.
+        policy_id: Identifier of the frozen routing policy.
+        changed: Whether applying the operation modified stored state.
+    """
 
     alias: str
     alias_revision_id: str

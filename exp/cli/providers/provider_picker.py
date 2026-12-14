@@ -109,6 +109,14 @@ class AvailableModel:
 
     Attributes:
         supported_reasoning_efforts: Saved discovery choices, separate from capability identity.
+        alias: Public name used to select the configured model.
+        connection: Name of the provider connection.
+        provider: Provider identifier selecting the protocol and credentials.
+        model: Provider model identifier.
+        capabilities: Declared features and limits for this model.
+        pricing_source: Origin of the rates used to price the model.
+        configured: Whether this entry already exists in the catalog.
+        published: Provider discovery metadata, if available.
     """
 
     alias: str
@@ -134,7 +142,13 @@ class AvailableModel:
 
 @dataclass(frozen=True)
 class PreparedEndpoint:
-    """One provider connection paired with the credential resolved for this session."""
+    """One provider connection paired with the credential resolved for this session.
+
+    Attributes:
+        connection: Configured endpoint and credential location used for discovery.
+        api_key: Secret supplied for authentication, never for display.
+        configured: Whether this entry already exists in the catalog.
+    """
 
     connection: ProviderConnection
     api_key: str
@@ -143,7 +157,13 @@ class PreparedEndpoint:
 
 @dataclass(frozen=True)
 class _ProviderDiscoveryResult:
-    """One provider endpoint plus the models discovered through it."""
+    """One provider endpoint plus the models discovered through it.
+
+    Attributes:
+        endpoint: Connection used for model discovery.
+        models: Models offered by the selected endpoint.
+        skipped: Whether the operator skipped discovery for this endpoint. Defaults to False.
+    """
 
     endpoint: PreparedEndpoint
     models: tuple[AvailableModel, ...]
@@ -152,7 +172,16 @@ class _ProviderDiscoveryResult:
 
 @dataclass
 class SetupSession:
-    """Answers already given, kept across back navigation and provider retries."""
+    """Answers already given, kept across back navigation and provider retries.
+
+    Attributes:
+        providers: Provider identifiers in setup order. Empty by default.
+        advanced_models: Whether to include advanced model choices. Defaults to False.
+        endpoints: Connections prepared for discovery. Empty by default.
+        available: Models available for selection. Empty by default.
+        selected: Aliases selected in the picker. Empty by default.
+        manual: Additional models entered by the operator. Empty by default.
+    """
 
     providers: tuple[str, ...] = ()
     advanced_models: bool = False

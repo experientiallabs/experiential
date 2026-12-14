@@ -43,7 +43,27 @@ class KeyOutputOutcomeUnknownError(KeyOutputRecoveryError):
 
 
 class _KeyOutputMarker(ContractModel):
-    """Private content-free ownership record written before secret bytes."""
+    """Private content-free ownership record written before secret bytes.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 1.
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        key_id: Identifier of the issued virtual key.
+        operation_id: Caller operation identifier used for idempotent retries.
+        request_sha256: Digest of the canonical request bound to this operation.
+        prefix: Non-secret key prefix for identifying the credential.
+        fingerprint_version: Key fingerprint format used for reconciliation.
+        fingerprint_sha256: Digest identifying the key without retaining its secret.
+        expires_at: Time after which the credential is invalid, if limited.
+        created_at: Creation time recorded by the producer.
+        target_path_sha256: Digest binding recovery to the intended output path.
+        output_sha256: Digest of the exact bytes reserved for publication.
+        output_length: Expected length of the published key in bytes.
+        reservation_name: Sibling filename used to reserve the destination.
+        target_device: Filesystem device of the reserved output.
+        target_inode: Inode identifying the reserved output.
+    """
 
     schema_version: Literal[1] = 1
     organization_id: str
@@ -95,7 +115,12 @@ class _KeyOutputMarker(ContractModel):
 
 @dataclass(frozen=True, slots=True)
 class RecoveredKeyOutput:
-    """A committed key whose exact one-time output survived a process crash."""
+    """A committed key whose exact one-time output survived a process crash.
+
+    Attributes:
+        key_id: Identifier of the issued virtual key.
+        prefix: Non-secret key prefix for identifying the credential.
+    """
 
     key_id: str
     prefix: str
@@ -103,7 +128,15 @@ class RecoveredKeyOutput:
 
 @dataclass(frozen=True, slots=True)
 class _FileIdentity:
-    """Device and inode identity read from one no-follow descriptor."""
+    """Device and inode identity read from one no-follow descriptor.
+
+    Attributes:
+        device: Device containing the inspected file.
+        inode: Inode recorded before the filesystem operation.
+        size: Observed file size in bytes.
+        modified_ns: Last content modification time in nanoseconds.
+        changed_ns: Last metadata change time in nanoseconds.
+    """
 
     device: int
     inode: int

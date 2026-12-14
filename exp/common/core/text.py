@@ -13,6 +13,7 @@ _REWRITE = re.compile("\x00|[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]")
 
 
 def _rewrite(match: re.Match[str]) -> str:
+    """Decode a surrogate pair or substitute one replacement character for an isolated half."""
     text = match.group(0)
     if len(text) == 2:
         return chr(0x10000 + ((ord(text[0]) - 0xD800) << 10) + (ord(text[1]) - 0xDC00))

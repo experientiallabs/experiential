@@ -23,6 +23,10 @@ class LoadedTraceDataset:
     Args:
         dataset: Immutable trace-dataset envelope that names the canonical trace file.
         traces: Exact ordered trace records parsed from the verified canonical payload.
+
+    Attributes:
+        dataset: Metadata for the trace collection.
+        traces: Canonical traces in source order.
     """
 
     dataset: TraceDataset

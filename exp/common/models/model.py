@@ -111,6 +111,16 @@ class ModelSnapshot(ContractModel):
 
     The connection digest identifies the normalized, secret-free provider endpoint used for the
     model. It never carries a credential value or credential reference.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        model_id: Model identifier reported or configured for this provider. Minimum length 1,
+            maximum length 512.
+        revision: Provider revision recorded for this model, if available. Maximum length 256.
+        billing_source: Party responsible for the provider charge.
+        capabilities_sha256: Frozen identity of the model capability contract.
+        connection_sha256: Digest of the connection configuration.
     """
 
     provider: str = Field(min_length=1, max_length=128)
@@ -122,7 +132,12 @@ class ModelSnapshot(ContractModel):
 
 
 class RoutedCandidateSnapshot(ContractModel):
-    """A stable local alias paired with the model identity used for routing."""
+    """A stable local alias paired with the model identity used for routing.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        model: Frozen model identity and connection digests.
+    """
 
     alias: ModelAlias
     model: ModelSnapshot
@@ -145,6 +160,50 @@ class ToolCall(ContractModel):
         call_id_minted: Whether the gateway minted ``call_id`` because the caller's wire carried
             none (a Google generateContent ``functionCall`` may omit its ``id``). Default false;
             excluded from serialization; a minted id is never echoed to a provider as the caller's.
+        call_id: Identifier linking the invocation to its result. Minimum length 1.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        arguments: Parsed JSON object passed to the tool. Empty by default.
+        raw_arguments: Original argument text retained for exact replay. Maximum length 4000000.
+        arguments_treatment: Set when ``raw_arguments`` is a replayed call's exact text that
+            encodes no JSON object. Agent sessions replay calls the model itself emitted malformed
+            or cut off at ``max_tokens``; OpenAI's own API treats such text as opaque. The raw text
+            then stays verbatim for wires that take it, and ``arguments`` is the faithful object
+            stand-in every object wire receives (see
+            ``exp.runtime.models.providers.history_tool_arguments``). Excluded from serialization
+            like the other replay fields.
+        cache_control: Validated caller prompt-caching hint attached to this tool call.
+            OpenAI-compatible callers (the @ai-sdk stack) attach an Anthropic-style ephemeral
+            ``cache_control`` to a message's last content part, which lands inside the
+            ``tool_calls`` entry when that part is a tool call. The hint forwards onto the native
+            Anthropic ``tool_use`` block and is a no-op on other wires. Like ``raw_arguments``, it
+            is excluded from serialization so a cache hint can never affect immutable artifacts or
+            request digests.
+        provider_item_id: Upstream item ID for reconstructing provider history. Minimum length 1,
+            maximum length 256.
+        provider_output_index: Original position in the provider output sequence. At least 0.
+        provider_status: Lifecycle state carried by the provider item.
+        provider_namespace: Nested tool tree (OpenAI Responses ``namespace``) that declared this
+            call. Set when a Responses caller replays a ``function_call`` item carrying
+            ``namespace``, or when the provider emits one; the field must round-trip verbatim
+            because the provider rejects a namespaced call replayed without it. The tree itself is
+            declared through ``GatewayProviderNativeTool`` ``namespace`` entries; this is the
+            per-item linkage back to it. Excluded from serialization like the other replay fields,
+            and joins gateway replay identity explicitly.
+        provider_caller: Provider metadata identifying who invoked the tool.
+        custom: Whether this call targets a freeform OpenAI Responses ``custom`` tool. Set when a
+            Codex ``custom`` tool declaration was translated to a function tool for a foreign wire;
+            the Responses response inverts it back to a ``custom_tool_call`` whose ``input`` is the
+            freeform text. Excluded from serialization like the other replay carriers; it rides on
+            the live response only and never on an immutable artifact.
+        provider_thought_signature: Gemini's opaque ``thoughtSignature`` for this call. Gemini
+            signs a function call (the first one of a parallel batch) and expects the signature
+            back with that call on the next turn; without it, the replayed call carries Google's
+            documented placeholder, which Google warns may degrade reasoning. Chat and Responses
+            callers round-trip it as ``extra_content.google.thought_signature``, the shape Google's
+            own OpenAI-compatible endpoint uses; a Chat tool call also accepts it as a top-level
+            ``thought_signature``. Only the Gemini and Vertex wires read it; every other wire
+            ignores it (a Chat route with no such rung discloses it). Excluded from serialization
+            like the other replay fields, and joins gateway replay identity explicitly.
     """
 
     call_id: str = Field(min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS)
@@ -156,25 +215,7 @@ class ToolCall(ContractModel):
         exclude=True,
     )
     arguments_treatment: ToolArgumentsTreatment | None = Field(default=None, exclude=True)
-    """Set when ``raw_arguments`` is a replayed call's exact text that encodes no JSON object.
-
-    Agent sessions replay calls the model itself emitted malformed or cut off
-    at ``max_tokens``; OpenAI's own API treats such text as opaque. The raw
-    text then stays verbatim for wires that take it, and ``arguments`` is the
-    faithful object stand-in every object wire receives (see
-    ``exp.runtime.models.providers.history_tool_arguments``). Excluded from
-    serialization like the other replay fields.
-    """
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Validated caller prompt-caching hint attached to this tool call.
-
-    OpenAI-compatible callers (the @ai-sdk stack) attach an Anthropic-style
-    ephemeral ``cache_control`` to a message's last content part, which lands
-    inside the ``tool_calls`` entry when that part is a tool call. The hint
-    forwards onto the native Anthropic ``tool_use`` block and is a no-op on
-    other wires. Like ``raw_arguments``, it is excluded from serialization so
-    a cache hint can never affect immutable artifacts or request digests.
-    """
     provider_item_id: str | None = Field(default=None, min_length=1, max_length=256, exclude=True)
     provider_output_index: int | None = Field(default=None, ge=0, exclude=True)
     provider_status: Literal["in_progress", "completed", "incomplete"] | None = Field(
@@ -187,25 +228,8 @@ class ToolCall(ContractModel):
         max_length=256,
         exclude=True,
     )
-    """Nested tool tree (OpenAI Responses ``namespace``) that declared this call.
-
-    Set when a Responses caller replays a ``function_call`` item carrying
-    ``namespace``, or when the provider emits one; the field must round-trip
-    verbatim because the provider rejects a namespaced call replayed without
-    it. The tree itself is declared through ``GatewayProviderNativeTool``
-    ``namespace`` entries; this is the per-item linkage back to it. Excluded
-    from serialization like the other replay fields, and joins gateway replay
-    identity explicitly.
-    """
     provider_caller: JsonObject | None = Field(default=None, exclude=True)
     custom: bool = Field(default=False, exclude=True)
-    """Whether this call targets a freeform OpenAI Responses ``custom`` tool.
-
-    Set when a Codex ``custom`` tool declaration was translated to a function
-    tool for a foreign wire; the Responses response inverts it back to a
-    ``custom_tool_call`` whose ``input`` is the freeform text. Excluded from
-    serialization like the other replay carriers; it rides on the live
-    response only and never on an immutable artifact."""
     """Opaque SDK 3.0 ``caller`` attribution on a Responses tool-call item.
 
     Programmatic tool calling attributes a ``function_call`` or
@@ -225,19 +249,6 @@ class ToolCall(ContractModel):
         max_length=MAXIMUM_THOUGHT_SIGNATURE_CHARACTERS,
         exclude=True,
     )
-    """Gemini's opaque ``thoughtSignature`` for this call.
-
-    Gemini signs a function call (the first one of a parallel batch) and
-    expects the signature back with that call on the next turn; without it,
-    the replayed call carries Google's documented placeholder, which Google
-    warns may degrade reasoning. Chat and Responses callers round-trip it as
-    ``extra_content.google.thought_signature``, the shape Google's own
-    OpenAI-compatible endpoint uses; a Chat tool call also accepts it as a
-    top-level ``thought_signature``. Only the Gemini and Vertex wires read it;
-    every other wire ignores it (a Chat route with no such rung discloses it).
-    Excluded from serialization like the other replay fields, and joins
-    gateway replay identity explicitly.
-    """
 
     @model_validator(mode="after")
     def _require_matching_raw_arguments(self) -> ToolCall:
@@ -285,13 +296,19 @@ class ToolCall(ContractModel):
 
 
 class AssistantAction(ContractModel):
-    """One complete assistant output, including zero or more tool calls."""
+    """One complete assistant output, including zero or more tool calls.
+
+    Attributes:
+        content: Text content of the message.
+        tool_calls: Tool invocations in assistant order. Empty by default.
+    """
 
     content: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
 
     @model_validator(mode="after")
     def _require_content_or_tool_call(self) -> AssistantAction:
+        """Require assistant text or at least one tool call."""
         if self.content is None and not self.tool_calls:
             raise ValueError("an assistant action needs content or at least one tool call")
         return self
@@ -317,6 +334,7 @@ class ModelMessage(ContractModel):
 
     @model_validator(mode="after")
     def _require_message_payload(self) -> ModelMessage:
+        """Check that tool linkage and assistant actions belong to the message role."""
         if self.content is None and self.assistant_action is None:
             raise ValueError("a model message needs text or an assistant action")
         if self.role != "tool" and self.tool_call_id is not None:
@@ -370,7 +388,15 @@ class ModelFinishReason(StrEnum):
 
 
 class ModelResponse(ContractModel):
-    """A completed model response with resolved identity and operation accounting."""
+    """A completed model response with resolved identity and operation accounting.
+
+    Attributes:
+        output: Assistant action produced by the model.
+        model: Frozen model identity and connection digests.
+        economics: Usage, charge and latency for the operation.
+        finish_reason: Reason the provider stopped generating. Defaults to
+            ModelFinishReason.COMPLETED.
+    """
 
     output: AssistantAction
     model: ModelSnapshot
@@ -441,6 +467,101 @@ class ModelCapabilities(ContractModel):
     ``supports_reasoning`` is an explicit wire capability, not an inference from
     ``reasoning_effort``. ``reasoning_effort`` pins an explicit reasoning-effort level only when
     that capability is true.
+
+    Attributes:
+        supports_tools: Whether the model accepts tool definitions and calls. None means support is
+            unknown.
+        supports_embeddings: Whether the model produces embeddings. None means support is unknown.
+        supports_image_generation: Whether the endpoint offers image generation. None means support
+            is unknown.
+        emits_images: Whether a completion can include generated images. Defaults to False.
+        supports_structured_output: Whether the model supports schema-constrained output. Defaults
+            to False.
+        supports_completions: Whether the model supports text completions. None means support is
+            unknown.
+        supports_temperature: Whether the model accepts a temperature setting. Defaults to True.
+        supports_top_p: Whether nucleus sampling is available. None means support is unknown.
+        supports_top_k: Whether top-k sampling is available. None means support is unknown.
+        supports_logprobs: Whether token log probabilities can be returned. None means support is
+            unknown.
+        supports_frequency_penalty: Whether the provider accepts a frequency penalty. None means
+            support is unknown.
+        supports_presence_penalty: Whether the provider accepts a presence penalty. None means
+            support is unknown.
+        supports_reasoning: Whether the model accepts reasoning controls. Defaults to False.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+        sampling_requires_reasoning_none: Whether temperature and top-p are valid only with
+            ``reasoning_effort='none'``.
+        reasoning_output_exposed: Whether this rung's native plaintext reasoning is surfaced to the
+            caller. Off by default so hidden-reasoning providers (OpenAI o-series) never leak
+            chain-of-thought. Turned on per rung only for the exposable-plaintext category (e.g.
+            Tencent Hunyuan) so the caller sees the thinking it is already billed for; the
+            tool-loop round-trip token always stays the domain-separated opaque carrier regardless
+            of this flag. Exposure is additionally gated at the wire on a carrier-route identity,
+            so an absent capability fails closed and reasoning stays stripped even on an
+            otherwise-exposable endpoint.
+        reasoning_output_hidden: Whether this rung withholds its model's reasoning text from the
+            caller. Off by default: every rung returns the readable reasoning its provider streams
+            (plaintext reasoning, thinking, and reasoning summaries) as display copy beside the
+            content. Display never changes replay or the sealed carrier. Stamping it is the
+            per-rung operator opt-out.
+        reasoning_content_native: Whether this OpenAI-compatible rung speaks the native
+            ``reasoning_content`` contract. The origin returns the model's chain-of-thought in the
+            standard ``reasoning_content`` response field and accepts it back on assistant turns
+            (Tencent Hunyuan's contract, and a self-hosted vLLM origin started with a reasoning
+            parser). Declaring it makes the rung a preserved-thinking carrier route regardless of
+            its hostname, so the same model self-hosted keeps the contract Tencent's own origins
+            carry by recognition. Off by default: an undeclared origin never gets a carrier route,
+            and exposure still requires ``reasoning_output_exposed`` on top.
+        system_messages_leading_only: Whether this rung's chat template accepts a system message
+            only as the first message. The official Qwen3.6+ ``chat_template.jinja`` raises
+            ``System message must be at the beginning.`` for any system turn that is not the first
+            message (a second leading system turn included), so a vLLM origin serving that template
+            400s the whole request when a coding agent injects a system turn mid-conversation. On a
+            declared rung the Chat wire builder folds every instruction turn past the first into
+            user text in place; an undeclared rung's messages are never rewritten. A per-rung
+            serving-stack fact, so it is an operator declaration and stays out of the frozen
+            identity like the other gateway flags.
+        supports_forced_tool_choice: Whether this model accepts a ``required`` or named
+            ``tool_choice``. ``None`` is unknown and forces as requested; only an explicit
+            ``False`` makes the Anthropic clients send ``auto`` with the single offered tool
+            instead, and refuse a forced choice among several tools before dispatch. On an
+            OpenAI-compatible rung ``False`` declines every forced choice before dispatch, so
+            admission prefers a rung that can force the tool and otherwise discloses the relaxation
+            to ``auto``. Like the other wire declarations it stays out of the identity digest, and
+            an unset value stays out of serialization, so a structured completion profile that
+            binds these capabilities changes only when a catalog declares the fact.
+        cache_point_positions: Where this Bedrock rung accepts a Converse ``cachePoint`` block.
+            ``None`` is unknown and keeps every checkpoint the caller's cache markers produce. A
+            declared tuple names the only positions the model accepts; the Converse builder drops a
+            checkpoint anywhere else (with an ``ignored_parameters`` disclosure on the route)
+            instead of sending a request the provider refuses. Some Bedrock models refuse a
+            checkpoint in an assistant turn, after a ``toolResult`` block, or in
+            ``toolConfig.tools``, while Claude on Bedrock accepts all of them, so this is a
+            per-rung declaration, never a model-id rule. Like the other wire declarations it stays
+            out of the identity digest, and an unset value stays out of serialization.
+        chat_max_tokens_field: Chat parameter used to transmit the output limit.
+        minimum_temperature: Lowest accepted temperature. At least 0, at most 2.
+        maximum_temperature: Highest accepted temperature. At least 0, at most 2.
+        minimum_top_p: Lowest accepted nucleus sampling probability. At least 0, at most 1.
+        maximum_top_p: Highest accepted nucleus sampling probability. At least 0, at most 1.
+        minimum_top_k: Smallest accepted top-k candidate count. At least 0.
+        maximum_top_k: Largest accepted top-k candidate count. At least 0.
+        context_window_tokens: Maximum number of tokens in the context window. Above 0.
+        maximum_output_tokens: Upper bound on generated tokens. Above 0.
+        input_cost_per_million_tokens_usd: USD per million uncached input tokens. At least 0.
+        output_cost_per_million_tokens_usd: USD per million generated tokens. At least 0.
+        cached_input_cost_per_million_tokens_usd: USD per million cached input tokens. At least 0.
+        cache_write_cost_per_million_tokens_usd: USD per million tokens written to cache. At least
+            0.
+        service_tier_pricing_enabled: Whether this model carries per-provider-tier PASS-THROUGH
+            pricing. When set, a HOST-funded rung forwards ``service_tier`` to the provider for a
+            tier it carries a card for (see ``GatewayWireProfile.forwards_tier``) and settlement
+            bills the REQUESTED tier at that card's per-tier rates (v1 prices the requested tier;
+            billing the served tier the provider reports back is a follow-up). A flex/priority
+            request to a model with no card for that tier fails closed at admission. BYOK rungs
+            forward regardless. Additive and excluded from the capability identity digest: tier
+            pricing propagates through the catalog publish, not the digest.
     """
 
     supports_tools: bool | None = None
@@ -463,78 +584,16 @@ class ModelCapabilities(ContractModel):
     supports_reasoning: bool = False
     reasoning_effort: ReasoningEffort | None = None
     sampling_requires_reasoning_none: bool = False
-    """Whether temperature and top-p are valid only with ``reasoning_effort='none'``."""
     reasoning_output_exposed: bool = False
-    """Whether this rung's native plaintext reasoning is surfaced to the caller.
-
-    Off by default so hidden-reasoning providers (OpenAI o-series) never leak
-    chain-of-thought. Turned on per rung only for the exposable-plaintext
-    category (e.g. Tencent Hunyuan) so the caller sees the thinking it is already
-    billed for; the tool-loop round-trip token always stays the domain-separated
-    opaque carrier regardless of this flag. Exposure is additionally gated at the
-    wire on a carrier-route identity, so an absent capability fails closed and
-    reasoning stays stripped even on an otherwise-exposable endpoint.
-    """
     reasoning_output_hidden: bool = False
-    """Whether this rung withholds its model's reasoning text from the caller.
-
-    Off by default: every rung returns the readable reasoning its provider
-    streams (plaintext reasoning, thinking, and reasoning summaries) as display
-    copy beside the content. Display never changes replay or the sealed
-    carrier. Stamping it is the per-rung operator opt-out.
-    """
     reasoning_content_native: bool = False
-    """Whether this OpenAI-compatible rung speaks the native ``reasoning_content`` contract.
-
-    The origin returns the model's chain-of-thought in the standard
-    ``reasoning_content`` response field and accepts it back on assistant turns
-    (Tencent Hunyuan's contract, and a self-hosted vLLM origin started with a
-    reasoning parser). Declaring it makes the rung a preserved-thinking carrier
-    route regardless of its hostname, so the same model self-hosted keeps the
-    contract Tencent's own origins carry by recognition. Off by default: an
-    undeclared origin never gets a carrier route, and exposure still requires
-    ``reasoning_output_exposed`` on top.
-    """
     system_messages_leading_only: bool = False
-    """Whether this rung's chat template accepts a system message only as the first message.
-
-    The official Qwen3.6+ ``chat_template.jinja`` raises ``System message must
-    be at the beginning.`` for any system turn that is not the first message
-    (a second leading system turn included), so a vLLM origin serving that
-    template 400s the whole request when a coding agent injects a system turn
-    mid-conversation. On a declared rung the Chat wire builder folds every
-    instruction turn past the first into user text in place; an undeclared
-    rung's messages are never rewritten. A per-rung serving-stack fact, so it
-    is an operator declaration and stays out of the frozen identity like the
-    other gateway flags.
-    """
     supports_forced_tool_choice: bool | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    """Whether this model accepts a ``required`` or named ``tool_choice``.
-
-    ``None`` is unknown and forces as requested; only an explicit ``False`` makes the Anthropic
-    clients send ``auto`` with the single offered tool instead, and refuse a forced choice among
-    several tools before dispatch. On an OpenAI-compatible rung ``False`` declines every forced
-    choice before dispatch, so admission prefers a rung that can force the tool and otherwise
-    discloses the relaxation to ``auto``. Like the other wire declarations it stays out of the
-    identity digest, and an unset value stays out of serialization, so a structured completion
-    profile that binds these capabilities changes only when a catalog declares the fact.
-    """
     cache_point_positions: tuple[CachePointPosition, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    """Where this Bedrock rung accepts a Converse ``cachePoint`` block.
-
-    ``None`` is unknown and keeps every checkpoint the caller's cache markers produce. A
-    declared tuple names the only positions the model accepts; the Converse builder drops a
-    checkpoint anywhere else (with an ``ignored_parameters`` disclosure on the route) instead
-    of sending a request the provider refuses. Some Bedrock models refuse a checkpoint in an
-    assistant turn, after a ``toolResult`` block, or in ``toolConfig.tools``, while Claude on
-    Bedrock accepts all of them, so this is a per-rung declaration, never a model-id rule.
-    Like the other wire declarations it stays out of the identity digest, and an unset value
-    stays out of serialization.
-    """
     chat_max_tokens_field: ChatMaxTokensField | None = None
     minimum_temperature: float | None = Field(default=None, ge=0, le=2)
     maximum_temperature: float | None = Field(default=None, ge=0, le=2)
@@ -549,17 +608,6 @@ class ModelCapabilities(ContractModel):
     cached_input_cost_per_million_tokens_usd: float | None = Field(default=None, ge=0)
     cache_write_cost_per_million_tokens_usd: float | None = Field(default=None, ge=0)
     service_tier_pricing_enabled: bool = False
-    """Whether this model carries per-provider-tier PASS-THROUGH pricing.
-
-    When set, a HOST-funded rung forwards ``service_tier`` to the provider for a
-    tier it carries a card for (see ``GatewayWireProfile.forwards_tier``) and
-    settlement bills the REQUESTED tier at that card's per-tier rates (v1 prices
-    the requested tier; billing the served tier the provider reports back is a
-    follow-up). A flex/priority request to a model with no card for that tier
-    fails closed at admission. BYOK rungs forward regardless. Additive and
-    excluded from the capability identity digest: tier pricing propagates
-    through the catalog publish, not the digest.
-    """
 
     @field_validator(
         "input_cost_per_million_tokens_usd",
@@ -662,7 +710,11 @@ class ModelCapabilities(ContractModel):
 
 
 class ToolChoice(ContractModel):
-    """A request to require one named tool when the provider supports forced tools."""
+    """A request to require one named tool when the provider supports forced tools.
+
+    Attributes:
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+    """
 
     name: str = Field(min_length=1, max_length=256)
 
@@ -688,6 +740,19 @@ class ModelRequest(ContractModel):
             and Gemini use native JSON mode; other adapters add an explicit instruction.
             Callers must still validate the response. Omitted when false to retain ordinary
             saved request identities.
+
+    Attributes:
+        messages: Conversation turns in request order. Minimum length 1.
+        tools: Definitions of tools available to the assistant. Empty by default.
+        tool_choice: Constraint on the tool the model may invoke.
+        temperature: Sampling temperature requested by the caller. At least 0, at most 2.
+        top_p: Probability mass retained for nucleus sampling. At least 0, at most 1.
+        top_k: Number of candidates retained before sampling. At least 0.
+        logprobs: Whether to return token log probabilities.
+        top_logprobs: Number of alternative tokens to report per position. At least 0, at most 20.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+        maximum_output_tokens: Upper bound on generated tokens. Above 0.
+        json_object_output: Whether to constrain the output to a JSON object. Defaults to False.
     """
 
     messages: tuple[ModelMessage, ...] = Field(min_length=1)
@@ -704,6 +769,7 @@ class ModelRequest(ContractModel):
 
     @model_validator(mode="after")
     def _require_coherent_tools_and_messages(self) -> ModelRequest:
+        """Require distinct tool definitions and a valid named tool choice."""
         tool_names = tuple(tool.name for tool in self.tools)
         if len(set(tool_names)) != len(tool_names):
             raise ValueError("model request tool names must be unique")
@@ -718,13 +784,18 @@ class ModelRequest(ContractModel):
 
 
 class Embedding(ContractModel):
-    """One normalized vector returned for a request-visible text input."""
+    """One normalized vector returned for a request-visible text input.
+
+    Attributes:
+        values: Finite coordinates of the normalized embedding vector. Minimum length 1.
+    """
 
     values: tuple[float, ...] = Field(min_length=1)
 
     @field_validator("values")
     @classmethod
     def _require_finite_values(cls, value: tuple[float, ...]) -> tuple[float, ...]:
+        """Reject non-finite embedding coordinates."""
         if not all(math.isfinite(item) for item in value):
             raise ValueError("embedding values must be finite")
         norm = math.sqrt(sum(item * item for item in value))
@@ -739,6 +810,9 @@ class RawEmbedding(ContractModel):
     Unlike :class:`Embedding`, which unit-normalizes for cosine routing, the
     public ``/v1/embeddings`` surface must return the provider's exact vector,
     so this carrier keeps the raw magnitude and validates finiteness only.
+
+    Attributes:
+        values: Finite provider coordinates with the original magnitude. Minimum length 1.
     """
 
     values: tuple[float, ...] = Field(min_length=1)
@@ -746,6 +820,7 @@ class RawEmbedding(ContractModel):
     @field_validator("values")
     @classmethod
     def _require_finite_values(cls, value: tuple[float, ...]) -> tuple[float, ...]:
+        """Reject non-finite raw embedding coordinates before normalization."""
         if not all(math.isfinite(item) for item in value):
             raise ValueError("embedding values must be finite")
         return value
@@ -758,6 +833,11 @@ class RawEmbeddingBatch(ContractModel):
     ``prompt_tokens`` count is carried alongside the vectors rather than
     dropped. ``served_model_id`` is the exact model the provider reported, kept
     for attribution and never invented when the provider omits it.
+
+    Attributes:
+        embeddings: Embedding vectors in input order. Minimum length 1.
+        prompt_tokens: Number of input tokens billed for embedding. At least 0.
+        served_model_id: Expected model identifier in the provider response.
     """
 
     embeddings: tuple[RawEmbedding, ...] = Field(min_length=1)

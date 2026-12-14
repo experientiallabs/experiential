@@ -47,7 +47,13 @@ from exp.runtime.models.providers import HttpProviderModelLister, ProviderModelL
 
 @dataclass(frozen=True)
 class ProviderSetupOptions:
-    """Provider names and structured catalog entries for setup."""
+    """Provider names and structured catalog entries for setup.
+
+    Attributes:
+        providers: Providers explicitly selected for setup. Empty by default.
+        connection_json: Explicit provider connection declarations as JSON. Empty by default.
+        model_json: Explicit model declarations as JSON. Empty by default.
+    """
 
     providers: tuple[str, ...] = ()
     connection_json: tuple[str, ...] = ()

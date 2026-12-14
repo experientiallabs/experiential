@@ -35,6 +35,7 @@ class DeferredTyperGroup(TyperGroup):
         **kwargs: object,
     ) -> None:
         # Typer/Click pass a wide kwargs bag; forwarding as typed kwargs is not practical here.
+        """Bind the advertised commands and delay loading the Typer app until first use."""
         super().__init__(*args, **kwargs)  # ty: ignore[invalid-argument-type]
         self._import_path = import_path
         self._attr = attr
@@ -42,6 +43,7 @@ class DeferredTyperGroup(TyperGroup):
         self._real: TyperGroup | None = None
 
     def _ensure(self) -> TyperGroup:
+        """Load and cache the real command group on first dispatch."""
         if self._real is None:
             module = importlib.import_module(self._import_path)
             typer_app = getattr(module, self._attr)
@@ -83,7 +85,10 @@ def add_deferred_typer(
     placeholder = typer_mod.Typer(help=help, no_args_is_help=no_args_is_help)
 
     class _Deferred(DeferredTyperGroup):
+        """Deferred group bound to this registration's module and command names."""
+
         def __init__(self, *args: object, **kwargs: object) -> None:
+            """Forward Click's constructor arguments with the registered loading policy."""
             super().__init__(
                 *args,
                 import_path=module,

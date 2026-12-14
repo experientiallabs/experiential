@@ -44,7 +44,23 @@ class ProviderSetupError(ValueError):
 
 
 class ProviderConnection(ContractModel):
-    """One named, secret-free provider connection collected during setup."""
+    """One named, secret-free provider connection collected during setup.
+
+    Attributes:
+        name: Configured name used for lookup. Minimum length 1, maximum length 128.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        api_key_env: Environment variable holding the provider secret. Maximum length 256.
+        base_url: Provider endpoint override, if configured. Maximum length 2048.
+        api_version: Provider API version sent with requests. Maximum length 64.
+        azure_api_surface: Azure API family selected for this endpoint.
+        region: Cloud deployment region. Maximum length 64.
+        aws_access_key_id_env: Environment variable containing the AWS access key ID. Maximum
+            length 256.
+        bedrock_auth_mode: Bedrock credential mode for this connection.
+        trusted_custom_origin: Whether this custom endpoint is trusted for native requests.
+            Defaults to False.
+    """
 
     name: str = Field(min_length=1, max_length=128)
     provider: str = Field(min_length=1, max_length=128)
@@ -61,6 +77,7 @@ class ProviderConnection(ContractModel):
 
     @model_validator(mode="after")
     def _require_supported_connection_shape(self) -> ProviderConnection:
+        """Validate the provider-specific combination of endpoint and authentication fields."""
         if self.provider != "bedrock" and (
             self.aws_access_key_id_env is not None or self.bedrock_auth_mode is not None
         ):
@@ -168,6 +185,15 @@ class ProviderModelSelection(ContractModel):
     Attributes:
         supported_reasoning_efforts: Discovery choices retained for future setup screens.
         discovery: Published flags and prices retained without losing explicit false values.
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            128.
+        connection: Name of the provider connection. Minimum length 1, maximum length 128.
+        model: Provider model identifier. Minimum length 1, maximum length 2048.
+        served_model_id: Expected model identifier in the provider response. Minimum length 1,
+            maximum length 2048.
+        billing_source: Party responsible for the provider charge. Defaults to
+            BillingSource.CUSTOMER_MANAGED.
+        capabilities: Declared features and limits for this model.
     """
 
     alias: str = Field(min_length=1, max_length=128)
@@ -234,7 +260,15 @@ class ProviderModelSelection(ContractModel):
 
 
 class ProviderSetup(ContractModel):
-    """Collected provider connections and available model aliases."""
+    """Collected provider connections and available model aliases.
+
+    Attributes:
+        connections: Connections supplied for catalog setup. Empty by default.
+        models: Model assignments to add to the catalog. Empty by default.
+        known_existing_connections: Connection names present before the setup change. Empty by
+            default.
+        known_existing_aliases: Model aliases present before the setup change. Empty by default.
+    """
 
     connections: tuple[ProviderConnection, ...] = ()
     models: tuple[ProviderModelSelection, ...] = ()

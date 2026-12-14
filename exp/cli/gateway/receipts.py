@@ -14,7 +14,16 @@ _console = Console()
 
 
 class GatewayReceipt(ContractModel):
-    """One versioned content-free management result."""
+    """One versioned content-free management result.
+
+    Attributes:
+        schema_version: Version of the serialized record format. Defaults to 1.
+        operation: Management operation that produced this receipt.
+        resource_kind: Type of managed resource.
+        resource_id: Stable identifier of the affected resource.
+        changed: Whether applying the operation modified stored state.
+        data: Public details returned by the operation. Empty by default.
+    """
 
     schema_version: int = Field(default=1, frozen=True)
     operation: str
@@ -25,7 +34,13 @@ class GatewayReceipt(ContractModel):
 
 
 class GatewayListReceipt(ContractModel):
-    """One versioned content-free management collection."""
+    """One versioned content-free management collection.
+
+    Attributes:
+        schema_version: Version of the serialized record format. Defaults to 1.
+        resource_kind: Type of managed resource.
+        items: Resources in display order.
+    """
 
     schema_version: int = Field(default=1, frozen=True)
     resource_kind: str

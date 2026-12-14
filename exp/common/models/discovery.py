@@ -49,6 +49,44 @@ class DiscoveredModel(ContractModel):
 
     Attributes:
         supported_reasoning_efforts: Published caller choices, or ``None`` when not declared.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        model: Provider model identifier. Minimum length 1, maximum length 512.
+        supports_completions: Whether the model supports text completions. None means support is
+            unknown.
+        supports_embeddings: Whether the model produces embeddings. None means support is unknown.
+        supports_tools: Whether the model accepts tool definitions and calls. None means support is
+            unknown.
+        supports_structured_output: Whether the model supports schema-constrained output. None
+            means support is unknown.
+        supports_temperature: Whether the model accepts a temperature setting. None means support
+            is unknown.
+        supports_top_p: Whether nucleus sampling is available. None means support is unknown.
+        supports_top_k: Whether top-k sampling is available. None means support is unknown.
+        supports_logprobs: Whether token log probabilities can be returned. None means support is
+            unknown.
+        supports_frequency_penalty: Whether the provider accepts a frequency penalty. None means
+            support is unknown.
+        supports_presence_penalty: Whether the provider accepts a presence penalty. None means
+            support is unknown.
+        supports_reasoning: Whether the model accepts reasoning controls. None means support is
+            unknown.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+        sampling_requires_reasoning_none: Whether sampling requires reasoning to be disabled.
+        chat_max_tokens_field: Chat parameter used to transmit the output limit.
+        minimum_temperature: Lowest accepted temperature. At least 0, at most 2.
+        maximum_temperature: Highest accepted temperature. At least 0, at most 2.
+        minimum_top_p: Lowest accepted nucleus sampling probability. At least 0, at most 1.
+        maximum_top_p: Highest accepted nucleus sampling probability. At least 0, at most 1.
+        minimum_top_k: Smallest accepted top-k candidate count. At least 0.
+        maximum_top_k: Largest accepted top-k candidate count. At least 0.
+        context_window_tokens: Maximum number of tokens in the context window. Above 0.
+        maximum_output_tokens: Upper bound on generated tokens. Above 0.
+        input_cost_per_million_tokens_usd: USD per million uncached input tokens. At least 0.
+        output_cost_per_million_tokens_usd: USD per million generated tokens. At least 0.
+        cached_input_cost_per_million_tokens_usd: USD per million cached input tokens. At least 0.
+        cache_write_cost_per_million_tokens_usd: USD per million tokens written to cache. At least
+            0.
     """
 
     provider: str = Field(min_length=1, max_length=128)
@@ -83,7 +121,15 @@ class DiscoveredModel(ContractModel):
 
 
 class ResolvedDiscoveredModel(ContractModel):
-    """One discovered model with merged capabilities and its price provenance."""
+    """One discovered model with merged capabilities and its price provenance.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        model: Provider model identifier. Minimum length 1, maximum length 512.
+        capabilities: Declared features and limits for this model.
+        pricing_source: Origin of the rates used to price the model.
+    """
 
     provider: str = Field(min_length=1, max_length=128)
     model: str = Field(min_length=1, max_length=512)

@@ -58,6 +58,7 @@ def write_bytes_atomic(path: Path, payload: bytes, *, follow_symlinks: bool = Tr
         path: The destination file, or a symlink to it. Its parent directory is created when
             missing.
         payload: The complete file contents.
+        follow_symlinks: Write through a symlink when true. False replaces the link itself.
 
     Raises:
         OSError: The write or the rename failed, which means the destination is untouched and the

@@ -35,7 +35,12 @@ _REASONING_EFFORTS: tuple[ReasoningEffort, ...] = get_args(ReasoningEffort)
 
 @dataclass(frozen=True)
 class GatewayModelSelection:
-    """One first-run gateway model and its optional reasoning-effort pin."""
+    """One first-run gateway model and its optional reasoning-effort pin.
+
+    Attributes:
+        model: Model selected from the available catalog entries.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+    """
 
     model: AvailableModel
     reasoning_effort: ReasoningEffort | None = None

@@ -48,7 +48,12 @@ class Usage(ContractModel):
 
 
 class NumericMeasurement(ContractModel):
-    """A numeric value with explicit observed versus estimated provenance."""
+    """A numeric value with explicit observed versus estimated provenance.
+
+    Attributes:
+        value: Finite measurement in the units of the containing field.
+        provenance: Whether this measurement was observed or estimated.
+    """
 
     value: float
     provenance: Literal["observed", "estimated"]
@@ -56,6 +61,7 @@ class NumericMeasurement(ContractModel):
     @field_validator("value")
     @classmethod
     def _require_finite_value(cls, value: float) -> float:
+        """Reject infinite measurements and NaN."""
         if not math.isfinite(value):
             raise ValueError("numeric measurements must be finite")
         return value

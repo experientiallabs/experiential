@@ -24,7 +24,13 @@ from exp.common.project import ArtifactCorruptionError, ArtifactStore
 
 
 class CandidateEvidenceCount(ContractModel):
-    """Exact fit-task denominators retained for one candidate bank column."""
+    """Exact fit-task denominators retained for one candidate bank column.
+
+    Attributes:
+        candidate_alias: Model alias whose results are summarized.
+        scored_task_count: Number of tasks with a recorded score. At least 0.
+        costed_task_count: Number of tasks with a recorded cost. At least 0.
+    """
 
     candidate_alias: ModelAlias
     scored_task_count: int = Field(ge=0)
@@ -32,7 +38,31 @@ class CandidateEvidenceCount(ContractModel):
 
 
 class KnnBankManifest(ArtifactEnvelope):
-    """Immutable identity, geometry, and evidence denominators for one bank sidecar."""
+    """Immutable identity, geometry, and evidence denominators for one bank sidecar.
+
+    Attributes:
+        bank_artifact_id: Identifier of the immutable routing evidence bank.
+        fit_evaluation_id: Evaluation supplying the frozen fit evidence.
+        evaluation_plan_id: Identifier of the plan that generated the evidence.
+        evaluation_plan_sha256: Digest of the pinned evaluation plan.
+        task_set_id: Identifier of the saved task collection.
+        task_set_sha256: Digest binding the task collection to its contents.
+        task_ids: Task identifiers in evidence order.
+        candidate_aliases: Candidate model aliases in evidence order.
+        evaluation_protocols_sha256: Digest of the protocols used to produce the evidence.
+        embedder_alias: Catalog alias of the routing embedder.
+        embedder: Frozen model identity used to generate vectors.
+        feature_extractor_id: Feature extraction rule used for routing.
+        feature_schema_sha256: Digest of the feature representation.
+        pricing_snapshot_id: Identifier of the pinned pricing snapshot.
+        pricing_snapshot_sha256: Digest of the exact rates used to compute costs.
+        bank_path: Relative path to the routing evidence bank. Defaults to 'bank.npz'.
+        bank_sha256: Digest of the serialized bank.
+        embedding_dimension: Number of coordinates in each feature vector. Above 0.
+        novelty_floor: Minimum similarity required to reuse neighborhood evidence. At least -1, at
+            most 1.
+        evidence_counts: Counts of observations supporting each candidate.
+    """
 
     bank_artifact_id: ArtifactId
     fit_evaluation_id: ArtifactId
@@ -58,10 +88,12 @@ class KnnBankManifest(ArtifactEnvelope):
     @field_validator("bank_path")
     @classmethod
     def _require_safe_bank_path(cls, value: str) -> str:
+        """Require a relative bank path within the saved artifact."""
         return validate_artifact_file_path(value).as_posix()
 
     @model_validator(mode="after")
     def _require_aligned_bank_scope(self) -> KnnBankManifest:
+        """Check task, candidate and observation alignment against the manifest."""
         if not self.task_ids or len(set(self.task_ids)) != len(self.task_ids):
             raise ValueError("kNN bank task IDs must be non-empty and unique")
         if not self.candidate_aliases or len(set(self.candidate_aliases)) != len(
@@ -76,7 +108,19 @@ class KnnBankManifest(ArtifactEnvelope):
 
 @dataclass(frozen=True)
 class KnnEvidenceBank:
-    """Aligned normalized embeddings plus sparse score and candidate-cost cells."""
+    """Aligned normalized embeddings plus sparse score and candidate-cost cells.
+
+    Attributes:
+        task_ids: Task identifiers in evidence order.
+        candidate_aliases: Candidate model aliases in evidence order.
+        embeddings: Task feature vectors aligned with the task IDs.
+        scores: Observed quality by task and candidate.
+        candidate_costs: Observed cost by task and candidate.
+        score_counts: Number of quality observations for each entry.
+        cost_counts: Number of priced observations for each entry.
+        workload_weights: Relative contribution of each task to the workload.
+        novelty_floor: Minimum similarity required to reuse neighborhood evidence.
+    """
 
     task_ids: tuple[str, ...]
     candidate_aliases: tuple[str, ...]

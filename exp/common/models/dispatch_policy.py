@@ -69,20 +69,20 @@ class GatewayThrottleRedialPolicy(ContractModel):
     ``throttle_cache_threshold`` decide between surfacing and cold failover.
     Additive-defaulted like every dispatch control: an unauthored pool
     contributes zero identity bytes under the exclude-defaults digest.
+
+    Attributes:
+        max_attempts: Redials of the throttled rung after its throttled dispatch, per rung. Every
+            redial is a durably reserved attempt row disclosed as ``throttle_backoff``; the
+            request's hard total attempt cap still bounds the whole ladder, so a deep ladder with
+            many redials per rung may not reach its last rung.
+        base_delay_ms: Wait before the first redial, in milliseconds; each later redial doubles it.
+        max_delay_ms: Ceiling on any single wait, in milliseconds, including a provider
+            ``Retry-After``.
     """
 
     max_attempts: int = Field(ge=1, le=6)
-    """Redials of the throttled rung after its throttled dispatch, per rung.
-
-    Every redial is a durably reserved attempt row disclosed as
-    ``throttle_backoff``; the request's hard total attempt cap still bounds
-    the whole ladder, so a deep ladder with many redials per rung may not
-    reach its last rung.
-    """
     base_delay_ms: int = Field(ge=1, le=60_000)
-    """Wait before the first redial, in milliseconds; each later redial doubles it."""
     max_delay_ms: int = Field(ge=1, le=120_000)
-    """Ceiling on any single wait, in milliseconds, including a provider ``Retry-After``."""
 
     @model_validator(mode="after")
     def _require_ordered_delays(self) -> GatewayThrottleRedialPolicy:
@@ -273,153 +273,118 @@ class GatewayRungDispatchPolicy(ContractModel):
             ``reports_cache_creation_input_tokens``, so the attempt reservation
             covers the write rate. Never read on any other wire, and never on
             the Messages surface, whose caller places its own markers.
+        concurrency_bound: In-flight dispatch cap for this rung, per gateway worker process. Beyond
+            the bound a request spills immediately to the waterfall's next rung instead of queueing
+            at the deployment (seconds of spill latency, never a deadline death). ``None`` leaves
+            admission unbounded (historical behavior). The count is per worker process: the
+            platform authors the per-worker value (fleet capacity divided by serving replicas),
+            because enforcement is in-memory arithmetic with no shared state on the request path.
+        saturation: What a shed on this rung does when no other rung admits the request.
+            ``overflow`` (the default, the historical behavior) force-admits the request past this
+            rung's bound and discloses ``saturated_overflow``: an authored policy never
+            manufactures a failure. ``refuse`` answers the caller at once with a retryable 429
+            (``lane_saturated``, the protocol's throttle Retry-After) instead of dispatching one
+            more request onto a lane already at its bound: the choice for a lane whose slow tail
+            must never hold more of a worker's admission permits than its bound allows, at the
+            price of a manufactured refusal when every rung of the pool is full. The default bound
+            a worker applies to rungs that author no ``concurrency_bound``
+            (``exp.runtime.gateway.lane_saturation``) refuses too. Either refusal spares a priority
+            caller (``AuthorizationSnapshot.priority_admission``), whose shed overflows up to its
+            level's ceiling.
+        affinity_weight: Rendezvous weight under ``maximize_cache_affinity`` (``None`` means 1.0).
+            Heavier rungs attract proportionally more affinity fingerprints; authoring a heavy
+            house rung and a moderate cheap-cached-input rung makes the house box the warm home and
+            the cheap rung the stable spill target.
+        requests_per_minute: Sliding-window dispatch rate cap for this rung, per gateway worker
+            process. A reservation past the 60-second window's cap sheds sideways to the next rung
+            (``rate_limit``) BEFORE the provider answers 429, so the pre-emptive spill preserves
+            the request instead of burning a provider attempt. Like ``concurrency_bound`` the value
+            is authored per worker process (fleet rate divided by serving replicas). Usable without
+            a ``concurrency_bound``. The worker additionally learns a lower working ceiling from
+            observed provider throttles and re-discovers headroom by letting a little more through
+            over time, so the authored value is a cap, never a promise the provider honors it.
+        tokens_per_minute: Sliding-window token rate cap for this rung, per gateway worker process.
+            Counted from each dispatch's worst-case reserved input plus output tokens at
+            reservation time (the same conservative bound the platform's token windows count), so a
+            concurrent burst binds instead of leaking past the cap. Over-window reservations shed
+            sideways as ``rate_limit`` exactly like ``requests_per_minute``. Usable without a
+            ``concurrency_bound``.
+        cache_priority_alpha: Congestion-dependent boost for cache-heavy organizations under
+            fairness. When set on a ``fair_share`` rung, each organization's effective admission
+            weight becomes ``weight * (1 + alpha * congestion * cached_fraction)`` where
+            ``congestion`` is the rung's in-flight total over its bound and ``cached_fraction`` is
+            the worker's EWMA of that organization's settled cached-token fraction on this rung. At
+            the contended margin the organization whose traffic reuses warm provider cache is
+            admitted ahead of an equal-weight organization running cold, exactly when cache is most
+            valuable. ``None`` disables the term. Requires ``fair_share``.
+        fresh_session_spill_fraction: Fraction of the bound where sessions with no warm standing
+            shed early. Under a pool's ``maximize_cache_affinity`` policy, a request whose affinity
+            fingerprint holds no live sticky binding on this rung sheds sideways once in-flight
+            dispatches reach ``concurrency_bound * fraction`` (``fresh_session_spill``), reserving
+            the top slice of the bound for warm sessions, which shed only at the hard bound.
+            ``None`` disables the early threshold. Requires ``concurrency_bound`` AND
+            ``sticky_spill_seconds``: warm standing IS a live sticky binding, so without a binding
+            lifetime every session would stay fresh forever and the reserved top slice would be
+            reachable only through force admission.
+        sticky_spill_seconds: How long one conversation stays bound to the rung that served it.
+            Under ``maximize_cache_affinity`` each dispatch records a worker-local
+            fingerprint-to-deployment binding with this time-to-live, refreshed on every hit; the
+            binding is honored ahead of rendezvous order on subsequent requests, so a spilled
+            conversation does not bounce back to the higher-ranked rung the moment it stops
+            shedding (its warm cache now lives on the spill target). Author roughly the provider's
+            prompt-cache lifetime. ``None`` records no binding for dispatches landing on this rung.
+        access_programs: OpenAI access-program opt-ins written into the Responses request body.
+            OpenAI gates certain behaviors (Daybreak Blue's reduced cybersecurity refusals on its
+            mainline models) behind a request field, ``{"access_programs": {"cyber":
+            "daybreak_blue"}}``, admitted only for a project approved for the program. The caller
+            never sends it: Claude Code speaks the Messages lane, which carries no such field, so
+            the host injects it for the one deployment an operator authored with it.
+            Deployment-authored, never caller-sent, and built at resolve time into the per-request
+            payload (not published in the snapshot), so an unflagged fleet simply never injects it.
+            The Responses wire is the only dialect that carries it, so ``build_rung_dispatch``
+            injects it only on ``openai_responses``. ``None`` injects nothing.
+        max_prompt_tokens: The longest prompt this rung takes, by the prompt's lower-bound
+            estimate. A request whose prompt is at least this long skips the rung at admission, the
+            same narrowing as an undersized context window but counting the prompt only
+            (``max_tokens`` never excludes a rung here). The choice for a dedicated low-batch rung
+            (a ``:fast`` replica) that long cold prefills would slow for everyone on it. When every
+            rung of the route is capped below the prompt, the capped rungs are kept rather than
+            refusing. ``None`` caps nothing.
+        fast_reserve_fraction: Share of ``concurrency_bound`` kept for ``:fast`` requests, always
+            on. On a self-hosted rung that carries a priority card, every other request is held to
+            the regular share, ``(1 - fraction) * bound`` rounded half up (at least one), whether
+            or not a ``:fast`` request is on the rung, and never to the full bound; a ``:fast``
+            request admits below the bound. ``0.25`` on a bound of 48 holds others to 36, on a
+            bound of 4 to 3; a bound too small to split (1, or 2 at 0.25) keeps no reserve. Under
+            ``saturation="refuse"`` both limits are hard, even for a priority overflow. Under
+            ``"overflow"`` they stay soft: a request past them spills to the next rung first (so
+            ``:fast`` has first claim on the kept slots) and admits on the forced pass exactly as
+            an overflow bound does today, never a refusal (a forced pass is judged against the full
+            bound; a forced ``:fast`` request is uncapped and counts toward a priority caller's
+            first-dial ceiling). ``None`` keeps the in-flight split. Requires
+            ``concurrency_bound``; per worker, like the bound. Fair share, the fresh-session
+            threshold and pacing saturation of other traffic read the regular share, and fair share
+            counts each organization's regular reservations only.
     """
 
     concurrency_bound: int | None = Field(default=None, ge=1)
-    """In-flight dispatch cap for this rung, per gateway worker process.
-
-    Beyond the bound a request spills immediately to the waterfall's next rung
-    instead of queueing at the deployment (seconds of spill latency, never a
-    deadline death). ``None`` leaves admission unbounded (historical behavior).
-    The count is per worker process: the platform authors the per-worker value
-    (fleet capacity divided by serving replicas), because enforcement is
-    in-memory arithmetic with no shared state on the request path.
-    """
     saturation: SaturationPolicy = "overflow"
-    """What a shed on this rung does when no other rung admits the request.
-
-    ``overflow`` (the default, the historical behavior) force-admits the
-    request past this rung's bound and discloses ``saturated_overflow``: an
-    authored policy never manufactures a failure. ``refuse`` answers the
-    caller at once with a retryable 429 (``lane_saturated``, the protocol's
-    throttle Retry-After)
-    instead of dispatching one more request onto a lane already at its
-    bound: the choice for a lane whose slow tail must never hold more of a
-    worker's admission permits than its bound allows, at the price of a
-    manufactured refusal when every rung of the pool is full. The default
-    bound a worker applies to rungs that author no ``concurrency_bound``
-    (``exp.runtime.gateway.lane_saturation``) refuses too. Either refusal
-    spares a priority caller (``AuthorizationSnapshot.priority_admission``),
-    whose shed overflows up to its level's ceiling.
-    """
     fair_share: bool = False
     affinity_weight: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    """Rendezvous weight under ``maximize_cache_affinity`` (``None`` means 1.0).
-
-    Heavier rungs attract proportionally more affinity fingerprints; authoring
-    a heavy house rung and a moderate cheap-cached-input rung makes the house
-    box the warm home and the cheap rung the stable spill target.
-    """
     requests_per_minute: int | None = Field(default=None, ge=1)
-    """Sliding-window dispatch rate cap for this rung, per gateway worker process.
-
-    A reservation past the 60-second window's cap sheds sideways to the next
-    rung (``rate_limit``) BEFORE the provider answers 429, so the pre-emptive
-    spill preserves the request instead of burning a provider attempt. Like
-    ``concurrency_bound`` the value is authored per worker process (fleet rate
-    divided by serving replicas). Usable without a ``concurrency_bound``. The
-    worker additionally learns a lower working ceiling from observed provider
-    throttles and re-discovers headroom by letting a little more through over
-    time, so the authored value is a cap, never a promise the provider honors
-    it.
-    """
     fleet: GatewayFleetLanePolicy | None = None
     tokens_per_minute: int | None = Field(default=None, ge=1)
-    """Sliding-window token rate cap for this rung, per gateway worker process.
-
-    Counted from each dispatch's worst-case reserved input plus output tokens
-    at reservation time (the same conservative bound the platform's token
-    windows count), so a concurrent burst binds instead of leaking past the
-    cap. Over-window reservations shed sideways as ``rate_limit`` exactly like
-    ``requests_per_minute``. Usable without a ``concurrency_bound``.
-    """
     cache_priority_alpha: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    """Congestion-dependent boost for cache-heavy organizations under fairness.
-
-    When set on a ``fair_share`` rung, each organization's effective admission
-    weight becomes ``weight * (1 + alpha * congestion * cached_fraction)``
-    where ``congestion`` is the rung's in-flight total over its bound and
-    ``cached_fraction`` is the worker's EWMA of that organization's settled
-    cached-token fraction on this rung. At the contended margin the
-    organization whose traffic reuses warm provider cache is admitted ahead of
-    an equal-weight organization running cold, exactly when cache is most
-    valuable. ``None`` disables the term. Requires ``fair_share``.
-    """
     fresh_session_spill_fraction: float | None = Field(default=None, gt=0, lt=1)
-    """Fraction of the bound where sessions with no warm standing shed early.
-
-    Under a pool's ``maximize_cache_affinity`` policy, a request whose affinity
-    fingerprint holds no live sticky binding on this rung sheds sideways once
-    in-flight dispatches reach ``concurrency_bound * fraction``
-    (``fresh_session_spill``), reserving the top slice of the bound for warm
-    sessions, which shed only at the hard bound. ``None`` disables the early
-    threshold. Requires ``concurrency_bound`` AND ``sticky_spill_seconds``:
-    warm standing IS a live sticky binding, so without a binding lifetime
-    every session would stay fresh forever and the reserved top slice would be
-    reachable only through force admission.
-    """
     sticky_spill_seconds: int | None = Field(default=None, ge=1)
-    """How long one conversation stays bound to the rung that served it.
-
-    Under ``maximize_cache_affinity`` each dispatch records a worker-local
-    fingerprint-to-deployment binding with this time-to-live, refreshed on
-    every hit; the binding is honored ahead of rendezvous order on subsequent
-    requests, so a spilled conversation does not bounce back to the
-    higher-ranked rung the moment it stops shedding (its warm cache now lives
-    on the spill target). Author roughly the provider's prompt-cache lifetime.
-    ``None`` records no binding for dispatches landing on this rung.
-    """
     priority_overflow_paying: float | None = Field(default=None, ge=1, le=4, allow_inf_nan=False)
     priority_overflow_pro: float | None = Field(default=None, ge=1, le=4, allow_inf_nan=False)
     upstream_priority: bool = False
     priority_tier_attested: bool = False
     access_programs: dict[str, str] | None = None
-    """OpenAI access-program opt-ins written into the Responses request body.
-
-    OpenAI gates certain behaviors (Daybreak Blue's reduced cybersecurity
-    refusals on its mainline models) behind a request field,
-    ``{"access_programs": {"cyber": "daybreak_blue"}}``, admitted only for a
-    project approved for the program. The caller never sends it: Claude Code
-    speaks the Messages lane, which carries no such field, so the host injects
-    it for the one deployment an operator authored with it. Deployment-authored,
-    never caller-sent, and built at resolve time into the per-request payload
-    (not published in the snapshot), so an unflagged fleet simply never injects
-    it. The Responses wire is the only dialect that carries it, so
-    ``build_rung_dispatch`` injects it only on ``openai_responses``. ``None``
-    injects nothing.
-    """
     automatic_prompt_caching: bool | None = None
     max_prompt_tokens: int | None = Field(default=None, ge=1)
-    """The longest prompt this rung takes, by the prompt's lower-bound estimate.
-
-    A request whose prompt is at least this long skips the rung at admission,
-    the same narrowing as an undersized context window but counting the prompt
-    only (``max_tokens`` never excludes a rung here). The choice for a
-    dedicated low-batch rung (a ``:fast`` replica) that long cold prefills
-    would slow for everyone on it. When every rung of the route is capped
-    below the prompt, the capped rungs are kept rather than refusing.
-    ``None`` caps nothing.
-    """
     fast_reserve_fraction: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
-    """Share of ``concurrency_bound`` kept for ``:fast`` requests, always on.
-
-    On a self-hosted rung that carries a priority card, every other request is
-    held to the regular share, ``(1 - fraction) * bound`` rounded half up (at
-    least one), whether or not a ``:fast`` request is on the rung, and never to
-    the full bound; a ``:fast`` request admits below the bound. ``0.25`` on a
-    bound of 48 holds others to 36, on a bound of 4 to 3; a bound too small to
-    split (1, or 2 at 0.25) keeps no reserve. Under ``saturation="refuse"``
-    both limits are hard, even for a priority overflow. Under ``"overflow"``
-    they stay soft: a request past them spills to the next rung first (so
-    ``:fast`` has first claim on the kept slots) and admits on the forced pass
-    exactly as an overflow bound does today, never a refusal (a forced pass is
-    judged against the full bound; a forced ``:fast`` request is uncapped and
-    counts toward a priority caller's first-dial ceiling). ``None`` keeps
-    the in-flight split. Requires ``concurrency_bound``; per worker, like the
-    bound. Fair share, the fresh-session threshold and pacing saturation of
-    other traffic read the regular share, and fair share counts each
-    organization's regular reservations only.
-    """
 
     @model_validator(mode="after")
     def _require_coherent_authoring(self) -> GatewayRungDispatchPolicy:

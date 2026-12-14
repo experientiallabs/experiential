@@ -25,7 +25,14 @@ ROUTER_FEATURE_SCHEMA_SHA256: Sha256 = sha256_json(
 
 
 class RouterFeatureRecord(ContractModel):
-    """Canonical request-visible content sent to the configured embedding model."""
+    """Canonical request-visible content sent to the configured embedding model.
+
+    Attributes:
+        initial_user_intent: User objective available at the start of the interaction.
+        initial_context: Context visible before the first action.
+        tools: Definitions of tools available to the assistant.
+        allowed_tags: Tags eligible for inclusion in the routing features.
+    """
 
     initial_user_intent: str
     initial_context: JsonObject

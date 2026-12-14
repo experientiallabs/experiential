@@ -113,7 +113,16 @@ class FailureAttribution(StrEnum):
 
 
 class StructuredFailure(ContractModel):
-    """A non-secret, machine-readable description of one failed operation."""
+    """A non-secret, machine-readable description of one failed operation.
+
+    Attributes:
+        code: Machine-readable failure category.
+        message: Diagnostic describing the failure. Minimum length 1.
+        retryable: Whether the caller may retry the operation. Defaults to False.
+        exception_type: Exception class that produced the failure, if known.
+        attribution: Component responsible for the failure.
+        details: Structured diagnostic context. Empty by default.
+    """
 
     code: FailureCode
     message: str = Field(min_length=1)
@@ -139,7 +148,12 @@ class SourceIdentity(ContractModel):
 
 
 class ArtifactInput(ContractModel):
-    """An immutable artifact consumed to produce another artifact."""
+    """An immutable artifact consumed to produce another artifact.
+
+    Attributes:
+        artifact_id: Content-derived identifier of the saved artifact.
+        sha256: SHA-256 digest used to verify the referenced content.
+    """
 
     artifact_id: ArtifactId
     sha256: Sha256
@@ -154,6 +168,14 @@ class ArtifactEnvelope(ContractModel):
         inputs: Sorted immutable artifacts used to produce this artifact.
         code_revision: Exact code revision that wrote the artifact.
         source: Direct external source identity, when the artifact has one.
+
+    Attributes:
+        schema_version: Version of the serialized record format. At least 1.
+        created_at: Creation time recorded by the producer.
+        inputs: Exact upstream artifact references in canonical order. Empty by default.
+        code_revision: Producer revision bound to the artifact. Minimum length 1, maximum length
+            256.
+        source: Provenance of the original input.
     """
 
     schema_version: int = Field(ge=1)
@@ -167,6 +189,7 @@ class ArtifactEnvelope(ContractModel):
     def _require_unique_sorted_inputs(
         cls, value: tuple[ArtifactInput, ...]
     ) -> tuple[ArtifactInput, ...]:
+        """Require unique upstream inputs in canonical order."""
         input_ids = tuple(item.artifact_id for item in value)
         if len(set(input_ids)) != len(input_ids):
             raise ValueError("artifact inputs must not repeat an artifact_id")

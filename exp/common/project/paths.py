@@ -33,12 +33,18 @@ def validate_local_id(value: str, *, label: str) -> str:
 
 @dataclass(frozen=True)
 class ProjectPaths:
-    """Resolves the canonical local layout for one named EXP project."""
+    """Resolves the canonical local layout for one named EXP project.
+
+    Attributes:
+        root: Local artifact storage root.
+        project_id: Project owning the stored state.
+    """
 
     root: Path
     project_id: str
 
     def __post_init__(self) -> None:
+        """Normalize the storage root and validate the project name before composing paths."""
         object.__setattr__(self, "root", Path(self.root))
         validate_local_id(self.project_id, label="project ID")
 

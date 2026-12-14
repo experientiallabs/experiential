@@ -23,7 +23,51 @@ _GEMINI_PREFIX = "models/"
 
 @dataclass(frozen=True)
 class KnownModel:
-    """Verified capabilities, token limits, and prices for one published provider model."""
+    """Verified capabilities, token limits, and prices for one published provider model.
+
+    Attributes:
+        supports_completions: Whether the model supports text completions. Defaults to False.
+        supports_embeddings: Whether the model produces embeddings. Defaults to False.
+        supports_tools: Whether the model accepts tool definitions and calls. Defaults to False.
+        supports_structured_output: Whether the model supports schema-constrained output. Defaults
+            to False.
+        supports_temperature: Whether the model accepts a temperature setting. None means support
+            is unknown.
+        supports_top_p: Whether nucleus sampling is available. None means support is unknown.
+        supports_top_k: Whether top-k sampling is available. None means support is unknown.
+        supports_logprobs: Whether token log probabilities can be returned. None means support is
+            unknown.
+        supports_frequency_penalty: Whether the provider accepts a frequency penalty. None means
+            support is unknown.
+        supports_presence_penalty: Whether the provider accepts a presence penalty. None means
+            support is unknown.
+        supports_reasoning_effort: Whether the caller can choose a reasoning level. Defaults to
+            False.
+        supports_reasoning: Whether the model reasons at all, independent of effort-ladder control.
+            ``None`` defers to ``supports_reasoning_effort`` (the historical derivation, kept for
+            backward compatibility). An explicit ``True`` marks a reasoning-capable model whose
+            depth is NOT an OpenAI-style effort ladder, for example an Anthropic budgeted-enabled
+            model whose thinking is expressed through ``budget_tokens``, so its thinking config is
+            honored even though ``supports_reasoning_effort`` is ``False``.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+        supports_forced_tool_choice: Whether ``tool_choice`` ``any``/``tool`` is accepted; ``None``
+            is unverified.
+        sampling_requires_reasoning_none: Whether sampling requires reasoning to be disabled.
+            Defaults to False.
+        chat_max_tokens_field: Chat parameter used to transmit the output limit.
+        minimum_temperature: Lowest accepted temperature.
+        maximum_temperature: Highest accepted temperature.
+        minimum_top_p: Lowest accepted nucleus sampling probability.
+        maximum_top_p: Highest accepted nucleus sampling probability.
+        minimum_top_k: Smallest accepted top-k candidate count.
+        maximum_top_k: Largest accepted top-k candidate count.
+        context_window_tokens: Maximum number of tokens in the context window.
+        maximum_output_tokens: Upper bound on generated tokens.
+        input_cost_per_million_tokens_usd: USD per million uncached input tokens.
+        output_cost_per_million_tokens_usd: USD per million generated tokens.
+        cached_input_cost_per_million_tokens_usd: USD per million cached input tokens.
+        cache_write_cost_per_million_tokens_usd: USD per million tokens written to cache.
+    """
 
     supports_completions: bool = False
     supports_embeddings: bool = False
@@ -37,20 +81,10 @@ class KnownModel:
     supports_presence_penalty: bool | None = None
     supports_reasoning_effort: bool = False
     supports_reasoning: bool | None = None
-    """Whether the model reasons at all, independent of effort-ladder control.
-
-    ``None`` defers to ``supports_reasoning_effort`` (the historical
-    derivation, kept for backward compatibility). An explicit ``True`` marks a
-    reasoning-capable model whose depth is NOT an OpenAI-style effort ladder —
-    for example an Anthropic budgeted-enabled model whose thinking is expressed
-    through ``budget_tokens`` — so its thinking config is honored even though
-    ``supports_reasoning_effort`` is ``False``.
-    """
     reasoning_effort: (
         Literal["none", "minimal", "low", "medium", "high", "xhigh", "ultra", "max"] | None
     ) = None
     supports_forced_tool_choice: bool | None = None
-    """Whether ``tool_choice`` ``any``/``tool`` is accepted; ``None`` is unverified."""
     sampling_requires_reasoning_none: bool = False
     chat_max_tokens_field: Literal["max_tokens", "max_completion_tokens"] | None = None
     minimum_temperature: float | None = None

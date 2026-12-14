@@ -66,7 +66,14 @@ from exp.runtime.models.providers import HttpProviderModelLister, ProviderModelL
 
 @dataclass(frozen=True)
 class InteractiveSetupResult:
-    """Explicit resources created or reconfigured by one accepted setup summary."""
+    """Explicit resources created or reconfigured by one accepted setup summary.
+
+    Attributes:
+        identity_id: Identity granted access to the gateway.
+        alias: Public name used to select the configured model.
+        raw_key: One-time key material to deliver to the authorized caller.
+        guardrails: Guardrail selection for the configured gateway.
+    """
 
     identity_id: str
     alias: str
@@ -115,7 +122,15 @@ def _command_budget_compensation(root: Path, maximum_cost_usd: float) -> Iterato
 
 @dataclass(frozen=True)
 class _GatewaySetupValues:
-    """Values shown on the first-run gateway defaults screen."""
+    """Values shown on the first-run gateway defaults screen.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        identity_id: Identity granted access to the gateway.
+        maximum_cost_usd: Maximum authorized spend in USD when a limit is set.
+        guardrail_plan: Pending guardrail changes to commit during setup.
+        guardrails: Guardrail selection for the configured gateway.
+    """
 
     alias: str
     identity_id: str

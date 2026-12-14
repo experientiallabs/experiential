@@ -59,7 +59,15 @@ _NONNEGATIVE_MEASUREMENTS = frozenset({"duration_seconds", "cost_usd"})
 
 
 class _CompletionTelemetryReceipt(BaseModel):
-    """Durable local delivery state for one content-addressed completion event."""
+    """Durable local delivery state for one content-addressed completion event.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 2.
+        event: Event name used for aggregation.
+        completion_id: Identifier joining events for one completion.
+        properties: Content-free event metadata.
+        delivery_status: Delivery outcome recorded for this event.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -275,6 +283,7 @@ def _is_nonnegative_finite_number(value: TelemetryValue) -> bool:
 
 
 def _enabled(root: str | Path) -> bool:
+    """Apply the environment opt-out before resolving the local telemetry preference."""
     if _env_truthy("DO_NOT_TRACK"):
         return False
     env = os.getenv("EXP_TELEMETRY")
@@ -289,6 +298,7 @@ def _enabled(root: str | Path) -> bool:
 
 
 def _env_truthy(name: str) -> bool:
+    """Treat nonempty values outside the explicit false set as enabled."""
     value = os.getenv(name)
     if value is None:
         return False
@@ -299,6 +309,7 @@ def _env_truthy(name: str) -> bool:
 
 
 def _exp_version() -> str:
+    """Read the installed distribution version for telemetry."""
     try:
         return version("experiential")
     except PackageNotFoundError:

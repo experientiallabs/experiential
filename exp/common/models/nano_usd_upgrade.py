@@ -159,6 +159,7 @@ def _visit_record(record: JsonValue, *, where: str, upgrade: bool) -> JsonValue:
 
 
 def _schema_version(raw: JsonObject, *, default: int, what: str) -> int:
+    """Read the integer schema version, using the supplied default when absent."""
     version = raw.get("schema_version", default)
     if isinstance(version, bool) or not isinstance(version, int):
         raise CatalogSnapshotUnitError(f"{what} schema_version must be an integer")

@@ -64,6 +64,7 @@ class CandidateTokenPrice(ContractModel):
     )
     @classmethod
     def _finite(cls, value: float | None) -> float | None:
+        """Allow an unknown rate and reject non-finite prices."""
         if value is not None and not math.isfinite(value):
             raise ValueError("candidate token prices must be finite")
         return value
@@ -110,7 +111,14 @@ def _verify_base_prices(
 
 
 class EmbeddingCostReservation(ContractModel):
-    """Exact model, price, and retry bound reserved for one embedding request."""
+    """Exact model, price, and retry bound reserved for one embedding request.
+
+    Attributes:
+        model: Frozen model identity and connection digests.
+        input_usd_per_million_tokens: USD per million uncached input tokens. At least 0.
+        maximum_attempts: Maximum physical attempts allowed for this operation. Above 0.
+        maximum_input_tokens: Upper bound on input tokens per attempt. Above 0.
+    """
 
     model: ModelSnapshot
     input_usd_per_million_tokens: float = Field(ge=0)
@@ -149,6 +157,16 @@ class CompletionCostReservation(ContractModel):
 
     Attributes:
         token_prices: Full immutable tariff, or None for the explicit four-rate contract.
+        model: Frozen model identity and connection digests.
+        input_usd_per_million_tokens: USD per million uncached input tokens. At least 0.
+        output_usd_per_million_tokens: USD per million generated tokens. At least 0.
+        cached_input_usd_per_million_tokens: USD per million tokens read from cache. At least 0.
+        cache_write_usd_per_million_tokens: USD per million tokens written to cache. At least 0.
+        maximum_attempts: Maximum physical attempts allowed for this operation. Above 0.
+        maximum_input_tokens: Upper bound on input tokens per attempt. Above 0.
+        maximum_output_tokens: Upper bound on generated tokens. Above 0.
+        estimated_input_tokens: Estimated prompt size used to reserve spend. Above 0.
+        estimated_maximum_call_cost_usd: Worst-case charge in USD for a single call. At least 0.
     """
 
     model: ModelSnapshot
@@ -590,7 +608,12 @@ def verify_completion_reservation(
 
 
 class PricingSnapshot(ArtifactEnvelope):
-    """Frozen candidate aliases and token-price units used by the router."""
+    """Frozen candidate aliases and token-price units used by the router.
+
+    Attributes:
+        pricing_snapshot_id: Identifier of the pinned pricing snapshot.
+        candidate_prices: Frozen prices for the eligible candidates.
+    """
 
     pricing_snapshot_id: ArtifactId
     candidate_prices: tuple[CandidateTokenPrice, ...]
@@ -600,6 +623,7 @@ class PricingSnapshot(ArtifactEnvelope):
     def _unique_candidates(
         cls, values: tuple[CandidateTokenPrice, ...]
     ) -> tuple[CandidateTokenPrice, ...]:
+        """Reject duplicate candidate aliases in the price snapshot."""
         aliases = tuple(value.candidate_alias for value in values)
         if not aliases or len(set(aliases)) != len(aliases):
             raise ValueError("pricing snapshot needs unique candidate aliases")
