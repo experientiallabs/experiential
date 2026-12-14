@@ -65,7 +65,7 @@ from exp.runtime.gateway.contracts import DirectTarget
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.sqlite.platform import SQLiteGatewayPlatform
-from exp.runtime.gateway.sqlite.store import (
+from exp.runtime.gateway.store_errors import (
     GatewayStoreError,
     OperationConflictError,
     OperationReplayUnavailableError,

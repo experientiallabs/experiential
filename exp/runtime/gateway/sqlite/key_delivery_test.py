@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from exp.runtime.gateway.sqlite import key_delivery
-from exp.runtime.gateway.sqlite.store import (
+from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
+from exp.runtime.gateway.store_errors import (
     KeyIssuanceCommitError,
     OperationOutcomeUnknownError,
     OperationReplayUnavailableError,
-    SQLiteGatewayStore,
 )
 
 

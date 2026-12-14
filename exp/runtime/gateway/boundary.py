@@ -21,7 +21,7 @@ from exp.runtime.gateway.ledger import (
 from exp.runtime.gateway.ledger_errors import AccountingRefusedError
 from exp.runtime.gateway.model_chain_authority import ModelChainAuthorityError
 from exp.runtime.gateway.routing import GatewayRoutingError
-from exp.runtime.gateway.sqlite.store import (
+from exp.runtime.gateway.store_errors import (
     AliasNotGrantedError,
     GatewayStoreError,
     InvalidVirtualKeyError,

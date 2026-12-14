@@ -22,7 +22,8 @@ from exp.common.core.artifacts import sha256_json
 from exp.runtime.gateway.auth import IssuedVirtualKey, issue_key_material
 from exp.runtime.gateway.management import GatewayManagement
 from exp.runtime.gateway.sqlite import key_delivery
-from exp.runtime.gateway.sqlite.store import OperationOutcomeUnknownError, SQLiteGatewayStore
+from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
+from exp.runtime.gateway.store_errors import OperationOutcomeUnknownError
 
 # call, models, and key check are the deliberate caller-side additions for the agent
 # core loop against a live gateway: one-shot completion, caller-view discovery, and

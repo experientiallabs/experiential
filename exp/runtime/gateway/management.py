@@ -40,7 +40,8 @@ from exp.runtime.gateway.sqlite.provider_authority import (
     ProviderConnectionMutation,
     provider_connection_revision_id,
 )
-from exp.runtime.gateway.sqlite.store import GatewayStoreError, SQLiteGatewayStore
+from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
+from exp.runtime.gateway.store_errors import GatewayStoreError
 from exp.runtime.models import SUPPORTED_PROVIDERS
 
 

@@ -20,7 +20,7 @@ from exp.runtime.gateway.batch.engine_test import (
     _chat_line,
 )
 from exp.runtime.gateway.batch.plane import BatchControlPlane
-from exp.runtime.gateway.sqlite.store import InvalidVirtualKeyError
+from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
 
 
 class MemoryControl:
@@ -91,6 +91,27 @@ def test_key_lookup_outage_is_an_internal_error_not_a_key_verdict() -> None:
         "type": "api_error",
         "code": "internal_error",
     }
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [(InvalidVirtualKeyError, 401, "invalid_key"), (RuntimeError, 500, "internal_error")],
+)
+def test_identity_failure_after_authentication_uses_the_store_contract(
+    monkeypatch: pytest.MonkeyPatch, failure: type[Exception], status: int, code: str
+) -> None:
+    """Distinguish revocation after successful authentication from a failed identity read."""
+
+    def fail_lookup(self: MemoryControl, *, raw_key: str) -> NoReturn:
+        """Fail only the second lookup for an initially valid key."""
+        assert raw_key == "xpl_good"
+        raise failure("private store diagnostic")
+
+    monkeypatch.setattr(MemoryControl, "authenticated_identity", fail_lookup)
+    observed, body = _call(_plane(), "batch_list")
+    assert observed == status
+    assert body["error"]["code"] == code
+    assert "private store diagnostic" not in body["error"]["message"]
 
 
 def test_file_roundtrip_and_batch_lifecycle_through_the_plane() -> None:

@@ -20,12 +20,13 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.gateway.decisions_contracts import DecisionRequest, NoulQuestion
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.replay_identity import canonical_request_sha256
-from exp.runtime.gateway.sqlite.store import (
+from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
+from exp.runtime.gateway.store_errors import (
     AliasNotGrantedError,
     InvalidVirtualKeyError,
     OperationConflictError,
     OperationReplayUnavailableError,
-    SQLiteGatewayStore,
+    ZdrRoutingUnavailableError,
 )
 
 _DIGEST = "a" * 64
@@ -508,8 +509,6 @@ def test_cross_tenant_grant_is_rejected_by_composite_foreign_keys(tmp_path: Path
 
 def test_authorization_refuses_a_zdr_demand_this_gateway_cannot_judge(tmp_path: Path) -> None:
     """The local store publishes no provider postures, so ``provider.zdr`` fails closed."""
-    from exp.runtime.gateway.sqlite.store import ZdrRoutingUnavailableError
-
     store, clock, raw_key = _configured_store(tmp_path)
     demanding = _request().model_copy(update={"zdr_requested": True})
 

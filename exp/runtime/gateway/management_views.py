@@ -8,7 +8,7 @@ from datetime import datetime
 from pydantic import Field
 
 from exp.common.core.artifacts import ContractModel
-from exp.runtime.gateway.sqlite.store import GatewayStoreError
+from exp.runtime.gateway.store_errors import GatewayStoreError
 
 
 class GatewayIdentityView(ContractModel):

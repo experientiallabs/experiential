@@ -8,7 +8,7 @@ import pytest
 
 from exp.common.models import GATEWAY_EXCLUDED_PROVIDERS, ConnectionConfig
 from exp.runtime.gateway.management import GatewayManagement
-from exp.runtime.gateway.sqlite.store import GatewayStoreError
+from exp.runtime.gateway.store_errors import GatewayStoreError
 from exp.runtime.models import SUPPORTED_PROVIDERS
 
 

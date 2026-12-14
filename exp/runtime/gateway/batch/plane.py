@@ -19,7 +19,7 @@ from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway.batch.contracts import BatchSubmitError
 from exp.runtime.gateway.batch.engine import BatchEngine
 from exp.runtime.gateway.interfaces import GatewayControlStore
-from exp.runtime.gateway.sqlite.store import InvalidVirtualKeyError
+from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
 
 _LOGGER = logging.getLogger(__name__)
 

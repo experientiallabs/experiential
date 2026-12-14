@@ -16,10 +16,8 @@ from exp.runtime.gateway.sqlite.alias_activation import (
     AliasActivationOutcomeUnknownError,
     reconcile_alias_activation,
 )
-from exp.runtime.gateway.sqlite.store import (
-    GatewayStoreError,
-    SQLiteGatewayStore,
-)
+from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
+from exp.runtime.gateway.store_errors import GatewayStoreError
 
 _DIGEST = "a" * 64
 
