@@ -57,8 +57,22 @@ rung serves tools (2026-10-20). That rung now serves and drops the sampling it d
 disclosed. A passed-over lead is disclosed as `tools->routed(tools_rung)`, or
 `messages->routed(image_input_rung)` (`input->...` on Responses) for media. Because structured
 output narrows among the rungs tools kept, a request no rung can serve whole is refused on the
-feature the tool rungs lack (`response_format`), not on `tools`. A route with no rung for the
-feature keeps failing closed on it.
+feature the tool rungs lack (`response_format`), not on `tools`.
+
+For an inline PDF in a user message, the gateway prefers a route that accepts the original
+file alongside the other requested inputs. When no eligible first provider can do so,
+Linux gateways extract the embedded text locally and put it in the same position in the
+user message. Other systems require native PDF input or pasted text because the local
+reader requires an enforced address-space limit. The response discloses
+`messages.content.document->text` in `x-experiential-ignored-parameters`. The extracted text
+goes through input checks and counts toward the prompt budget. Images, page layout and
+handwriting require a model with native PDF support.
+
+Text extraction accepts unencrypted files with selectable text on every page. The request
+limit is 8 MiB of PDFs, 100 pages and 512 KiB of extracted UTF-8 text in total. If any page
+cannot be read or the extraction budget is exceeded, the gateway returns a 400 before
+inference. It never fetches a URL or opens a provider file handle to extract text. Native
+PDF input and tool-result documents keep their own handling and limits.
 
 The narrowing is the same on Chat Completions, Responses and Messages, streaming or not.
 Two edges are decided explicitly:

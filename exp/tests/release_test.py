@@ -66,6 +66,7 @@ REQUIRED_CORE_REQUIREMENTS = frozenset(
         "openai",
         "posthog",
         "pydantic",
+        "pypdf",
         "rich",
         "tiktoken",
         "tomli-w",

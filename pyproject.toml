@@ -46,6 +46,7 @@ dependencies = [
     # paid worst-case ceiling) count the prompt with the o200k BPE instead of a byte bound.
     "tiktoken==0.14.0",
     "google-re2==1.1.20251105",
+    "pypdf==7.3.0",  # Local text extraction for inline PDFs on text-only routes.
 ]
 
 [project.optional-dependencies]
