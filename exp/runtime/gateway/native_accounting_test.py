@@ -77,7 +77,8 @@ from exp.runtime.gateway.request_policy import GatewayRequestPolicy, GatewayRout
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
 from exp.runtime.gateway.response_extensions import GatewayResponseExtensions
 from exp.runtime.gateway.routing import GatewayRoute
-from exp.runtime.gateway.rung_admission import RungLoadKey, RungLoadRegistry, RungShed, _RungLoad
+from exp.runtime.gateway.rung_admission import RungLoadKey, RungLoadRegistry, RungShed
+from exp.runtime.gateway.rung_load import _RungLoad
 from exp.runtime.openai_protocol.errors import (
     THROTTLED_RETRY_AFTER_SECONDS,
     public_failure_error,
