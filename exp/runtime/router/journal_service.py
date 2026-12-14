@@ -16,7 +16,8 @@ from exp.common.core.artifacts import (
 from exp.common.models import ModelRequest, ModelSnapshot
 from exp.runtime.models.providers.transport import ProviderTransportError
 from exp.runtime.router.economics import RoutedProviderComponent
-from exp.runtime.router.journal import (
+from exp.runtime.router.journal import RuntimeInteractionJournal, RuntimeJournalError
+from exp.runtime.router.journal_events import (
     JournalClaim,
     RuntimeAcceptance,
     RuntimeAttemptFailedEvent,
@@ -24,8 +25,6 @@ from exp.runtime.router.journal import (
     RuntimeInteractionFailedError,
     RuntimeInteractionIdentity,
     RuntimeInteractionInProgressError,
-    RuntimeInteractionJournal,
-    RuntimeJournalError,
     _interaction_identity,
 )
 from exp.runtime.router.runtime import (

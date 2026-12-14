@@ -36,14 +36,16 @@ from exp.common.project import (
 )
 from exp.common.traces import Trace, TraceDataset, TraceOutcome, TraceSource, TraceSpan
 from exp.runtime.router.journal import (
+    RuntimeInteractionJournal,
+    RuntimeJournalError,
+    acceptance_pins,
+    validate_events,
+)
+from exp.runtime.router.journal_events import (
     RuntimeAcceptedEvent,
     RuntimeAttemptFailedEvent,
     RuntimeCompletedEvent,
-    RuntimeInteractionJournal,
-    RuntimeJournalError,
     RuntimeJournalEvent,
-    acceptance_pins,
-    validate_events,
 )
 
 _SNAPSHOT_ARTIFACT_TYPE = "runtime-trace-snapshot"

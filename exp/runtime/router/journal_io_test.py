@@ -17,11 +17,8 @@ from exp.runtime.router.economics import (
     RoutedProviderComponent,
     RoutedSpendDisposition,
 )
-from exp.runtime.router.journal import (
-    RuntimeInteractionJournal,
-    RuntimeJournalError,
-    _interaction_identity,
-)
+from exp.runtime.router.journal import RuntimeInteractionJournal, RuntimeJournalError
+from exp.runtime.router.journal_events import _interaction_identity
 from exp.runtime.router.journal_test import _TIME, _FakeRuntime, _operation, _request, _service
 from exp.runtime.router.runtime import (
     BillingSourceEconomics,

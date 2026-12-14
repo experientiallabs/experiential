@@ -15,7 +15,7 @@ from exp.runtime.router.completion import (
     RouterCompletionInProgressError,
 )
 from exp.runtime.router.economics import routed_spend_ledger
-from exp.runtime.router.journal import (
+from exp.runtime.router.journal_events import (
     RuntimeIdempotencyConflictError,
     RuntimeInteractionFailedError,
     RuntimeInteractionInProgressError,

@@ -26,13 +26,13 @@ from exp.runtime.router.economics import (
     RoutedProviderComponent,
     RoutedSpendDisposition,
 )
-from exp.runtime.router.journal import (
+from exp.runtime.router.journal import RuntimeInteractionJournal
+from exp.runtime.router.journal_events import (
     RuntimeAcceptedEvent,
     RuntimeAttemptFailedEvent,
     RuntimeIdempotencyConflictError,
     RuntimeInteractionFailedError,
     RuntimeInteractionInProgressError,
-    RuntimeInteractionJournal,
     _interaction_identity,
 )
 from exp.runtime.router.journal_service import JournaledRouterRuntime

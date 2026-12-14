@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from typing import TYPE_CHECKING
 
 from exp.common.core.artifacts import sha256_json, stable_id
 from exp.common.routing import RoutingDecision
@@ -14,6 +13,18 @@ from exp.runtime.router.economics import (
     RoutedSpendLedger,
     routed_spend_ledger,
 )
+from exp.runtime.router.journal_events import (
+    JournalClaim,
+    RuntimeAcceptedEvent,
+    RuntimeAttemptFailedEvent,
+    RuntimeCompletedEvent,
+    RuntimeIdempotencyConflictError,
+    RuntimeInteractionIdentity,
+    RuntimeJournalEvent,
+    _event_content_id,
+    _InteractionState,
+)
+from exp.runtime.router.journal_io import RuntimeJournalError
 from exp.runtime.router.journal_spend import (
     RuntimeSpendCheckpointEvent,
     live_reservation,
@@ -24,23 +35,9 @@ from exp.runtime.router.journal_spend import (
     require_identity as require_sidecar_identity,
 )
 
-if TYPE_CHECKING:
-    from exp.runtime.router.journal import (
-        JournalClaim,
-        RuntimeAcceptedEvent,
-        RuntimeInteractionIdentity,
-        RuntimeJournalEvent,
-        _InteractionState,
-    )
-
 
 def claim_for_existing_state(state: _InteractionState) -> JournalClaim:
     """Return the non-mutating claim represented by one validated interaction state."""
-    from exp.runtime.router.journal import (
-        JournalClaim,
-        RuntimeAttemptFailedEvent,
-        RuntimeCompletedEvent,
-    )
 
     terminal = state.terminal
     if isinstance(terminal, RuntimeCompletedEvent):
@@ -57,7 +54,6 @@ def candidate_reservation(
     accepted: RuntimeAcceptedEvent,
 ) -> RuntimeSpendCheckpointEvent | None:
     """Return the live reservation for one exact accepted candidate attempt."""
-    from exp.runtime.router.journal import RuntimeJournalError
 
     try:
         return live_reservation(
@@ -91,7 +87,6 @@ def require_spend_identity(
     identity: RuntimeInteractionIdentity,
 ) -> None:
     """Reject a live reservation reused for different request or lineage content."""
-    from exp.runtime.router.journal import RuntimeIdempotencyConflictError
 
     try:
         require_sidecar_identity(event, sha256_json(identity))
@@ -122,12 +117,6 @@ def validate_combined_spend(
     spend_events: tuple[RuntimeSpendCheckpointEvent, ...] | list[RuntimeSpendCheckpointEvent],
 ) -> None:
     """Cross-bind sidecar reservations to immutable route and terminal records."""
-    from exp.runtime.router.journal import (
-        RuntimeAcceptedEvent,
-        RuntimeAttemptFailedEvent,
-        RuntimeCompletedEvent,
-        RuntimeJournalError,
-    )
 
     try:
         validate_spend_events(spend_events)
@@ -231,14 +220,6 @@ def validate_events(
     events: list[RuntimeJournalEvent] | tuple[RuntimeJournalEvent, ...],
 ) -> dict[str, _InteractionState]:
     """Validate global order, content digests, and every interaction transition."""
-    from exp.runtime.router.journal import (
-        RuntimeAcceptedEvent,
-        RuntimeAttemptFailedEvent,
-        RuntimeCompletedEvent,
-        RuntimeJournalError,
-        _event_content_id,
-        _InteractionState,
-    )
 
     states: dict[str, _InteractionState] = {}
     accepted_attempts: dict[tuple[str, int], RuntimeAcceptedEvent] = {}
@@ -374,7 +355,6 @@ def require_identity(
     identity: RuntimeInteractionIdentity,
 ) -> None:
     """Reject reuse of one key with a different request, project, or lineage."""
-    from exp.runtime.router.journal import RuntimeIdempotencyConflictError
 
     if accepted.identity.model_dump(mode="json") != identity.model_dump(mode="json"):
         raise RuntimeIdempotencyConflictError(
@@ -402,7 +382,6 @@ def _require_terminal_spend_extension(
     spend: RoutedSpendLedger,
 ) -> None:
     """Require a terminal attempt to append one source-bound candidate disposition."""
-    from exp.runtime.router.journal import RuntimeJournalError
 
     if not _spend_contains_exact_prefix(spend.operations, accepted.spend.operations):
         raise RuntimeJournalError("attempt failure dropped or changed accepted provider spend")

@@ -23,11 +23,10 @@ from exp.runtime.router.economics import (
     RoutedSpendDisposition,
     routed_spend_ledger,
 )
-from exp.runtime.router.journal import (
+from exp.runtime.router.journal import RuntimeInteractionJournal, RuntimeJournalError
+from exp.runtime.router.journal_events import (
     RuntimeAttemptFailedEvent,
     RuntimeCompletedEvent,
-    RuntimeInteractionJournal,
-    RuntimeJournalError,
     _failed_event,
     _interaction_identity,
 )
