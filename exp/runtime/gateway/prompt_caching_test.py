@@ -274,6 +274,29 @@ def test_responses_without_reusable_input_omit_the_derived_hint() -> None:
     assert "prompt_cache_key" not in payload
 
 
+def test_instructions_moved_into_empty_input_keep_affinity() -> None:
+    """Dropping a foreign reasoning echo can leave guidance as the entire input."""
+    request = decode_responses(
+        {
+            "model": "demo",
+            "instructions": "Only remaining input.",
+            "input": [{"type": "reasoning", "id": "foreign", "summary": []}],
+        }
+    ).request
+    prepared = with_cache_affinity(request, _authorization(disabled=False))
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol",
+        prepared,
+        supports_temperature=False,
+        forwards_prompt_cache_options=True,
+        forwards_prompt_cache_key=True,
+    )
+    assert "instructions" not in payload
+    assert payload["input"] == [{"role": "developer", "content": "Only remaining input."}]
+    assert prepared.provider_prompt_cache_key is not None
+    assert payload["prompt_cache_key"] == prepared.provider_prompt_cache_key
+
+
 def test_best_effort_is_disclosed_unless_every_rung_caches_only_on_request() -> None:
     """Anthropic and Claude on Vertex cache only at markers; anything else may cache."""
     request = GatewayRequest(

@@ -356,9 +356,11 @@ def openai_responses_stream_payload(
         # BYOK-only: the caller pays this provider directly, so their tier
         # selection (and its pricing) is between them and the provider.
         payload["service_tier"] = request.service_tier
+    # Exclude guidance only while it actually trails input. If it filled an
+    # otherwise empty input above, it is itself the reusable prefix.
     cache_key = (
         request.provider_input_cache_key
-        if trailing_instructions
+        if trailing_instructions and "instructions" in payload
         else request.provider_prompt_cache_key
     )
     if cache_key is not None and forwards_prompt_cache_key:
