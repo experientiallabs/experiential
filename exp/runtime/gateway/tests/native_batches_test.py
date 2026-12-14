@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -29,8 +30,9 @@ from exp.runtime.gateway.batch.engine_test import (
     _chat_line,
 )
 from exp.runtime.gateway.batch.providers import ProviderBatchSnapshot
-from exp.runtime.gateway.lifecycle import load_gateway_components
+from exp.runtime.gateway.lifecycle import LocalGatewayComponents, load_gateway_components
 from exp.runtime.gateway.native_bridge import NativeControlPlane
+from exp.runtime.gateway.native_components import BatchPlane
 from exp.runtime.gateway.native_server import serve_native_gateway
 from exp.runtime.gateway.tests.launch_test import _configure_gateway, _unused_port, _wait_ready
 
@@ -38,19 +40,6 @@ exp_gateway_native = pytest.importorskip("exp_gateway_native")
 
 if TYPE_CHECKING:
     from exp_gateway_native import ShutdownHandle
-
-
-class _BatchedComponents:
-    """Loaded gateway components extended with the optional batch plane."""
-
-    def __init__(self, inner: object, batches: BatchControlPlane) -> None:
-        """Wrap the loaded components and attach the batch plane."""
-        self._inner = inner
-        self.batches = batches
-
-    def __getattr__(self, name: str) -> object:
-        """Delegate every other component to the loaded composition."""
-        return getattr(self._inner, name)
 
 
 def test_batch_routes_serve_the_full_job_lifecycle_over_real_http(
@@ -151,12 +140,11 @@ def test_batch_routes_serve_the_full_job_lifecycle_over_real_http(
 
 
 def _serve_with(
-    root: Path, port: int, batches: BatchControlPlane, inner: object
-) -> tuple[threading.Thread, ShutdownHandle, NativeControlPlane, object]:
+    root: Path, port: int, batches: BatchPlane, inner: LocalGatewayComponents
+) -> tuple[threading.Thread, ShutdownHandle, NativeControlPlane, LocalGatewayComponents]:
     """Serve one native gateway over already-loaded components."""
-    components = _BatchedComponents(inner, batches)
     plane = NativeControlPlane(
-        components,  # type: ignore[arg-type]
+        replace(inner, batches=batches),
         data_plane_metrics=exp_gateway_native.metrics_snapshot_json,
     )
     shutdown = cast("ShutdownHandle", exp_gateway_native.shutdown_handle())

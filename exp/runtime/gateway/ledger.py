@@ -114,6 +114,10 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
         self._busy_timeout_ms = busy_timeout_ms
         initialize_database(database_path, busy_timeout_ms=busy_timeout_ms)
 
+    def release_callback_resources(self) -> None:
+        """Evict cached snapshot handles without closing the shared memo or active proofs."""
+        self.classification_memo.clear()
+
     @contextmanager
     def prepare_chain_authority(
         self,

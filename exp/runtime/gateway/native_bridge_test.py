@@ -12,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Literal, cast
 from unittest import mock
 from uuid import uuid4
@@ -52,7 +51,7 @@ from exp.runtime.gateway.contracts import (
     GatewayUsage,
 )
 from exp.runtime.gateway.embeddings_contracts import ServingRequest
-from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
+from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger, SyncGroupCommitLedger
 from exp.runtime.gateway.guardrails.classifiers import ClassifierRegistry
 from exp.runtime.gateway.guardrails.client import DirectClassifierClient
 from exp.runtime.gateway.guardrails.contracts import GuardrailPolicy
@@ -72,7 +71,7 @@ from exp.runtime.gateway.native_bridge import (
     _public_capability_error,
 )
 from exp.runtime.gateway.native_bridge_errors import capability_param as _public_capability_param
-from exp.runtime.gateway.native_components import NativeGatewayComponents
+from exp.runtime.gateway.native_components import BatchPlane, SyncWriteLedger
 from exp.runtime.gateway.native_dead_rungs import UNAVAILABLE_AT_ADMISSION
 from exp.runtime.gateway.native_reasoning import (
     CHANGED_TURN_CARRIER_DROPPED,
@@ -2508,9 +2507,9 @@ def test_closed_writer_makes_settle_raise_and_keeps_the_entry_retryable(
     """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body())
-    writer = control._components.write_ledger  # noqa: SLF001 - shutdown-ordering fault injection.
-    assert writer is not None
-    writer.close()
+    components = control._components  # noqa: SLF001 - shutdown-ordering fault injection.
+    assert isinstance(components, LocalGatewayComponents)
+    components.write_ledger.close()
     settlement = json.dumps(
         {
             "request_id": admission["request_id"],
@@ -2589,21 +2588,15 @@ def test_abandoned_inflight_attempts_are_swept_after_the_deadline(
         tmp_path, environment={"TEST_PROVIDER_KEY": "provider-secret-canary"}
     )
     ledger = SQLiteAttemptLedger(manager.database_path, clock=clock)
-    writer = GroupCommitAttemptLedger(ledger)
+    writer = SyncGroupCommitLedger(GroupCommitAttemptLedger(ledger))
     request.addfinalizer(writer.close)
     request.addfinalizer(loaded.write_ledger.close)
-    components = cast(
-        NativeGatewayComponents,
-        SimpleNamespace(
-            store=SQLiteGatewayStore(manager.database_path, clock=clock),
-            ledger=ledger,
-            write_ledger=writer,
-            routes=loaded.routes,
-            runtime_catalogs=loaded.runtime_catalogs,
-            organization_id=manager.organization_id,
-            reconciled_expired_requests=loaded.reconciled_expired_requests,
-            reconciled_unknown_attempts=loaded.reconciled_unknown_attempts,
-        ),
+    components = replace(
+        loaded,
+        store=SQLiteGatewayStore(manager.database_path, clock=clock),
+        ledger=ledger,
+        write_ledger=writer,
+        video_jobs=None,
     )
     control = NativeControlPlane(components, request_timeout_seconds=0.01)
     native_time = mock.Mock(wraps=time)
@@ -4128,7 +4121,8 @@ def test_readiness_reflects_startup_proof_and_composition_health(tmp_path: Path)
     """
     control, _raw_key = _control_plane(tmp_path)
     assert control.readiness("{}") == "true"
-    components = cast("LocalGatewayComponents", control._components)  # noqa: SLF001 - fault injection.
+    components = control._components  # noqa: SLF001 - fault injection.
+    assert isinstance(components, LocalGatewayComponents)
     components.write_ledger.close()
     assert not components.accounting_healthy
     assert control.readiness("{}") == "false"
@@ -5488,6 +5482,7 @@ def test_project_alias_native_selection_matches_the_python_resolver(tmp_path: Pa
         assert admission["route_reason"] == "learned_router"
 
         components = control._components  # noqa: SLF001 - parity over one loaded state.
+        assert isinstance(components, LocalGatewayComponents)
         request = decode_chat(json.loads(_chat_body())).request
         authorization = components.store.authorize_request(
             raw_key=raw_key,
@@ -5669,49 +5664,71 @@ def test_admit_classifies_and_persists_the_calling_app(tmp_path: Path) -> None:
 
 
 class _HostedComponents:
-    """Hosted-shaped components: no group-commit writer, sync ledger only.
+    """Provide synchronous accounting and one frozen serving generation."""
 
-    Mirrors a platform composition over its own store (for example Postgres),
-    which cannot provide the local engine's SQLite batching writer. Both the
-    protocol-conformant ``write_ledger = None`` and a components object with
-    no such attribute at all must compose, because the hosted seam promises
-    settlement through the plain synchronous ledger.
-    """
-
-    def __init__(self, inner: object, *, omit_write_ledger: bool) -> None:
-        """Wrap gateway components with the requested ledger visibility."""
-        self._inner = inner
-        if not omit_write_ledger:
-            self.write_ledger = None
-
-    def __getattr__(self, name: str) -> object:
-        """Hide the write ledger and delegate other component lookups."""
-        if name == "write_ledger":
-            raise AttributeError(name)
-        return getattr(self._inner, name)
+    def __init__(self, inner: LocalGatewayComponents, writer: SyncWriteLedger | None) -> None:
+        """Bind a direct ledger and optionally a separate synchronous writer."""
+        self.store = inner.store
+        self.ledger: SyncWriteLedger = inner.ledger
+        self.write_ledger = writer
+        self.batches: BatchPlane | None = None
+        self.video_jobs = None
+        self.routes = inner.routes
+        self.runtime_catalogs = inner.runtime_catalogs
+        self.organization_id = inner.organization_id
+        self.accounting_healthy = True
+        self.reconciled_expired_requests = inner.reconciled_expired_requests
+        self.reconciled_unknown_attempts = inner.reconciled_unknown_attempts
 
 
-@pytest.mark.parametrize("omit_write_ledger", [False, True])
+def test_hosted_ledger_needs_no_usage_or_callback_cleanup(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A write-only host can supply usage JSON and safely decline the native page."""
+    _manager, raw_key = _configured_gateway(tmp_path)
+    inner = load_gateway_components(
+        tmp_path, environment={"TEST_PROVIDER_KEY": "provider-secret-canary"}
+    )
+    request.addfinalizer(inner.selection_workers.shutdown)
+    request.addfinalizer(inner.write_ledger.close)
+    hosted = _HostedComponents(inner, None)
+    hosted.ledger = inner.write_ledger
+    control = NativeControlPlane(hosted, usage_reporter=lambda: {"requests": 0})
+    request.addfinalizer(control.close)
+    assert json.loads(control.usage_json("{}")) == {"requests": 0}
+    for key, status in (("invalid", 401), (raw_key, 404)):
+        with pytest.raises(NativeBridgeError) as excinfo:
+            control.usage_page(json.dumps({"raw_key": key}))
+        assert json.loads(excinfo.value.public_error_json)["status_code"] == status
+    assert "closed_connections" in json.loads(control.close_thread_resources("{}"))
+
+
+@pytest.mark.parametrize("mode", ["direct", "omitted", "writer"])
 def test_hosted_components_without_group_commit_writer_settle(
     tmp_path: Path,
-    omit_write_ledger: bool,
+    mode: str,
+    request: pytest.FixtureRequest,
 ) -> None:
-    """A composition without the local batching writer settles via its ledger.
-
-    Regression: the control plane once accessed ``components.write_ledger``
-    unconditionally, so a hosted composition (platform #620) crashed with
-    AttributeError before binding anything.
-    """
-    _manager, raw_key = _configured_gateway(tmp_path)
+    """A host settles via its synchronous writer or directly through its ledger."""
+    manager, raw_key = _configured_gateway(tmp_path)
     inner = load_gateway_components(
         tmp_path,
         environment={"TEST_PROVIDER_KEY": "provider-secret-canary"},
     )
-    hosted = _HostedComponents(inner, omit_write_ledger=omit_write_ledger)
-    control = NativeControlPlane(
-        cast("NativeGatewayComponents", hosted),
-        request_timeout_seconds=120.0,
-    )
+    request.addfinalizer(inner.selection_workers.shutdown)
+    request.addfinalizer(inner.write_ledger.close)
+    writer = SQLiteAttemptLedger(manager.database_path) if mode == "writer" else None
+    if writer is not None:
+        request.addfinalizer(writer.close)
+    hosted = _HostedComponents(inner, writer)
+    if mode == "omitted":
+        del hosted.write_ledger
+        del hosted.batches
+    control = NativeControlPlane(hosted)
+    request.addfinalizer(control.close)
+    assert control._write_ledger is (hosted.ledger if writer is None else writer)  # noqa: SLF001
+    assert json.loads(control.batch_list("{}"))["status"] == 404
     admission = _admit_started(control, raw_key, _chat_body())
     settled = control.settle(
         json.dumps(

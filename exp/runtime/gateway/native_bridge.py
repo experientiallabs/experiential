@@ -22,7 +22,6 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.explicit_cache import AutomaticCacheHost, ExplicitCacheHost
 from exp.runtime.gateway.fleet_lanes import FleetLaneGate
-from exp.runtime.gateway.group_commit import SyncGroupCommitLedger
 from exp.runtime.gateway.guardrails import deterministic
 from exp.runtime.gateway.guardrails.client import assert_not_internal_classification
 from exp.runtime.gateway.guardrails.contracts import GuardrailRejected
@@ -254,11 +253,8 @@ class NativeControlPlane(
         self._capture = capture
         # Optional batch lane; without it every batch route answers not-enabled.
         self._batches = getattr(components, "batches", None)
-        # Hosted compositions settle directly through their synchronous ledger.
-        group_writer = getattr(components, "write_ledger", None)
-        self._write_ledger: SyncWriteLedger = (
-            SyncGroupCommitLedger(group_writer) if group_writer is not None else components.ledger
-        )
+        writer: SyncWriteLedger | None = getattr(components, "write_ledger", None)
+        self._write_ledger = components.ledger if writer is None else writer
         self._request_timeout_seconds = request_timeout_seconds
         self._data_plane_metrics = data_plane_metrics
         self._continuations = (

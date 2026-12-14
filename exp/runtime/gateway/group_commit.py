@@ -642,6 +642,14 @@ class SyncGroupCommitLedger:
         """
         self._writer = writer
 
+    def writable(self) -> bool:
+        """Check the shared writer's liveness and retry a failed transaction probe."""
+        return self._writer.writable()
+
+    def close(self) -> None:
+        """Drain and stop the shared writer once all callers have finished."""
+        self._writer.close()
+
     def accept_request(self, *, authorization: AuthorizationSnapshot) -> None:
         """Durably persist accepted authority before route selection or dispatch.
 

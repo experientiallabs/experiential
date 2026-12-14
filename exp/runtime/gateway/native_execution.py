@@ -36,6 +36,7 @@ from exp.runtime.gateway.health import (
 )
 from exp.runtime.gateway.model_plan import project_stage_selection
 from exp.runtime.gateway.native_capture import PendingCapture
+from exp.runtime.gateway.native_components import NativeRuntimeCatalog
 from exp.runtime.gateway.native_content_filter import rung_upstream
 from exp.runtime.gateway.native_dead_rungs import ADMISSION_DEAD_ERRORS, DeadRung, dead_rung
 from exp.runtime.gateway.native_fallback_rules import (
@@ -50,7 +51,6 @@ from exp.runtime.gateway.request_policy import RequestAttemptPolicy, attempt_pol
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
 from exp.runtime.gateway.rung_admission import RungLoadKey
 from exp.runtime.gateway.tool_search.plan import ToolSearchState
-from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.openrouter_routing import (
@@ -295,9 +295,9 @@ class DispatchableRoute:
 
 
 def _authorized_runtime_catalog(
-    runtime_catalogs: Mapping[tuple[str, str], RuntimeModelCatalog],
+    runtime_catalogs: Mapping[tuple[str, str], NativeRuntimeCatalog],
     route: GatewayRoute,
-) -> RuntimeModelCatalog:
+) -> NativeRuntimeCatalog:
     """Return the frozen runtime catalog for the route's authorized revision."""
     authorization = route.snapshot.authorization
     catalog = runtime_catalogs.get((authorization.alias_revision_id, authorization.catalog_sha256))
@@ -307,7 +307,7 @@ def _authorized_runtime_catalog(
 
 
 def _resolve_deployment_profile(
-    catalog: RuntimeModelCatalog,
+    catalog: NativeRuntimeCatalog,
     deployment: ExactModelDeployment,
 ) -> tuple[GatewayWireProfile, NativeWireClient]:
     """Resolve one route deployment's identity-checked native wire profile.
@@ -342,7 +342,7 @@ def _resolve_deployment_profile(
 
 
 def resolve_route_profiles(
-    runtime_catalogs: Mapping[tuple[str, str], RuntimeModelCatalog],
+    runtime_catalogs: Mapping[tuple[str, str], NativeRuntimeCatalog],
     route: GatewayRoute,
 ) -> tuple[tuple[GatewayWireProfile, NativeWireClient], ...]:
     """Resolve every route deployment's public wire profile for the data plane.
@@ -382,10 +382,10 @@ def resolve_route_profiles(
 
 
 def dispatchable_route_profiles(
-    runtime_catalogs: Mapping[tuple[str, str], RuntimeModelCatalog],
+    runtime_catalogs: Mapping[tuple[str, str], NativeRuntimeCatalog],
     route: GatewayRoute,
     *,
-    reread: Callable[[], Mapping[tuple[str, str], RuntimeModelCatalog]] | None = None,
+    reread: Callable[[], Mapping[tuple[str, str], NativeRuntimeCatalog]] | None = None,
 ) -> DispatchableRoute:
     """Resolve a frozen route, narrowing past any rung dead at admission.
 
@@ -430,7 +430,7 @@ def dispatchable_route_profiles(
 
 
 def _dispatchable_once(
-    runtime_catalogs: Mapping[tuple[str, str], RuntimeModelCatalog],
+    runtime_catalogs: Mapping[tuple[str, str], NativeRuntimeCatalog],
     route: GatewayRoute,
 ) -> DispatchableRoute:
     """Resolve every rung of ``route`` once; see :func:`dispatchable_route_profiles`."""

@@ -38,7 +38,7 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.embeddings_contracts import ServingRequest
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
-from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
+from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger, SyncGroupCommitLedger
 from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.ledger_crash_recovery import CrashReconcileFollowUp
@@ -57,6 +57,7 @@ from exp.runtime.gateway.model_chain_authority import (
     ModelChainAuthorityError,
     refuse_unenforced_model_chains,
 )
+from exp.runtime.gateway.native_components import BatchPlane
 from exp.runtime.gateway.project_activation import (
     ProjectActivationError,
     ProjectActivationRepository,
@@ -260,7 +261,7 @@ class LocalGatewayComponents:
         manager: Local management service for this gateway.
         store: Persistence interface for gateway authority.
         ledger: Accounting interface for provider attempts.
-        write_ledger: Writer used for durable accounting mutations.
+        write_ledger: Synchronous writer owning the local group-commit thread.
         routes: Resolver for authorized serving targets.
         reloader: Owner of catalog refreshes.
         selection_workers: Worker pool for bounded model selection.
@@ -274,14 +275,13 @@ class LocalGatewayComponents:
     manager: GatewayManagement
     store: GatewayControlStore
     ledger: SQLiteAttemptLedger
-    write_ledger: GroupCommitAttemptLedger
+    write_ledger: SyncGroupCommitLedger
     routes: CatalogRouteResolver
     reloader: _AliasAuthorityReloader
     selection_workers: SelectionWorkerPool
     reconciled_expired_requests: int
     reconciled_unknown_attempts: int
-    # Hosted compositions supply a BatchControlPlane (/v1/batches); the local launch has none.
-    batches: object | None = None
+    batches: BatchPlane | None = None
     video_jobs: VideoJobStore | None = None  # /v1/videos jobs, in the gateway database
     # One deferred reconcile of rows open at startup; the owner closes it at shutdown.
     crash_follow_up: CrashReconcileFollowUp | None = None
@@ -351,7 +351,7 @@ def load_gateway_components(
         serving_snapshot_max_bytes=manager.serving_snapshot_max_bytes,
         classification_memo=manager.classification_memo,
     )
-    write_ledger = GroupCommitAttemptLedger(ledger)
+    write_ledger = SyncGroupCommitLedger(GroupCommitAttemptLedger(ledger))
     expired, unknown = ledger.reconcile_crashed_requests(cleanup_grace=_CRASH_CLEANUP_GRACE)
 
     def loader() -> _AliasAuthorityState:

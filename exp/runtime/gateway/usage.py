@@ -3,19 +3,30 @@
 from __future__ import annotations
 
 from html import escape
-from typing import Literal
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import Field
 
 from exp.common.core.artifacts import ContractModel
 from exp.runtime.gateway.client_apps import CLIENT_APP_LABELS
-from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.ledger_usage import (
     BillingSourceUsage,
     ClientAppUsage,
     IdentityUsage,
+    LedgerUsageSnapshot,
     UsageTerminalCount,
 )
+
+
+@runtime_checkable
+class UsageSnapshotSource(Protocol):
+    """Read content-free usage aggregates from a single consistent snapshot."""
+
+    def usage_snapshot(
+        self, *, organization_id: str, identity_id: str | None = None
+    ) -> LedgerUsageSnapshot:
+        """Restrict all aggregates to the requested organization and optional identity."""
+        ...
 
 
 class GatewayUsageTotals(ContractModel):
@@ -70,7 +81,7 @@ class GatewayUsageReport(ContractModel):
 
 
 def read_usage_report(
-    ledger: SQLiteAttemptLedger,
+    ledger: UsageSnapshotSource,
     *,
     organization_id: str,
     identity_id: str | None = None,
