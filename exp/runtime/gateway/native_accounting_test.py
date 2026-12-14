@@ -1248,6 +1248,62 @@ def test_price_rejection_leaves_a_later_deployment_free_to_serve() -> None:
     assert not ledger.finished_requests
 
 
+@pytest.mark.parametrize("refuse", [False, True])
+def test_price_skip_preserves_the_next_deployments_capacity_policy(refuse: bool) -> None:
+    """A later full deployment may overflow or return its own retryable refusal."""
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)
+    pair = (
+        _deployment("deployment-a", connection_sha256="b" * 64),
+        _deployment(
+            "deployment-b",
+            connection_sha256="c" * 64,
+            dispatch=GatewayRungDispatchPolicy(concurrency_bound=1, saturation="refuse")
+            if refuse
+            else GatewayRungDispatchPolicy(concurrency_bound=1),
+        ),
+    )
+    ledger.budget_rejections["deployment-a"] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
+    )
+    for request_id in ("holder", "caller"):
+        _admit(registry, pair, request_id=request_id)
+    assert _start(registry, ordinal=0, request_id="holder")["route_depth"] == 1
+    result = _start(registry, ordinal=0, request_id="caller")
+    if refuse:
+        assert result["exhausted"] is True
+        (terminal,) = ledger.finished_requests
+        assert terminal.failure_class is GatewayFailureClass.THROTTLED
+        assert terminal.retry_after_seconds
+        assert registry.rung_admission_counters() == (1, 0, 1)
+    else:
+        assert result["route_depth"] == 1
+        assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+        assert not ledger.finished_requests
+
+
+def test_price_skip_preserves_a_later_provider_throttle_window() -> None:
+    """The only remaining candidate was unclaimable for a known retry interval."""
+    registry, ledger, entry = _registry()
+    ledger.budget_rejections["deployment-a"] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
+    )
+    registry.health.failed(
+        deployment_health_key(entry.authorization, entry.route.deployments[1]),
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request",
+            retry_after_seconds=20,
+        ),
+    )
+    assert _start(registry, ordinal=0)["exhausted"] is True
+    (terminal,) = ledger.finished_requests
+    assert terminal.failure_class is GatewayFailureClass.THROTTLED
+    assert "throttle window" in terminal.safe_message
+    assert terminal.retry_after_seconds
+    assert not ledger.started
+
+
 @pytest.mark.parametrize("price_last", [False, True])
 def test_last_reservation_refusal_decides_the_terminal(price_last: bool) -> None:
     """A real budget and a price refusal on the same route retain distinct remedies."""

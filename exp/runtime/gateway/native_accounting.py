@@ -479,6 +479,7 @@ class NativeAttemptAccounting:
                 ladder = (current_depth,)
             last_failure = None
         spill = partial(sideways_claim, failover, self._health, keys, ladder, throttle_probe=probe)
+        unclaimed = ladder
         forced_overflow = False
         capacity_refused = False
         shed_records: dict[int, RungShed] = {}
@@ -661,17 +662,24 @@ class NativeAttemptAccounting:
                     with self._lock:
                         discard_guardrails(self._fence.drop(self._inflight, request_id))
                     raise error from exc
-                # A later reservation supersedes this deployment's refusal.
-                # Only its sanitized failure may reach the caller on exhaustion.
-                last_failure = exc.deployment_failure or (
-                    budget_quota_failure()
-                    if candidate == len(route.deployments) - 1
-                    else all_routes_unavailable_failure()
-                )
-                # A forced reservation belongs only to the selected rung, never
-                # a later destination reached after this one's budget rejection.
+                skipped, candidate = candidate, spill(candidate)
+                if exc.deployment_failure is None:
+                    last_failure = (
+                        budget_quota_failure()
+                        if skipped == len(route.deployments) - 1
+                        else all_routes_unavailable_failure()
+                    )
+                else:
+                    # Never overflow back onto a deployment that refused to reserve.
+                    if forced_overflow:
+                        policy_sheds = [shed for shed in policy_sheds if shed[0] != skipped]
+                    if candidate is None:
+                        unclaimed = (
+                            failover.ladder if failover else tuple(d for d in ladder if d > skipped)
+                        )
+                        if not unclaimed:
+                            last_failure = exc.deployment_failure
                 forced_overflow = False
-                candidate = spill(candidate)
                 continue
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 # A reservation that raised before returning an attempt id
@@ -722,14 +730,11 @@ class NativeAttemptAccounting:
             return started_attempt_payload(
                 attempt_id, candidate, attempt_output_pace(entry, deployment, self._loads)
             )
-        # The account failure holding every claimable circuit open (newer than any running
-        # throttle window there), else throttled naming the caller's confining controls,
-        # else unavailable; never a free-capacity certificate.
-        exhaustion = last_failure or self._health.circuit_failure(keys, ladder)
-        if exhaustion is None:
-            exhaustion = unclaimed_route_failure(
-                self._health, keys, ladder, route, first=selected_first, repair=reasoning_repair
-            )
+        # Only unclaimed depths contribute to the circuit or throttle verdict.
+        exhaustion = last_failure or self._health.circuit_failure(keys, unclaimed)
+        exhaustion = exhaustion or unclaimed_route_failure(
+            self._health, keys, unclaimed, route, first=selected_first, repair=reasoning_repair
+        )
         certified = active and self.finish_request_quietly(
             entry.authorization,
             ledger_failure(exhaustion),
