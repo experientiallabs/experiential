@@ -382,7 +382,7 @@ class NativeControlPlane(
         captured_request = request
         retention_request = strip_stale_reasoning_history(request)
         try:
-            request, verified_reasoning_route = unseal_reasoning_history(
+            request, verified_reasoning_route, reasoning_history = unseal_reasoning_history(
                 self._components,
                 authorization,
                 request,
@@ -752,6 +752,7 @@ class NativeControlPlane(
                 authorization=rung_authorization,
                 route=route,
                 request=provider_request,
+                reasoning_history=reasoning_history,
                 deadline_monotonic=deadline,
                 continuation=continuation_context,
                 no_paid_prework=(

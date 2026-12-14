@@ -590,7 +590,7 @@ def test_cache_marker_predicate_sees_every_marker_carrier() -> None:
     """Each cache-marker position makes the request marker-carrying."""
     from exp.common.models.model import ToolCall
     from exp.runtime.gateway.contracts import GatewayMessage, GatewayToolDefinition
-    from exp.runtime.gateway.native_execution import request_carries_cache_markers
+    from exp.runtime.models.providers.cache_policy import request_carries_cache_markers
 
     def request(**updates: object) -> GatewayRequest:
         base = GatewayRequest(
