@@ -763,8 +763,8 @@ class NativeAttemptAccounting:
             with self._lock:
                 self._active_settlements -= 1
 
+    # Quote the decided settlement before its terminal frame without writing it.
     price = quote_settlement
-    """Let the host price one decided settlement before its terminal frame; nothing is written."""
 
     def _settle(self, argument: str) -> str:
         """Commit one observed outcome while the caller retains shutdown ownership."""

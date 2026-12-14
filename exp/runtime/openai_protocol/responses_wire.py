@@ -270,7 +270,7 @@ class _ResponsesRequest(_WireModel):
         truncation: Optional context policy, accepted only as disabled; no input is dropped.
         max_tool_calls: Optional strict non-negative integer bounding built-in (provider- or
             gateway-run) tool calls per response (0 allows none, at most 2**31 - 1); null is absent.
-        model: Provider model identifier. Minimum length 1, maximum length 256.
+        model: Public model alias supplied by the caller, 1 to 256 characters.
         input: Prompt text or ordered conversation items.
         instructions: Instructions applied before the supplied input.
         previous_response_id: Provider response to continue from. Minimum length 1, maximum length

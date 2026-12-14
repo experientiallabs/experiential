@@ -59,7 +59,7 @@ class EncryptedReasoningBlock(ContractModel):
         id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
         encrypted_content: Encrypted reasoning data returned by the provider. Minimum length 1.
         output_index: Position in the ordered output stream. At least 0.
-        status: Recorded outcome of the operation.
+        status: Reasoning item lifecycle state reported by the provider.
     """
 
     kind: Literal["encrypted_reasoning"] = "encrypted_reasoning"

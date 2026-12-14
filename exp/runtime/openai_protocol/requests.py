@@ -145,7 +145,7 @@ class DecodedGatewayRequest(ContractModel):
     Attributes:
         alias: Public name used to select the configured model. Minimum length 1, maximum length
             256.
-        request: Canonical request under consideration.
+        request: Canonical serving request decoded from the caller payload.
         developer_messages_param: Original field path used to attribute developer messages.
     """
 

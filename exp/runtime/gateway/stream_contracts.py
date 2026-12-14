@@ -236,7 +236,7 @@ class GatewayEvent(ContractModel):
         responses_content_index: Optional nonnegative index within one output item.
         responses_logprobs_phase: Optional delta or completion phase for native probability records.
         responses_logprobs_records: Optional ordered native probability objects, preserving content.
-        kind: Discriminator selecting the payload variant.
+        kind: Stream event type that determines which payload fields are valid.
         sequence_number: Order of this event in the stream. At least 0.
         text_delta: Text added by this event.
         reasoning_summary_output_index: Position of the reasoning item in the output. At least 0.

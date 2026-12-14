@@ -76,7 +76,7 @@ class GatewayWebSearch(ContractModel):
     Attributes:
         declared_as: Wire form of the web search declaration.
         max_results: Maximum results to return per search. At least 1, at most
-            maximum_web_search_results. Defaults to DEFAULT_WEB_SEARCH_RESULTS.
+            MAXIMUM_WEB_SEARCH_RESULTS. Defaults to DEFAULT_WEB_SEARCH_RESULTS.
         search_context_size: Requested size of the search context.
         allowed_domains: Domains eligible for search results. Maximum length 100. Empty by default.
         blocked_domains: Domains excluded from search results. Maximum length 100. Empty by

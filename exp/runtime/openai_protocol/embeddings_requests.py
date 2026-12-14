@@ -86,7 +86,7 @@ class DecodedEmbeddingsRequest(ContractModel):
     Attributes:
         alias: Public name used to select the configured model. Minimum length 1, maximum length
             256.
-        request: Canonical request under consideration.
+        request: Validated embedding inputs and caller-selected encoding.
     """
 
     alias: str = Field(min_length=1, max_length=256)

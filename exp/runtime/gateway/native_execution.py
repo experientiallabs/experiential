@@ -127,7 +127,7 @@ class InflightRequest:
         pending_capture: Public context awaiting the same session's input approval, or None.
         authorization: Frozen identity, route and request authority.
         route: Ordered serving route for this request.
-        request: Canonical request under consideration.
+        request: Canonical input used to authorize and dispatch this request.
         deadline_monotonic: Absolute deadline on the monotonic clock.
         attempt_counts: Physical attempts already started at each route depth. Empty by default.
         throttle_redials: Throttle retries already used on each deployment. Empty by default.

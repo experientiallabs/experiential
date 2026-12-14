@@ -49,7 +49,7 @@ class _ChatTool(_WireModel):
     its own ``custom`` body instead.
 
     Attributes:
-        type: Wire discriminator selecting the payload variant. Defaults to 'function'.
+        type: Kind of tool declaration, defaulting to a function.
         function: Function declaration or invocation carried by this item.
         custom: Custom tool payload.
         defer_loading: Whether the definition is loaded only after tool search.
@@ -96,7 +96,7 @@ class _ChatResponseFormat(_WireModel):
     details, exactly like ``text``.
 
     Attributes:
-        type: Wire discriminator selecting the payload variant.
+        type: Choice of plain text, JSON object or JSON Schema output.
         json_schema: JSON Schema against which the output is constrained.
     """
 
@@ -190,7 +190,7 @@ class _ChatRequest(SamplingExtraFields, _WireModel):
         n: Optional completion count, accepted only at the supported value of one.
         store: Optional provider retention selector, accepted only when false.
         enable_thinking: Optional DashScope switch normalized to the canonical reasoning control.
-        model: Provider model identifier. Minimum length 1, maximum length 256.
+        model: Public model alias supplied by the caller, 1 to 256 characters.
         messages: Conversation turns in request order. Minimum length 1.
         tools: Definitions of tools available to the assistant. Empty by default.
         tool_choice: Constraint on the tool the model may invoke.

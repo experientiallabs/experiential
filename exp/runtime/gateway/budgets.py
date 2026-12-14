@@ -109,7 +109,7 @@ class MonthlyBudgetLimit(ContractModel):
         organization_id: Organization owning the resource.
         period: Calendar month to which the budget applies.
         scope: Resource to which the monthly limit applies.
-        limit_nano_usd: Monthly ceiling in nano-USD. At least 0, at most maximum_nano_usd.
+        limit_nano_usd: Monthly ceiling in nano-USD. At least 0, at most MAXIMUM_NANO_USD.
         strict_unknown_cost: Whether unpriced attempts prevent further admissions. Defaults to
             False.
         created_at: Creation time recorded by the producer.

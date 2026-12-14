@@ -25,7 +25,7 @@ class _ImagesRequest(_WireModel):
     """Closed gateway image-generation request profile (OpenAI Images API).
 
     Attributes:
-        model: Provider model identifier. Minimum length 1, maximum length 256.
+        model: Public model alias supplied by the caller, 1 to 256 characters.
         prompt: Text describing the image to generate. Minimum length 1, maximum length 32000.
         n: Number of requested images. At least 1, at most 10.
         size: Dimensions requested for the generated image.
@@ -77,7 +77,7 @@ class DecodedImagesRequest(ContractModel):
     Attributes:
         alias: Public name used to select the configured model. Minimum length 1, maximum length
             256.
-        request: Canonical request under consideration.
+        request: Normalized image prompt and generation settings.
     """
 
     alias: str = Field(min_length=1, max_length=256)

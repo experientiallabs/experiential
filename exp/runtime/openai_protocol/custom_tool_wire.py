@@ -113,7 +113,7 @@ class CustomToolCallItem(_StrictWire):
     Attributes:
         type: Fixed discriminator 'custom_tool_call'.
         id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
-        status: Recorded outcome of the operation.
+        status: Provider item lifecycle state retained for replay.
         call_id: Identifier linking the invocation to its result. Minimum length 1.
         name: Tool name as declared on the request. Minimum length 1, maximum length 256.
         namespace: Namespace qualifying the tool name. Minimum length 1, maximum length 256.
@@ -138,7 +138,7 @@ class CustomToolCallOutputItem(_StrictWire):
     Attributes:
         type: Fixed discriminator 'custom_tool_call_output'.
         id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
-        status: Recorded outcome of the operation.
+        status: Provider item lifecycle state retained for replay.
         call_id: Identifier linking the invocation to its result. Minimum length 1.
         output: Result returned for the matching tool invocation.
     """

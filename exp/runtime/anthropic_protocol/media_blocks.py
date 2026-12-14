@@ -66,7 +66,7 @@ class MediaSource(AnthropicWireModel):
     present, so a block never names two sources at once.
 
     Attributes:
-        type: Wire discriminator selecting the payload variant.
+        type: Source encoding or reference scheme used to locate the media.
         media_type: MIME type used to interpret the content. Maximum length 64.
         data: Source data interpreted according to the media type.
         url: Remote location of the media, when supplied by URL. Maximum length 8192.
@@ -140,7 +140,7 @@ class DocumentSource(MediaSource):
     so every route serves it. ``content`` sources stay refused.
 
     Attributes:
-        type: Wire discriminator selecting the payload variant.
+        type: Source encoding or reference scheme used to locate the media.
         data: Document content in the declared encoding. Maximum length
             MAXIMUM_DOCUMENT_BASE64_BYTES.
     """

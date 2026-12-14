@@ -189,7 +189,9 @@ class ToolCall(ContractModel):
             declared through ``GatewayProviderNativeTool`` ``namespace`` entries; this is the
             per-item linkage back to it. Excluded from serialization like the other replay fields,
             and joins gateway replay identity explicitly.
-        provider_caller: Provider metadata identifying who invoked the tool.
+        provider_caller: Opaque Responses caller object identifying the program that invoked
+            the tool. Replay preserves its exact shape and includes it in request identity.
+            The value is excluded from artifact serialization.
         custom: Whether this call targets a freeform OpenAI Responses ``custom`` tool. Set when a
             Codex ``custom`` tool declaration was translated to a function tool for a foreign wire;
             the Responses response inverts it back to a ``custom_tool_call`` whose ``input`` is the
@@ -230,17 +232,6 @@ class ToolCall(ContractModel):
     )
     provider_caller: JsonObject | None = Field(default=None, exclude=True)
     custom: bool = Field(default=False, exclude=True)
-    """Opaque SDK 3.0 ``caller`` attribution on a Responses tool-call item.
-
-    Programmatic tool calling attributes a ``function_call`` or
-    ``custom_tool_call`` to the program that invoked it (for example
-    ``{"type": "program", "id": ...}``). The object's internal shape is an
-    evolving provider surface, so it is validated only as an object and
-    round-trips verbatim like ``provider_namespace``: set when a Responses
-    caller replays an item carrying ``caller`` or when the provider emits
-    one. Excluded from serialization like the other replay fields, and joins
-    gateway replay identity explicitly.
-    """
     provider_anthropic_caller: JsonObject | None = Field(default=None, exclude=True)
     call_id_minted: bool = Field(default=False, exclude=True)
     provider_thought_signature: str | None = Field(

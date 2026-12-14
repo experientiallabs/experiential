@@ -505,7 +505,7 @@ class AudioContentPart(ContractModel):
         kind: Fixed discriminator 'audio'.
         media_type: MIME type used to interpret the content.
         data: Inline base64-encoded media bytes. Minimum length 1, maximum length
-            maximum_audio_base64_bytes.
+            MAXIMUM_AUDIO_BASE64_BYTES.
     """
 
     kind: Literal["audio"] = "audio"

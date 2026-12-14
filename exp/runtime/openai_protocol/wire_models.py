@@ -487,7 +487,7 @@ class _ResponseMessage(_Message):
     Attributes:
         type: Fixed discriminator 'message'.
         id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
-        status: Recorded outcome of the operation.
+        status: Provider item lifecycle state retained for replay.
         phase: Phase of the assistant response.
     """
 

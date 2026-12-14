@@ -135,8 +135,8 @@ class GatewayWireProfile:
         model_id: Exact provider model identifier.
         timeout_seconds: Per-attempt timeout floor; completion calls scale above it.
         supports_temperature: Whether the exact model accepts explicit sampling temperature.
-        billing_customer_managed: Whether upstream inference uses customer-paid credentials.
-            Defaults to False.
+        billing_customer_managed: True for caller-funded credentials. Host-funded requests
+            (the default) need a matching tier price card to forward a service tier.
         tenant_origin: A customer-addressed origin: the data plane answers its failures opaquely
             and holds its socket to the tenant destination policy (ports and platform
             infrastructure).
@@ -314,13 +314,6 @@ class GatewayWireProfile:
     service_tier_cards: frozenset[str] = frozenset()
     forwards_prompt_cache_key: bool = False
     forwards_prompt_cache_ttl: bool = False
-    """Whether this rung dispatches on tenant-owned (BYOK) credentials.
-
-    Tier selectors (``service_tier``) forward only where the caller pays the
-    provider directly: on host-funded rungs a tier changes what the provider
-    charges while the gateway bills catalog rates, so the field never
-    reaches the provider there.
-    """
 
     forwards_cache_control: bool = False
 

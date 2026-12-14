@@ -142,7 +142,7 @@ class RequestCoercion:
     """One disclosed request substitution admission may retry with.
 
     Attributes:
-        request: Canonical request under consideration.
+        request: Adjusted request to probe after the original route failed.
         disclosures: Caller-visible descriptions of applied substitutions.
     """
 

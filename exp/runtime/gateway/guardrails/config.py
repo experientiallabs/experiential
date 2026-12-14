@@ -58,7 +58,7 @@ class KeywordAdapterDocument(ContractModel):
 
     Attributes:
         adapter_id: Identifier of the classifier adapter.
-        kind: Discriminator selecting the payload variant.
+        kind: Adapter kind used to select the configuration parser.
         needles: Text patterns sought by the check.
     """
 
@@ -72,7 +72,7 @@ class HttpJsonAdapterDocument(ContractModel):
 
     Attributes:
         adapter_id: Identifier of the classifier adapter.
-        kind: Discriminator selecting the payload variant.
+        kind: Adapter kind used to select the configuration parser.
         url: HTTP classification endpoint.
         bearer_env: Environment variable supplying the classifier bearer token.
         max_response_bytes: Upper bound on response size in bytes. At least 1, at most 1048576.

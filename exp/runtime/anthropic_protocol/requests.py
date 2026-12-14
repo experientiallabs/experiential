@@ -152,7 +152,7 @@ class _ToolChoice(AnthropicWireModel):
     """Anthropic tool-choice selector.
 
     Attributes:
-        type: Wire discriminator selecting the payload variant.
+        type: Tool selection strategy for the next assistant turn.
         name: Tool name as declared on the request. Minimum length 1, maximum length 256.
         disable_parallel_tool_use: Whether the model must issue at most one tool call per turn.
     """
@@ -208,7 +208,7 @@ class _MessagesRequest(AnthropicWireModel):
     """Closed gateway Anthropic Messages request profile.
 
     Attributes:
-        model: Provider model identifier. Minimum length 1, maximum length 256.
+        model: Public model alias supplied by the caller, 1 to 256 characters.
         messages: Conversation turns in request order. Minimum length 1.
         max_tokens: Upper bound on tokens to generate. Above 0.
         system: System instructions applied before the conversation.
@@ -231,8 +231,8 @@ class _MessagesRequest(AnthropicWireModel):
         cache_control: Top-level automatic prompt-caching marker (accepted live without a beta,
             2026-08-30). Validated closed, forwarded verbatim on Anthropic rungs, and dropped with
             disclosure elsewhere: a cache hint changes cost, not semantics.
-        inference_geo: Geographic constraint on provider inference. Minimum length 1, maximum
-            length 64.
+        inference_geo: Optional region forwarded verbatim. The provider defines the valid
+            regions. A supplied selector must contain 1 to 64 characters.
         safeguards: Requested provider safeguards.
         provider: Caller preferences for upstream routing.
         gateway: The gateway's cross-surface ZDR demand / OpenRouter routing preferences.
@@ -262,9 +262,6 @@ class _MessagesRequest(AnthropicWireModel):
     safeguards: tuple[JsonObject, ...] | None = None
     provider: ProviderRoutingPreferences | None = None
     gateway: GatewayRequestPolicy | None = None
-    """Inference-region selector, forwarded verbatim (accepted live without
-    a beta, 2026-08-30). Bounded but deliberately not enumerated: the
-    region set is an evolving provider surface."""
 
 
 class _CountTokensRequest(_MessagesRequest):
