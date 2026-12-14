@@ -20,7 +20,14 @@ from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 
 class ProtocolNamespace(ContractModel):
-    """Tenant and immutable alias boundary for retained process-local state."""
+    """Tenant and immutable alias boundary for retained process-local state.
+
+    Attributes:
+        organization_id: Organization owning the resource. Minimum length 1, maximum length 128.
+        identity_id: Identity granted access to the gateway. Minimum length 1, maximum length 128.
+        alias_revision_id: Revision that pins the serving target for this alias. Minimum length 1,
+            maximum length 128.
+    """
 
     organization_id: str = Field(min_length=1, max_length=128)
     identity_id: str = Field(min_length=1, max_length=128)
@@ -28,7 +35,15 @@ class ProtocolNamespace(ContractModel):
 
 
 class ReplayKey(ContractModel):
-    """Content-free opt-in operation identity for one canonical request."""
+    """Content-free opt-in operation identity for one canonical request.
+
+    Attributes:
+        namespace: Authenticated scope within which replay is allowed.
+        surface: Public API surface on which the operation was submitted.
+        caller_operation_sha256: Digest identifying a keyed operation within its authority.
+        canonical_request_sha256: Digest of the canonical request including replay-sensitive
+            fields.
+    """
 
     namespace: ProtocolNamespace
     surface: GatewayApiSurface
@@ -37,7 +52,14 @@ class ReplayKey(ContractModel):
 
 
 class CachedResponse(ContractModel):
-    """Exact bounded HTTP result retained only for in-process replay."""
+    """Exact bounded HTTP result retained only for in-process replay.
+
+    Attributes:
+        status_code: HTTP status returned for this operation. At least 100, at most 599.
+        media_type: MIME type used to interpret the content. Minimum length 1, maximum length 256.
+        headers: Headers retained for replay. Empty by default.
+        body: Exact response bytes to replay.
+    """
 
     status_code: int = Field(ge=100, le=599)
     media_type: str = Field(min_length=1, max_length=256)
@@ -328,7 +350,13 @@ class BoundedReplayStore:
 
 
 class ContinuationRouteBinding(ContractModel):
-    """Secret-free authority binding for retained encrypted reasoning."""
+    """Secret-free authority binding for retained encrypted reasoning.
+
+    Attributes:
+        deployment_id: Identifier of a concrete serving deployment.
+        connection_sha256: Digest of the connection configuration.
+        wire_authority_sha256: Digest binding the response to its original serving authority.
+    """
 
     deployment_id: ArtifactId
     connection_sha256: Sha256
@@ -336,7 +364,13 @@ class ContinuationRouteBinding(ContractModel):
 
 
 class ContinuationState(ContractModel):
-    """Bounded content-bearing Responses continuation retained only in memory."""
+    """Bounded content-bearing Responses continuation retained only in memory.
+
+    Attributes:
+        episode_key: Identity used to group continuation turns.
+        messages: Conversation turns in request order.
+        route_binding: Serving target bound to this response.
+    """
 
     episode_key: Sha256
     messages: tuple[GatewayMessage, ...]

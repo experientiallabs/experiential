@@ -45,7 +45,12 @@ _CONTEXT_SIZES: dict[str, Literal["low", "medium", "high"]] = {
 
 
 class WebSearchOptions(BaseModel):
-    """OpenAI Chat ``web_search_options``; unknown keys stay a named rejection."""
+    """OpenAI Chat ``web_search_options``; unknown keys stay a named rejection.
+
+    Attributes:
+        search_context_size: Requested size of the search context.
+        user_location: Location supplied for search localization.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,7 +59,19 @@ class WebSearchOptions(BaseModel):
 
 
 class ChatPlugin(BaseModel):
-    """One OpenRouter ``plugins`` entry; only the ``web`` plugin is served."""
+    """One OpenRouter ``plugins`` entry; only the ``web`` plugin is served.
+
+    Attributes:
+        id: Name of the requested plugin. Minimum length 1, maximum length 64.
+        enabled: Whether the caller enables this plugin. Defaults to True.
+        max_results: Maximum results to return per search. At least 1, at most
+            MAXIMUM_WEB_SEARCH_RESULTS.
+        search_prompt: Query instructions passed to the search engine. Maximum length 2000.
+        engine: Search backend requested by the plugin. Maximum length 32.
+        include_domains: Domains to include in search results. Empty by default.
+        exclude_domains: Domains to omit from search results. Empty by default.
+        user_location: Location supplied for search localization.
+    """
 
     model_config = ConfigDict(extra="allow")
 
@@ -83,6 +100,7 @@ def split_online_suffix(model: str) -> tuple[str, bool]:
 
 
 def _invalid(param: str, exc: ValidationError) -> Exception:
+    """Map the first validation failure to its public search parameter."""
     detail = exc.errors(include_url=False)[0]
     message = str(detail["msg"]).removeprefix("Value error, ")
     return invalid_field(param, f"Invalid value for '{param}': {message}.")
@@ -151,6 +169,7 @@ def chat_web_search(
 
 
 def _domains(value: object) -> tuple[str, ...]:
+    """Extract the string domain names supplied in the search filter."""
     if not isinstance(value, list):
         return ()
     return tuple(entry for entry in value if isinstance(entry, str))

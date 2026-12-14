@@ -103,14 +103,24 @@ class _ResponseFunctionOutput(_WireModel):
 
 
 class _ReasoningSummaryPart(_WireModel):
-    """One display-only summary part replayed inside a reasoning input item."""
+    """One display-only summary part replayed inside a reasoning input item.
+
+    Attributes:
+        type: Fixed discriminator 'summary_text'.
+        text: Text carried by this part.
+    """
 
     type: Literal["summary_text"]
     text: str
 
 
 class _ReasoningTextPart(_WireModel):
-    """One display-only reasoning text part replayed inside a reasoning item."""
+    """One display-only reasoning text part replayed inside a reasoning item.
+
+    Attributes:
+        type: Fixed discriminator 'reasoning_text'.
+        text: Text carried by this part.
+    """
 
     type: Literal["reasoning_text"]
     text: str
@@ -167,7 +177,12 @@ class _ResponseFormat(_WireModel):
 
 
 class _ResponseText(_WireModel):
-    """Responses text-output configuration."""
+    """Responses text-output configuration.
+
+    Attributes:
+        format: Requested format for generated text.
+        verbosity: Requested level of detail in generated text.
+    """
 
     format: _ResponseFormat | None = None
     verbosity: Literal["low", "medium", "high"] | None = None
@@ -178,6 +193,12 @@ class _ResponseReasoning(_WireModel):
 
     The deprecated ``generate_summary`` alias is normalized to the current
     ``summary`` field before route capability shaping.
+
+    Attributes:
+        effort: Reasoning effort selected by the caller.
+        context: Context attached to this replay.
+        generate_summary: Alternate spelling for reasoning summary generation.
+        summary: Summary detail requested for the reasoning item.
     """
 
     effort: ReasoningEffort | None = None
@@ -209,6 +230,12 @@ class _AdditionalToolsItem(_WireModel):
     exposes no tools (observed 2026-09-07 after an app reconnect), and the
     provider accepts that shape; requiring one entry turned every such turn
     into a 400 that no other wire produces.
+
+    Attributes:
+        type: Fixed discriminator 'additional_tools'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        role: Participant that contributed this message. Maximum length 64.
+        tools: Definitions of tools available to the assistant.
     """
 
     type: Literal["additional_tools"]
@@ -243,6 +270,33 @@ class _ResponsesRequest(_WireModel):
         truncation: Optional context policy, accepted only as disabled; no input is dropped.
         max_tool_calls: Optional strict non-negative integer bounding built-in (provider- or
             gateway-run) tool calls per response (0 allows none, at most 2**31 - 1); null is absent.
+        model: Provider model identifier. Minimum length 1, maximum length 256.
+        input: Prompt text or ordered conversation items.
+        instructions: Instructions applied before the supplied input.
+        previous_response_id: Provider response to continue from. Minimum length 1, maximum length
+            256.
+        store: Whether to retain this response for continuation.
+        include: Additional output fields requested by the client.
+        tools: Definitions of tools available to the assistant. Empty by default.
+        tool_choice: Constraint on the tool the model may invoke.
+        parallel_tool_calls: Whether the model may issue multiple calls together.
+        max_output_tokens: Upper bound on generated tokens. Above 0.
+        temperature: Sampling temperature requested by the caller. At least 0, at most 2.
+        top_p: Probability mass retained for nucleus sampling. At least 0, at most 1.
+        top_k: Number of candidates retained before sampling. At least 0.
+        reasoning: Reasoning data or generation controls for this request.
+        text: Output format and verbosity controls.
+        prompt_cache_options: Options governing prompt cache usage.
+        stream: Whether to deliver incremental output. Defaults to False.
+        client_metadata: Client metadata retained on the native wire.
+        metadata: Request metadata supplied by the caller. Empty by default.
+        safety_identifier: Opaque caller identifier for provider safety attribution. Maximum length
+            1024.
+        user: End-user identifier supplied by the caller. Maximum length 1024.
+        prompt_cache_key: Key supplied to group provider prompt-cache entries. Maximum length 1024.
+        service_tier: Requested processing and billing tier.
+        provider: Caller preferences for upstream routing.
+        gateway: Provider processing tier, forwarded only on BYOK OpenAI-family rungs.
     """
 
     model: str = Field(min_length=1, max_length=256)
@@ -283,4 +337,3 @@ class _ResponsesRequest(_WireModel):
     service_tier: ServiceTier | None = None
     provider: ProviderRoutingPreferences | None = None
     gateway: GatewayRequestPolicy | None = None
-    """Provider processing tier, forwarded only on BYOK OpenAI-family rungs."""

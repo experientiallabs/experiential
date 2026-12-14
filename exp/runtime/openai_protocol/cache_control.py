@@ -41,6 +41,10 @@ class EphemeralCacheControl(_HintWireModel):
 
     The object form is ``{"type": "ephemeral"}`` with an optional ``ttl`` of
     ``5m`` or ``1h``. An explicit ``ttl: null`` is not in that allowlist.
+
+    Attributes:
+        type: Fixed discriminator 'ephemeral'.
+        ttl: Cache lifetime requested for this breakpoint.
     """
 
     type: Literal["ephemeral"]

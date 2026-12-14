@@ -47,6 +47,13 @@ class _ChatTool(_WireModel):
     Anthropic's deferred-loading marker) makes a function tool searchable
     instead of loaded up front. An OpenAI ``custom`` (freeform) tool carries
     its own ``custom`` body instead.
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant. Defaults to 'function'.
+        function: Function declaration or invocation carried by this item.
+        custom: Custom tool payload.
+        defer_loading: Whether the definition is loaded only after tool search.
+        max_results: Maximum results to return per search. At least 1, at most 10.
     """
 
     type: Literal["function", "custom", "openrouter:tool_search"] = "function"
@@ -87,6 +94,10 @@ class _ChatResponseFormat(_WireModel):
     ``json_object`` is the schema-free JSON mode; each wire dialect honors it
     natively or through an injected instruction. It carries no ``json_schema``
     details, exactly like ``text``.
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant.
+        json_schema: JSON Schema against which the output is constrained.
     """
 
     type: Literal["text", "json_object", "json_schema"]
@@ -101,7 +112,11 @@ class _ChatResponseFormat(_WireModel):
 
 
 class _ChatStreamOptions(_WireModel):
-    """Supported Chat streaming options."""
+    """Supported Chat streaming options.
+
+    Attributes:
+        include_usage: Whether a stream includes usage information. Defaults to False.
+    """
 
     include_usage: bool = False
 
@@ -114,6 +129,12 @@ class _ChatReasoning(_WireModel):
     ``exclude``; docs "Reasoning Tokens", read 2026-09-15). All are translated
     to the canonical reasoning control at decode; ``effort`` and ``max_tokens``
     are mutually exclusive there as on OpenRouter.
+
+    Attributes:
+        effort: Reasoning effort selected by the caller.
+        enabled: Whether the caller enabled reasoning.
+        max_tokens: Budget for reasoning tokens. Above 0.
+        exclude: Whether to exclude reasoning from visible output.
     """
 
     effort: ReasoningEffort | None = None
@@ -148,6 +169,10 @@ class _ChatTemplateKwargs(_WireModel):
     reasoning control; the field is never forwarded verbatim to any wire.
     ``preserve_thinking`` (Qwen's keep-prior-reasoning template switch) is
     accepted and disclosed as ignored, because no wire receives the object.
+
+    Attributes:
+        enable_thinking: Whether the chat template enables thinking.
+        preserve_thinking: Whether thinking is retained across turns.
     """
 
     enable_thinking: bool | None = None
@@ -165,6 +190,42 @@ class _ChatRequest(SamplingExtraFields, _WireModel):
         n: Optional completion count, accepted only at the supported value of one.
         store: Optional provider retention selector, accepted only when false.
         enable_thinking: Optional DashScope switch normalized to the canonical reasoning control.
+        model: Provider model identifier. Minimum length 1, maximum length 256.
+        messages: Conversation turns in request order. Minimum length 1.
+        tools: Definitions of tools available to the assistant. Empty by default.
+        tool_choice: Constraint on the tool the model may invoke.
+        parallel_tool_calls: Whether the model may issue multiple calls together.
+        max_tokens: Upper bound on tokens to generate. Above 0.
+        max_completion_tokens: Upper bound including internal reasoning tokens. Above 0.
+        stop: Sequences that end generation.
+        temperature: Sampling temperature requested by the caller. At least 0, at most 2.
+        top_p: Probability mass retained for nucleus sampling. At least 0, at most 1.
+        top_k: Number of candidates retained before sampling. At least 0.
+        frequency_penalty: Adjustment based on how often tokens have occurred. At least -2, at most
+            2.
+        presence_penalty: Adjustment for tokens already present in the output. At least -2, at most
+            2.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+        reasoning: Reasoning data or generation controls for this request.
+        thinking: Provider-specific configuration for thinking.
+        chat_template_kwargs: Provider-specific chat template parameters.
+        response_format: Requested text or structured output format.
+        stream: Whether to deliver incremental output. Defaults to False.
+        stream_options: Settings controlling streamed response metadata.
+        metadata: Request metadata supplied by the caller. Empty by default.
+        safety_identifier: Opaque caller identifier for provider safety attribution. Maximum length
+            1024.
+        user: End-user identifier supplied by the caller. Maximum length 1024.
+        prompt_cache_key: Key supplied to group provider prompt-cache entries. Maximum length 1024.
+        prompt_cache_options: Options governing prompt cache usage.
+        service_tier: Requested processing and billing tier.
+        provider: Caller preferences for upstream routing.
+        gateway: Provider processing tier, forwarded only on BYOK OpenAI-family rungs.
+        web_search_options: Search behavior requested on the Chat surface.
+        plugins: Extensions requested by the client. Empty by default.
+        verbosity: Output-length hint (GPT-5 family), the Chat spelling of Responses
+            ``text.verbosity``. Forwarded on native Responses rungs and dropped with disclosure
+            elsewhere; the value itself stays validated so a typo is still a named 400.
     """
 
     model: str = Field(min_length=1, max_length=256)
@@ -226,15 +287,9 @@ class _ChatRequest(SamplingExtraFields, _WireModel):
     service_tier: ServiceTier | None = None
     provider: ProviderRoutingPreferences | None = None
     gateway: GatewayRequestPolicy | None = None
-    """Provider processing tier, forwarded only on BYOK OpenAI-family rungs."""
     web_search_options: WebSearchOptions | None = None
     plugins: tuple[ChatPlugin, ...] = ()
     verbosity: Literal["low", "medium", "high"] | None = None
-    """Output-length hint (GPT-5 family), the Chat spelling of Responses ``text.verbosity``.
-
-    Forwarded on native Responses rungs and dropped with disclosure elsewhere;
-    the value itself stays validated so a typo is still a named 400.
-    """
 
     @model_validator(mode="after")
     def _require_coherent_options(self) -> _ChatRequest:

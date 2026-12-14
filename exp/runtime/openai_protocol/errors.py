@@ -39,19 +39,31 @@ type OpenAIErrorType = Literal[
 
 
 class OpenAIErrorDetail(ContractModel):
-    """One public OpenAI error without provider or credential details."""
+    """One public OpenAI error without provider or credential details.
+
+    Attributes:
+        message: Diagnostic suitable for returning to the caller. Minimum length 1, maximum length
+            2048.
+        type: Public category of the protocol error.
+        param: Field path associated with the error. Maximum length 512.
+        code: Machine-readable failure category. Minimum length 1, maximum length 128.
+        refusal_reason: The bounded refusal category, present only on a ``refusal`` error, so a
+            caller reads which policy declined without any provider prose.
+    """
 
     message: str = Field(min_length=1, max_length=2_048)
     type: OpenAIErrorType
     param: str | None = Field(default=None, max_length=512)
     code: str = Field(min_length=1, max_length=128)
     refusal_reason: GatewayRefusalReason | None = None
-    """The bounded refusal category, present only on a ``refusal`` error, so a
-    caller reads which policy declined without any provider prose."""
 
 
 class OpenAIErrorEnvelope(ContractModel):
-    """Top-level error shape parsed by official OpenAI clients."""
+    """Top-level error shape parsed by official OpenAI clients.
+
+    Attributes:
+        error: Structured public error returned to the client.
+    """
 
     error: OpenAIErrorDetail
 

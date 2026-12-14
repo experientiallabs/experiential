@@ -140,7 +140,14 @@ _TEXT_PART_TYPES = frozenset({"text", "input_text", "output_text"})
 
 
 class DecodedGatewayRequest(ContractModel):
-    """Public alias plus its canonical provider-neutral request."""
+    """Public alias plus its canonical provider-neutral request.
+
+    Attributes:
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            256.
+        request: Canonical request under consideration.
+        developer_messages_param: Original field path used to attribute developer messages.
+    """
 
     alias: str = Field(min_length=1, max_length=256)
     request: GatewayRequest

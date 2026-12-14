@@ -82,6 +82,11 @@ class _ChatImageUrl(_WireModel):
     Copilot includes ``media_type`` as a MIME hint for uploaded images. It
     is validated and discarded: the URL or its embedded data-URL media type
     defines the image, so the hint never rewrites content or replay identity.
+
+    Attributes:
+        url: Remote location of the media, when supplied by URL. Minimum length 1.
+        detail: Requested image detail level.
+        media_type: MIME type used to interpret the content.
     """
 
     url: str = Field(min_length=1, max_length=_MAXIMUM_IMAGE_URL_CHARACTERS)
@@ -90,7 +95,12 @@ class _ChatImageUrl(_WireModel):
 
 
 class _ChatImagePart(_WireModel):
-    """One Chat Completions ``image_url`` content part."""
+    """One Chat Completions ``image_url`` content part.
+
+    Attributes:
+        type: Fixed discriminator 'image_url'.
+        image_url: Image location and detail settings.
+    """
 
     type: Literal["image_url"]
     image_url: _ChatImageUrl
@@ -105,7 +115,14 @@ _MAXIMUM_FORMAT_DESCRIPTION_CHARACTERS = 65_536
 
 
 class _ResponsesImagePart(_WireModel):
-    """Responses ``input_image`` with exactly one ``image_url`` or uploaded ``file_id``."""
+    """Responses ``input_image`` with exactly one ``image_url`` or uploaded ``file_id``.
+
+    Attributes:
+        type: Fixed discriminator 'input_image'.
+        image_url: Image location and detail settings. Minimum length 1.
+        detail: Requested image detail level.
+        file_id: Identifier used to retrieve the stored file. Minimum length 1.
+    """
 
     type: Literal["input_image"]
     image_url: str | None = Field(
@@ -127,7 +144,11 @@ _MAXIMUM_VIDEO_URL_CHARACTERS = MAXIMUM_VIDEO_BASE64_BYTES + 128
 
 
 class _ChatVideoUrl(_WireModel):
-    """Chat Completions video reference: a remote URL or a base64 data URL."""
+    """Chat Completions video reference: a remote URL or a base64 data URL.
+
+    Attributes:
+        url: Remote location of the media, when supplied by URL. Minimum length 1.
+    """
 
     url: str = Field(min_length=1, max_length=_MAXIMUM_VIDEO_URL_CHARACTERS)
 
@@ -137,6 +158,10 @@ class _ChatVideoPart(_WireModel):
 
     This is the OpenAI-compatible shape OpenRouter and Fireworks document.
     The Responses surface defines no video part, so none is accepted there.
+
+    Attributes:
+        type: Fixed discriminator 'video_url'.
+        video_url: Video location accepted by the provider.
     """
 
     type: Literal["video_url"]
@@ -148,6 +173,11 @@ class _ChatInputAudio(_WireModel):
 
     The format is validated as free text here so the decoder can name the
     exact field when a value outside ``wav``/``mp3`` is refused.
+
+    Attributes:
+        data: Inline base64-encoded media bytes. Minimum length 1, maximum length
+            MAXIMUM_AUDIO_BASE64_BYTES.
+        format: Encoding of the supplied audio. Minimum length 1, maximum length 16.
     """
 
     data: str = Field(min_length=1, max_length=MAXIMUM_AUDIO_BASE64_BYTES)
@@ -160,6 +190,10 @@ class _ChatAudioPart(_WireModel):
     The Responses surface's official request schema defines no audio part on
     an input message and the live Responses API refuses audio input, so the
     part is decoded on the Chat surface only.
+
+    Attributes:
+        type: Fixed discriminator 'input_audio'.
+        input_audio: Encoded audio and its format.
     """
 
     type: Literal["input_audio"]
@@ -175,6 +209,11 @@ class _ChatFile(_WireModel):
 
     Exactly one of the inline bytes or the OpenAI Files handle is present;
     the optional filename accompanies either.
+
+    Attributes:
+        file_data: Inline document data. Minimum length 1.
+        filename: Name of the supplied document.
+        file_id: Identifier used to retrieve the stored file. Minimum length 1.
     """
 
     file_data: str | None = Field(
@@ -192,7 +231,12 @@ class _ChatFile(_WireModel):
 
 
 class _ChatFilePart(_WireModel):
-    """One Chat Completions ``file`` content part."""
+    """One Chat Completions ``file`` content part.
+
+    Attributes:
+        type: Fixed discriminator 'file'.
+        file: Document content or reference.
+    """
 
     type: Literal["file"]
     file: _ChatFile
@@ -204,6 +248,13 @@ class _ResponsesFilePart(_WireModel):
     Exactly one of inline ``file_data``, a remote ``file_url``, or the
     ``file_id`` of a file the caller already uploaded to OpenAI Files is
     present.
+
+    Attributes:
+        type: Fixed discriminator 'input_file'.
+        file_data: Inline document data. Minimum length 1.
+        file_url: Location from which to fetch the document. Minimum length 1, maximum length 8192.
+        filename: Name of the supplied document.
+        file_id: Identifier used to retrieve the stored file. Minimum length 1.
     """
 
     type: Literal["input_file"]
@@ -237,7 +288,12 @@ _ContentPart = Annotated[
 
 
 class _FunctionCall(_WireModel):
-    """Function name and raw JSON argument string."""
+    """Function name and raw JSON argument string.
+
+    Attributes:
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        arguments: Serialized JSON arguments for this invocation. Maximum length 4000000.
+    """
 
     name: str = Field(min_length=1, max_length=256)
     arguments: str = Field(max_length=4_000_000)
@@ -253,6 +309,19 @@ class _AssistantToolCall(_WireModel):
     Gemini's thought signature back with the call it was issued for;
     ``thought_signature`` is the same signature as some Gemini bridges spell
     it, directly on the call (see ``tool_call_extra_content``).
+
+    Attributes:
+        id: Identifier carried on the provider item. Minimum length 1.
+        type: Fixed discriminator 'function'.
+        function: Function declaration or invocation carried by this item.
+        cache_control: Cache directive attached to the associated content.
+        extra_content: Provider extensions attached to the call.
+        thought_signature: Opaque signature retained when replaying a signed turn.
+        index: Streaming delta ordinal, validated and dropped. Accumulators that assemble an
+            assistant message from ``tool_calls`` stream deltas keep the delta's ``index`` on the
+            finished call and replay it with the message; OpenAI ignores it on a request (2,069
+            rejections across 99 organizations in the 7 days to 2026-09-15). It orders nothing
+            here: the array position already does.
     """
 
     id: str = Field(min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS)
@@ -262,14 +331,6 @@ class _AssistantToolCall(_WireModel):
     extra_content: ToolCallExtraContent | None = None
     thought_signature: ThoughtSignature | None = None
     index: int | None = Field(default=None, ge=0)
-    """Streaming delta ordinal, validated and dropped.
-
-    Accumulators that assemble an assistant message from ``tool_calls``
-    stream deltas keep the delta's ``index`` on the finished call and replay
-    it with the message; OpenAI ignores it on a request (2,069 rejections
-    across 99 organizations in the 7 days to 2026-09-15). It orders nothing
-    here: the array position already does.
-    """
 
     @field_validator("thought_signature")
     @classmethod
@@ -305,6 +366,32 @@ class _Message(_WireModel):
     ``thinking_blocks`` / ``reasoning_items`` (LiteLLM's documented shapes, see
     ``litellm_carriers``) are accepted, never forwarded, and disclosed as
     dropped when populated; ``images`` is accepted only empty.
+
+    Attributes:
+        role: Participant that contributed this message.
+        content: Text or ordered content blocks sent by the participant.
+        tool_calls: Tool invocations in assistant order.
+        tool_call_id: Identifier joining a tool call to its result. Minimum length 1.
+        name: Tool function name on a ``role: "tool"`` message. The legacy ``role: "function"``
+            attribution many agent frameworks (hermes-agent among them) still send on every tool
+            result; the provider serves it (probed live 2026-09-05, api.openai.com), and the field
+            is baked into caller history, so rejecting it wedges whole sessions. It round-trips
+            verbatim on OpenAI-family wires and drops with disclosure elsewhere. Other roles keep
+            the named rejection.
+        refusal: Refusal slot, required to be null.
+        annotations: Provider annotations associated with this content.
+        audio: Audio history slot, required to be null.
+        function_call: Legacy function call slot, required to be null.
+        provider_specific_fields: Additional message fields specific to the provider.
+        thinking_blocks: Thinking blocks preserved in source order.
+        reasoning_items: Reasoning items associated with this turn.
+        images: Empty image list accepted on a replayed turn.
+        reasoning_content: Provider reasoning text associated with this turn.
+        reasoning: OpenRouter's plaintext reasoning on a replayed assistant turn. OpenRouter
+            returns the model's reasoning as ``message.reasoning`` and documents passing it back on
+            the next turn; the gateway folds it onto the same plaintext replay path as
+            ``reasoning_content`` (:mod:`exp.runtime.openai_protocol.reasoning_replay`).
+        reasoning_details: OpenRouter's structured reasoning blocks on a replayed assistant turn.
     """
 
     role: Literal["system", "developer", "user", "assistant", "tool"]
@@ -314,15 +401,6 @@ class _Message(_WireModel):
         default=None, min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS
     )
     name: str | None = Field(default=None, min_length=1, max_length=256)
-    """Tool function name on a ``role: "tool"`` message.
-
-    The legacy ``role: "function"`` attribution many agent frameworks
-    (hermes-agent among them) still send on every tool result; the provider
-    serves it (probed live 2026-09-05, api.openai.com), and the field is
-    baked into caller history, so rejecting it wedges whole sessions. It
-    round-trips verbatim on OpenAI-family wires and drops with disclosure
-    elsewhere. Other roles keep the named rejection.
-    """
     refusal: None = None
     annotations: tuple[JsonObject, ...] | None = None
     audio: None = None
@@ -336,15 +414,7 @@ class _Message(_WireModel):
         max_length=MAXIMUM_REASONING_CARRIER_BYTES,
     )
     reasoning: str | None = Field(default=None, max_length=MAXIMUM_REASONING_CARRIER_BYTES)
-    """OpenRouter's plaintext reasoning on a replayed assistant turn.
-
-    OpenRouter returns the model's reasoning as ``message.reasoning`` and
-    documents passing it back on the next turn; the gateway folds it onto
-    the same plaintext replay path as ``reasoning_content``
-    (:mod:`exp.runtime.openai_protocol.reasoning_replay`).
-    """
     reasoning_details: tuple[ReasoningDetail, ...] | None = None
-    """OpenRouter's structured reasoning blocks on a replayed assistant turn."""
 
     @property
     def image_capable_parts(self) -> tuple[_ContentPart, ...]:
@@ -413,6 +483,12 @@ class _ResponseMessage(_Message):
     echoes assistant output items with id and phase but WITHOUT status
     (captured live 2026-08-29). Non-assistant identity is accepted and
     dropped; assistant identity is retained for replay.
+
+    Attributes:
+        type: Fixed discriminator 'message'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        status: Recorded outcome of the operation.
+        phase: Phase of the assistant response.
     """
 
     type: Literal["message"] = "message"

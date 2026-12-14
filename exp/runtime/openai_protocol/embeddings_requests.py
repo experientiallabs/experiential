@@ -82,6 +82,11 @@ class DecodedEmbeddingsRequest(ContractModel):
 
     Distinct from :class:`DecodedGatewayRequest` because the embeddings surface
     carries its own message-less, non-streaming request contract.
+
+    Attributes:
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            256.
+        request: Canonical request under consideration.
     """
 
     alias: str = Field(min_length=1, max_length=256)

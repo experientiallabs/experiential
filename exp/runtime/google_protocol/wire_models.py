@@ -25,14 +25,24 @@ class _Wire(BaseModel):
 
 
 class _Blob(_Wire):
-    """Inline media bytes."""
+    """Inline media bytes.
+
+    Attributes:
+        mime_type: MIME type of the referenced media. Maximum length 256.
+        data: Inline base64-encoded media bytes.
+    """
 
     mime_type: str = Field(validation_alias=_names("mimeType", "mime_type"), max_length=256)
     data: str
 
 
 class _FileData(_Wire):
-    """A URI-referenced media part; only public HTTP(S) URLs can be served."""
+    """A URI-referenced media part; only public HTTP(S) URLs can be served.
+
+    Attributes:
+        mime_type: MIME type of the referenced media. Maximum length 256.
+        file_uri: Location of the uploaded or remote file. Maximum length 8192.
+    """
 
     mime_type: str | None = Field(
         default=None, validation_alias=_names("mimeType", "mime_type"), max_length=256
@@ -41,7 +51,13 @@ class _FileData(_Wire):
 
 
 class _FunctionCall(_Wire):
-    """A replayed model function call."""
+    """A replayed model function call.
+
+    Attributes:
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        args: Arguments passed to the declared function.
+    """
 
     id: str | None = Field(default=None, min_length=1, max_length=256)
     name: str = Field(min_length=1, max_length=256)
@@ -49,7 +65,13 @@ class _FunctionCall(_Wire):
 
 
 class _FunctionResponse(_Wire):
-    """The caller's answer to one function call."""
+    """The caller's answer to one function call.
+
+    Attributes:
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        response: Result from executing the named function.
+    """
 
     id: str | None = Field(default=None, min_length=1, max_length=256)
     name: str = Field(min_length=1, max_length=256)
@@ -57,7 +79,20 @@ class _FunctionResponse(_Wire):
 
 
 class _Part(_Wire):
-    """One Gemini content part; executable-code parts are refused by name below."""
+    """One Gemini content part; executable-code parts are refused by name below.
+
+    Attributes:
+        text: Text carried by this part.
+        inline_data: Media bytes carried directly by this part.
+        file_data: File reference carried by this part.
+        function_call: Function invocation requested by the model.
+        function_response: Result of a previous function invocation.
+        thought: Whether the part contains model thinking.
+        thought_signature: Opaque signature retained when replaying a signed turn.
+        executable_code: Provider code execution request.
+        code_execution_result: Provider code execution result.
+        video_metadata: Timing and sampling metadata for the video.
+    """
 
     text: str | None = None
     inline_data: _Blob | None = Field(
@@ -90,14 +125,29 @@ class _Part(_Wire):
 
 
 class _Content(_Wire):
-    """One conversation turn."""
+    """One conversation turn.
+
+    Attributes:
+        role: Participant that contributed this message.
+        parts: Content parts in wire order. Minimum length 1.
+    """
 
     role: Literal["user", "model"] | None = None
     parts: tuple[_Part, ...] = Field(min_length=1)
 
 
 class _FunctionDeclaration(_Wire):
-    """One caller function the model may call."""
+    """One caller function the model may call.
+
+    Attributes:
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        description: Description shown to the model.
+        parameters: Parameter schema for the function.
+        parameters_json_schema: JSON Schema spelling of the function inputs.
+        response: Schema describing the function result.
+        response_json_schema: JSON Schema spelling of the result type.
+        behavior: Requested function scheduling behavior. Maximum length 64.
+    """
 
     name: str = Field(min_length=1, max_length=256)
     description: str | None = None
@@ -127,7 +177,21 @@ _SERVER_TOOL_FIELDS = (
 
 
 class _Tool(_Wire):
-    """One tools entry; Google's server-executed tools are refused by name."""
+    """One tools entry; Google's server-executed tools are refused by name.
+
+    Attributes:
+        function_declarations: Functions the model may invoke.
+        google_search: Settings for the provider search tool.
+        google_search_retrieval: Retrieval configuration for search grounding.
+        code_execution: Provider code execution configuration.
+        url_context: URL context tool settings.
+        file_search: File search tool settings.
+        computer_use: Computer interaction tool settings.
+        google_maps: Map grounding tool settings.
+        enterprise_web_search: Enterprise search grounding configuration.
+        retrieval: Configured source for retrieval.
+        mcp_servers: Remote tool server definitions.
+    """
 
     function_declarations: tuple[_FunctionDeclaration, ...] | None = Field(
         default=None, validation_alias=_names("functionDeclarations", "function_declarations")
@@ -163,7 +227,12 @@ class _Tool(_Wire):
 
 
 class _FunctionCallingConfig(_Wire):
-    """Google's tool-choice selector."""
+    """Google's tool-choice selector.
+
+    Attributes:
+        mode: Rule for selecting a function on this turn.
+        allowed_function_names: Function names eligible for selection.
+    """
 
     mode: Literal["MODE_UNSPECIFIED", "AUTO", "ANY", "NONE", "VALIDATED"] | None = None
     allowed_function_names: tuple[str, ...] | None = Field(
@@ -172,7 +241,11 @@ class _FunctionCallingConfig(_Wire):
 
 
 class _ToolConfig(_Wire):
-    """The tool configuration object."""
+    """The tool configuration object.
+
+    Attributes:
+        function_calling_config: Function selection and invocation controls.
+    """
 
     function_calling_config: _FunctionCallingConfig | None = Field(
         default=None, validation_alias=_names("functionCallingConfig", "function_calling_config")
@@ -180,7 +253,13 @@ class _ToolConfig(_Wire):
 
 
 class _ThinkingConfig(_Wire):
-    """Gemini thinking controls."""
+    """Gemini thinking controls.
+
+    Attributes:
+        include_thoughts: Whether the caller requested visible reasoning.
+        thinking_budget: Token budget requested for thinking. At least -1.
+        thinking_level: Requested level of thinking. Maximum length 32.
+    """
 
     include_thoughts: bool | None = Field(
         default=None, validation_alias=_names("includeThoughts", "include_thoughts")
@@ -194,7 +273,34 @@ class _ThinkingConfig(_Wire):
 
 
 class _GenerationConfig(_Wire):
-    """Sampling, output and structured-output controls."""
+    """Sampling, output and structured-output controls.
+
+    Attributes:
+        temperature: Sampling temperature requested by the caller. At least 0, at most 2.
+        top_p: Probability mass retained for nucleus sampling. At least 0, at most 1.
+        top_k: Number of candidates retained before sampling. At least 0.
+        candidate_count: Number of alternatives to generate. At least 1.
+        max_output_tokens: Upper bound on generated tokens. Above 0.
+        stop_sequences: Caller-supplied sequences that terminate generation.
+        response_mime_type: Requested MIME type for the answer. Maximum length 128.
+        response_schema: Schema constraining the returned value.
+        response_json_schema: JSON Schema for generated output.
+        response_modalities: Kinds of output requested by the caller.
+        presence_penalty: Adjustment for tokens already present in the output. At least -2, at most
+            2.
+        frequency_penalty: Adjustment based on how often tokens have occurred. At least -2, at most
+            2.
+        seed: Optional sampling seed.
+        response_logprobs: Whether to return output token probabilities.
+        logprobs: Number of alternative log probabilities requested per token.
+        thinking_config: Provider settings for generating reasoning.
+        media_resolution: Resolution requested for media inputs. Maximum length 64.
+        speech_config: Speech synthesis settings.
+        image_config: Image generation controls.
+        audio_timestamp: Whether audio output should carry timestamps.
+        enable_enhanced_civic_answers: Provider flag for enhanced civic answers.
+        audio_transcription_config: Audio transcription settings.
+    """
 
     temperature: float | None = Field(default=None, ge=0, le=2)
     top_p: float | None = Field(default=None, validation_alias=_names("topP", "top_p"), ge=0, le=1)
@@ -259,7 +365,23 @@ class _GenerationConfig(_Wire):
 
 
 class _GenerateContentRequest(_Wire):
-    """Closed gateway ``generateContent`` request profile."""
+    """Closed gateway ``generateContent`` request profile.
+
+    Attributes:
+        contents: Input turns in conversation order. Minimum length 1.
+        system_instruction: Instructions applied before user content.
+        tools: Definitions of tools available to the assistant.
+        tool_config: Tool invocation settings.
+        generation_config: Sampling, output and thinking controls.
+        safety_settings: Safety filters requested by the caller.
+        cached_content: Name of cached content to reuse.
+        labels: Labels supplied for request attribution.
+        service_tier: Requested processing and billing tier. Maximum length 64.
+        store: Persistence interface for gateway authority.
+        continuation_token: Opaque token used to resume a prior interaction.
+        provider: Caller preferences for upstream routing.
+        gateway: Serving configuration for this model.
+    """
 
     contents: tuple[_Content, ...] = Field(min_length=1)
     system_instruction: _Content | None = Field(
@@ -291,7 +413,12 @@ class _GenerateContentRequest(_Wire):
 
 
 class _CountTokensRequest(_Wire):
-    """The ``countTokens`` body: the prompt alone, or a whole wrapped request."""
+    """The ``countTokens`` body: the prompt alone, or a whole wrapped request.
+
+    Attributes:
+        contents: Input turns in conversation order. Minimum length 1.
+        generate_content_request: Complete generation request wrapped for token counting.
+    """
 
     contents: tuple[_Content, ...] | None = Field(default=None, min_length=1)
     generate_content_request: _GenerateContentRequest | None = Field(

@@ -40,7 +40,12 @@ _THINKING_KINDS = frozenset(
 
 @dataclass
 class ReasoningEstimate:
-    """Visible output and thinking observed on one attempt's event stream."""
+    """Visible output and thinking observed on one attempt's event stream.
+
+    Attributes:
+        visible_bytes: UTF-8 bytes in text, refusals and tool arguments observed so far.
+        thinking: Whether the stream has contained any evidence of thinking.
+    """
 
     visible_bytes: int = 0
     thinking: bool = False
