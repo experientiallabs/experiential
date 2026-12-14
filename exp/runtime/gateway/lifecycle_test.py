@@ -53,7 +53,8 @@ from exp.runtime.gateway.lifecycle import (
     gateway_instance_lock,
     load_gateway_components,
 )
-from exp.runtime.gateway.management import GatewayAliasView, GatewayManagement
+from exp.runtime.gateway.management import GatewayManagement
+from exp.runtime.gateway.management_views import GatewayAliasView
 from exp.runtime.gateway.model_chain_authority import (
     ChainOperation,
     ModelChainAuthorityError,

@@ -51,7 +51,8 @@ from exp.runtime.gateway.lifecycle_fields import (
 from exp.runtime.gateway.lifecycle_fields import (
     required_revision as _required_revision,
 )
-from exp.runtime.gateway.management import GatewayAliasView, GatewayManagement
+from exp.runtime.gateway.management import GatewayManagement
+from exp.runtime.gateway.management_views import GatewayAliasView
 from exp.runtime.gateway.model_chain_authority import (
     ModelChainAuthorityError,
     refuse_unenforced_model_chains,

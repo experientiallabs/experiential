@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from exp.runtime.gateway.management import GatewayAliasView
+    from exp.runtime.gateway.management_views import GatewayAliasView
 
 
 class GatewayLifecycleError(ValueError):
