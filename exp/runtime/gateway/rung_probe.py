@@ -42,7 +42,9 @@ from exp.runtime.models.providers.errors import (
     ProviderParameterError,
     ProviderResponseError,
 )
+from exp.runtime.models.providers.gemini_requests import with_gemini_safety_identifier
 from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
+from exp.runtime.models.providers.openai_payloads import with_openai_safety_identifier
 from exp.runtime.models.providers.protocol import NativeWireClient
 
 _ResolvedWires = tuple[tuple[GatewayWireProfile, NativeWireClient], ...]
@@ -139,11 +141,15 @@ class AdmissionMemo:
 
     Attributes:
         payloads: Built stream payloads with the inputs that produced them.
+        labeled: Provider-specific copies, shared only for the same body, endpoint and ID.
         preflights: Inputs whose capability preflight passed.
         shaped: Per-rung shaped copies, each with the source request it was shaped from.
     """
 
     payloads: list[tuple[_PayloadKey, JsonObject]] = field(default_factory=list)
+    labeled: list[tuple[JsonObject, tuple[str, str, str], JsonObject]] = field(
+        default_factory=list, repr=False
+    )
     preflights: list[_PreflightKey] = field(default_factory=list)
     shaped: list[tuple[GatewayRequest, GatewayRequest]] = field(default_factory=list)
 
@@ -207,6 +213,36 @@ class AdmissionMemo:
         payload = image_aware_stream_payload(profile, request, capabilities, provider)
         self.payloads.append((key, payload))
         return payload
+
+    def identified_payload(
+        self,
+        profile: GatewayWireProfile,
+        payload: JsonObject,
+        *,
+        openai_identifier: str | None,
+        gemini_identifier: str | None,
+    ) -> JsonObject:
+        """Share a labeled copy across credentials without changing the preflight payload.
+
+        The admission reply writes a repeated body just once by object identity.
+        Keep the source alive and compare by identity to avoid a full history scan.
+        """
+        if profile.code_assist_envelope is not None:
+            return payload
+        if profile.dialect == "gemini_generate_content":
+            identifier, attach = gemini_identifier, with_gemini_safety_identifier
+        else:
+            identifier, attach = openai_identifier, with_openai_safety_identifier
+        if identifier is None:
+            return payload
+        key = (profile.dialect, profile.url, identifier)
+        for source, known, labeled in self.labeled:
+            if source is payload and key == known:
+                return labeled
+        labeled = attach(payload, profile.url, identifier)
+        if labeled is not payload:
+            self.labeled.append((payload, key, labeled))
+        return labeled
 
     def preflight(
         self,

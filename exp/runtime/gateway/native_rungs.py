@@ -80,7 +80,6 @@ from exp.runtime.models.providers.bedrock_requests import without_unaccepted_cac
 from exp.runtime.models.providers.claude_plan_billing import with_claude_code_billing_header
 from exp.runtime.models.providers.code_assist_envelope import wrap_code_assist_request
 from exp.runtime.models.providers.errors import ProviderCapabilityError
-from exp.runtime.models.providers.gemini_requests import with_gemini_safety_identifier
 from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
 from exp.runtime.models.providers.history_tool_arguments import (
     history_tool_argument_disclosures,
@@ -91,7 +90,6 @@ from exp.runtime.models.providers.logprobs import (
     require_chat_logprobs,
     require_responses_logprobs,
 )
-from exp.runtime.models.providers.openai_payloads import with_openai_safety_identifier
 from exp.runtime.models.providers.openrouter_routing import (
     constrain_openrouter_reasoning_off,
     constrain_openrouter_zero_data_retention,
@@ -320,16 +318,13 @@ def build_rung_dispatch(
             deployment, profile, upstream_payload
         )
     request_headers = with_session_affinity(profile, rung_request, request_headers)
-    if profile.dialect == "gemini_generate_content" and profile.code_assist_envelope is None:
-        upstream_payload = with_gemini_safety_identifier(
-            upstream_payload, profile.url, authorization.gemini_safety_identifier
-        )
-    else:
-        upstream_payload = with_openai_safety_identifier(
-            upstream_payload,
-            profile.url,
-            authorization.openai_safety_identifier or public_request.safety_identifier,
-        )
+    upstream_payload = memo.identified_payload(
+        profile,
+        upstream_payload,
+        openai_identifier=authorization.openai_safety_identifier
+        or public_request.safety_identifier,
+        gemini_identifier=authorization.gemini_safety_identifier,
+    )
     upstream_body, signer = frozen_dispatch(profile, client, upstream_payload)
     wire_entry = deployment_wire_entry(
         route,

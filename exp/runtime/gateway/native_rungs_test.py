@@ -35,6 +35,7 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.model_plan import model_execution_snapshot, project_stage_selection
 from exp.runtime.gateway.model_plan_test import catalog as staged_catalog
+from exp.runtime.gateway.native_admission_reply import shared_payload_route
 from exp.runtime.gateway.native_execution import select_route_deployments
 from exp.runtime.gateway.native_rungs import (
     NOVITA_SESSION_HEADER,
@@ -253,6 +254,50 @@ def test_gemini_label_is_host_only_and_isolated_to_the_direct_attempt(
             else:
                 assert "labels" not in payload
             assert request.attribution_label == "caller"
+
+
+@pytest.mark.parametrize(
+    ("provider", "dialect", "url"),
+    [
+        ("openai", "openai_responses", "https://api.openai.com/v1/responses"),
+        (
+            "gemini",
+            "gemini_generate_content",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+        ),
+    ],
+)
+def test_authorized_payload_is_encoded_once_across_credentials(
+    provider: str, dialect: str, url: str
+) -> None:
+    """Repeated credentials share one labelled body, while another ID gets a fresh copy."""
+    deployments = tuple(_deployment(name, provider) for name in ("one", "two", "three"))
+    route = _route(deployments)
+    request = _request()
+    memo = AdmissionMemo()
+    wires = []
+    for deployment, identifier in zip(deployments, ("a", "a", "b"), strict=True):
+        profile = replace(_profile(dialect), url=url, headers={"x-key": deployment.deployment_id})
+        authorization = _AUTHORIZATION.model_copy(
+            update={"openai_safety_identifier": identifier, "gemini_safety_identifier": identifier}
+        )
+        wires.append(
+            build_rung_dispatch(
+                route,
+                deployment,
+                profile,
+                _NoSigningClient(),
+                provider_request=request,
+                public_request=request,
+                authorization=authorization,
+                memo=memo,
+            ).wire_entry
+        )
+    first, second, third = shared_payload_route(wires)
+    assert memo.builds == 1
+    assert second["upstream_payload_from"] == 0
+    assert "upstream_payload" not in second
+    assert first["upstream_payload"] != third["upstream_payload"]
 
 
 @pytest.mark.parametrize("invalid", ["", "a" * 64, "ABC", "name@example.com", "a.b", "a\n"])

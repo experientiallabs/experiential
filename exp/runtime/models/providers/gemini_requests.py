@@ -91,6 +91,8 @@ def disclose_dropped_thought_signatures(
 
 
 _GENERATION = r"[A-Za-z0-9][A-Za-z0-9._-]*:(?:generateContent|streamGenerateContent)"
+# The Developer API declares GenerateContentRequest.labels specifically in v1beta.
+# https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta
 _GEMINI_GENERATION_PATH = re.compile(rf"/v1beta/models/{_GENERATION}")
 _VERTEX_GENERATION_PATH = re.compile(
     r"/v1(?:beta1)?/projects/[A-Za-z0-9][A-Za-z0-9._-]*/locations/([a-z0-9-]+)"

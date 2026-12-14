@@ -45,6 +45,7 @@ def test_direct_generation_preserves_other_labels_without_mutating_shared_payloa
         "https://generativelanguage.googleapis.com.evil.example/v1beta/models/m:generateContent",
         "https://generativelanguage.googleapis.com@proxy.example/v1beta/models/m:generateContent",
         "https://generativelanguage.googleapis.com:8080/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com/v1/models/m:generateContent",
         "https://generativelanguage.googleapis.com/v1beta/decisions",
         "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/other/models/m:generateContent",
         "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
