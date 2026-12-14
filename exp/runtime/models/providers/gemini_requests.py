@@ -9,8 +9,10 @@ builders import it without creating a cycle through the streaming stack.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Literal, cast
+from urllib.parse import urlsplit
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models import ModelMessage, ModelRequest, ToolChoice
@@ -86,6 +88,52 @@ def disclose_dropped_thought_signatures(
         and disclosure not in ignored
     ):
         ignored.append(disclosure)
+
+
+_GENERATION = r"[A-Za-z0-9][A-Za-z0-9._-]*:(?:generateContent|streamGenerateContent)"
+# The Developer API declares GenerateContentRequest.labels specifically in v1beta.
+# https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta
+_GEMINI_GENERATION_PATH = re.compile(rf"/v1beta/models/{_GENERATION}")
+_VERTEX_GENERATION_PATH = re.compile(
+    r"/v1(?:beta1)?/projects/[A-Za-z0-9][A-Za-z0-9._-]*/locations/([a-z0-9-]+)"
+    rf"/publishers/google/models/{_GENERATION}"
+)
+_REGION = re.compile(r"[a-z]+(?:-[a-z]+)+[0-9]+")
+
+
+def vertex_generation_host(location: str) -> str | None:
+    """Resolve the Google host for a Vertex generation or cache resource location."""
+    if location == "global":
+        return "aiplatform.googleapis.com"
+    if location in {"us", "eu"}:
+        return f"aiplatform.{location}.rep.googleapis.com"
+    if _REGION.fullmatch(location):
+        return f"{location}-aiplatform.googleapis.com"
+    return None
+
+
+def _direct_generation_url(url: str) -> bool:
+    """Limit host attribution to Google's own Gemini and Vertex generation endpoints."""
+    endpoint = urlsplit(url)
+    if endpoint.scheme != "https" or endpoint.fragment:
+        return False
+    host = endpoint.netloc.lower().removesuffix(":443")
+    if host == "generativelanguage.googleapis.com":
+        return _GEMINI_GENERATION_PATH.fullmatch(endpoint.path) is not None
+    match = _VERTEX_GENERATION_PATH.fullmatch(endpoint.path)
+    return match is not None and host == vertex_generation_host(match[1])
+
+
+def with_gemini_safety_identifier(
+    payload: JsonObject, url: str, identifier: str | None
+) -> JsonObject:
+    """Add only the host-authorized label to a fresh copy of the selected provider body."""
+    if identifier is None or not _direct_generation_url(url):
+        return payload
+    labels = payload.get("labels", {})
+    if not isinstance(labels, dict):
+        raise ValueError("Gemini request labels must be an object")
+    return {**payload, "labels": {**labels, "safety_identifier": identifier}}
 
 
 def gemini_model_path(model_id: str) -> str:

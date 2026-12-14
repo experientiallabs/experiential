@@ -14,7 +14,48 @@ from exp.runtime.models.providers.gemini_requests import (
     GEMINI_THOUGHT_SIGNATURE_BYPASS,
     gemini_generate_request,
     gemini_model_path,
+    with_gemini_safety_identifier,
 )
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        "https://generativelanguage.googleapis.com:443/v1beta",
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google",
+        "https://aiplatform.eu.rep.googleapis.com/v1/projects/p/locations/eu/publishers/google",
+    ],
+)
+def test_direct_generation_preserves_other_labels_without_mutating_shared_payload(
+    root: str,
+) -> None:
+    """A provider-only copy wins over any existing identifier."""
+    labels: JsonObject = {"safety_identifier": "stale", "team": "blue"}
+    payload: JsonObject = {"labels": labels}
+    url = f"{root}/models/gemini-2.5-pro:generateContent"
+    updated = with_gemini_safety_identifier(payload, url, "user_1-2")
+    assert updated["labels"] == {"safety_identifier": "user_1-2", "team": "blue"}
+    assert labels["safety_identifier"] == "stale"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com.evil.example/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com@proxy.example/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com:8080/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com/v1/models/m:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/decisions",
+        "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/other/models/m:generateContent",
+        "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+    ],
+)
+def test_other_endpoints_never_receive_the_host_label(url: str) -> None:
+    """Compatible endpoints and unrelated Google services keep the original body."""
+    payload: JsonObject = {"contents": []}
+    assert with_gemini_safety_identifier(payload, url, "host") is payload
+    assert "labels" not in payload
 
 
 @pytest.mark.parametrize("maximum", (None, 1, 8_192, 128_000))
