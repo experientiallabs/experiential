@@ -25,13 +25,10 @@ from exp.runtime.models.providers.backpressure import (
     ProviderRoute,
 )
 from exp.runtime.models.providers.openai_compatible_test import _request
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    ScriptedJsonTransport,
-)
 from exp.runtime.models.registry import SUPPORTED_PROVIDERS, RuntimeModelCatalog
 from exp.runtime.models.registry_test import _catalog as _registry_catalog
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def test_raw_response_is_retained_before_model_parsing_and_cap_blocks_second_send(

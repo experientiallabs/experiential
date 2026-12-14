@@ -26,13 +26,10 @@ from exp.runtime.models.providers.openai_compatible import (
     OPENROUTER_TITLE,
 )
 from exp.runtime.models.providers.reasoning_compat import default_reasoning_effort
-from exp.runtime.models.providers.transport import (
-    HttpxJsonTransport,
-    JsonHttpTransport,
-    ProviderTransportError,
-    RetryPolicy,
-    get_json,
-)
+from exp.runtime.transport.contracts import JsonHttpTransport, ProviderTransportError
+from exp.runtime.transport.factory import as_sync_transport
+from exp.runtime.transport.requests import get_json
+from exp.runtime.transport.retry import RetryPolicy
 
 LISTING_TIMEOUT_SECONDS = 20.0
 LISTING_RETRY_POLICY = RetryPolicy(maximum_attempts=2)
@@ -102,7 +99,7 @@ class HttpProviderModelLister:
         """
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
-        self._transport = transport or HttpxJsonTransport()
+        self._transport = as_sync_transport(transport)
         self._retry_policy = retry_policy
         self._timeout_seconds = timeout_seconds
 

@@ -17,7 +17,6 @@ from exp.common.models import (
     ToolCall,
     Usage,
 )
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -38,7 +37,8 @@ from exp.runtime.models.providers.gemini_requests import (
     gemini_model_path,
 )
 from exp.runtime.models.providers.openai_compatible import normalize_embedding_vector
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 GEMINI_DECISIONS_PATH = "decisions"
@@ -114,7 +114,7 @@ class GeminiClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str = GEMINI_BASE_URL,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,

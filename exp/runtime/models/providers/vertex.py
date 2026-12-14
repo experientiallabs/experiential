@@ -33,11 +33,6 @@ from exp.runtime.models.providers.anthropic import (
     anthropic_messages_request,
     anthropic_messages_response,
 )
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-)
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -52,7 +47,12 @@ from exp.runtime.models.providers.openai_compatible import (
     OpenAICompatibleClient,
     openai_compatible_request,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import (
+    ProviderDeadlineExceeded,
+    ProviderTransport,
+    RequestDeadline,
+)
+from exp.runtime.transport.retry import RetryPolicy
 
 VERTEX_TOKEN_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 """OAuth scope requested for every Vertex access token."""
@@ -258,7 +258,7 @@ class VertexClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         token_provider: VertexTokenProvider | None = None,
@@ -419,7 +419,7 @@ class VertexOpenAIClient(OpenAICompatibleClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         token_provider: VertexTokenProvider | None = None,
@@ -620,7 +620,7 @@ class VertexAnthropicClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         token_provider: VertexTokenProvider | None = None,

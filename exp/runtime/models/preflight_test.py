@@ -8,13 +8,11 @@ from exp.common.models import (
     ModelCapabilities,
 )
 from exp.runtime.models.preflight import CapabilityRequirement, ModelCapabilityError
-from exp.runtime.models.providers.transport import (
-    ScriptedJsonTransport,
-)
 from exp.runtime.models.registry import (
     RuntimeModelCatalog,
 )
 from exp.runtime.models.registry_test import _catalog
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def test_preflight_rejects_capability_before_reading_missing_credentials() -> None:

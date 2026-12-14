@@ -28,10 +28,8 @@ from exp.runtime.models.providers.anthropic import (
 )
 from exp.runtime.models.providers.errors import ProviderCapabilityError
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ScriptedJsonTransport,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 @pytest.mark.parametrize(

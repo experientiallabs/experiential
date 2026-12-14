@@ -14,7 +14,6 @@ from exp.common.models.azure_endpoints import (
     strip_model_inference_root,
 )
 from exp.runtime.models.credentials import ModelCredentialError
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -22,7 +21,8 @@ from exp.runtime.models.providers.base import (
 )
 from exp.runtime.models.providers.openai import OpenAIClient
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 AZURE_OPENAI_API_KEY_ENV = "AZURE_OPENAI_API_KEY"
 AZURE_OPENAI_ENDPOINT_ENV = "AZURE_OPENAI_ENDPOINT"
@@ -224,7 +224,7 @@ class AzureClient(OpenAICompatibleClient):
         api_key: str,
         api_version: str,
         api_surface: str = "openai_deployments",
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
@@ -358,7 +358,7 @@ class AzureResponsesClient(OpenAIClient):
         endpoint: str,
         api_key: str,
         api_version: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,

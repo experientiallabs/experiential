@@ -44,7 +44,7 @@ from exp.common.models.client import RequestAdmissionRefused
 from exp.common.models.token_cost import schedule_maximum_cost_nano_usd, schedule_prices_complete
 from exp.common.sqlite.connection import connect_database
 from exp.runtime.models.providers.backpressure import holder_alive, process_start
-from exp.runtime.models.providers.transport import JsonHttpResponse
+from exp.runtime.transport.contracts import JsonHttpResponse
 
 SCHEMA_VERSION: Final = 1
 """Ledger schema identity stored in ``PRAGMA user_version``."""

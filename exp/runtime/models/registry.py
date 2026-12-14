@@ -41,10 +41,6 @@ from exp.runtime.models.providers.admitted_transport import AdmittedJsonTranspor
 from exp.runtime.models.providers.anthropic import ANTHROPIC_BASE_URL, AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicOAuthApp
 from exp.runtime.models.providers.antigravity_subscription import AntigravityOAuthApp
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    HttpxAsyncJsonTransport,
-)
 from exp.runtime.models.providers.azure import (
     AzureClient,
     AzureResponsesClient,
@@ -71,7 +67,6 @@ from exp.runtime.models.providers.openai_compatible import (
     OpenRouterClient,
 )
 from exp.runtime.models.providers.subscription_tokens import SubscriptionTokenSourceFactory
-from exp.runtime.models.providers.transport import JsonHttpTransport
 from exp.runtime.models.providers.typesafe import TYPESAFE_BASE_URL, TypeSafeClient
 from exp.runtime.models.providers.vertex import (
     VertexAnthropicClient,
@@ -80,8 +75,8 @@ from exp.runtime.models.providers.vertex import (
     VertexTokenProviderFactory,
     vertex_wire_for_model,
 )
-
-ProviderTransport = AsyncJsonHttpTransport | JsonHttpTransport
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.httpx_transport import HttpxAsyncJsonTransport
 
 CatalogRoleName = Literal["candidate"]
 """Completion role whose catalog-configured reasoning effort shapes resolved requests."""

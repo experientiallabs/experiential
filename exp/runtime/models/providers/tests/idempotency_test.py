@@ -16,12 +16,9 @@ from exp.runtime.models.providers.openai_compatible import (
     OpenRouterClient,
 )
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    RetryPolicy,
-    ScriptedJsonTransport,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.retry import RetryPolicy
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 _INTENT = ArtifactInput(artifact_id="structured-intent-fixture", sha256="1" * 64)
 _ONCE = RetryPolicy(maximum_attempts=1, initial_delay_seconds=0, maximum_delay_seconds=0)

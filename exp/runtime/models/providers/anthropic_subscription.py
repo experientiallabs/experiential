@@ -38,7 +38,6 @@ from exp.common.auth import StoredOAuthTokens
 from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.common.models import ModelRequest, ModelSnapshot, ReasoningEffort
 from exp.runtime.models.providers.anthropic import ANTHROPIC_BASE_URL, AnthropicClient
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import DEFAULT_TIMEOUT_SECONDS, GatewayWireProfile
 from exp.runtime.models.providers.claude_plan_billing import with_claude_code_billing_header
 from exp.runtime.models.providers.subscription_tokens import (
@@ -46,7 +45,7 @@ from exp.runtime.models.providers.subscription_tokens import (
     SubscriptionTokenSource,
     TokenRefresher,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport
+from exp.runtime.transport.contracts import ProviderTransport
 
 ANTHROPIC_OAUTH_AUTHORIZE_URL = "https://claude.ai/oauth/authorize"
 ANTHROPIC_OAUTH_TOKEN_URL = "https://api.anthropic.com/v1/oauth/token"
@@ -338,7 +337,7 @@ class AnthropicSubscriptionClient(AnthropicClient):
         model: ModelSnapshot,
         tokens: SubscriptionTokenSource,
         app: AnthropicOAuthApp,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
         supports_top_p: bool = True,

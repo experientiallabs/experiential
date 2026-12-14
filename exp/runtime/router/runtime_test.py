@@ -63,10 +63,6 @@ from exp.runtime.gateway.routing import (
     project_episode_identity,
 )
 from exp.runtime.models import CatalogRoleName, ResolvedModel, RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import (
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-)
 from exp.runtime.router import (
     RouterModelCapabilityError,
     RouterRuntime,
@@ -78,6 +74,7 @@ from exp.runtime.router.economics import (
 )
 from exp.runtime.router.runtime import _PreparedSelection  # noqa: PLC2701
 from exp.runtime.router.runtime_support import sticky_decision
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, RequestDeadline
 
 _TIME = datetime(2026, 8, 12, tzinfo=UTC)
 _DIGEST = "a" * 64

@@ -31,7 +31,6 @@ from exp.runtime.gateway.contracts import (
     GatewayRequest,
     GatewayToolDefinition,
 )
-from exp.runtime.models.providers.async_transport import RequestDeadline
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
@@ -46,6 +45,7 @@ from exp.runtime.models.providers.protocol import (
     preflight_gateway_request,
     require_gateway_provider,
 )
+from exp.runtime.transport.contracts import RequestDeadline
 
 
 def _request() -> ModelRequest:

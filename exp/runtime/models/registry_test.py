@@ -41,25 +41,14 @@ from exp.runtime.models.credentials import (
     ModelCredentialError,
 )
 from exp.runtime.models.credentials_test import AtomicEnvironment
-from exp.runtime.models.providers import async_transport
 from exp.runtime.models.providers.anthropic import AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicSubscriptionClient
 from exp.runtime.models.providers.antigravity_subscription import AntigravitySubscriptionClient
-from exp.runtime.models.providers.async_transport import (
-    HttpxAsyncJsonTransport,
-    ScriptedAsyncJsonTransport,
-)
 from exp.runtime.models.providers.azure import AzureClient, AzureResponsesClient
 from exp.runtime.models.providers.base import ProviderHttpClient
 from exp.runtime.models.providers.chatgpt_subscription import ChatGptSubscriptionClient
 from exp.runtime.models.providers.openai import OpenAIClient
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    ScriptedJsonTransport,
-    is_known_unbilled_failure,
-)
 from exp.runtime.models.providers.typesafe import TYPESAFE_BASE_URL, TypeSafeClient
 from exp.runtime.models.providers.vertex import VertexTokenProvider
 from exp.runtime.models.registry import (
@@ -67,6 +56,11 @@ from exp.runtime.models.registry import (
     ModelConnectionError,
     RuntimeModelCatalog,
 )
+from exp.runtime.transport import httpx_transport
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.httpx_transport import HttpxAsyncJsonTransport
+from exp.runtime.transport.retry import is_known_unbilled_failure
+from exp.runtime.transport.scripted import ScriptedAsyncJsonTransport, ScriptedJsonTransport
 
 _DEFAULT_CAPABILITIES = ModelCapabilities(
     supports_tools=True,
@@ -329,7 +323,7 @@ def test_default_catalog_trusts_only_official_authenticated_gateway(
         )
 
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(async_transport, "_pooled_client", lambda: http_client)
+    monkeypatch.setattr(httpx_transport, "_pooled_client", lambda: http_client)
     catalog = _catalog(provider="openai-compatible", base_url=base_url)
     if explicit_transport:
         runtime = RuntimeModelCatalog(

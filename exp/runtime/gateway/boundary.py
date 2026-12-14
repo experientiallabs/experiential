@@ -27,8 +27,8 @@ from exp.runtime.gateway.store_errors import (
     InvalidVirtualKeyError,
     ZdrRoutingUnavailableError,
 )
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError, public_failure_error
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded
 
 _DRAINING_RETRY_AFTER_SECONDS = 10
 _AUTHORITY_RETRY_AFTER_SECONDS = 5

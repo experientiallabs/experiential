@@ -22,11 +22,9 @@ from exp.runtime.models.providers.openai import (
     openai_responses_response,
 )
 from exp.runtime.models.providers.openai_compatible_test import _relay_payload, _request, _snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    RetryPolicy,
-    ScriptedJsonTransport,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.retry import RetryPolicy
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def test_openai_responses_client_preserves_native_tool_wire_usage_and_identity() -> None:

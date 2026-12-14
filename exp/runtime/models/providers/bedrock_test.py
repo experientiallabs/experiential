@@ -25,7 +25,6 @@ from exp.common.models import (
     ModelSnapshot,
 )
 from exp.runtime.models.credentials import MissingModelCredentialError
-from exp.runtime.models.providers.async_transport import RequestDeadline
 from exp.runtime.models.providers.bedrock import (
     AWS_BEARER_TOKEN_BEDROCK_ENV,
     AWS_DEFAULT_REGION_ENV,
@@ -43,8 +42,9 @@ from exp.runtime.models.providers.bedrock import (
 from exp.runtime.models.providers.errors import (
     ProviderResponseError,
 )
-from exp.runtime.models.providers.transport import ProviderTransportError, ScriptedJsonTransport
 from exp.runtime.models.registry import RuntimeModelCatalog
+from exp.runtime.transport.contracts import ProviderTransportError, RequestDeadline
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 class _FakeBedrockRuntime:

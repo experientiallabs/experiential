@@ -28,17 +28,17 @@ from exp.runtime.models.providers.backpressure import (
     HostProviderAdmission,
     ProviderRoute,
 )
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    JsonHttpTransport,
-    ProviderTransportError,
-    public_error_code,
-)
 from exp.runtime.models.spend_ceiling import (
     OperationSpendCeiling,
     Reservation,
     current_spend_ceiling,
     is_embedding_endpoint,
+)
+from exp.runtime.transport.contracts import (
+    JsonHttpResponse,
+    JsonHttpTransport,
+    ProviderTransportError,
+    public_error_code,
 )
 
 ADMITTED_TRANSPORT_PROVIDERS = frozenset(

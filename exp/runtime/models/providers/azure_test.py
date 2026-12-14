@@ -28,8 +28,9 @@ from exp.runtime.models.providers.azure import (
     same_azure_endpoint,
 )
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
 from exp.runtime.models.registry import RuntimeModelCatalog
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 _SECRET = "azure-secret-key-value"
 _ENDPOINT = "https://resource.openai.azure.com"

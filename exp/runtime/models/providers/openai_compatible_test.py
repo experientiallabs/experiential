@@ -51,13 +51,9 @@ from exp.runtime.models.providers.openai_compatible import (
     parse_openai_wire_tool_call,
     returns_base64_images_only,
 )
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    RetryPolicy,
-    ScriptedJsonTransport,
-    classify_retry,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.retry import RetryPolicy, classify_retry
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _snapshot(provider: str = "openai-compatible", model_id: str = "fake-model") -> ModelSnapshot:

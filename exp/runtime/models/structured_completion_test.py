@@ -22,13 +22,14 @@ from exp.runtime.models.budget import RequestBudget
 from exp.runtime.models.call_evidence import canonical_call
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _snapshot
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
 from exp.runtime.models.spend_ceiling_test import _ceiling, _transport
 from exp.runtime.models.structured_completion import (
     CompletionPlan,
     ReturnedOutputRejected,
     StructuredCompletion,
 )
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 class _Client:

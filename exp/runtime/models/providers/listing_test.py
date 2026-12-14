@@ -13,13 +13,13 @@ from exp.runtime.models.providers.listing import (
     ProviderEndpoint,
     ProviderListingError,
 )
-from exp.runtime.models.providers.transport import (
+from exp.runtime.transport.contracts import (
     JsonHttpResponse,
     JsonHttpTransport,
     ProviderTransportError,
-    RetryPolicy,
-    ScriptedJsonTransport,
 )
+from exp.runtime.transport.retry import RetryPolicy
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _transport(*responses: JsonHttpResponse | Exception) -> ScriptedJsonTransport:

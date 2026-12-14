@@ -19,7 +19,8 @@ from exp.common.models import (
     write_model_catalog,
 )
 from exp.runtime.models.providers import HttpProviderModelLister
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 @pytest.mark.parametrize("structured_output", [False, True])

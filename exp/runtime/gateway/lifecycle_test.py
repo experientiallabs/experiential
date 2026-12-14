@@ -64,9 +64,9 @@ from exp.runtime.gateway.project_activation import ProjectActivation, ProjectAct
 from exp.runtime.gateway.routing import GatewayRoutingError
 from exp.runtime.gateway.tests.certified_pool_fixture_test import upsert_certified_pool
 from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import RequestDeadline
 from exp.runtime.openai_protocol.requests import decode_chat
 from exp.runtime.router.runtime import RouterRuntime
+from exp.runtime.transport.contracts import RequestDeadline
 
 
 class _ReadinessProjectRuntime:

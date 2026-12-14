@@ -14,7 +14,6 @@ from exp.common.core.artifacts import (
     StructuredFailure,
 )
 from exp.common.models import ModelRequest, ModelSnapshot
-from exp.runtime.models.providers.transport import ProviderTransportError
 from exp.runtime.router.economics import RoutedProviderComponent
 from exp.runtime.router.journal import RuntimeInteractionJournal, RuntimeJournalError
 from exp.runtime.router.journal_events import (
@@ -33,6 +32,7 @@ from exp.runtime.router.runtime import (
     RouterRuntime,
     RouterRuntimeIntegrityError,
 )
+from exp.runtime.transport.contracts import ProviderTransportError
 
 _SELECTION_LOCKS = tuple(threading.RLock() for _ in range(64))
 

@@ -1,12 +1,6 @@
 """Native provider clients and shared non-streaming transport behavior."""
 
 from exp.runtime.models.providers.anthropic import AnthropicClient
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    HttpxAsyncJsonTransport,
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-)
 from exp.runtime.models.providers.azure import AzureClient
 from exp.runtime.models.providers.bedrock import BedrockClient, BoundedBedrockClient
 from exp.runtime.models.providers.gemini import GeminiClient
@@ -30,6 +24,12 @@ from exp.runtime.models.providers.protocol import (
     preflight_gateway_request,
     require_gateway_provider,
 )
+from exp.runtime.transport.contracts import (
+    AsyncJsonHttpTransport,
+    ProviderDeadlineExceeded,
+    RequestDeadline,
+)
+from exp.runtime.transport.httpx_transport import HttpxAsyncJsonTransport
 
 __all__ = [
     "AnthropicClient",

@@ -21,13 +21,8 @@ from exp.common.models import (
 )
 from exp.common.models.setup import ProviderConnection
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
-from exp.runtime.models.providers.async_transport import (
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-)
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
 from exp.runtime.models.providers.streaming_requests import dialect_stream_payload
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
 from exp.runtime.models.providers.vertex import (
     VERTEX_ANTHROPIC_VERSION,
     ServiceAccountTokenProvider,
@@ -43,6 +38,12 @@ from exp.runtime.models.providers.vertex import (
 )
 from exp.runtime.models.registry import RuntimeModelCatalog
 from exp.runtime.openai_protocol.model_adapter import model_request
+from exp.runtime.transport.contracts import (
+    JsonHttpResponse,
+    ProviderDeadlineExceeded,
+    RequestDeadline,
+)
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 _BASE_URL = (
     "https://us-central1-aiplatform.googleapis.com/v1"

@@ -17,12 +17,10 @@ from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _snapshot
-from exp.runtime.models.providers.transport import (
-    HttpxJsonTransport,
-    ProviderTransportError,
-    RetryPolicy,
-)
 from exp.runtime.models.structured_completion import CompletionPlan, StructuredCompletion
+from exp.runtime.transport.contracts import ProviderTransportError
+from exp.runtime.transport.httpx_transport import HttpxJsonTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 
 def test_lost_keyed_result_never_rotates_or_buys_available_third_response(tmp_path: Path) -> None:

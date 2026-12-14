@@ -27,11 +27,6 @@ from exp.runtime.models.providers.backpressure import (
 )
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    ScriptedJsonTransport,
-)
 from exp.runtime.models.spend_ceiling import (
     OPERATION_DOLLAR_AUTHORIZATION,
     OPERATION_UNPRICED_AUTHORIZATION,
@@ -46,6 +41,8 @@ from exp.runtime.models.spend_ceiling import (
     request_token_bounds,
 )
 from exp.runtime.models.structured_completion import CompletionPlan, StructuredCompletion
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 URL = "https://fixture.invalid/v1/chat/completions"
 # One dollar per million tokens either way: a request's reservation in micro-dollars equals

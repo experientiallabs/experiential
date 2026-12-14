@@ -19,7 +19,7 @@ from exp.runtime.models.providers.antigravity_subscription import (
 )
 from exp.runtime.models.providers.code_assist_envelope import CodeAssistEnvelope
 from exp.runtime.models.providers.subscription_tokens import SubscriptionTokenSource
-from exp.runtime.models.providers.transport import JsonHttpTransport
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 _CONNECTION = ConnectionConfig(
     provider="gemini",
@@ -73,7 +73,7 @@ def test_an_embedder_resolves_an_antigravity_alias_without_an_oauth_client() -> 
         connection=_CONNECTION,
         snapshot=_snapshot("gemini-3-flash-high"),
         capabilities=ModelCapabilities(supports_reasoning=True, reasoning_effort="low"),
-        transport=JsonHttpTransport(),
+        transport=ScriptedJsonTransport(),
     )
     assert isinstance(client, AntigravitySubscriptionClient)
     profile = client.gateway_wire_profile()
@@ -93,7 +93,7 @@ def test_the_connections_user_agent_wins_over_the_environment() -> None:
         connection=connection,
         snapshot=_snapshot("gemini-3-flash-high"),
         capabilities=ModelCapabilities(),
-        transport=JsonHttpTransport(),
+        transport=ScriptedJsonTransport(),
     )
     assert client.gateway_wire_profile().headers["User-Agent"] == "platform-ua/1"
 
@@ -121,7 +121,7 @@ def test_the_default_user_agent_is_used_when_none_is_configured() -> None:
         connection=_CONNECTION,
         snapshot=_snapshot("gemini-3-flash"),
         capabilities=ModelCapabilities(),
-        transport=JsonHttpTransport(),
+        transport=ScriptedJsonTransport(),
     )
     assert client.gateway_wire_profile().headers["User-Agent"] == DEFAULT_ANTIGRAVITY_USER_AGENT
 

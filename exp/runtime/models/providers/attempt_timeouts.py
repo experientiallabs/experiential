@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from exp.common.models import ModelRequest, ReasoningEffort
-from exp.runtime.models.providers.transport import RetryPolicy
+from exp.runtime.transport.retry import RetryPolicy
 
 # Identity of the timeout derivation below, recorded on each admitted physical attempt. Bump it
 # when the derivation changes. exp/tests/code_protocols_test.py fails when this module changes

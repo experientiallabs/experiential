@@ -36,12 +36,8 @@ from exp.runtime.models.providers.errors import (
 from exp.runtime.models.providers.openai_compatible import normalize_embedding_vector
 from exp.runtime.models.providers.protocol import BoundedSyncModelClientAdapter
 from exp.runtime.models.providers.reasoning_compat import bedrock_adaptive_thinking_model
-from exp.runtime.models.providers.transport import (
-    ProviderTransportError,
-    RetryPolicy,
-    classify_unrepeatable_retry,
-    run_with_retry,
-)
+from exp.runtime.transport.contracts import ProviderTransportError
+from exp.runtime.transport.retry import RetryPolicy, classify_unrepeatable_retry, run_with_retry
 
 AWS_REGION_ENV = "AWS_REGION"
 AWS_DEFAULT_REGION_ENV = "AWS_DEFAULT_REGION"

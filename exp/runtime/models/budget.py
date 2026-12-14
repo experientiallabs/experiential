@@ -13,10 +13,7 @@ from exp.common.models.client import RequestAdmissionRefused
 from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
 from exp.common.project import ProjectStore
 from exp.common.project.request_budget import RequestBudgetStore, RequestReceipt
-from exp.runtime.models.providers.transport import (
-    known_unbilled_attempts,
-    retain_request_attempt_evidence,
-)
+from exp.runtime.transport.retry import known_unbilled_attempts, retain_request_attempt_evidence
 
 
 class SpendLimitReached(RequestAdmissionRefused):

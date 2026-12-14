@@ -49,10 +49,10 @@ from exp.runtime.gateway.tag_router import (
     TagRulesSelector,
 )
 from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded, RequestDeadline
 from exp.runtime.openai_protocol.model_adapter import model_request as gateway_model_request
 from exp.runtime.router.runtime import DecisionSink, RouterRuntime
 from exp.runtime.router.runtime import _PreparedSelection as PreparedSelection  # noqa: PLC2701
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, RequestDeadline
 
 type ProjectSelector = RouterRuntime | TagRulesSelector
 """The runtime that chooses a project alias's candidate: learned kNN or tag rules."""

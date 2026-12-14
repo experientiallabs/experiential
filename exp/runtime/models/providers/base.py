@@ -23,15 +23,6 @@ from exp.common.models import (
 )
 from exp.runtime.models.call_evidence import intent_idempotency_key
 from exp.runtime.models.credentials import DispatchCredentialReceipt
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    ProviderDeadlineExceeded,
-    RequestDeadline,
-    as_async_transport,
-    post_json_async,
-    run_then_close_pooled_client,
-    run_with_retry_async,
-)
 from exp.runtime.models.providers.attempt_timeouts import (
     COMPLETION_SECONDS_PER_OUTPUT_TOKEN as COMPLETION_SECONDS_PER_OUTPUT_TOKEN,
 )
@@ -51,16 +42,23 @@ from exp.runtime.models.providers.errors import (
     ProviderRetryableResponseError,
     ProviderTruncatedResponseError,
 )
-from exp.runtime.models.providers.transport import (
-    JsonHttpTransport,
+from exp.runtime.transport.contracts import (
+    ProviderDeadlineExceeded,
+    ProviderTransport,
     ProviderTransportError,
+    RequestDeadline,
+    public_error_code,
+)
+from exp.runtime.transport.factory import as_async_transport, run_then_close_pooled_client
+from exp.runtime.transport.requests import post_json_async
+from exp.runtime.transport.retry import (
     RetryClassification,
     RetryPolicy,
     classify_retry,
     classify_unrepeatable_retry,
     is_unbilled_attempt,
     propagate_request_attempt_evidence,
-    public_error_code,
+    run_with_retry_async,
 )
 
 if TYPE_CHECKING:
@@ -586,7 +584,7 @@ class ProviderHttpClient(abc.ABC):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         reasoning_effort: ReasoningEffort | None = None,

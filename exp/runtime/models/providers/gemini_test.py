@@ -24,7 +24,6 @@ from exp.common.models import (
 )
 from exp.common.models.catalog_prices import GatewayTokenPrices
 from exp.common.models.token_cost import schedule_usage_cost_nano_usd
-from exp.runtime.models.providers.async_transport import run_then_close_pooled_client
 from exp.runtime.models.providers.errors import (
     ProviderRefusalError,
     ProviderRefusalSignal,
@@ -33,10 +32,9 @@ from exp.runtime.models.providers.errors import (
 from exp.runtime.models.providers.gemini import GeminiClient, gemini_generate_response
 from exp.runtime.models.providers.openai_compatible_test import _request
 from exp.runtime.models.providers.openai_compatible_test import _snapshot as _provider_snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ScriptedJsonTransport,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.factory import run_then_close_pooled_client
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _snapshot() -> ModelSnapshot:

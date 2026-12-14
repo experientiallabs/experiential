@@ -35,7 +35,7 @@ PROTOCOLS = (
         "exp.runtime.models.providers.attempt_timeouts:ATTEMPT_TIMEOUT_PROTOCOL",
         "provider-attempt-timeout-v2",
         ("exp.runtime.models.providers.attempt_timeouts",),
-        "ce424e2025444d35f339df9c23da581a49102d27efd35a0a58ec6fccfa841fe2",
+        "0c129b9861852eabe00d9294151fb482d6797fb87f6ce21101067e217a7d5894",
     ),
 )
 
