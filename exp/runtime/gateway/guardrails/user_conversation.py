@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
@@ -40,10 +41,23 @@ class UserConversationWindow:
 
     def _fits(self, turns: tuple[str, ...]) -> bool:
         """Apply the heuristic state budget and exact serialized request-byte cap."""
+        return self._overflow(turns) <= 0 and self._admits(turns)
+
+    def _admits(self, turns: tuple[str, ...]) -> bool:  # noqa: ARG002 - a subclass hook
+        """A further condition a subclass adds to the budgets; it must be monotone in size."""
+        return True
+
+    def _overflow(self, turns: tuple[str, ...]) -> int:
+        """Bytes by which ``turns`` exceed the tighter of the two budgets (<= 0 fits them).
+
+        Every character of the turns renders to at least one byte of the state
+        and of its JSON encoding, so turns that are this many characters shorter
+        (a sub-multiset of these) are certain to fit both budgets.
+        """
         state = render_user_turns(turns)
-        return (
-            len(state.encode("utf-8")) <= self.max_tokens * self.bytes_per_token
-            and len(json.dumps(state, ensure_ascii=False).encode("utf-8")) <= self.max_bytes
+        return max(
+            len(state.encode("utf-8")) - self.max_tokens * self.bytes_per_token,
+            len(json.dumps(state, ensure_ascii=False).encode("utf-8")) - self.max_bytes,
         )
 
     def _beyond_budget(self, characters: int) -> bool:
@@ -116,25 +130,60 @@ class UserConversationWindow:
                     return text[: size - tail] + "\n[...]\n" + (text[-tail:] if tail else "")
                 return "[...]\n" + (text[-size:] if size else "")
 
-            low, high = 0, len(text)
             best = kept
-            while low <= high:
-                size = (low + high) // 2
-                # The excerpt carries `size` characters of the turn, so it is at
-                # least that long; a size far over budget is refused unrendered.
-                if self._beyond_budget(size + kept_chars):
-                    high = size - 1
-                    continue
-                candidate = (excerpt(size), *kept)
-                if self._fits(candidate):
-                    best = candidate
-                    low = size + 1
-                else:
-                    high = size - 1
+            fitting = self._largest_excerpt(
+                excerpt, kept, min(len(text), self._char_budget() - kept_chars)
+            )
+            if fitting is not None:
+                best = (excerpt(fitting), *kept)
             kept = best
             if current and not kept:
                 raise ValueError("classifier budget cannot hold a marked current user turn")
         return self._request(request, kept)
+
+    def _char_budget(self) -> int:
+        """The most characters any fitting state can carry (see :meth:`_beyond_budget`)."""
+        return min(self.max_tokens * self.bytes_per_token, self.max_bytes)
+
+    def _largest_excerpt(
+        self, excerpt: Callable[[int], str], kept: tuple[str, ...], ceiling: int
+    ) -> int | None:
+        """The largest excerpt size in ``[0, ceiling]`` whose turns fit, or None.
+
+        Fitting is monotone in the size: a smaller excerpt is a sub-multiset of
+        a larger one's characters (a shorter head prefix and tail suffix), and
+        each character costs at least one byte in both budgets. So a size that
+        overflows by ``n`` bytes leaves the base budgets satisfied ``n`` sizes
+        lower, and a size that fits with ``n`` bytes to spare cannot be
+        extended by more than ``n``. Searching between those bounds (guessing
+        by interpolating the two sides' byte margins), with ``_fits`` deciding
+        every size it accepts, returns exactly the size a plain binary search
+        over ``[0, len(text)]`` finds, in a few renders instead of one per halving.
+        """
+        if ceiling < 0:
+            return None
+        # A subclass that overrides _fits (not _admits) is asked directly.
+        legacy = type(self)._fits is not UserConversationWindow._fits
+        fit_size, fit_slack = -1, None  # largest known fit and its spare bytes
+        fail_size, fail_over = ceiling + 1, None  # smallest known failure and its overflow
+        refused = False  # the failure bound is a subclass refusal (no overflow known)
+        guess = ceiling
+        while fail_size - fit_size > 1:
+            size = guess if fit_size < guess < fail_size else (fit_size + fail_size) // 2
+            candidate = (excerpt(size), *kept)
+            over = self._overflow(candidate)
+            if over <= 0 and (self._fits(candidate) if legacy else self._admits(candidate)):
+                fit_size, fit_slack = size, -over
+                # Each further character adds at least a byte: past the spare
+                # bytes nothing fits.
+                if size + fit_slack + 1 < fail_size:
+                    fail_size, fail_over, refused = size + fit_slack + 1, None, False
+            else:
+                # A subclass condition can refuse what the base budgets admit;
+                # its overflow is then unknown.
+                fail_size, fail_over, refused = size, max(over, 0) or None, over <= 0
+            guess = _interpolate(fit_size, fit_slack, fail_size, fail_over, refused=refused)
+        return fit_size if fit_size >= 0 else None
 
     @staticmethod
     def _request(request: GatewayRequest, kept: tuple[str, ...]) -> GatewayRequest:
@@ -150,6 +199,30 @@ class UserConversationWindow:
         projected = self.project_input(request)
         turns = tuple(message.content or "" for message in projected.messages)
         return render_user_turns(turns) if any(turns) else ""
+
+
+def _interpolate(
+    fit_size: int, fit_slack: int | None, fail_size: int, fail_over: int | None, *, refused: bool
+) -> int:
+    """The next size to try between a known fit and a known failure.
+
+    A failure ``n`` bytes over budget fits the base budgets ``n`` sizes lower,
+    so the guess never drops below that and otherwise interpolates the two
+    byte margins. A failure bound that came from a fit's spare bytes is tried
+    at its top (that probe fits or reports its exact overflow). A subclass
+    refusal carries no overflow and bisects. The caller bisects any guess
+    outside the bracket, so the search always narrows.
+    """
+    if refused:
+        return (fit_size + fail_size) // 2
+    if fail_over is None:
+        return fail_size - 1
+    certain = fail_size - fail_over
+    if fit_size < 0 or fit_slack is None:
+        return certain
+    span = fit_slack + fail_over
+    secant = fit_size + (fail_size - fit_size) * fit_slack // span if span else fit_size
+    return max(certain, secant)
 
 
 def render_user_turns(turns: tuple[str, ...]) -> str:
