@@ -413,7 +413,7 @@ def test_canonical_json_orders_keys_by_code_point_like_the_reference() -> None:
     ],
 )
 def test_canonical_json_renders_numbers_exactly_like_the_reference(number: JsonValue) -> None:
-    """Exponent floats and 64-bit edges take whichever path matches the reference bytes."""
+    """Exponent floats and 64-bit edges render exactly like the reference."""
     value: JsonValue = {"n": number, "list": [number, {"x": number}]}
     assert canonical_json_bytes(value) == _reference_json_bytes(value)
 
@@ -436,8 +436,8 @@ def test_canonical_json_random_floats_match_the_reference() -> None:
         {"t": (1, "a", (2.5, None))},
     ],
 )
-def test_values_orjson_refuses_or_reshapes_still_render_like_the_reference(value: object) -> None:
-    """Big integers, non-string keys and tuples fall back to (or match) the reference."""
+def test_big_integers_int_keys_and_tuples_render_like_the_reference(value: object) -> None:
+    """Big integers, non-string keys and tuples render exactly like the reference."""
     # Deliberately outside JsonValue (int keys, tuples): the boundary must still match.
     assert canonical_json_bytes(cast("JsonValue", value)) == _reference_json_bytes(value)
 
@@ -452,7 +452,7 @@ def test_values_the_reference_refuses_are_still_refused(value: object) -> None:
 
 
 def test_a_self_referencing_container_still_raises_the_reference_error() -> None:
-    """A cycle falls back to json.dumps, which refuses it instead of hanging."""
+    """A cycle is refused, never a hang."""
     looped: list[object] = [1]
     looped.append(looped)
     with pytest.raises(ValueError, match="Circular reference detected"):
