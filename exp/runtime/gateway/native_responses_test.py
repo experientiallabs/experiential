@@ -22,6 +22,7 @@ from exp.runtime.gateway.reasoning_carrier import (
     HUNYUAN_SCHEME,
 )
 from exp.runtime.models.providers.streaming_requests import openai_responses_stream_payload
+from exp.runtime.openai_protocol.requests import decode_responses
 from exp.runtime.openai_protocol.state import (
     BoundedContinuationStore,
     ContinuationRouteBinding,
@@ -57,6 +58,33 @@ def _carrier(prefix: str = FIREWORKS_REASONING_CONTENT_PREFIX) -> str:
     deployment = base64.urlsafe_b64encode(b"provider-rung").rstrip(b"=").decode()
     envelope = base64.urlsafe_b64encode(b"opaque-envelope").rstrip(b"=").decode()
     return f"{prefix}{deployment}:{envelope}"
+
+
+def test_only_input_instructions_survive_a_responses_continuation() -> None:
+    """Guidance outside input applies to one generation, even after earlier history."""
+    request = decode_responses(
+        {
+            "model": "alias",
+            "instructions": "Only this time.",
+            "input": [
+                {"role": "developer", "content": "Keep this."},
+                {"role": "user", "content": "Hello."},
+            ],
+        }
+    ).request
+    history = (
+        GatewayMessage(role="user", content="A first turn."),
+        GatewayMessage(role="assistant", content="Done."),
+    )
+    expanded = request.model_copy(update={"messages": (*history, *request.messages)})
+    context = _context()
+    context.record_input(expanded)
+    assert context.messages == (*history, *request.messages[1:])
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol", expanded, supports_temperature=False, forwards_prompt_cache_options=True
+    )
+    assert payload["instructions"] == "Only this time."
+    assert "Only this time." not in str(payload["input"])
 
 
 def test_remember_turn_retains_a_hunyuan_carrier_under_its_own_scheme() -> None:

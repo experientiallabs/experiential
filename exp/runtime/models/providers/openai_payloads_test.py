@@ -77,6 +77,76 @@ def test_responses_wire_keeps_the_developer_role_it_defines() -> None:
     assert {"role": "developer", "content": "Now be terse."} in items
 
 
+@pytest.mark.parametrize(
+    "model",
+    ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra", "openai/gpt-6.2-sol-2026-12-01"),
+)
+def test_reusable_chat_instructions_stay_in_the_responses_cache_prefix(model: str) -> None:
+    """Moving a long prefix to top-level instructions leaves only a tiny input."""
+    prefix = "Apply these rules carefully. " * 1024
+    request = decode_chat(
+        {
+            "model": "alias",
+            "messages": [
+                {"role": "system", "content": prefix},
+                {"role": "developer", "content": "Use metric units."},
+                {"role": "user", "content": "How far?"},
+            ],
+        }
+    ).request
+    payload = openai_responses_stream_payload(
+        model, request, supports_temperature=False, forwards_prompt_cache_options=True
+    )
+    assert "instructions" not in payload
+    assert "prompt_cache_options" not in payload
+    assert payload["input"] == [
+        {"role": "developer", "content": prefix},
+        {"role": "developer", "content": "Use metric units."},
+        {"role": "user", "content": "How far?"},
+    ]
+
+
+def test_request_instructions_stay_separate_from_cacheable_responses_input() -> None:
+    """Only the caller's top-level guidance belongs after the input on GPT-6.2."""
+    request = decode_responses(
+        {
+            "model": "alias",
+            "instructions": "Summarize for this turn.",
+            "input": [
+                {"role": "developer", "content": "Follow the handbook."},
+                {"role": "user", "content": "Why?"},
+                {"role": "developer", "content": "Include references."},
+            ],
+        }
+    ).request
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol", request, supports_temperature=False, forwards_prompt_cache_options=True
+    )
+    assert payload["instructions"] == "Summarize for this turn."
+    assert payload["input"] == [
+        {"role": "developer", "content": "Follow the handbook."},
+        {"role": "user", "content": "Why?"},
+        {"role": "developer", "content": "Include references."},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("model", "documented_origin"),
+    (("gpt-6.1-sol", True), ("gpt-6.2-astra", False), ("custom/gpt-6.2-sol", True)),
+)
+def test_unaffected_responses_wires_keep_their_instruction_field(
+    model: str, documented_origin: bool
+) -> None:
+    """A different model or a custom Responses backend keeps its usual placement."""
+    payload = openai_responses_stream_payload(
+        model,
+        _developer_conversation(),
+        supports_temperature=False,
+        forwards_prompt_cache_options=documented_origin,
+    )
+    assert payload["instructions"] == "Follow policy."
+
+
 def test_replayed_responses_items_drop_the_output_only_status_field() -> None:
     """A replayed input MESSAGE loses the output-only ``status`` a client copied
     from a prior response (OpenAI: "Unknown parameter: 'input[N].status'");
