@@ -49,6 +49,7 @@ from exp.runtime.gateway.native_admission import (
     admitted_route_requests,
     fold_parallel_tool_call_disclosures,
     log_reasoning_continuation_rejection,
+    record_admission_coercions,
     record_dead_admission_rungs,
     resolve_admission_route,
     select_single_route_before_search,
@@ -127,6 +128,7 @@ from exp.runtime.gateway.native_settlement import (
 )
 from exp.runtime.gateway.native_tool_search import NativeToolSearchMixin
 from exp.runtime.gateway.native_videos import NativeVideosMixin
+from exp.runtime.gateway.pdf_text import PDF_TEXT_DISCLOSURE, expand_inline_pdfs
 from exp.runtime.gateway.provider_preferences import reorder_admitted_route as _reorder
 from exp.runtime.gateway.provider_preferences import route_by_provider_preferences
 from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
@@ -484,6 +486,14 @@ class NativeControlPlane(
                 return self._escalate_accepted(authorization, UNAVAILABLE_AT_ADMISSION)
             route = select_route_deployments(route, dispatchable.indexes)
             resolved_wires = dispatchable.resolved_wires
+            # Inspect extracted text before any search, prompt sizing or provider work.
+            expanded = expand_inline_pdfs(route, resolved_wires, request, deadline=deadline)
+            if expanded is not request and guardrails is not None:
+                try:
+                    expanded = guardrails.inspect_input(expanded, defer=parallel_guardrail)
+                except GuardrailRejected as exc:
+                    reject_admitted_input(self, authorization, exc.failure, pending_capture)
+            request = expanded
             route, resolved_wires, selected_placement = select_single_route_before_search(
                 route,
                 resolved_wires,
@@ -576,6 +586,8 @@ class NativeControlPlane(
                 )
             )
             placement = selected_placement or placement
+            if PDF_TEXT_DISCLOSURE in public_request.ignored_parameters:
+                record_admission_coercions(self._accounting, authorization, (PDF_TEXT_DISCLOSURE,))
             rung_authorization = tier_authorization(authorization, provider_request)
             route, resolved_wires, placement = signature_affinity.lead(
                 route, resolved_wires, request, placement
