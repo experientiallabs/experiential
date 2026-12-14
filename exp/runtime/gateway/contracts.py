@@ -14,11 +14,11 @@ from exp.common.models.content import (
     MediaHandle,
     MessageContentPart,
     VideoContentPart,
-    require_attachment_ceilings,
 )
 from exp.common.models.gateway_catalog import ExactModelId, ExactModelPoolId
 from exp.common.models.model import MAXIMUM_TOOL_CALL_ID_CHARACTERS, ReasoningEffort, ToolCall
 from exp.runtime.gateway.client_apps import ClientAttribution
+from exp.runtime.gateway.message_validation import require_message_coherence
 from exp.runtime.gateway.model_chain_authority import ModelChainAuthority
 from exp.runtime.gateway.reasoning_blocks import EncryptedReasoningBlock as EncryptedReasoningBlock
 from exp.runtime.gateway.reasoning_blocks import (
@@ -36,7 +36,9 @@ from exp.runtime.gateway.reasoning_blocks import (
 )
 from exp.runtime.gateway.reasoning_blocks import ThinkingBlock as ThinkingBlock
 from exp.runtime.gateway.request_policy import GatewayRequestPolicy, RequestedRouteId
-from exp.runtime.gateway.request_surface_fields import require_no_responses_only_fields
+from exp.runtime.gateway.request_surface_fields import (
+    require_request_coherence,
+)
 from exp.runtime.gateway.sampling_extras import SamplingExtras
 from exp.runtime.gateway.service_tiers import (
     GatewayServiceTierAdmission as GatewayServiceTierAdmission,
@@ -77,24 +79,23 @@ from exp.runtime.gateway.stream_contracts import (
 from exp.runtime.gateway.stream_contracts import (
     TokenLogprob as TokenLogprob,
 )
+from exp.runtime.gateway.surfaces import GatewayApiSurface as GatewayApiSurface
 from exp.runtime.gateway.surfaces import (
-    JSON_OBJECT_OUTPUT_SURFACES,
     OutputLimitParameter,
     ReasoningEffortParameter,
     StructuredTextParameter,
 )
-from exp.runtime.gateway.surfaces import GatewayApiSurface as GatewayApiSurface
 from exp.runtime.gateway.tool_contracts import (
     GatewayNamedToolChoice as GatewayNamedToolChoice,
 )
 from exp.runtime.gateway.tool_contracts import (
     GatewayProviderNativeTool as GatewayProviderNativeTool,
 )
-from exp.runtime.gateway.tool_contracts import GatewayToolChoice, tool_choice_names
+from exp.runtime.gateway.tool_contracts import GatewayToolChoice
 from exp.runtime.gateway.tool_contracts import (
     GatewayToolDefinition as GatewayToolDefinition,
 )
-from exp.runtime.gateway.tool_search.contracts import GatewayToolSearch, gateway_tool_search_name
+from exp.runtime.gateway.tool_search.contracts import GatewayToolSearch
 from exp.runtime.gateway.web_search.contracts import GatewayWebSearch
 
 GatewayAliasName = ArtifactId
@@ -311,101 +312,15 @@ class GatewayMessage(ContractModel):
 
     @model_validator(mode="after")
     def _require_role_coherence(self) -> GatewayMessage:
-        """Reject content or tool linkage incompatible with the selected message role."""
-        if self.responses_instructions and (self.role != "developer" or self.content is None):
-            raise ValueError("Responses instructions require a developer message with text")
-        if self.provider_native_item is not None:
-            if (
-                self.content is not None
-                or self.tool_calls
-                or self.provider_reasoning
-                or self.provider_item_id is not None
-                or self.tool_call_id is not None
-                or self.tool_is_error
-            ):
-                raise ValueError("a native provider item carries the whole message")
-            return self
-        if self.provider_anthropic_block is not None:
-            if (
-                self.content is not None
-                or self.tool_calls
-                or self.provider_reasoning
-                or self.provider_item_id is not None
-                or self.tool_call_id is not None
-                or self.tool_is_error
-            ):
-                raise ValueError("a native Anthropic block carries the whole message")
-            return self
-        if (
-            self.content is None
-            and not self.tool_calls
-            and not self.provider_reasoning
-            and self.provider_item_id is None
-        ):
-            raise ValueError("gateway messages need content, tool calls, or reasoning blocks")
-        if self.role != "assistant" and self.tool_calls:
-            raise ValueError("tool_calls are valid only for assistant messages")
-        if self.role != "assistant" and (self.provider_reasoning or self.capture_only_reasoning):
-            raise ValueError("provider reasoning blocks are valid only for assistant messages")
-        if self.role != "assistant" and (
-            self.provider_item_id is not None
-            or self.provider_output_index is not None
-            or self.provider_status is not None
-            or self.provider_phase is not None
-        ):
-            raise ValueError("provider output identity is valid only for assistant messages")
-        if (self.provider_item_id is None) != (self.provider_output_index is None):
-            raise ValueError("provider item ID and output index must be retained together")
-        if self.provider_status is not None and self.provider_item_id is None:
-            raise ValueError("provider output status requires retained item identity")
-        if self.provider_phase is not None and self.provider_item_id is None:
-            raise ValueError("provider output phase requires retained item identity")
-        call_ids = tuple(call.call_id for call in self.tool_calls)
-        if len(call_ids) != len(set(call_ids)):
-            raise ValueError("assistant tool call IDs must be unique")
-        if self.role == "tool" and self.tool_call_id is None:
-            raise ValueError("tool messages require tool_call_id")
-        if self.role != "tool" and self.tool_call_id is not None:
-            raise ValueError("tool_call_id is valid only for tool messages")
-        if self.role != "tool" and (
-            self.provider_tool_name is not None
-            or self.provider_tool_namespace is not None
-            or self.provider_tool_caller is not None
-        ):
-            raise ValueError("tool-result attribution is valid only for tool messages")
-        if self.role != "tool" and self.tool_is_error:
-            raise ValueError("tool_is_error is valid only for tool messages")
-        if self.role != "tool" and self.tool_references:
-            raise ValueError("tool_references are valid only for tool messages")
-        if self.cache_control is not None and self.role != "tool":
-            raise ValueError("message cache_control is valid only for tool messages")
-        if self.provider_text_blocks:
-            if self.role == "tool":
-                raise ValueError("text blocks are not valid for tool messages")
-            # The carrier never changes semantics: its text must flatten to this
-            # content (runs join adjacent parts; system blocks join with a blank line).
-            texts = [str(block.get("text", "")) for block in self.provider_text_blocks]
-            if (self.content or "") not in ("".join(texts), "\n\n".join(texts)):
-                raise ValueError("provider text blocks must flatten to the message content")
-        if self.content_parts:
-            # Retain tool screenshots and generated assistant images as caller-owned history.
-            if self.role not in ("user", "tool", "assistant"):
-                raise ValueError(
-                    "content parts are valid only for user, tool, and assistant messages"
-                )
-            if all(part.kind == "text" for part in self.content_parts):
-                raise ValueError("content parts are retained only for multimodal messages")
-            if self.role == "tool" and any(
-                part.kind not in ("text", "image", "document") for part in self.content_parts
-            ):
-                raise ValueError("tool messages carry only text, image, and document parts")
-            if self.role == "assistant" and any(
-                part.kind not in ("text", "image") for part in self.content_parts
-            ):
-                raise ValueError("assistant messages carry only text and image parts")
-            texts = [part.text for part in self.content_parts if part.kind == "text"]
-            if (self.content or "") != "".join(texts):
-                raise ValueError("content parts must flatten to the message content")
+        """Reject payload fields that do not belong to the selected message role.
+
+        Returns:
+            The validated canonical message.
+
+        Raises:
+            ValueError: Content, tool linkage, or assistant calls are incoherent.
+        """
+        require_message_coherence(self)
         return self
 
     @property
@@ -805,111 +720,7 @@ class GatewayRequest(ContractModel):
         Raises:
             ValueError: Tool definitions or tool choice are incoherent.
         """
-        names = tuple(tool.name for tool in self.tools)
-        if len(set(names)) != len(names):
-            raise ValueError("gateway tool names must not repeat")
-        # Server tools are addressable by tool_choice too; the provider owns
-        # cross-set name rules for the verbatim entries.
-        server_names = tuple(
-            str(entry["name"]) for entry in self.provider_server_tools if "name" in entry
-        )
-        if self.tool_search is not None and any(tool.defer_loading for tool in self.tools):
-            server_names = (*server_names, gateway_tool_search_name(names))
-        choice_names = tool_choice_names(self.tool_choice)
-        if any(name not in names and name not in server_names for name in choice_names):
-            raise ValueError("named gateway tool choice must name a request tool")
-        if len(set(choice_names)) != len(choice_names):
-            raise ValueError("allowed gateway tool names must not repeat")
-        has_tools = bool(self.tools or self.provider_server_tools or self.provider_native_tools)
-        if self.tool_choice == "required" and not has_tools:
-            raise ValueError("required gateway tool choice needs at least one tool")
-        if self.include_usage and not self.stream:
-            raise ValueError("include_usage is valid only for streaming requests")
-        if self.json_object_output and self.structured_text is not None:
-            raise ValueError("json_object_output and structured_text are mutually exclusive")
-        if self.json_object_output and self.surface not in JSON_OBJECT_OUTPUT_SURFACES:
-            raise ValueError(
-                "json_object_output is valid only for Chat, Responses or generateContent"
-            )
-        parts = (part for message in self.messages for part in message.content_parts)
-        require_attachment_ceilings(parts)
-        if len({handle.provider for handle in self.media_handles}) > 1:
-            raise ValueError(
-                "media handles in one request must all name the same provider; "
-                "no single route can resolve handles from two providers"
-            )
-        if self.surface != GatewayApiSurface.RESPONSES:
-            require_no_responses_only_fields(self)
-        if self.provider_thinking_config is not None and self.surface not in {
-            GatewayApiSurface.MESSAGES,
-            GatewayApiSurface.CHAT_COMPLETIONS,
-        }:
-            raise ValueError("provider_thinking_config is valid only for Messages or Chat requests")
-        if self.provider_output_config is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("provider_output_config is valid only for Messages requests")
-        if self.text_verbosity is not None and self.surface not in {
-            GatewayApiSurface.RESPONSES,
-            GatewayApiSurface.CHAT_COMPLETIONS,
-        }:
-            raise ValueError("text_verbosity is valid only for Responses and Chat requests")
-        if self.client_metadata is not None and self.surface != GatewayApiSurface.RESPONSES:
-            raise ValueError("client_metadata is valid only for Responses requests")
-        if self.context_management is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("context_management is valid only for Messages requests")
-        if self.diagnostics is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("diagnostics is valid only for Messages requests")
-        if self.speed is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("speed is valid only for Messages requests")
-        if self.safeguards is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("safeguards is valid only for Messages requests")
-        if self.provider_cache_control is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("provider_cache_control is valid only for Messages requests")
-        if self.inference_geo is not None and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("inference_geo is valid only for Messages requests")
-        if (
-            # defer_loading is shared with OpenAI and OpenRouter; the rest are Anthropic-only.
-            any(
-                tool.eager_input_streaming is not None
-                or tool.allowed_callers is not None
-                or tool.input_examples is not None
-                for tool in self.tools
-            )
-            or any(
-                call.provider_anthropic_caller is not None
-                for message in self.messages
-                for call in message.tool_calls
-            )
-        ) and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("Anthropic tool carriers are valid only for Messages requests")
-        if self.provider_beta_tokens and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("provider_beta_tokens are valid only for Messages requests")
-        if self.service_tier is not None and self.surface == GatewayApiSurface.MESSAGES:
-            raise ValueError("service_tier is not valid for Messages requests")
-        if self.provider_server_tools and self.surface != GatewayApiSurface.MESSAGES:
-            raise ValueError("provider_server_tools are valid only for Messages requests")
-        if self.provider_native_tools and self.surface not in {
-            GatewayApiSurface.RESPONSES,
-            GatewayApiSurface.CHAT_COMPLETIONS,
-        }:
-            raise ValueError("provider_native_tools are valid only for Responses and Chat requests")
-        if self.provider_native_tools:
-            # Positions must tile one tools array with the converted function
-            # tools exactly, so native re-emission is total by construction.
-            positions = tuple(entry.index for entry in self.provider_native_tools)
-            declaration_count = len(self.tools) + len(positions)
-            if len(set(positions)) != len(positions) or any(
-                position >= declaration_count for position in positions
-            ):
-                raise ValueError(
-                    "provider_native_tools positions must be distinct indexes "
-                    "into the caller's tools array"
-                )
-        if self.maximum_output_tokens_parameter is not None and self.maximum_output_tokens is None:
-            raise ValueError("maximum output parameter requires a maximum output value")
-        if self.reasoning_summary_parameters and self.reasoning_summary is None:
-            raise ValueError("reasoning summary parameter paths require a summary selector")
-        if len(set(self.reasoning_summary_parameters)) != len(self.reasoning_summary_parameters):
-            raise ValueError("reasoning summary parameter paths must not repeat")
+        require_request_coherence(self)
         return self
 
 
