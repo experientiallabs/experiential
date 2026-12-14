@@ -799,13 +799,20 @@ the shared envelope reader (`crate::error_envelope`), all pinned in
   `FAILED_TO_AUTH` / `ACCESS_DENY` authenticate), see the architecture
   reference.
 
-## OpenAI safety identifiers
+## OpenAI and Gemini safety identifiers
 
 Direct OpenAI Chat Completions, Responses, Decisions and Images requests forward the
 caller's `safety_identifier` when supplied. OpenAI accepts identifiers up to
 128 characters. Omitting the field leaves it absent. A host can supply its own
 identifier at authorization. The caller's original request remains available to
 the host. OpenAI Batch forwards the value in each input line.
+
+For direct Gemini generation, a host can set `gemini_safety_identifier` on the
+authorization snapshot. Use a stable pseudonym containing 1 to 63 lowercase ASCII
+letters, digits, underscores or hyphens. The gateway adds it to
+`labels.safety_identifier` on Gemini API v1beta and Vertex AI generation requests,
+including cache hits. Caller labels and OpenAI overrides alone never opt a request
+into Google attribution. Custom proxies, Code Assist and Google Decisions are excluded.
 
 ## End-user policy blocks (OpenRouter, OpenAI)
 

@@ -16,10 +16,7 @@ from exp.common.models.content import (
     VideoContentPart,
     require_attachment_ceilings,
 )
-from exp.common.models.gateway_catalog import (
-    ExactModelId,
-    ExactModelPoolId,
-)
+from exp.common.models.gateway_catalog import ExactModelId, ExactModelPoolId
 from exp.common.models.model import MAXIMUM_TOOL_CALL_ID_CHARACTERS, ReasoningEffort, ToolCall
 from exp.runtime.gateway.client_apps import ClientAttribution
 from exp.runtime.gateway.model_chain_authority import ModelChainAuthority
@@ -951,6 +948,7 @@ class AuthorizationSnapshot(ClientAttribution):
         zdr_requested: Caller demand for stricter ZDR filtering, default False.
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
         openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
+        gemini_safety_identifier: Optional pseudonymous host label for direct Gemini generation.
         requested_route_id: Optional public selector, excluded from durable serialization.
         image_input_notice: In-process host notice for a degraded image on a text-only route.
     """
@@ -961,6 +959,9 @@ class AuthorizationSnapshot(ClientAttribution):
     virtual_key_id: VirtualKeyId
     openai_safety_identifier: str | None = Field(
         default=None, min_length=1, max_length=128, exclude=True, repr=False
+    )
+    gemini_safety_identifier: str | None = Field(
+        default=None, pattern=r"^[a-z0-9_-]{1,63}$", exclude=True, repr=False
     )
     alias: GatewayAliasName
     alias_revision_id: GatewayAliasRevisionId
@@ -978,8 +979,7 @@ class AuthorizationSnapshot(ClientAttribution):
     app_title: str | None = Field(default=None, max_length=256)
     """Caller-supplied ``X-Title`` app label used only for content-free app attribution."""
     attribution_label: str | None = Field(default=None, max_length=1024)
-    """End-user attribution from the OpenAI ``safety_identifier`` (or deprecated
-    ``user``) request field: content-free and never a credential."""
+    """Local end-user attribution from the caller's safety_identifier or user field."""
     client_ip: str | None = Field(default=None, max_length=45)
     """Caller IP from the TRUSTED proxy hop (``X-Real-IP``, else the RIGHTMOST
     ``X-Forwarded-For`` entry; never the leftmost, which is client-forgeable),

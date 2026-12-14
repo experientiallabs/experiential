@@ -44,6 +44,7 @@ from exp.runtime.gateway.native_rungs import (
     with_session_affinity,
 )
 from exp.runtime.gateway.routing import GatewayRoute
+from exp.runtime.gateway.rung_probe import AdmissionMemo
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.code_assist_envelope import CodeAssistEnvelope
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
@@ -196,6 +197,69 @@ def test_openai_wire_forwards_only_the_explicit_or_authorized_identifier(
         else:
             assert "safety_identifier" not in payload
         assert request.attribution_label == (label or "legacy")
+
+
+@pytest.mark.parametrize(
+    ("provider", "root"),
+    [
+        ("gemini", "https://generativelanguage.googleapis.com/v1beta"),
+        (
+            "vertex",
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google",
+        ),
+    ],
+)
+def test_gemini_label_is_host_only_and_isolated_to_the_direct_attempt(
+    provider: str, root: str
+) -> None:
+    """The same generation body can back both a Google attempt and an unrelated proxy."""
+    deployment = _deployment("one", provider)
+    route = _route((deployment,))
+    profile = replace(
+        _profile("gemini_generate_content"),
+        model_id="gemini-2.5-flash",
+        url=f"{root}/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+    )
+    request = _request().model_copy(update={"safety_identifier": "caller", "user": "legacy"})
+    identifier = "f" * 63
+    for trusted in (identifier, None):
+        authorization = AuthorizationSnapshot(
+            **_AUTHORIZATION.model_dump(),
+            openai_safety_identifier="openai-only",
+            gemini_safety_identifier=trusted,
+        )
+        assert "gemini_safety_identifier" not in authorization.model_dump()
+        assert identifier not in repr(authorization)
+        memo = AdmissionMemo()
+        for target in (
+            profile,
+            replace(profile, url="https://proxy.example/v1beta/models/m:streamGenerateContent"),
+        ):
+            wire = build_rung_dispatch(
+                route,
+                deployment,
+                target,
+                _NoSigningClient(),
+                provider_request=request,
+                public_request=request,
+                authorization=authorization,
+                memo=memo,
+            ).wire_entry
+            payload = wire["upstream_payload"]
+            assert isinstance(payload, dict)
+            assert "safety_identifier" not in payload
+            if target is profile and trusted is not None:
+                assert payload["labels"] == {"safety_identifier": trusted}
+            else:
+                assert "labels" not in payload
+            assert request.attribution_label == "caller"
+
+
+@pytest.mark.parametrize("invalid", ["", "a" * 64, "ABC", "name@example.com", "a.b", "a\n"])
+def test_authorization_rejects_invalid_gemini_labels(invalid: str) -> None:
+    """Invalid labels fail before provider dispatch."""
+    with pytest.raises(ValidationError, match="gemini_safety_identifier"):
+        AuthorizationSnapshot(**_AUTHORIZATION.model_dump(), gemini_safety_identifier=invalid)
 
 
 @pytest.mark.parametrize("customer_managed", [False, True])
