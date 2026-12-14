@@ -62,7 +62,14 @@ class AzureImagesUnsupportedError(ValueError):
 
 @dataclass(frozen=True)
 class AzureImagesDispatch:
-    """One Azure rung's resolved image endpoint, headers, and body."""
+    """One Azure rung's resolved image endpoint, headers, and body.
+
+    Attributes:
+        url: Exact provider endpoint selected for dispatch.
+        headers: Headers used to authenticate and configure the request.
+        body: Request or response payload in the selected wire format.
+        wire: Provider format selected for the operation.
+    """
 
     url: str
     headers: dict[str, str]
@@ -71,6 +78,7 @@ class AzureImagesDispatch:
 
 
 def _normalized(model_id: str) -> str:
+    """Normalize model spelling before checking image support."""
     return model_id.strip().lower().replace("_", "-")
 
 
@@ -125,6 +133,7 @@ def _dimensions(request: ImagesRequest) -> tuple[int, int] | None:
 
 
 def _require_single_image(request: ImagesRequest) -> None:
+    """Require exactly one generated image for this Azure endpoint."""
     if request.n != 1:
         raise AzureImagesUnsupportedError(
             "n", "This model returns one image per request; send n=1 and repeat the request."
@@ -132,6 +141,7 @@ def _require_single_image(request: ImagesRequest) -> None:
 
 
 def _require_representable(request: ImagesRequest) -> None:
+    """Reject request fields the selected Azure image wire cannot represent."""
     for field in _UNREPRESENTED_FIELDS:
         if getattr(request, field) is not None:
             raise AzureImagesUnsupportedError(

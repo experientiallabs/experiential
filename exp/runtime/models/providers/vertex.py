@@ -290,6 +290,8 @@ class VertexClient(ProviderHttpClient):
             supports_logprobs: Whether the catalog reports logprob support.
             supports_reasoning: Whether the exact model accepts thinking configuration.
             reasoning_effort: Optional catalog-pinned reasoning effort.
+            supports_frequency_penalty: Whether token frequency penalties can be forwarded.
+            supports_presence_penalty: Whether token presence penalties can be forwarded.
         """
         _require_vertex_host(base_url)
         super().__init__(

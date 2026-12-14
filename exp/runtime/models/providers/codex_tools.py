@@ -77,6 +77,7 @@ class TranslatedTool:
         is_custom: bool,
         has_grammar: bool = False,
     ) -> None:
+        """Bind the translated definition to its original tool name, namespace and grammar."""
         self.definition = definition
         self.origin_name = origin_name
         self.origin_namespace = origin_namespace
@@ -148,12 +149,15 @@ class NativeToolMapping:
         return dict(self._by_mangled)
 
     def __bool__(self) -> bool:
+        """Return whether the mapping contains any translated tools."""
         return bool(self._by_mangled)
 
     def __eq__(self, other: object) -> bool:
+        """Compare mappings by their translated tool definitions."""
         return isinstance(other, NativeToolMapping) and other._by_mangled == self._by_mangled
 
     def __repr__(self) -> str:
+        """Render the mapping indexed by translated tool name."""
         return f"NativeToolMapping({self._by_mangled!r})"
 
 
@@ -169,6 +173,7 @@ class NativeToolTranslation:
         disclosures: list[str],
         mapping: NativeToolMapping,
     ) -> None:
+        """Collect the translated tools, caller disclosures and reverse mapping."""
         self.tools = tools
         self.disclosures = disclosures
         self.mapping = mapping
@@ -237,6 +242,7 @@ def mangle(namespace: str | None, name: str) -> str:
 
 
 def _string(value: object) -> str | None:
+    """Return a nonempty string or None for an unusable field."""
     return value if isinstance(value, str) and value else None
 
 
@@ -427,6 +433,7 @@ def convert_native_history(
         messages: The decoded messages that may carry native items.
         mapping: The translation mapping (extended in place for history-only
             tools not declared this turn, so their names stay consistent).
+        tool_search_name: Function name reserved for gateway-managed tool search.
 
     Returns:
         The converted message tuple and any drop disclosures.

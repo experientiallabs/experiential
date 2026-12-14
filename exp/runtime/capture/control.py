@@ -16,7 +16,13 @@ class CaptureCloudError(RuntimeError):
 
 
 class Organization(BaseModel):
-    """Organization identity derived by Platform from the existing API key."""
+    """Organization identity derived by Platform from the existing API key.
+
+    Attributes:
+        org_id: Organization owning the captured traffic.
+        org_slug: Short organization label from the capture configuration.
+        org_name: Organization name displayed during capture.
+    """
 
     org_id: UUID
     org_slug: str
@@ -24,7 +30,14 @@ class Organization(BaseModel):
 
 
 class CaptureRun(BaseModel):
-    """Run identity acknowledged by Platform before networking is changed."""
+    """Run identity acknowledged by Platform before networking is changed.
+
+    Attributes:
+        id: Identifier assigned to this capture session.
+        org_id: Organization owning the captured traffic.
+        upload_origin: Origin authorized to receive the capture upload.
+        upload_path_prefix: Path prefix for uploads at that origin.
+    """
 
     id: UUID
     org_id: UUID

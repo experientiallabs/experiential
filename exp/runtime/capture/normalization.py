@@ -31,7 +31,24 @@ _INVALID_TOOL_ARGUMENTS = "[REDACTED_INVALID_TOOL_ARGUMENTS]"
 
 @dataclass(frozen=True)
 class CapturedExchange:
-    """A bounded model exchange copy containing no HTTP credentials or headers."""
+    """A bounded model exchange copy containing no HTTP credentials or headers.
+
+    Attributes:
+        protocol: Protocol used for the recorded exchange.
+        host: Upstream host associated with the exchange.
+        path: Request path on the captured host.
+        started_ns: Start timestamp in nanoseconds.
+        ended_ns: End timestamp in nanoseconds.
+        request: Captured request body bytes.
+        response: Captured response body bytes.
+        status: HTTP status observed on the response.
+        request_encoding: Encoding applied to the captured request. Empty by default.
+        response_encoding: Encoding applied to the captured response. Empty by default.
+        response_content_type: Media type reported for the response body. Defaults to
+            'application/json'.
+        failed: Whether the exchange ended in an error. Defaults to False.
+        trace_id: Identifier of the enclosing trace. Empty by default.
+    """
 
     protocol: CaptureProtocol
     host: str

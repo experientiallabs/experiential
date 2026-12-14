@@ -48,6 +48,7 @@ def anthropic_server_tool_names(request: GatewayRequest) -> tuple[str, ...]:
     names: list[str] = []
 
     def add(name: object) -> None:
+        """Collect unique nonempty server tool names in encounter order."""
         if isinstance(name, str) and name and name not in names:
             names.append(name)
 
@@ -122,13 +123,17 @@ def anthropic_server_tools_message(names: Sequence[str]) -> str:
 
 @dataclass(frozen=True)
 class StrippedServerTools:
-    """The dispatched history with Anthropic server-tool carriers removed."""
+    """The dispatched history with Anthropic server-tool carriers removed.
+
+    Attributes:
+        messages: Conversation turns in request order.
+        dropped_blocks: Whether any ``server_tool_use`` / ``*_tool_result`` block was removed.
+        dropped_citations: Whether a cited answer kept its text and lost its citations.
+    """
 
     messages: tuple[GatewayMessage, ...]
     dropped_blocks: bool
-    """Whether any ``server_tool_use`` / ``*_tool_result`` block was removed."""
     dropped_citations: bool
-    """Whether a cited answer kept its text and lost its citations."""
 
 
 def strip_anthropic_server_tools(messages: Sequence[GatewayMessage]) -> StrippedServerTools:
@@ -197,6 +202,7 @@ def disclose_dropped_server_tools(
     from exp.runtime.gateway.contracts import GatewayNamedToolChoice
 
     def disclose(path: str) -> None:
+        """Record this ignored field at most once."""
         if path not in ignored:
             ignored.append(path)
 
@@ -276,6 +282,7 @@ def drop_anthropic_advisor(
     from exp.runtime.gateway.contracts import GatewayNamedToolChoice
 
     def disclose(path: str) -> None:
+        """Record this ignored field at most once."""
         if path not in ignored:
             ignored.append(path)
 

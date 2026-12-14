@@ -120,6 +120,7 @@ def openai_compatible_request(
             for DeepSeek thinking, matching ``openai_chat_message`` in the streaming builder.
         system_messages_leading_only: Fold non-leading instruction turns into user text,
             matching ``fold_instruction_turns_after_the_first`` in the streaming builder.
+        sampling_requires_reasoning_none: Whether sampling controls require disabling reasoning.
 
     Returns:
         A JSON object for ``/chat/completions``.

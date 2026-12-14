@@ -1,9 +1,6 @@
-"""Canonical gateway message translation to each provider wire vocabulary.
+"""Translate canonical messages and reasoning carriers into provider content blocks.
 
-These translators are the one place a canonical :class:`GatewayMessage`
-(including its opaque provider-reasoning carrier) becomes provider content
-items or blocks; every streaming payload builder composes them so the two
-engines cannot drift at the message boundary.
+Streaming payload builders share these translations to preserve message ordering on each wire.
 """
 
 from __future__ import annotations
@@ -443,6 +440,7 @@ def ordered_blocks_with_markers(blocks: tuple[JsonObject, ...]) -> list[JsonObje
     displaced: object | None = None
 
     def markable(block: JsonObject) -> bool:
+        """Exclude replay-only blocks that cannot carry cache breakpoints."""
         return block.get("type") not in _UNMARKABLE_REPLAY_BLOCKS
 
     for block in blocks:

@@ -70,7 +70,13 @@ class _CaptureTlsConfig(TlsConfig):
 
 @dataclass
 class _Body:
-    """A capped byte tee that always returns the caller's original chunk."""
+    """A capped byte tee that always returns the caller's original chunk.
+
+    Attributes:
+        limit: Maximum bytes retained in this buffer.
+        data: Body bytes collected so far.
+        overflow: Whether the body exceeded the capture buffer. Defaults to False.
+    """
 
     limit: int
     data: bytearray = field(default_factory=bytearray)
@@ -108,7 +114,26 @@ class _WebsocketRequest:
 
 @dataclass
 class _Capture:
-    """Only allowlisted request metadata and bounded copied bodies."""
+    """Only allowlisted request metadata and bounded copied bodies.
+
+    Attributes:
+        protocol: Protocol used for the recorded exchange.
+        host: Upstream host associated with the exchange.
+        path: Request path on the captured host.
+        started_ns: Start timestamp in nanoseconds.
+        request: Bounded request body buffer.
+        response: Bounded response body buffer.
+        request_encoding: Encoding applied to the captured request.
+        response_encoding: Encoding applied to the captured response. Empty by default.
+        response_content_type: Media type reported for the response body. Empty by default.
+        status: HTTP status observed on the response. Defaults to 0.
+        request_done: Whether request capture has finished. Defaults to False.
+        response_done: Whether response capture has finished. Defaults to False.
+        failed: Whether the exchange ended in an error. Defaults to False.
+        websocket: Whether this exchange upgraded to a WebSocket. Defaults to False.
+        websocket_requests: Pending requests on the upgraded connection. Empty by default.
+        trace_id: Identifier of the enclosing trace.
+    """
 
     protocol: CaptureProtocol
     host: str

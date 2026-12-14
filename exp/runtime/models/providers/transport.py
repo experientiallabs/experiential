@@ -534,7 +534,12 @@ def _decoded_response(
 
 @dataclass(frozen=True)
 class RetryClassification:
-    """Whether an error merits one or more same-endpoint retry attempts."""
+    """Whether an error merits one or more same-endpoint retry attempts.
+
+    Attributes:
+        retryable: Whether the caller may retry the operation.
+        reason: Reason for the retry decision.
+    """
 
     retryable: bool
     reason: str
@@ -628,6 +633,7 @@ def run_with_retry[ResultT](
         policy: Attempt and delay limits.
         sleep: Delay function, injectable for deterministic tests.
         classify: Retry classifier applied to each attempt's error.
+        random_sample: Source of random samples for retry jitter.
 
     Returns:
         The operation's first successful result.

@@ -113,6 +113,11 @@ def anthropic_messages_request(
             unknown and forces as requested. When false, a forced choice of the only offered
             tool is sent as ``auto`` with parallel calls disabled and an instruction naming the
             tool; callers keep validating that exactly one call of that tool came back.
+        reasoning_effort: Requested reasoning level when supported by the model.
+        supports_reasoning: Whether this model supports reasoning controls.
+        supports_temperature: Whether the upstream request accepts temperature.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Native Messages payload preserving tool-use and tool-result blocks.

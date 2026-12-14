@@ -170,6 +170,7 @@ def _azure_base_url(
         endpoint: Normalized Azure resource endpoint, with or without the ``/openai/v1`` root.
         deployment: Exact deployment identifier sent for this alias.
         api_version: ``v1`` or a dated Azure OpenAI API version.
+        api_surface: Azure API family that determines the expected path and version.
 
     Returns:
         Absolute request root. The root never includes a credential or query string.
@@ -252,6 +253,17 @@ class AzureClient(OpenAICompatibleClient):
                 requested maximum output tokens.
             supports_forced_tool_choice: ``False`` declares the deployment refuses a forced
                 ``tool_choice``, so the rung declines one before dispatch.
+            chat_max_tokens_field: Name of the Chat output token parameter on this endpoint.
+            reasoning_effort: Requested reasoning level when supported by the model.
+            sampling_requires_reasoning_none: Whether sampling controls require disabling
+                reasoning.
+            supports_frequency_penalty: Whether token frequency penalties can be forwarded.
+            supports_logprobs: Whether token log probabilities may be requested.
+            supports_presence_penalty: Whether token presence penalties can be forwarded.
+            supports_reasoning: Whether this model supports reasoning controls.
+            supports_temperature: Whether the upstream request accepts temperature.
+            supports_top_k: Whether the upstream model accepts top-k sampling.
+            supports_top_p: Whether the upstream model accepts nucleus sampling.
 
         Raises:
             ValueError: The key, endpoint, API version, or timeout is missing or invalid.

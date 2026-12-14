@@ -127,6 +127,12 @@ class ResolvedModel:
             when the credential source cannot establish recovery or cache evidence scope.
         tenant_origin: The alias's connection is a customer-addressed origin
             (``ConnectionConfig.tenant_origin``), held to the tenant dispatch policy.
+        alias: Public name used to select the configured model.
+        snapshot: Frozen identity for the resolved model.
+        capabilities: Declared features and limits for this model.
+        client: Client bound to the resolved deployment.
+        embedding_client: Embedding client when this deployment supports vector output.
+        served_model_id: Expected model identifier in the provider response.
     """
 
     alias: str

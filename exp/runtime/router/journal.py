@@ -587,6 +587,14 @@ class RuntimeInteractionJournal:
             return event
 
     def _read_unlocked(self) -> tuple[RuntimeJournalEvent, ...]:
+        """Read and validate the journal under the caller's file lock.
+
+        Returns:
+            Durable events in file order, or an empty tuple for an absent journal.
+
+        Raises:
+            RuntimeJournalError: The journal cannot be read or an event is malformed.
+        """
         try:
             payload = self.path.read_bytes()
         except FileNotFoundError:
@@ -641,6 +649,14 @@ class RuntimeInteractionJournal:
         return tuple(events)
 
     def _append_unlocked(self, event: RuntimeJournalEvent) -> None:
+        """Verify event identity and persist one journal line under the caller's file lock.
+
+        Args:
+            event: Complete event whose identity must match its contents.
+
+        Raises:
+            RuntimeJournalError: The event digest is invalid or the write fails.
+        """
         if event.event_id != _event_content_id(event):
             raise RuntimeJournalError("runtime event ID differs from its canonical content")
         _prepare_runtime_directory(self.path)

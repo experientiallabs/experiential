@@ -64,7 +64,12 @@ class ChatGptSignInError(SubscriptionSignInError):
 
 
 class ChatGptAccountClaims(ContractModel):
-    """Content-free plan identity read from a sign-in token."""
+    """Content-free plan identity read from a sign-in token.
+
+    Attributes:
+        account_id: Account associated with the subscription.
+        plan_type: Subscription plan used by the connection.
+    """
 
     account_id: str
     plan_type: str | None = None

@@ -26,7 +26,18 @@ _MAX_BATCH_BYTES = 50 * 1024 * 1024
 
 @dataclass(frozen=True)
 class UploadStats:
-    """Content-free capture delivery counters for status and run heartbeats."""
+    """Content-free capture delivery counters for status and run heartbeats.
+
+    Attributes:
+        pending_batches: Batches waiting to be uploaded.
+        upload_errors: Upload failures observed during this session.
+        dropped_exchanges: Exchanges discarded before upload.
+        captured_exchanges: Exchanges recorded by this session.
+        uploaded_batches: Batches successfully uploaded.
+        input_tokens: Input token count reported by the provider. Defaults to 0.
+        output_tokens: Generated token count reported by the provider. Defaults to 0.
+        usage_exchanges: Exchanges with reported usage. Defaults to 0.
+    """
 
     pending_batches: int
     upload_errors: int

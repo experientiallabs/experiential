@@ -155,7 +155,11 @@ async def run_then_close_pooled_client[ResultT](operation: Awaitable[ResultT]) -
 
 @dataclass(frozen=True)
 class RequestDeadline:
-    """One absolute monotonic deadline shared by queueing, attempts, and backoff."""
+    """One absolute monotonic deadline shared by queueing, attempts, and backoff.
+
+    Attributes:
+        expires_at_monotonic: Deadline measured by the monotonic clock.
+    """
 
     expires_at_monotonic: float
 

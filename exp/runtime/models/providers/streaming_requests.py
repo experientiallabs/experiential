@@ -352,6 +352,7 @@ def route_generation_parameter_requests(
     if request.top_k is not None:
 
         def top_k_supported(profile: GatewayWireProfile) -> bool:
+            """Check top-k support against the selected wire dialect."""
             return profile.supports_top_k and profile.dialect != "openai_responses"
 
         if not all(top_k_supported(profile) for profile in profiles):
@@ -380,6 +381,7 @@ def route_generation_parameter_requests(
     # can never claim "honored" and then silently omit the field. A dialect that
     # starts emitting penalties joins _PENALTY_WIRES in the same change.
     def penalty_honored(profile: GatewayWireProfile, *, presence: bool) -> bool:
+        """Check that the provider both advertises and forwards the requested penalty."""
         supported = (
             profile.supports_presence_penalty if presence else profile.supports_frequency_penalty
         )

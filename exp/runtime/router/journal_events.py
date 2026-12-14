@@ -50,7 +50,16 @@ class RuntimeInteractionFailedError(RuntimeError):
 
 
 class RuntimeInteractionIdentity(ContractModel):
-    """Secret-free identity used to find and compare one logical interaction."""
+    """Secret-free identity used to find and compare one logical interaction.
+
+    Attributes:
+        interaction_id: Content identity of the logical interaction.
+        project_id: Project owning the stored state.
+        idempotency_key_sha256: Digest of the caller key used to detect replays.
+        request: Canonical input bound to this interaction.
+        request_sha256: Digest of that canonical input.
+        lineage_id: Identity shared by related interaction history.
+    """
 
     interaction_id: str = Field(pattern=r"^interaction-[0-9a-f]{20}$")
     project_id: str = Field(pattern=r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
@@ -61,13 +70,23 @@ class RuntimeInteractionIdentity(ContractModel):
 
     @model_validator(mode="after")
     def _require_request_digest(self) -> RuntimeInteractionIdentity:
+        """Recompute the request digest before accepting the stored interaction identity."""
         if self.request_sha256 != sha256_json(self.request):
             raise ValueError("interaction request digest differs from canonical request")
         return self
 
 
 class RuntimeAcceptance(ContractModel):
-    """Immutable route pins proposed before the first target dispatch."""
+    """Immutable route pins proposed before the first target dispatch.
+
+    Attributes:
+        decision: Frozen model selection for this request.
+        selected_alias: Alias selected for the current interaction. Minimum length 1, maximum
+            length 128.
+        selected_model: Snapshot of the chosen provider model.
+        router_embedding_billing_source: Billing source for the routing embedding.
+        policy_input: Pinned reference to the selection policy.
+    """
 
     decision: RoutingDecision
     selected_alias: str = Field(min_length=1, max_length=128)
@@ -77,6 +96,7 @@ class RuntimeAcceptance(ContractModel):
 
     @model_validator(mode="after")
     def _require_matching_route_pins(self) -> RuntimeAcceptance:
+        """Verify the selected alias and policy reference against the routing decision."""
         if self.selected_alias != self.decision.selected_alias:
             raise ValueError("accepted selected alias differs from the routing decision")
         if (
@@ -88,7 +108,19 @@ class RuntimeAcceptance(ContractModel):
 
 
 class RuntimeAcceptedEvent(ContractModel):
-    """One initial or retry attempt accepted against immutable request and route pins."""
+    """One initial or retry attempt accepted against immutable request and route pins.
+
+    Attributes:
+        event: Fixed discriminator 'accepted'.
+        event_id: Content identity of the journal event.
+        ordinal: Position of this record in the append-only journal. Above 0.
+        attempt_ordinal: Attempt number within the logical request. Above 0.
+        identity: Logical request and lineage bound to this attempt.
+        acceptance: Selected route and immutable model references.
+        spend: Cumulative provider usage and costs.
+        received_at: Time the interaction first reached the journal.
+        attempt_started_at: Time this dispatch attempt began.
+    """
 
     event: Literal["accepted"] = "accepted"
     event_id: str = Field(pattern=r"^runtime-event-[0-9a-f]{20}$")
@@ -102,6 +134,7 @@ class RuntimeAcceptedEvent(ContractModel):
 
     @model_validator(mode="after")
     def _require_matching_pins(self) -> RuntimeAcceptedEvent:
+        """Reject an attempt timestamp earlier than receipt."""
         if self.attempt_started_at < self.received_at:
             raise ValueError("accepted attempt start precedes request receipt")
         return self
@@ -113,7 +146,21 @@ class RuntimeAcceptedEvent(ContractModel):
 
 
 class RuntimeAttemptFailedEvent(ContractModel):
-    """One completion attempt that ended without a response target."""
+    """One completion attempt that ended without a response target.
+
+    Attributes:
+        event: Fixed discriminator 'attempt_failed'.
+        event_id: Content identity of the journal event.
+        ordinal: Position of this record in the append-only journal. Above 0.
+        attempt_ordinal: Attempt number within the logical request. Above 0.
+        interaction_id: Content identity of the logical interaction.
+        failure: Failure evidence for an unsuccessful operation.
+        retryable: Whether the caller may retry the operation.
+        spend: Cumulative provider usage and costs.
+        spend_sha256: Digest of the cumulative spend record.
+        attempt_started_at: Time this dispatch attempt began.
+        failed_at: Time this attempt failed.
+    """
 
     event: Literal["attempt_failed"] = "attempt_failed"
     event_id: str = Field(pattern=r"^runtime-event-[0-9a-f]{20}$")
@@ -129,6 +176,7 @@ class RuntimeAttemptFailedEvent(ContractModel):
 
     @model_validator(mode="after")
     def _require_matching_failure(self) -> RuntimeAttemptFailedEvent:
+        """Bind retry eligibility, time and spend to the recorded failure."""
         if self.retryable != self.failure.retryable:
             raise ValueError("attempt retryability differs from its structured failure")
         if self.failed_at < self.attempt_started_at:
@@ -139,7 +187,20 @@ class RuntimeAttemptFailedEvent(ContractModel):
 
 
 class RuntimeCompletedEvent(ContractModel):
-    """One completed canonical response committed after provider success."""
+    """One completed canonical response committed after provider success.
+
+    Attributes:
+        event: Fixed discriminator 'completed'.
+        event_id: Content identity of the journal event.
+        ordinal: Position of this record in the append-only journal. Above 0.
+        attempt_ordinal: Attempt number within the logical request. Above 0.
+        interaction_id: Content identity of the logical interaction.
+        response: Canonical response returned by the selected model.
+        response_sha256: Digest of the completed response.
+        economics: Usage, charge and latency for the operation.
+        economics_sha256: Digest of the final usage and cost data.
+        completed_at: Time this response became durable.
+    """
 
     event: Literal["completed"] = "completed"
     event_id: str = Field(pattern=r"^runtime-event-[0-9a-f]{20}$")
@@ -154,6 +215,7 @@ class RuntimeCompletedEvent(ContractModel):
 
     @model_validator(mode="after")
     def _require_response_digest(self) -> RuntimeCompletedEvent:
+        """Verify the response and economics digests before replay."""
         if self.response_sha256 != sha256_json(self.response):
             raise ValueError("completed response digest differs from canonical response")
         if self.economics_sha256 != sha256_json(self.economics):
@@ -170,7 +232,12 @@ _EVENT_ADAPTER: TypeAdapter[RuntimeJournalEvent] = TypeAdapter(RuntimeJournalEve
 
 @dataclass(frozen=True)
 class _InteractionState:
-    """Validated latest state for one interaction."""
+    """Validated latest state for one interaction.
+
+    Attributes:
+        accepted: Accepted attempt associated with this claim.
+        terminal: Terminal event for the attempt, when present.
+    """
 
     accepted: RuntimeAcceptedEvent
     terminal: RuntimeAttemptFailedEvent | RuntimeCompletedEvent | None
@@ -178,7 +245,14 @@ class _InteractionState:
 
 @dataclass(frozen=True)
 class JournalClaim:
-    """Result of one atomic attempt to claim an interaction."""
+    """Result of one atomic attempt to claim an interaction.
+
+    Attributes:
+        status: Action or existing outcome observed by the claiming worker.
+        accepted: Accepted attempt associated with this claim.
+        completed: Completed response available for replay.
+        failure: Recorded terminal failure for this interaction.
+    """
 
     status: Literal["needs_selection", "dispatch", "live", "completed", "failed"]
     accepted: RuntimeAcceptedEvent | None = None
@@ -188,7 +262,12 @@ class JournalClaim:
 
 @dataclass(frozen=True)
 class SpendReservationClaim:
-    """Result of atomically reserving one provider-backed runtime operation."""
+    """Result of atomically reserving one provider-backed runtime operation.
+
+    Attributes:
+        status: Outcome of the attempt to reserve provider spend.
+        reservation: Provider operation checkpoint acquired by this claim.
+    """
 
     status: Literal["dispatch", "live", "superseded"]
     reservation: RuntimeSpendCheckpointEvent | None = None

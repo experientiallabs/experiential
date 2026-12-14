@@ -219,6 +219,8 @@ class RequestBudget:
             key: Cell, role and ordinal digest within this operation.
             fingerprint: Exact request and pricing digest to verify on replay.
             maximum: Conservative pending request reservation in dollars.
+            cost_is_upper_bound: Whether the quoted cost bounds the provider charge for this
+                reservation.
 
         Returns:
             Serialized saved response, or None after reserving a new dispatch.

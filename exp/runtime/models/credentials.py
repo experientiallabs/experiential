@@ -70,6 +70,7 @@ class CredentialResolution:
         Args:
             value: Resolved API key.
             source: Whether the key came from the environment, store, or a prompt.
+            receipt: Evidence identifying the credential resolved for dispatch.
         """
         self._value = value
         self.source = source
