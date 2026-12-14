@@ -57,8 +57,9 @@ from exp.runtime.gateway.video.contracts import (
     VideoStatus,
 )
 from exp.runtime.gateway.video.engine import DISPATCH_GRACE_SECONDS, VideoEngine
-from exp.runtime.gateway.video.output import InMemoryVideoOutputStore, VideoUploadTarget
-from exp.runtime.gateway.video.providers import VeoVideoClient, XaiVideoClient
+from exp.runtime.gateway.video.memory_output import InMemoryVideoOutputStore
+from exp.runtime.gateway.video.output import VideoOutputStore, VideoUploadTarget
+from exp.runtime.gateway.video.registry import default_video_clients
 
 _KEY = "provider-secret-canary"
 _VEO_RATE = 100_000_000
@@ -294,7 +295,7 @@ def _setup(tmp_path: Path) -> Iterator[_Setup]:
         components=components,
         ledger=components.ledger,
         jobs=components.video_jobs,
-        clients={"veo": VeoVideoClient(http=http), "xai_videos": XaiVideoClient(http=http)},
+        clients=default_video_clients(http=http),
         clock=clock,
         poll_interval_seconds=0,
     )
@@ -1578,7 +1579,7 @@ class _BrokenOutputs(InMemoryVideoOutputStore):
 
 
 def _stored_engine(
-    setup: _Setup, outputs: InMemoryVideoOutputStore, *, poll_interval_seconds: float = 0
+    setup: _Setup, outputs: VideoOutputStore, *, poll_interval_seconds: float = 0
 ) -> VideoEngine:
     """A second engine over the same seams with host output storage installed."""
 
@@ -1591,7 +1592,7 @@ def _stored_engine(
         components=setup.components,
         ledger=setup.components.ledger,
         jobs=setup.components.video_jobs,
-        clients={"veo": VeoVideoClient(http=http), "xai_videos": XaiVideoClient(http=http)},
+        clients=default_video_clients(http=http),
         clock=setup.clock,
         poll_interval_seconds=poll_interval_seconds,
         outputs=outputs,

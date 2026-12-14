@@ -71,7 +71,8 @@ from exp.runtime.gateway.routing import (
     project_selector,
 )
 from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
-from exp.runtime.gateway.video.store import SQLiteVideoJobStore, VideoJobStore
+from exp.runtime.gateway.video.sqlite_store import SQLiteVideoJobStore
+from exp.runtime.gateway.video.store import VideoJobStore
 from exp.runtime.models import ModelConnectionError, RuntimeModelCatalog
 from exp.runtime.models.credentials import MissingModelCredentialError, ModelCredentialError
 from exp.runtime.router.runtime import DecisionSink, RouterRuntimeIntegrityError

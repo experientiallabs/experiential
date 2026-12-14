@@ -22,7 +22,7 @@ implementations = {
     "exp.runtime.gateway.lifecycle",
     "exp.runtime.gateway.routing",
     "exp.runtime.gateway.sqlite",
-    "exp.runtime.gateway.video.store",
+    "exp.runtime.gateway.video.sqlite_store",
     "exp.runtime.models.registry",
 }
 loaded = implementations.intersection(sys.modules)

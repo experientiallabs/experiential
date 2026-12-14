@@ -19,10 +19,10 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.response_extensions import GatewayResponseExtensions
+from exp.runtime.gateway.video.store import VideoJobStore
 
 if TYPE_CHECKING:
     from exp.runtime.gateway.routing import GatewayRoute
-    from exp.runtime.gateway.video.store import VideoJobStore
     from exp.runtime.models.registry import ResolvedModel
 
 
