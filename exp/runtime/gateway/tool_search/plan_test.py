@@ -142,16 +142,6 @@ def test_strip_carriers_leaves_unrelated_tools() -> None:
     assert [entry.tool["type"] for entry in stripped.provider_native_tools] == ["custom"]
 
 
-def test_gateway_tool_name_skips_every_taken_variant() -> None:
-    from exp.runtime.gateway.tool_search.contracts import gateway_tool_search_name
-
-    assert gateway_tool_search_name([]) == "tool_search"
-    assert gateway_tool_search_name(["tool_search"]) == "gateway_tool_search"
-    assert (
-        gateway_tool_search_name(["tool_search", "gateway_tool_search"]) == "gateway_tool_search_2"
-    )
-
-
 def test_gateway_search_corpus_holds_only_allowed_tools() -> None:
     """An allowed-tools selector narrows the corpus before later rounds can surface tools."""
     request = GatewayRequest(

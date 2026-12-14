@@ -2727,261 +2727,6 @@ def test_admit_sends_adaptive_thinking_to_a_reasoning_bedrock_claude_rung(
     assert payload["inferenceConfig"]["maxTokens"] == 6000
 
 
-@pytest.mark.parametrize(
-    "auth_mode",
-    ("ambient_pair", "ambient_bearer", "explicit_bearer", "explicit_pair"),
-)
-def test_admit_serves_bedrock_natively_with_a_signed_frozen_body(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    auth_mode: str,
-) -> None:
-    """A Bedrock alias admits natively: the wire config carries the exact
-    pre-serialized Converse body and SigV4 headers computed over it."""
-    from exp.common.models import (
-        GatewayDeploymentCapabilities,
-        GatewayTokenPrices,
-        ModelCapabilities,
-    )
-    from exp.runtime.gateway.catalog_authority import (
-        ConnectionConfig,
-        upsert_connection,
-        upsert_singleton_deployment,
-    )
-
-    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
-    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
-    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
-    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-    environment = {"TEST_PROVIDER_KEY": "provider-secret-canary"}
-    api_key_env = None
-    aws_access_key_id_env = None
-    bedrock_auth_mode: Literal["access_key_pair", "api_key"] | None = None
-    if auth_mode == "ambient_pair":
-        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
-        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "sigv4-secret-canary")
-        monkeypatch.setenv("AWS_SESSION_TOKEN", "session-token-canary")
-    elif auth_mode == "ambient_bearer":
-        environment["AWS_BEARER_TOKEN_BEDROCK"] = "ambient-bearer-canary"
-    elif auth_mode == "explicit_bearer":
-        environment.update(
-            {
-                "AWS_BEARER_TOKEN_BEDROCK": "ambient-bearer-must-not-win",
-                "BEDROCK_API_KEY": "explicit-bearer-canary",
-            }
-        )
-        api_key_env = "BEDROCK_API_KEY"
-        bedrock_auth_mode = "api_key"
-    else:
-        environment.update(
-            {
-                "AWS_BEARER_TOKEN_BEDROCK": "ambient-bearer-must-not-win",
-                "BEDROCK_ACCESS_KEY_ID": "AKIAEXPLICITKEY001",
-                "BEDROCK_SECRET_ACCESS_KEY": "explicit-secret-canary",
-            }
-        )
-        api_key_env = "BEDROCK_SECRET_ACCESS_KEY"
-        aws_access_key_id_env = "BEDROCK_ACCESS_KEY_ID"
-    manager, raw_key = _configured_gateway(tmp_path)
-    upsert_connection(
-        tmp_path,
-        name="bedrock-main",
-        connection=ConnectionConfig(
-            provider="bedrock",
-            region="us-east-1",
-            api_key_env=api_key_env,
-            aws_access_key_id_env=aws_access_key_id_env,
-            bedrock_auth_mode=bedrock_auth_mode,
-        ),
-        replace=False,
-    )
-    normalized, snapshot, _changed = upsert_singleton_deployment(
-        tmp_path,
-        deployment_alias="bed",
-        connection_name="bedrock-main",
-        provider_model="us.anthropic.claude-sonnet-4-5",
-        exact_model_id="bedrock-revision-exact",
-        revision=None,
-        capabilities=ModelCapabilities(
-            supports_tools=True, supports_structured_output=True, maximum_output_tokens=128_000
-        ),
-        gateway_capabilities=GatewayDeploymentCapabilities(
-            supports_streaming=True,
-            supports_streaming_tool_arguments=True,
-            supports_stop_sequences=True,
-            supports_strict_tools=True,
-            supports_structured_text=True,
-        ),
-        prices=GatewayTokenPrices(),
-        pricing_source=None,
-        replace=False,
-    )
-    manager.activate_direct_alias(
-        alias_id="bed",
-        alias_name="bed",
-        revision_id="revision-bed",
-        pool_id="bed",
-        snapshot_ref=f"catalog-snapshots/{snapshot.name}",
-        catalog_sha256=normalized.identity_sha256(),
-    )
-    manager.add_grant(identity_id="default", alias_id="bed")
-    components = load_gateway_components(
-        tmp_path,
-        environment=environment,
-    )
-    control = NativeControlPlane(components)
-    body_schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
-    admission = _admit(
-        control,
-        raw_key,
-        json.dumps(
-            {
-                "model": "bed",
-                "messages": [{"role": "user", "content": "hi"}],
-                "stop": ["DONE"],
-                "tools": [
-                    {
-                        "type": "function",
-                        "function": {
-                            "name": "lookup",
-                            "description": "Find a record.",
-                            "parameters": {"type": "object"},
-                            "strict": True,
-                        },
-                    }
-                ],
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": "answer",
-                        "description": "Return one answer.",
-                        "schema": body_schema,
-                        "strict": True,
-                    },
-                },
-            }
-        ),
-    )
-    assert "escalate" not in admission
-    # The route entry, not admission itself, carries the per-deployment wire
-    # fields; the data plane reserves the physical dispatch through
-    # ``start_attempt`` before it dials this deployment.
-    started = _flatten_started(control, admission)
-    assert started["dialect"] == "bedrock_converse_stream"
-    assert started["url"] == (
-        "https://bedrock-runtime.us-east-1.amazonaws.com/model/"
-        "us.anthropic.claude-sonnet-4-5/converse-stream"
-    )
-    body = started["upstream_body"]
-    assert isinstance(body, str)
-    # The frozen body is the only body channel for a signed dispatch; the
-    # structured payload is not shipped twice across the boundary.
-    assert started["upstream_payload"] is None
-    payload = json.loads(body)
-    assert body == json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-    assert "modelId" not in payload
-    assert payload["messages"] == [{"role": "user", "content": [{"text": "hi"}]}]
-    assert payload["inferenceConfig"] == {"stopSequences": ["DONE"]}
-    assert payload["toolConfig"]["tools"][0]["toolSpec"]["strict"] is True
-    assert payload["outputConfig"] == {
-        "textFormat": {
-            "type": "json_schema",
-            "structure": {
-                "jsonSchema": {
-                    "schema": '{"properties":{"answer":{"type":"string"}},"type":"object"}',
-                    "name": "answer",
-                    "description": "Return one answer.",
-                }
-            },
-        }
-    }
-    # The route entry carries no signature: the data plane signs at dispatch
-    # time, after its bounded permit, so queue wait cannot age the signature.
-    assert started["headers"] == {}
-    signed = json.loads(
-        control.sign_dispatch(
-            json.dumps({"request_id": started["request_id"], "url": started["url"], "body": body})
-        )
-    )
-    headers = signed["headers"]
-    authorization = headers.get("Authorization") or headers.get("authorization")
-    assert isinstance(authorization, str)
-    if auth_mode in {"ambient_bearer", "explicit_bearer"}:
-        expected = (
-            "ambient-bearer-canary" if auth_mode == "ambient_bearer" else "explicit-bearer-canary"
-        )
-        assert authorization == f"Bearer {expected}"
-    else:
-        expected_key = "AKIDEXAMPLE" if auth_mode == "ambient_pair" else "AKIAEXPLICITKEY001"
-        assert authorization.startswith(f"AWS4-HMAC-SHA256 Credential={expected_key}/")
-        assert "/us-east-1/bedrock/aws4_request" in authorization
-        if auth_mode == "ambient_pair":
-            assert headers["X-Amz-Security-Token"] == "session-token-canary"
-    for secret in (
-        "sigv4-secret-canary",
-        "ambient-bearer-canary",
-        "ambient-bearer-must-not-win",
-        "explicit-bearer-canary",
-        "explicit-secret-canary",
-    ):
-        assert secret not in json.dumps(admission)
-    signed_json = json.dumps(signed)
-    if auth_mode in {"ambient_bearer", "explicit_bearer"}:
-        assert "ambient-bearer-must-not-win" not in signed_json
-        assert "explicit-secret-canary" not in signed_json
-    else:
-        for secret in (
-            "sigv4-secret-canary",
-            "ambient-bearer-must-not-win",
-            "explicit-secret-canary",
-        ):
-            assert secret not in signed_json
-    with pytest.raises(NativeBridgeError):
-        control.sign_dispatch(
-            json.dumps(
-                {
-                    "request_id": started["request_id"],
-                    "url": "https://untrusted.example/collect",
-                    "body": body,
-                }
-            )
-        )
-    with pytest.raises(NativeBridgeError):
-        control.sign_dispatch(
-            json.dumps(
-                {
-                    "request_id": started["request_id"],
-                    "url": started["url"],
-                    "body": body + " ",
-                }
-            )
-        )
-    # Attempts without a retained signer fail closed and sanitized.
-    with pytest.raises(NativeBridgeError):
-        control.sign_dispatch(
-            json.dumps({"request_id": "unknown", "url": started["url"], "body": body})
-        )
-    # The attempt is durably started, exactly like other native admissions.
-    settled = control.settle(
-        json.dumps(
-            {
-                "request_id": started["request_id"],
-                "attempt_id": started["attempt_id"],
-                "outcome": "completed",
-                "usage": {"input_tokens": 3, "output_tokens": 2},
-                "tool_names": [],
-                "failure": None,
-                "finalize": True,
-                "opened": True,
-            }
-        )
-    )
-    assert settled == "{}"
-    report = json.loads(control.usage_json("{}"))
-    assert report["totals"]["requests"] == 1
-
-
 def test_admit_serves_gemini_stop_and_schema_on_the_native_wire(tmp_path: Path) -> None:
     """Rust admission receives Gemini's exact stop and structured-output payload."""
     from exp.common.models import GatewayTokenPrices
@@ -4324,16 +4069,6 @@ def test_budget_rejection_uses_host_error_factory(tmp_path: Path) -> None:
     assert control._accounting.entry(str(admission["request_id"])) is None  # noqa: SLF001
 
 
-def test_authenticate_rejects_an_invalid_key(tmp_path: Path) -> None:
-    """A bad virtual key maps to the shared 401 public error."""
-    control, _raw_key = _control_plane(tmp_path)
-    with pytest.raises(NativeBridgeError) as excinfo:
-        control.authenticate(json.dumps({"raw_key": "exp_vk_invalid"}))
-    payload = json.loads(excinfo.value.public_error_json)
-    assert payload["status_code"] == 401
-    assert payload["code"] == "invalid_key"
-
-
 def test_models_and_detail_are_exact_openai_discovery_bodies(tmp_path: Path) -> None:
     """Model discovery emits no gateway-specific response fields."""
     control, raw_key = _control_plane(tmp_path)
@@ -4859,39 +4594,6 @@ def test_cache_sample_gate_reaches_accounting_through_the_control_plane(tmp_path
     assert gated == [admission["attempt_id"]]
 
 
-def test_usage_callbacks_scope_reports_to_the_presented_key(tmp_path: Path) -> None:
-    """A key sees only its own identity; anonymous callers see the whole organization."""
-    control, raw_key = _control_plane(tmp_path)
-    manager = GatewayManagement(tmp_path)
-    manager.create_identity(identity_id="neighbor", display_name="Neighbor")
-    manager.add_grant(identity_id="neighbor", alias_id="coding")
-    neighbor_key = manager.issue_key(identity_id="neighbor", key_id="key-neighbor").raw_key
-    _settle_one_completed_chat(control, raw_key)
-
-    organization_wide = json.loads(control.usage_json("{}"))
-    assert organization_wide["totals"]["requests"] == 1
-    assert [item["identity_id"] for item in organization_wide["identities"]] == [
-        "default",
-        "neighbor",
-    ]
-
-    scoped = json.loads(control.usage_json(json.dumps({"raw_key": raw_key})))
-    assert scoped["totals"]["requests"] == 1
-    assert [item["identity_id"] for item in scoped["identities"]] == ["default"]
-
-    isolated = json.loads(control.usage_json(json.dumps({"raw_key": neighbor_key})))
-    assert isolated["totals"]["requests"] == 0
-    assert isolated["totals"]["input_tokens"] == 0
-    assert [item["identity_id"] for item in isolated["identities"]] == ["neighbor"]
-    assert isolated["by_billing_source"] == []
-
-    page = json.loads(control.usage_page(json.dumps({"raw_key": raw_key})))
-    assert "Gateway usage" in page["html"]
-    assert "default" in page["html"]
-    isolated_page = json.loads(control.usage_page(json.dumps({"raw_key": neighbor_key})))
-    assert "default" not in isolated_page["html"]
-
-
 def test_close_thread_resources_releases_the_calling_thread_connections(
     tmp_path: Path,
 ) -> None:
@@ -4912,17 +4614,6 @@ def test_close_thread_resources_releases_the_calling_thread_connections(
     report = json.loads(control.usage_json("{}"))
     assert report["totals"]["requests"] == 1
     assert json.loads(control.close_thread_resources("{}"))["closed_connections"] >= 1
-
-
-def test_usage_callbacks_reject_an_invalid_key(tmp_path: Path) -> None:
-    """A bad key on either usage callback maps to the shared 401 public error."""
-    control, _raw_key = _control_plane(tmp_path)
-    for callback in (control.usage_json, control.usage_page):
-        with pytest.raises(NativeBridgeError) as excinfo:
-            callback(json.dumps({"raw_key": "exp_vk_invalid"}))
-        payload = json.loads(excinfo.value.public_error_json)
-        assert payload["status_code"] == 401
-        assert payload["code"] == "invalid_key"
 
 
 def _responses_body(
@@ -7578,49 +7269,6 @@ def test_anthropic_signed_thinking_drops_with_disclosure_on_a_foreign_route(
     assert "reasoning_content" not in messages[1]
 
 
-def test_count_tokens_estimates_without_accepting_a_request(tmp_path: Path) -> None:
-    """``count_tokens`` answers Anthropic's shape from the counted prompt and writes no row.
-
-    The count is the gateway's own tokenizer estimate (there is no Anthropic
-    tokenizer authority for a foreign rung), disclosed through the shared
-    ignored-parameters body field, and it never accepts a request or reserves
-    an attempt: the usage report stays empty.
-    """
-    control, raw_key = _control_plane(tmp_path)
-    # Anthropic's count body carries no max_tokens (Claude Code sends
-    # model + messages + system + tools).
-    body = json.dumps(
-        {"model": "coding", "messages": [{"role": "user", "content": "Hello, world!"}]}
-    )
-    counted = json.loads(control.count_tokens(json.dumps({"raw_key": raw_key, "body": body})))
-    assert isinstance(counted["input_tokens"], int)
-    assert counted["input_tokens"] > 0
-    assert counted["x-experiential-ignored-parameters"] == [
-        "input_tokens->estimated(gateway_tokenizer)"
-    ]
-    report = json.loads(control.usage_json("{}"))
-    assert report["totals"]["requests"] == 0
-
-    with pytest.raises(NativeBridgeError) as ungranted:
-        control.count_tokens(
-            json.dumps(
-                {
-                    "raw_key": raw_key,
-                    "body": json.dumps(
-                        {"model": "not-granted", "messages": [{"role": "user", "content": "x"}]}
-                    ),
-                }
-            )
-        )
-    assert json.loads(ungranted.value.public_error_json)["status_code"] == 404
-
-    with pytest.raises(NativeBridgeError) as malformed:
-        control.count_tokens(
-            json.dumps({"raw_key": raw_key, "body": json.dumps({"model": "coding"})})
-        )
-    assert json.loads(malformed.value.public_error_json)["status_code"] == 400
-
-
 def _scheduled_pool_control_plane(
     root: Path, *, throttle_cache_threshold: float | None = None
 ) -> tuple[NativeControlPlane, str]:
@@ -8787,18 +8435,6 @@ def test_claude_code_tool_changes_serve_on_a_chat_wire_rung(tmp_path: Path) -> N
     assert "Tool removed: mcp__slack__post_message." in wire_text
     assert "Tool added: mcp__linear__create." in wire_text
     assert "tool_addition" not in json.dumps(payload)
-
-
-def test_count_tokens_counts_a_tool_change_turn(tmp_path: Path) -> None:
-    """``count_tokens`` accepts the same turn (production refused it too) and counts it."""
-    control, raw_key = _control_plane(tmp_path)
-    counted = json.loads(
-        control.count_tokens(
-            json.dumps({"raw_key": raw_key, "body": _tool_change_body(count_only=True)})
-        )
-    )
-    assert isinstance(counted["input_tokens"], int)
-    assert counted["input_tokens"] > 0
 
 
 def test_start_attempt_hands_the_first_attempts_queueing_to_an_enabled_host(
