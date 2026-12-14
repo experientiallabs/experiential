@@ -114,7 +114,7 @@ def test_top_level_paths_are_allowlisted() -> None:
     assert actual_files == ALLOWED_TOP_FILES
 
 
-def test_package_wide_tests_live_in_tests_directories() -> None:
+def test_package_wide_tests_belong_in_tests_directories() -> None:
     """Keep tests without a same-stem production module in package test directories."""
     offenders: list[str] = []
     for relative_path in _tracked_files():

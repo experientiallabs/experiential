@@ -31,11 +31,13 @@ from exp.common.models import (
     Usage,
 )
 from exp.common.models.catalog import GatewayDeploymentMetadata, GatewayTokenPrices
-from exp.common.models.gateway_catalog import normalize_gateway_catalog
+from exp.common.models.gateway_catalog import NormalizedGatewayCatalog, normalize_gateway_catalog
+from exp.common.models.gateway_catalog_test import unavailable_child_catalog
 from exp.common.models.pricing import completion_cost_reservation
 from exp.common.models.token_cost_test import prices
 from exp.common.tasks import ToolSchema
 from exp.runtime.gateway.execution_resolution import _resolved_wire_profile
+from exp.runtime.models import registry
 from exp.runtime.models.credentials import (
     CredentialResolution,
     DispatchCredentialReceipt,
@@ -1465,3 +1467,40 @@ def test_catalog_forced_tool_choice_declaration_reaches_every_anthropic_client(
     )
 
     assert payload["tool_choice"] == wire
+
+
+def test_a_supplied_normalized_catalog_is_used_without_normalizing_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chain classification reads the supplied catalog; normalize is never called."""
+    authored = unavailable_child_catalog()
+    normalized = normalize_gateway_catalog(authored)
+
+    def refuse(_catalog: ModelCatalog) -> NormalizedGatewayCatalog:
+        """Fail if the supplied normalized catalog is rebuilt."""
+        raise AssertionError("the supplied normalized catalog must be used")
+
+    monkeypatch.setattr(registry, "normalize_gateway_catalog", refuse)
+    runtime = RuntimeModelCatalog(authored, environment={}, normalized=normalized)
+    assert runtime.requires_model_chain_authority(pool_id="pool-a")
+    assert not runtime.requires_model_chain_authority(pool_id="c1")
+
+
+def test_without_a_normalized_catalog_the_first_classification_normalizes_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default path is unchanged: one lazy normalization, then the cached result."""
+    authored = unavailable_child_catalog()
+    calls: list[int] = []
+    real = registry.normalize_gateway_catalog
+
+    def counting(catalog: ModelCatalog) -> NormalizedGatewayCatalog:
+        """Count normalizations while preserving the catalog contents."""
+        calls.append(1)
+        return real(catalog)
+
+    monkeypatch.setattr(registry, "normalize_gateway_catalog", counting)
+    runtime = RuntimeModelCatalog(authored, environment={})
+    assert runtime.requires_model_chain_authority(pool_id="pool-a")
+    assert not runtime.requires_model_chain_authority(pool_id="c1")
+    assert calls == [1]

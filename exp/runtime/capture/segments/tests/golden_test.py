@@ -37,10 +37,14 @@ PINNED_SHA256 = "4066c635d90f3172bb9da0bb2936a204846e3e1814edc479f16a0197a48b05b
 
 
 class _Uploader:
+    """Collect the keys and bytes a segment writer sends for upload."""
+
     def __init__(self) -> None:
+        """Start with no uploaded objects."""
         self.objects: list[tuple[str, bytes]] = []
 
     def put_segment(self, key: str, file: Path, size: int) -> None:
+        """Check the declared byte count and keep a copy of the segment."""
         data = file.read_bytes()
         assert len(data) == size
         self.objects.append((key, data))
@@ -50,6 +54,7 @@ class _Uploader:
 
 
 def _segment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, bytes]:
+    """Write one deterministic segment and return its destination key and bytes."""
     counter = itertools.count(1)
     monkeypatch.setattr("secrets.token_hex", lambda n=16: f"{next(counter):0{2 * n}x}")
     uploader = _Uploader()

@@ -17,6 +17,7 @@ from exp.runtime.capture.segments.writer_types import (
 
 
 def _disk_bytes(directory: Path) -> int:
+    """Total the bytes used by the files in the segment directory."""
     return sum(p.stat().st_size for p in directory.iterdir() if p.is_file())
 
 
