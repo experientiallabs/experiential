@@ -16,9 +16,18 @@ customer information, and private operational or experiment evidence in private 
 records. Limit disclosure cleanup to sensitive cases; preserve legitimate public interfaces
 and ordinary technical terminology. Keep shared interfaces small, performant, and reliable.
 
-## Toolchain
+## Engineering standards
 
-Managed with `uv`; lint/format with `ruff`; type-check with `ty`.
+### 1. Toolchain and repository checks
+
+Use `uv` and Python 3.13+ for development and the full suite so Capture's conditional
+dependencies are installed. CI also checks the published SDK and Capture help on Python 3.12.
+Build the native gateway from a checkout with a Rust toolchain.
+
+**Before every commit**, lint and check formatting with Ruff and type-check with ty across
+the entire repository.
+Use the single root `pyproject.toml` for both tools. Run the relevant tests for each change.
+The full Python gate includes pytest. Run these commands from the repository root.
 
 ```bash
 uv sync --extra dev
@@ -28,24 +37,81 @@ uv run ty check
 uv run pytest -q
 ```
 
-## Repository checks
+The first command sets up the environment. `just gate` repeats the four checks.
+All checks must pass. Resolve failures in scope. Record unrelated failures separately and
+keep fixes out of the patch unless they block meaningful validation.
 
-- Every new or rewritten hand-authored source, configuration, and documentation file with a
-  covered suffix stays below 1,000 physical lines. The executable limit is 999 lines and counts
-  comments and blank lines. Test modules named `*_test.py` are exempt so cohesive tests are not
-  split solely to satisfy a line count. Generated lock files are excluded. Generated code belongs
-  in an explicitly named `generated/` directory and is never edited by hand.
-- Full-repository Ruff check, Ruff format check, and ty check are required on every change. No
-  pre-existing lint or type failures are grandfathered.
-- Production dependencies point inward through CLI, build, runtime and common. Build owns
-  staged application orchestration. Common has no outward dependencies. The AST gate
-  enforces this order and checks the package graph for cycles.
-- The root CLI command set is exactly `build`, `capture`, `code`, `config`, `login`, and `run`.
-  An invocation without a subcommand opens the default gateway home screen.
-  `exp/cli/app_test.py` and the release tests
-  enforce the current command and distribution shape.
+#### File size
 
-## Interfaces and implementations
+Keep every tracked file with a covered suffix at **999 physical lines or fewer**, counting
+blank lines and comments. [The layout check](./exp/tests/repo_layout_test.py) lists the
+covered source, configuration and documentation suffixes in `HAND_AUTHORED_SUFFIXES`.
+Python `*_test.py` modules and generated `package-lock.json` files are exempt. Other lockfiles
+such as `uv.lock` and `Cargo.lock` fall outside the suffix list. Keep generated code under
+`generated/` and never edit it by hand.
+
+### 2. Test placement
+
+- **Unit tests** belong beside the module they cover. Pair each Python application module
+  under `exp/` with one tracked `<module>_test.py`. For example, pair `exp/build/service.py`
+  with `exp/build/service_test.py`. A module docstring alone is fine until there are meaningful
+  tests. Never add a vacuous test.
+- **Integration and package-wide tests** belong in the owning package's `tests/` directory,
+  such as `exp/runtime/gateway/tests/`. Put repository-wide checks in `exp/tests/`. There
+  is no top-level `tests/` directory.
+- The pairing check skips `__init__.py`, `conftest.py`, test modules and files under `tests/`.
+  Outside a `tests/` directory, a `*_test.py` file must have a matching `.py` sibling.
+  Pytest uses `testpaths = ["exp"]` and `python_files = ["*_test.py"]`. The
+  [layout check](./exp/tests/repo_layout_test.py) enforces pairing in both directions.
+- Follow rules 10 and 11 for regression coverage and end-to-end verification.
+
+### 3. Python types and docstrings
+
+- Prefer concrete types and explicit Pydantic models and fields. Avoid `Any`, bare `dict`
+  or `object`, and untyped `**kwargs` where a concrete type is practical. For arbitrary JSON
+  objects, use `exp.common.core.artifacts.JsonObject`.
+- Follow PEP 257 with Google-style docstrings. Every Python file needs a module docstring.
+  Document every class, function and method, including private and nested definitions,
+  validators, protocols, tests and fixtures. Document an overloaded callable once on its
+  implementation. In declaration-only `.pyi` files, document the module and classes.
+  Individual signatures may omit docstrings.
+- Start with a concise summary of the contract. A trivial callable can use a single line.
+  For nontrivial behavior, explain relevant inputs, outputs, side effects, and errors. Use
+  `Args:`, `Returns:` or `Yields:`, and `Raises:` where applicable. Document every parameter
+  when using `Args:` except the implicit instance or class. Keep CLI help user-facing.
+- Document every field declared by a dataclass or Pydantic model in its Google-style
+  `Attributes:` section. Use the Python field name and explain meaningful defaults, constraints,
+  and behavioral caveats. Include overridden fields. Document inherited fields at their owner.
+  Class variables, initialization-only parameters and Pydantic private attributes are not fields.
+  Keep field declarations together and do not place standalone strings after them.
+- Ruff checks Google formatting and documented parameters. Run
+  `uv run pytest -q exp/tests/repo_docstrings_test.py` to check private and nested definitions,
+  model fields and inline strings across tracked Python files. Review explanations for accuracy
+  and check user-facing command help when editing Typer docstrings.
+- **Never use the `print` builtin.** Ruff enforces this with `T20`. Send diagnostics and progress
+  through a module logger (`logging.getLogger(__name__)`). Present deliberate user-facing CLI
+  output through a local Rich `Console` owned by the command module.
+
+### 4. Package structure
+
+Organize code hierarchically by domain. Keep application code out of the flat `exp/`
+namespace. Production imports may point inward in the order
+`exp.cli` → `exp.build` → `exp.runtime` → `exp.common`. A package can use any inner layer.
+Common has no outward dependencies. The [import checks](./exp/tests/repo_import_boundaries_test.py)
+enforce this direction and check for cycles between the four layers.
+
+- `exp/cli/` owns command composition, arguments and presentation. `exp/build/` owns
+  staged application orchestration.
+- `exp/runtime/` owns execution. Provider clients live in `exp/runtime/models/providers/`
+  and share HTTP transport contracts in `exp/runtime/transport/`.
+  Provider-neutral gateway request, stream-event, target and persistence interfaces live
+  under `exp/runtime/gateway/`. Its `lifecycle.py` composes local implementations for launch.
+- `exp/common/` owns cross-domain contracts, metadata, configuration and telemetry.
+  Exact deployment metadata and singleton catalog normalization belong in `exp/common/models/`.
+  Keep gateway-only protocol and integer-pricing fields out of `ModelCapabilities`.
+  Its identity digest stays frozen for router artifact compatibility.
+
+#### Interfaces and implementations
 
 - Use a small typed protocol or abstract class where consumers need interchangeable behavior.
   Plain functions, data models and internal helpers can stay concrete.
@@ -59,18 +125,23 @@ uv run pytest -q
   effects and lifecycle guarantees. Test doubles must honor the same contracts as real
   implementations. Exercise interchangeable implementations through the shared interface.
 
+For example, `exp/build/base/interfaces.py` defines `Stage`, `exp/build/prepare/service.py`
+implements it, and `exp/build/registry.py` binds the stages. The pipeline consumes the stage
+contract. For a module-level example, `exp/runtime/transport/contracts.py` defines the
+transport interfaces used by the sibling HTTPX and scripted implementations.
+
 ## CLI package ownership
 
 - `exp/cli/app.py` owns root command composition only. Command implementations live in the
   `build/`, `capture/`, `code/`, `config/`, and `gateway/` packages.
-  Gateway serving and the default home screen live under `gateway/`.
+  Gateway serving and the default home screen live under `gateway/`. The existing
+  `exp/cli/auth.py` module owns `exp login`.
 - `exp/cli/providers/` owns provider discovery, model selection, and catalog setup shared by
   commands. Command-specific orchestration stays with its command package.
 - `exp/cli/shared/` owns reusable terminal, Typer, consent, picker, and progress primitives. It
   must not import command packages. `exp/cli/providers/` may import `shared/`, but it must not
   import command packages.
-- Keep the `exp/cli/` root closed to new command implementation modules. Package-wide CLI tests
-  may live in `exp/cli/tests/`; module tests stay beside the module they cover.
+- Keep the `exp/cli/` root closed to new command implementation modules.
 
 ## Evidence and routing lifecycle
 
@@ -96,33 +167,34 @@ uv run pytest -q
   `TraceSpan` contracts in `exp/common/traces/`, and register with the explicit shared source table.
   Runtime-specific source adapters stay with their runtime owner. Common ingestion never imports
   runtime or build code. The consuming command selects its source.
-- `exp` opens the branded home screen. Its `Run Gateway` choice starts the initialized
-  authenticated multi-alias gateway on loopback, running first-time setup when no gateway exists,
-  while `exp --project PROJECT --root ROOT --port
-  PORT [--ghost]` retains the single-project compatibility server. Both expose OpenAI Chat
-  Completions, Responses, and Models routes, the Anthropic Messages route, and the Google Gemini
-  API (`/v1beta/models/{model}:generateContent`; decoding in `exp/runtime/google_protocol`,
-  encoding in the native data plane, `docs/reference/gateway-google-protocol.md`). Public request and
-  response types come
-  from the official OpenAI SDK. Chat retries use the standard `Idempotency-Key`; Responses
-  continuations use `previous_response_id`. Experiential never joins unrelated Chat callers by transcript
-  prefix and requires no proprietary request fields or headers. Durable journaling is the default;
-  ghost mode performs routed calls without saving traffic or replay state. Request-time embedding
-  failure uses the frozen conservative baseline, and neither path mutates policy or evidence.
+- Interactive `exp` opens the home screen. `Run Gateway` starts the authenticated multi-alias
+  gateway on loopback, running setup when needed. `Setup Gateway` configures it without
+  starting the server. `exp run` starts it directly. `exp run PROJECT` and `exp --project PROJECT`
+  serve one frozen project alias through the same gateway. Use `--policy ID` to select a policy.
+- The native gateway serves OpenAI Chat Completions, Responses and Models, Anthropic Messages,
+  and Google Gemini. See `docs/reference/gateway-google-protocol.md` for Gemini decoding in
+  `exp/runtime/google_protocol/` and native encoding. Public OpenAI request and response types
+  come from the official SDK. Chat retries use `Idempotency-Key` and Responses continuations
+  use `previous_response_id`. Never join unrelated Chat callers by transcript prefix or require
+  proprietary request fields or headers for these operations.
+- Local gateway traffic capture is on by default. `--ghost` disables new content capture.
+  Authentication, in-memory replay and content-free accounting remain active. A project
+  launch disables the separate project journal. Request-time embedding failure uses the
+  frozen conservative baseline. Routing never mutates the policy or its evidence.
 
 ## Gateway execution
 
 - Runtime code under `exp/runtime/` owns model clients, capture and frozen router execution.
   The gateway serves only explicit active aliases. The `--project` form serves one frozen policy.
-- The multi-alias worker's catalog build is per-alias fail-safe: a granted alias that cannot build
-  (bad rung, missing revision, malformed capabilities, or a rung with no native wire dialect) is
-  excluded and marked UNAVAILABLE (surfaced in the startup receipt and the `catalog.aliases_excluded`
-  log; a direct call to it 503s), and the worker binds and serves every other alias. No single
-  catalog row may abort the whole build or crash the worker; only an entirely empty servable set
-  fails startup loud. This is EXCLUSION, never a fallback — the RUST-only serving contract holds, so
-  an unservable alias is dropped, never served through some other path. The single-alias owned
-  project gateway (`--project`) keeps the all-or-nothing `native_serving_blockers` gate, since its
-  one alias has nothing else to serve.
+- Isolate catalog failures per alias. If the active snapshot cannot load, `lifecycle.py`
+  can use a prior revision verified by `alias_fallback.py`. Record the revision actually
+  served. A model-chain authority failure must never select an earlier revision.
+- Exclude aliases that cannot serve natively and report them as unavailable in the startup
+  receipt and `catalog.aliases_excluded` log. Calls to those aliases return 503. Serve the
+  other valid aliases through the Rust data plane. A bad catalog row must never crash the
+  worker or switch to another serving implementation. Fail startup if no alias can serve.
+  The private gateway owned by `exp.load_router` also checks `native_serving_blockers`
+  for its single project alias.
 
 ## CLI surfaces
 
@@ -134,42 +206,21 @@ uv run pytest -q
   in the foreground with no management subcommands. The config group is locked to `budget`,
   `gateway`, `providers`, and `telemetry`. Widening any of those command sets, whether
   with a command, an alias, or a flag, needs the same scrutiny as a public API change.
-- Every paid CLI command uses `exp.cli.shared.consent.require_spend_consent` after a credential-free
-  conservative estimate and before credential or provider-client construction. The setting in
-  `.exp/settings.toml` is a per-command warning budget. Estimates at or below half run automatically;
-  higher estimates need explicit confirmation. An over-budget estimate must warn and offer a
-  default-no proceed choice instead of rejecting the command. `--yes` is explicit authorization
-  for the displayed estimate, including budget overruns. Component budgets use this same consent
-  path, and execution must honor the approved estimate without changing saved warning budgets.
-- Long-lived gateway serving is exempt from one-shot spend consent. Startup performs no provider
-  call; every later request requires key-derived authority and content-free attempt accounting.
-
-## Python
-
-- Use Python 3.13+ for whole-repository development and quality gates so Capture's conditional
-  dependencies are installed. Published SDK and Capture command help support remains Python 3.12;
-  CI checks that minimum separately.
-- Every Python file has a module docstring. Give every class, function, and method a Google-style
-  docstring, including private and nested definitions, validators, protocols, tests, and fixtures.
-  Document an overloaded callable once on its implementation. In declaration-only `.pyi` files,
-  document the module and classes. Individual signatures may omit docstrings.
-- Start with a concise summary of the contract. A trivial callable can use a single line.
-  For nontrivial behavior, explain relevant inputs, outputs, side effects, and errors. Use
-  `Args:`, `Returns:` or `Yields:`, and `Raises:` where applicable. Document every parameter
-  when using `Args:` except the implicit instance or class. Keep CLI help user-facing.
-- Document every field declared by a dataclass or Pydantic model in its Google-style
-  `Attributes:` section. Use the Python field name and explain meaningful defaults, constraints,
-  and behavioral caveats. Include overridden fields. Document inherited fields at their owner.
-  Class variables, initialization-only parameters and Pydantic private attributes are not fields.
-  Keep field declarations together and do not place standalone strings after them.
-- Ruff checks Google formatting and documented parameters. Run
-  `uv run pytest -q exp/tests/repo_docstrings_test.py` to check private and nested definitions,
-  model fields and inline strings across tracked Python files. Review explanations for accuracy
-  and check user-facing command help when editing Typer docstrings.
-- **Never `print`.** All diagnostic/progress output goes through a module logger
-  (`logging.getLogger(__name__)`), never the `print` builtin — enforced by ruff's `T20` rules.
-  The one exception is deliberate user-facing CLI presentation, which goes through a local rich
-  `Console` owned by the command module (that is product output, not logging).
+  `exp/cli/app_test.py` and the release tests enforce the command and distribution shape.
+  Check the full gateway command tree in `exp/cli/gateway/app.py` when updating the deferred
+  group in `exp/cli/config/app.py`.
+- For every paid one-shot CLI workflow, use
+  `exp.cli.shared.consent.require_spend_consent` after a credential-free conservative
+  estimate and before credential or provider-client construction. The setting in
+  `.exp/settings.toml` is a per-command warning budget. Capped estimates at or below half
+  run automatically. Higher, unknown or uncapped estimates need explicit confirmation.
+  An over-budget estimate must warn and offer a default-no choice to proceed.
+  `--yes` explicitly authorizes the displayed estimate, including budget overruns. Component
+  budgets use the same consent path. Execution must honor the approved estimate without
+  changing saved warning budgets.
+- Long-lived gateway serving is exempt from one-shot spend consent. Startup makes no provider
+  call. Gateway clients, including `exp config gateway call` and `exp code`, rely on key
+  grants, monthly limits and content-free attempt accounting at the gateway.
 
 ## Writing
 
@@ -187,35 +238,9 @@ uv run pytest -q
   backward-compatibility constraint. Historical provenance and migration narratives belong in
   design documents, pull requests, or changelogs, not in the implementation.
 
-## Rules
+## Repository and workflow rules
 
-1. **Run project gates before every commit.** Run `uv run ruff check .` and `uv run ty check` over
-   the whole project. A change must not introduce new lint or type errors. If the branch already
-   has unrelated failures, record them and keep them out of the patch; fix them only when they are
-   in scope or prevent meaningful validation.
-
-2. **Tests live inline, one test file per module.** `exp/build/service.py` is tested by
-   `exp/build/service_test.py`, next to it. Pytest is configured (`python_files =
-   ["*_test.py"]`) to find these, and there is no top-level `tests/` directory.
-
-   - Give every module a `_test.py` beside it.
-   - Leaving that file empty is fine, and better than a vacuous test.
-   - Do not create a `_test.py` whose module does not exist. A test that covers a whole package
-     goes in that package's own `tests/` directory, such as `exp/runtime/gateway/tests/`.
-
-3. **Avoid generic types.** Do not use `Any`, bare `dict`/`object`, or untyped `**kwargs` where a
-   concrete type is practical. Prefer explicit pydantic models and fields; for genuinely arbitrary
-   JSON use `exp.common.core.artifacts.JsonObject`, not `Any`.
-
-4. **Keep the structure coherent and the command surface intentional.** Staged build code lives
-   in `exp/build/`. Shared contracts, metadata, configuration and telemetry belong under
-   `exp/common/`. Provider execution belongs under `exp/runtime/models/providers/`.
-   Keep application code out of the flat `exp/` namespace.
-   Provider-neutral gateway request, stream-event, target, and persistence interfaces live under
-   `exp/runtime/gateway/`. `lifecycle.py` composes them only for the explicit local launch. Exact
-   deployment metadata and singleton catalog normalization live under `exp/common/models/`.
-   Gateway-only protocol and integer-pricing fields must not be added to `ModelCapabilities`:
-   its existing identity digest remains frozen for router artifact compatibility.
+Rules 1 through 4 are in [Engineering standards](#engineering-standards).
 
 5. **The top level is a closed allowlist.** The tracked top-level directories are exactly: `exp/`,
    `agent/`, `docs/`, `assets/`, `.claude/`, `.github/`, `.gitlab/`. That list is closed.
@@ -235,17 +260,15 @@ uv run pytest -q
    asks and waits. The same rule binds top-level FILES, against `ALLOWED_TOP_FILES` in the same
    test. Both lists are enforced by the gate, so an unapproved path fails CI rather than landing
    quietly. What each surface is for:
-   - `docs/`: **reviewed public documentation** in `docs/research/` (completed research writeups
-     and their rendered figures under `docs/research/figures/`), `docs/reference/` (how-to
-     references verified against main), and `docs/cookbook/` (end-to-end walks through the whole
-     pipeline on one benchmark, each step one real CLI command plus the artifact it creates),
-     plus three root pages: `docs/usage.md` (the terse map of the CLI surface: one line of purpose
-     and one artifact per command), `docs/release-scope.md` (the supported and explicitly
-     excluded claims of the current release, checked by `exp/tests/release_test.py`), and
-     `docs/gitlab-ci.md` (the CI pipeline conventions). Nothing else: raw
-     result JSONs, vector sources, design notes, and drafts stay out of the repo. `docs/README.md`
-     indexes every doc and records its purpose. Update or remove superseded material only after
-     checking references and retaining durable evidence.
+   - `docs/` holds **reviewed public documentation**. Use `docs/research/` for completed
+     writeups, `docs/research/figures/` for rendered figures and `docs/reference/` for
+     how-to references verified against main. Reserve `docs/cookbook/` for end-to-end
+     walkthroughs on one benchmark with a real CLI command and artifact for each step.
+     Keep the CLI map and saved outputs in `docs/usage.md`, supported and excluded release
+     claims in `docs/release-scope.md` (checked by `exp/tests/release_test.py`), and CI
+     conventions in `docs/gitlab-ci.md`. Index each doc and its purpose in `docs/README.md`.
+     Keep raw result JSON, vector sources, design notes and drafts out of Git. Check references
+     and preserve durable evidence before updating or removing superseded material.
      Reproduction lives in the report itself, quoted as public `exp` API/CLI plus the exact
      parameter pins.
      Everything generated stays out of git: project evidence and model artifacts under the local
@@ -258,21 +281,21 @@ uv run pytest -q
      `exp/runtime/models/providers/`.
    - `.claude/` — checked-in agent skills (e.g. `/ready-for-merge`); local files
      (`settings.local.json`, locks) stay gitignored.
-   - `agent/`: exp-code, the open-source coding and cowork agent, as one TypeScript npm package
-     (`exp-code`) built on an exact-pinned Pi coding agent. It is the only non-Python code outside
-     `exp/`; its tests, lockfile (`package-lock.json`), and bundle script live inside it, and
-     `exp code` launches its pinned release.
+   - `agent/` contains the open-source TypeScript coding and cowork agent
+     (`@experiential-labs/exp-code`), built on an exact-pinned Pi coding agent, and its short
+     npm alias `exp-code` under `agent/alias/`. Keep its tests, lockfile (`package-lock.json`)
+     and bundle script here. `exp code` launches the pinned scoped release.
      `agent/desktop/` is its private Electron application package, with a separate lockfile;
      it bundles this same runner and does not publish an additional npm distribution.
-   - `.github/`: the gate, gateway-latency, python-package, and agent workflows.
+   - `.github/` holds the gate, gateway-latency, python-package, agent, agent-release
+     and desktop-release workflows.
    - `.gitlab/`: GitLab CI. `.gitlab/ci/` holds one file per pipeline area, included by the
      root `.gitlab-ci.yml`; its `osv-scanner.toml` is the shared advisory policy for both CI
      systems. `docs/gitlab-ci.md` describes the conventions.
 
-   Scratch work has no home in this repo. One-off scripts, experiment runners, scratchpads, and
-   drafts go outside the checkout (`/tmp`, a personal directory, or the Notion experiments area
-   under Research). When such work matures, promote its durable output into a real surface:
-   writeup → `docs/research/`, verified how-to → `docs/reference/`, reusable code → `exp/`.
+   Keep scratch work outside the checkout or in the ignored `.agents/` directory described
+   above. Promote durable writeups to `docs/research/`, verified how-to guides to
+   `docs/reference/` and reusable Python code to `exp/`.
 
 6. **Benchmark data is external input.** `exp build prepare` consumes a declared local source
    export. Downstream stages remain unavailable. Do not vendor benchmark inputs or capture scripts.
@@ -293,7 +316,7 @@ uv run pytest -q
    feature, write the call site first — the Python snippet or CLI invocation an outside developer
    would type — and judge it: is it obvious, minimal, and hard to misuse? Public surfaces (the
    `exp` Python API, CLI commands, pydantic models) stay small, composable, and explicitly typed.
-   Extend via the existing seam for that concern (a canonical trace loader, simulator, runtime
+   Extend via the existing seam for that concern (a canonical trace loader, build stage, runtime
    model client, or router catalog) when that seam matches the new behavior. If it does not,
    introduce a focused abstraction and document why; do not force distinct semantics through an
    ill-fitting seam or accumulate special-case flags. Error messages are part of the interface: a
@@ -309,12 +332,11 @@ uv run pytest -q
     For anything with a runtime surface, actually drive it — run the CLI command, hit the served
     endpoint, render the figure — and confirm the observed behavior, not just the exit code.
 
-12. **Improve automated components by inspecting their actual outputs.** Anything automated — an
-    LLM judge, a simulator, an optimizer, or a scorer — is tuned against real data, not intuition.
-    Pull a sample of its actual inputs and outputs, read them, ask "do I agree with what it did
-    here?", and tweak based on the disagreements. A judge prompt is validated by reading its
-    scores on real predictions; a simulator by reading its trajectories. Never declare an
-    automated component improved without looking at concrete before/after examples.
+12. **Improve automated components by inspecting their actual outputs.** Use representative
+    inputs and compare concrete results before and after a change. For example, inspect
+    prepared traces alongside their source records, exclusions and redactions, or compare
+    routing decisions against the requests that triggered them. Investigate disagreements
+    before claiming an improvement.
 
 13. **Run `/ready-for-merge` before every PR merge.** No PR is merged until the
     `ready-for-merge` skill (`.claude/skills/ready-for-merge/SKILL.md`) has been run and passes:
@@ -449,9 +471,6 @@ Rules of the road:
   requirements. Provider-neutral catalog metadata and immutable snapshots live under
   `exp/common/models/`; explicit runtime clients use the shared HTTP transport. A release resolves
   entirely from published requirements plus `exp/`.
-- **Gate scoping**: the root gate is `uv run ruff check .`, `uv run ty check`, `uv run pytest -q`,
-  all over the single `testpaths = ["exp"]`. Tests are inline `*_test.py` beside the module they
-  cover. There is exactly one ruff config and one ty config, at the root.
 - **Publishing**: `.github/workflows/python-package.yml` builds the flagship
   `experiential` distribution and the `exp-gateway-native` abi3 wheel matrix. PRs and main
   pushes build and smoke-test without publishing. Publication requires a protected release
@@ -459,8 +478,11 @@ Rules of the road:
   main, and uses PyPI trusted publishing from the `pypi` environment. Only the isolated
   publish jobs have `id-token: write`. Publish the native distribution before the flagship.
   `docs/gitlab-ci.md` documents GitHub operation and the retained GitLab configuration.
-- **The exp-code npm carve-out**: `agent/` is the npm package `exp-code`, released separately
-  under `exp-code-v<version>` tags. Its dependencies, Pi included, are exact pins with a committed
+- The **exp-code npm release** uses `exp-code-v<version>` tags. The
+  `.github/workflows/agent-release.yml` workflow attaches the headless runner, digest and
+  protocol to the release. When npm publishing is configured, it publishes
+  `@experiential-labs/exp-code` and its `exp-code` alias at the same version.
+  The scoped package's dependencies, Pi included, are exact pins with a committed
   npm lockfile. `exp/cli/code/launcher.py` pins the release `exp code` runs, and
   `launcher_test.py` keeps that pin equal to `agent/package.json`, so a release bumps both in one
   change. `.github/workflows/agent.yml` installs, typechecks, tests, and bundles it.
@@ -474,7 +496,6 @@ Rules of the road:
 ## Docs
 
 The repo is the single source of truth for project docs: finished, production-ready reports in
-`docs/` (rule 5). Working docs, plans, and drafts stay outside the checkout (see rule 5) until they
-are worth promoting, and project docs go in `docs/` rather than Notion. Promote durable decisions
-and evidence to `docs/`; remove obsolete material only after checking references and preserving
-anything unique.
+`docs/` (rule 5). Keep working docs, plans and drafts outside the checkout or under the ignored
+`.agents/` scratchpad. Promote durable project decisions and evidence to `docs/`. Check
+references and preserve unique material before removing obsolete documentation.
