@@ -65,6 +65,8 @@ _logger = logging.getLogger(__name__)
 
 DEFAULT_DECISION_TIMEOUT_MS: Final = 2_000
 SCORE_BUCKETS: Final = 20
+WINDOW_LABEL_HEX: Final = 12
+"""Hex digits of the window digest a classification log line carries (48 bits)."""
 """Histogram buckets per category, each 0.05 wide."""
 _STATE_BYTES_PER_CHARACTER: Final = 6
 """Worst-case JSON bytes for one character: a ``\\u00XX`` control-character escape."""
@@ -315,6 +317,11 @@ class DecisionModelClassifier:
         if not state:
             return ClassifierVerdict(flagged=False)
         key = sha256(self._digest.encode() + b"\n" + state.encode("utf-8")).digest()
+        subject_sha256 = sha256(state.encode("utf-8")).hexdigest()
+        # A content-free window label: the same prefix on two pods is the same
+        # window, so an operator can measure how often a miss repeats a window
+        # another pod already judged (what a shared cache would answer).
+        window = subject_sha256[:WINDOW_LABEL_HEX]
         started = self._monotonic()
         answers = self._cache.get(key)
         cached = answers is not None
@@ -325,10 +332,11 @@ class DecisionModelClassifier:
                 latency = self._monotonic() - started
                 self._telemetry.record_error(latency)
                 _logger.info(
-                    "guardrail classification adapter_id=%s check_id=%s cache=miss "
+                    "guardrail classification adapter_id=%s check_id=%s window=%s cache=miss "
                     "latency_ms=%.1f error=%s",
                     self._document.adapter_id,
                     check.check_id,
+                    window,
                     latency * 1000.0,
                     exc,
                 )
@@ -343,10 +351,11 @@ class DecisionModelClassifier:
         latency = self._monotonic() - started
         self._telemetry.record(scores, cached=cached, latency_seconds=latency)
         _logger.info(
-            "guardrail classification adapter_id=%s check_id=%s cache=%s latency_ms=%.1f "
-            "score_buckets=%s",
+            "guardrail classification adapter_id=%s check_id=%s window=%s cache=%s "
+            "latency_ms=%.1f score_buckets=%s",
             self._document.adapter_id,
             check.check_id,
+            window,
             "hit" if cached else "miss",
             latency * 1000.0,
             ",".join(f"{name}:{score_bucket(value) / SCORE_BUCKETS:.2f}" for name, value in scores),
@@ -366,7 +375,7 @@ class DecisionModelClassifier:
         return ScoredVerdict(
             flagged=any(score.flagged for score in category_scores),
             scores=category_scores,
-            subject_sha256=sha256(state.encode("utf-8")).hexdigest(),
+            subject_sha256=subject_sha256,
             cached=cached,
             configuration_digest=self.configuration_digest,
         )
