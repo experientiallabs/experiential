@@ -29,7 +29,7 @@ from exp.runtime.openai_protocol.responses_input_items import (
     HostedToolItemEcho,
     ItemReferenceItem,
 )
-from exp.runtime.openai_protocol.wire_models import _AdditionalToolsItem
+from exp.runtime.openai_protocol.responses_wire import _AdditionalToolsItem
 
 NativeInputRole = Literal["developer", "user", "assistant", "tool"]
 """The canonical role a verbatim-carried input item holds its place under."""

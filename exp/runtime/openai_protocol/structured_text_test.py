@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
+from exp.runtime.openai_protocol.chat_wire import _ChatResponseFormat, _StructuredSchema
+from exp.runtime.openai_protocol.responses_wire import _ResponseFormat, _ResponseText
 from exp.runtime.openai_protocol.structured_text import (
     chat_json_object_output,
     chat_structured_text,
     responses_structured_text,
-)
-from exp.runtime.openai_protocol.wire_models import (
-    _ChatResponseFormat,
-    _ResponseFormat,
-    _ResponseText,
-    _StructuredSchema,
 )
 
 
