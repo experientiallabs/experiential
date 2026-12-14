@@ -19,9 +19,12 @@ def test_plan_lists_every_stage_in_order_without_creating_project(tmp_path: Path
     root = tmp_path / "root"
     plan = plan_build("support", root=root)
     assert tuple(item.stage for item in plan.stages) == tuple(BuildStage)
-    assert all(item.estimated_cost_usd is None and item.blockers for item in plan.stages)
+    assert plan.stages[0].estimated_cost_usd == 0.0
+    assert all(item.estimated_cost_usd is None and item.blockers for item in plan.stages[1:])
     assert [item.input_pending for item in plan.stages] == [False, True, True, True, True]
-    assert all(item.blockers == (f"{item.stage.value}: not implemented",) for item in plan.stages)
+    assert all(
+        item.blockers == (f"{item.stage.value}: not implemented",) for item in plan.stages[1:]
+    )
     assert not root.exists()
 
 
@@ -78,7 +81,8 @@ def test_run_preflights_later_stages_before_executing_anything(
 @pytest.mark.parametrize("stage", (None, *BuildStage))
 def test_execution_never_claims_completed_outputs(tmp_path: Path, stage: BuildStage | None) -> None:
     """Unavailable stages cannot produce a successful empty checkpoint sequence."""
-    with pytest.raises(StageUnavailableError, match="not implemented"):
+    message = "requires --traces" if stage == BuildStage.PREPARE else "not implemented"
+    with pytest.raises(StageUnavailableError, match=message):
         execute_build("support", root=tmp_path, stage=stage)
     assert not list(tmp_path.iterdir())
 

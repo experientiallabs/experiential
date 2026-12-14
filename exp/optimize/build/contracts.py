@@ -11,6 +11,7 @@ from exp.common.core.artifacts import (
     ContractModel,
     sorted_unique_inputs,
 )
+from exp.optimize.build.prepare_contracts import PreparePreview
 
 
 class BuildStage(StrEnum):
@@ -33,6 +34,7 @@ class StagePlan(ContractModel):
         input_checkpoint: Exact saved upstream checkpoint when explicitly supplied.
         input_pending: Whether an earlier scheduled stage will supply the input during run.
         estimated_cost_usd: Estimated new provider spend, or None when unavailable.
+        prepare: Parsed local inventory for prepare, absent for other stages.
         blockers: Reasons execution cannot start. An unavailable stage always supplies one.
     """
 
@@ -43,6 +45,7 @@ class StagePlan(ContractModel):
     input_pending: bool = False
     estimated_cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     blockers: tuple[str, ...] = ()
+    prepare: PreparePreview | None = None
 
     @model_validator(mode="after")
     def require_coherent_input(self) -> "StagePlan":

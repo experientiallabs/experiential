@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from exp.common.core.artifacts import ArtifactInput
 from exp.common.project import ProjectStore
 from exp.optimize.build.contracts import BuildStage, StagePlan
+from exp.optimize.build.prepare import execute_prepare, plan_prepare
+from exp.optimize.build.prepare_contracts import PrepareInput
 
 
 class StageUnavailableError(ValueError):
@@ -62,8 +64,58 @@ class Stage:
         )
 
 
+@dataclass(frozen=True)
+class PrepareStage(Stage):
+    """Executable provider-free preparation stage with explicit file selection.
+
+    Attributes:
+        prepare_input: Explicit source file and format; absence is an actionable blocker.
+    """
+
+    prepare_input: PrepareInput | None = None
+
+    def plan(
+        self,
+        store: ProjectStore,
+        *,
+        input_checkpoint: ArtifactInput | None = None,
+        predecessor_scheduled: bool = False,
+    ) -> StagePlan:
+        """Parse locally and report preparation counts, exclusions, cost and verified reuse."""
+        if self.prepare_input is None:
+            return StagePlan(
+                stage=self.name,
+                purpose=self.purpose,
+                prerequisite=None,
+                estimated_cost_usd=0.0,
+                blockers=(
+                    "prepare requires --traces FILE and --source FORMAT; "
+                    "use exp build prepare --help",
+                ),
+            )
+        preview = plan_prepare(store, self.prepare_input)
+        return StagePlan(
+            stage=self.name,
+            purpose=self.purpose,
+            prerequisite=None,
+            estimated_cost_usd=0.0,
+            prepare=preview,
+            blockers=()
+            if preview.report.accepted_traces
+            else ("prepare has no accepted traces; fix the reported exclusions and export again",),
+        )
+
+    def execute(self, store: ProjectStore, plan: StagePlan) -> ArtifactInput:
+        """Publish only the exact locally previewed and sanitized evidence."""
+        if self.prepare_input is None or plan.prepare is None:
+            raise ValueError(
+                "prepare requires explicit parsed source inputs; preview the source first"
+            )
+        return execute_prepare(store, self.prepare_input, plan.prepare)
+
+
 STAGES = (
-    Stage(BuildStage.PREPARE, "Clean and normalize traces", None),
+    PrepareStage(BuildStage.PREPARE, "Clean and normalize traces", None),
     Stage(BuildStage.ANALYZE, "Tag traces and describe shared environments", BuildStage.PREPARE),
     Stage(
         BuildStage.GROUND,

@@ -2773,9 +2773,33 @@ def _installed_release_driver() -> None:
             result = run_cli(
                 "build", stage, "support-agent", "--root", str(root), "--dry-run", expected=1
             )
-            assert "not implemented" in result.stdout
-            assert "Estimated cost: unavailable" in result.stdout
+            assert (
+                "requires --traces" if stage == "prepare" else "not implemented"
+            ) in result.stdout
+            assert (
+                "Estimated cost: $0.000000" if stage == "prepare" else "Estimated cost: unavailable"
+            ) in result.stdout
             assert not root.exists()
+        prepare_root = execution_root / "prepare-stage"
+        provider_before_prepare = state.snapshot()
+        prepare_arguments = (
+            "build",
+            "prepare",
+            "source-evidence",
+            "--root",
+            str(prepare_root),
+            "--traces",
+            str(traces),
+            "--source",
+            "otlp",
+        )
+        preview = run_cli(*prepare_arguments, "--dry-run")
+        assert "Estimated cost: $0.000000" in preview.stdout
+        assert not prepare_root.exists()
+        prepared = run_cli(*prepare_arguments)
+        assert "Checkpoint:" in prepared.stdout and "Report:" in prepared.stdout
+        assert run_cli(*prepare_arguments).stdout == prepared.stdout
+        assert state.snapshot() == provider_before_prepare
         run_tty(["config", "providers", "--root", str(root)], setup_answers)
         support_store = prepare_evidence("support-agent", traces)
         support_project = support_store.load_project()
@@ -3411,7 +3435,9 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     assert "exp optimize" not in usage
     for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
         assert f"exp build {stage} PROJECT" in usage
-    assert "stage implementations are unavailable" in usage
+    assert "Preparation is deterministic and provider-free" in usage
+    assert "four downstream stages remain" in usage
+    assert "--traces FILE --source FORMAT" in usage
     assert "exp config gateway" in usage
     assert "exp config gateway pool certify" in usage
     assert "exp --root ROOT" in usage

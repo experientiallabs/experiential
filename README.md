@@ -123,13 +123,17 @@ attempts the complete pipeline:
 
 ```bash
 exp build --help
-exp build prepare support-agent --dry-run
-exp build run support-agent --dry-run
+exp build prepare support-agent --traces traces.otel.jsonl --source otlp --dry-run
+exp build prepare support-agent --traces traces.otel.jsonl --source otlp
+exp build run support-agent --traces traces.otel.jsonl --source otlp --dry-run
 ```
 
-The stage implementations are unavailable in this checkout. Execution exits unsuccessfully;
-dry runs report unavailable cost estimates and write no checkpoints. The build refactor stack
-must be completed before these commands can create runnable environments.
+`prepare` normalizes and redacts the export without provider calls, then saves canonical
+evidence, a quality report, and an immutable checkpoint. Dry-run parses locally, quotes $0,
+and writes no durable state. Repeating the same source, policy, and implementation reuses
+the exact result.
+The four downstream stages remain unavailable; `run` checks them before writing anything.
+A prepare checkpoint alone does not create runnable environments or evaluation scenarios.
 
 For an already prepared project, compare configured models on its saved scenarios:
 

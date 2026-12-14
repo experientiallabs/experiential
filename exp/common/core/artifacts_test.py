@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import cast
 
 import pytest
-from pydantic import JsonValue, ValidationError
+from pydantic import ValidationError
 
 from exp.common.core.artifacts import (
     SECRET_REDACTION_PLACEHOLDER,
@@ -16,6 +16,8 @@ from exp.common.core.artifacts import (
     ArtifactInput,
     FailureAttribution,
     FailureCode,
+    JsonObject,
+    JsonValue,
     SecretBoundaryError,
     SourceIdentity,
     StructuredFailure,
@@ -26,6 +28,7 @@ from exp.common.core.artifacts import (
     canonical_json_bytes,
     canonical_jsonl_bytes,
     envelope_matches_manifest,
+    redact_recorded_json,
     redact_secret_json,
     redact_secret_text,
     sha256_bytes,
@@ -346,6 +349,157 @@ def test_structured_failures_preserve_runtime_attribution() -> None:
     )
 
     assert StructuredFailure.model_validate_json(failure.model_dump_json()) == failure
+
+
+def test_recorded_redaction_covers_fields_embedded_json_and_diagnostics() -> None:
+    """Canonical publication redacts nested credentials without retaining values in metadata."""
+    original = {
+        "arguments": '{"password":"private-value","order":42}',
+        "nested": {"Authorization": "Bearer short", "path": "/home/user/report"},
+        "diagnostic": "invalid record password=another-private-value",
+        "ordinary": "Use the same path twice",
+    }
+    redacted, count = redact_recorded_json(original)
+    assert count == 3
+    assert_secret_free(redacted)
+    payload = canonical_json_bytes(redacted).decode()
+    assert "private-value" not in payload
+    assert "/home/user/report" in payload
+    assert "password" in payload and "Authorization" in payload
+    assert "Use the same path twice" in payload
+
+
+def test_recorded_redaction_rejects_field_label_collision() -> None:
+    """Redaction cannot silently overwrite unrelated user data using an opaque replacement key."""
+    secret_key = "sk-" + "k" * 25
+    label = "redacted-field-" + sha256_bytes(secret_key.encode())[:16]
+    with pytest.raises(SecretBoundaryError, match="collide"):
+        redact_recorded_json({secret_key: "sensitive", label: "preserve this"})
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "EXPLABS_API_KEY=synthetic-unrecognized-value",
+        "password is synthetic-unrecognized-value",
+        'prefix OPENAI_API_KEY: "synthetic-unrecognized-value" suffix',
+    ],
+)
+def test_recorded_assignments_are_recognized_before_name_redaction(assignment: str) -> None:
+    """Erasing a credential-variable name must never hide the value from assignment detection."""
+    redacted, count = redact_recorded_json(assignment)
+    assert redacted == "[REDACTED]" and count == 1
+
+
+def test_declared_tool_schema_keeps_names_and_redacts_credential_literals() -> None:
+    """Only explicit tool schema slots preserve parameter labels, including required references."""
+    schema = {
+        "name": "lookup",
+        "description": "Look up a record",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string",
+                    "default": "hidden-default",
+                    "const": "hidden-const",
+                    "enum": ["hidden-enum"],
+                    "examples": ["hidden-example"],
+                },
+                "path": {"type": "string"},
+            },
+            "required": ["api_key", "path"],
+            "additionalProperties": False,
+        },
+    }
+    with pytest.raises(SecretBoundaryError, match="schema literals"):
+        assert_secret_free(schema)
+    redacted, count = redact_recorded_json(schema)
+    assert count == 4
+    assert_secret_free(redacted)
+    assert isinstance(redacted, dict)
+    assert isinstance(redacted["input_schema"], dict)
+    assert redacted["input_schema"]["required"] == ["api_key", "path"]
+    assert "hidden-" not in canonical_json_bytes(redacted).decode()
+    assert "api_key" in canonical_json_bytes(redacted).decode()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"type": "object", "properties": {"api_key": {"type": "string"}}},
+        {"name": "ordinary", "input_schema": {"api_key": "real-value"}},
+        {"name": "ordinary", "input_schema": {"type": "object", "api_key": "real-value"}},
+    ],
+)
+def test_schema_looking_data_cannot_bypass_credential_field_guard(value: JsonObject) -> None:
+    """Schema-name handling never permits ordinary credential fields or unselected schema roots."""
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free(value)
+
+
+@pytest.mark.parametrize("value", ["real-value", "OPENAI_API_KEY", {"value": "[REDACTED]"}])
+def test_secret_fields_only_allow_the_exact_recorded_redaction_marker(value: JsonValue) -> None:
+    """Redacted fields preserve names while actual credentials/config references fail closed."""
+    assert_secret_free({"api_key": "[REDACTED]"})
+    with pytest.raises(SecretBoundaryError, match="api_key"):
+        assert_secret_free({"api_key": value})
+
+
+@pytest.mark.parametrize(
+    "keyword", ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
+)
+@pytest.mark.parametrize(
+    "declaration",
+    ["synthetic-unrecognized-value", ["synthetic-unrecognized-value"], 42, 1.25, None],
+)
+def test_malformed_credential_schema_declarations_use_the_ordinary_boundary(
+    keyword: str, declaration: JsonValue
+) -> None:
+    """Malformed schema declarations cannot turn credential field values into harmless labels."""
+    value: JsonObject = {"name": "metadata", "input_schema": {keyword: {"password": declaration}}}
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free(value)
+    redacted, count = redact_recorded_json(value)
+    assert count == 1
+    assert redacted == {"name": "metadata", "input_schema": {keyword: {"password": "[REDACTED]"}}}
+    assert_secret_free(redacted)
+
+
+@pytest.mark.parametrize("declaration", [True, False, {}, {"type": "string"}])
+def test_valid_credential_property_schema_shapes_retain_their_declarations(
+    declaration: JsonValue,
+) -> None:
+    """Boolean and object property schemas remain valid declared parameter information."""
+    value: JsonObject = {
+        "name": "lookup",
+        "input_schema": {
+            "properties": {"password": declaration},
+            "required": ["password"],
+            "dependentRequired": {"password": ["username"]},
+        },
+    }
+    assert_secret_free(value)
+    assert redact_recorded_json(value) == (value, 0)
+
+
+@pytest.mark.parametrize("keyword", ["required", "dependentRequired"])
+def test_malformed_schema_label_collections_use_the_ordinary_boundary(keyword: str) -> None:
+    """Malformed label collections cannot hide credential field values in ordinary metadata."""
+    value: JsonObject = {
+        "name": "metadata",
+        "input_schema": {
+            keyword: {
+                "password": "synthetic-unrecognized-value",
+            }
+        },
+    }
+    with pytest.raises(SecretBoundaryError):
+        assert_secret_free(value)
+    redacted, count = redact_recorded_json(value)
+    assert count == 1
+    assert redacted == {"name": "metadata", "input_schema": {keyword: {"password": "[REDACTED]"}}}
+    assert_secret_free(redacted)
 
 
 def _reference_json_bytes(value: object) -> bytes:

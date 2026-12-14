@@ -28,33 +28,68 @@ The root surface is deliberately small:
 ## Staged environment build
 
 `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
-The stage implementations are unavailable. Every execution and dry-run preview exits
-unsuccessfully, makes no provider call, and writes no checkpoint or spend authorization.
-Costs are reported as unavailable, never as a zero-dollar quote.
+Preparation is deterministic and provider-free. The four downstream stages remain
+unavailable and report unknown costs. `run` checks every stage before any publication.
 
-| Command | Stage responsibility |
+| Command | Purpose and saved output |
 | --- | --- |
-| `exp build prepare PROJECT` | Clean and normalize trace evidence. |
-| `exp build analyze PROJECT` | Tag traces and identify shared environments. |
-| `exp build ground PROJECT` | Construct grounded rules, memory, and context. |
-| `exp build sample PROJECT` | Construct and validate tasks and rubrics. |
-| `exp build export PROJECT` | Package runnable Harbor tasks. |
-| `exp build run PROJECT` | Check all stages before starting the complete pipeline. |
+| `exp build prepare PROJECT --traces FILE --source FORMAT` | Normalize and redact one local export; save a canonical import, quality/mapping artifact, and immutable checkpoint. |
+| `exp build analyze PROJECT` | Shared-environment analysis, unavailable. |
+| `exp build ground PROJECT` | Grounded rules, memory, and context, unavailable. |
+| `exp build sample PROJECT` | Tasks and rubrics, unavailable. |
+| `exp build export PROJECT` | Runnable Harbor packages, unavailable. |
+| `exp build run PROJECT --traces FILE --source FORMAT` | Preflight the full pipeline; unavailable downstream stages prevent all writes. |
 
-Every command accepts `--root ROOT` and `--dry-run`. Input-selection and paid-execution
-options are unavailable. Existing prepared projects remain usable by `exp eval`; the retained
-Python ingestion, evidence, and grounding services can prepare evaluation fixtures.
+Every command accepts `--root ROOT` and `--dry-run`. Prepare accepts the declared sources
+`braintrust`, `chat-json`, `experiential`, `langfuse`, `langsmith`, `mastra`, `otel-genai`,
+`otlp`, `phoenix`, and `posthog`. Inputs are local UTF-8 JSON or JSONL exports, with source
+shapes and completeness rules enforced by their canonical adapters. There is no implicit
+format detection, gateway identity selection, directory import, or private session adapter.
 
-Python callers use the same provider-free planner:
-
-```python
-from pathlib import Path
-from exp.optimize.build.contracts import BuildStage
-from exp.optimize.build.service import plan_build
-
-preview = plan_build("support-agent", root=Path(".exp"), stage=BuildStage.ANALYZE)
-blockers = preview.stages[0].blockers
+```bash
+exp build prepare support-agent --traces traces.jsonl --source chat-json --dry-run
+exp build prepare support-agent --traces traces.jsonl --source chat-json
 ```
+
+Dry-run parses a private temporary snapshot and reports accepted traces/spans, decoded
+records, exact duplicate removals, exclusion diagnostics, redactions, reuse, estimated
+logical payload size, and $0 provider spend. It creates no project, import, report,
+artifact, checkpoint, catalog, credentials, or spend authorization.
+
+Preparation preserves canonical event order, tool pairing, failures and unknown outcomes.
+Only identical records carrying source-declared identities are transport duplicates;
+identical anonymous conversations and repeated actions remain distinct. No embeddings,
+semantic grouping, rewritten tasks, inferred schemas or truncation are applied. The report
+separates declared tools from observed names lacking a schema. Source byte and original
+record digests retain attribution without saving an extra unsanitized source copy.
+
+Recorded credentials are redacted before durable publication, including embedded JSON and
+normalization diagnostics. Credential field names are preserved with exact `[REDACTED]` values; only keys whose
+own text contains a secret receive opaque labels.
+A string assigning an unrecognized credential value is fully redacted. Explicit tool-schema
+parameter names and required references stay intact; credential defaults, constants, enums
+and examples are redacted. Such altered schemas are marked in the trace mapping. Other names
+and paths are retained. This is a deterministic credential policy, not general PII removal.
+
+Valid traces may be published alongside explicit exclusions. Zero accepted traces block all
+publication. Interrupted publication can retain a sanitized import or output artifact;
+retry verifies and reuses it before publishing a complete checkpoint. Identical bytes at a
+new path reuse the same result; changed evidence, policy or producer create a new immutable
+handoff. Prepare initializes an absent project but never replaces its model/evaluation/build
+selections. The printed checkpoint is the explicit downstream input; no latest-result pointer
+is silently selected. The CLI prints a concrete `Report: <path>` containing full diagnostics.
+
+Python uses `PrepareInput` from `exp.optimize.build.prepare_contracts` and the same
+`plan_build` / `execute_build` services. Pass `stage=BuildStage.PREPARE` and
+`prepare_input=PrepareInput(path=Path("traces.jsonl"), source="chat-json")` alongside
+`project` and `root`. Execution returns the exact checkpoint reference. Pass it to
+`load_prepared_corpus(ProjectStore(root, project), checkpoint)` from
+`exp.optimize.build.prepare` to verify the canonical import before downstream use.
+
+The output artifact contains `prepared.json`, `report.json`, `source-records.jsonl`, and
+`trace-map.jsonl`; `prepared.json` binds the canonical import in `gateway/traffic.db` by
+identity and ordered-content digest. Existing grounded evaluation projects remain usable
+by `exp eval`; a prepare checkpoint alone does not create evaluation scenarios.
 
 ## Direct provider capture on macOS
 
@@ -183,7 +218,7 @@ a zero-dollar estimate and do not prompt.
 
 Successful build and simulation operations preserve anonymous aggregate PostHog
 product telemetry, which may send unless disabled. Gateway startup makes no provider call.
-Build stage previews make no provider calls and expose unavailable estimates. Python grounding
+Build stage previews make no provider calls; prepare quotes $0 and downstream estimates are unknown. Python grounding
 services construct retrieval indexes separately from the CLI stage stubs.
 Model evaluation separately executes the candidate, world-model, and judge schedule shown in its cost preflight.
 An authenticated gateway request is the explicit online model-call boundary. Project selectors
@@ -800,7 +835,7 @@ Canonical loaders preserve trace provenance, model identity, tool calls, and nor
 exclusions. Shared ingestion writes immutable imports in `gateway/traffic.db`; unchanged
 imports replay without replacing earlier evidence. See [trace input and storage](reference/ingest.md)
 for the Python API and [local traffic capture](reference/local_gateway_traffic.md) for retained
-identity-scoped gateway evidence. The build CLI stages are unavailable.
+identity-scoped gateway evidence. Only the prepare build stage is executable.
 
 ### Evaluate a project
 
@@ -878,7 +913,7 @@ response beside that total. Unpriceable assistant usage cannot create a known re
 ## Objective-driven investigation reading
 
 Learning plans can enable bounded evidence reading during investigations through the Python
-learning services; see `reference/evidence-reading.md`. Build stage execution is unavailable.
+learning services; see `reference/evidence-reading.md`. Downstream build stage execution is unavailable.
 
 ## Native and mixed-world continuations in Python
 

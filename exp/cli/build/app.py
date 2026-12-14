@@ -11,15 +11,25 @@ build_app = typer.Typer(
     no_args_is_help=True,
 )
 _PROJECT = typer.Argument(..., metavar="PROJECT", help="Local project name.")
+_TRACES = typer.Option(None, "--traces", help="Local UTF-8 JSON/JSONL source export.")
+_SOURCE = typer.Option(
+    None, "--source", help="Declared source format, for example chat-json or otlp."
+)
 _DRY_RUN = typer.Option(False, "--dry-run", help="Preview stage readiness and estimated cost.")
 
 
 @build_app.command()
-def prepare(project: str = _PROJECT, root: Path = ROOT_OPTION, dry_run: bool = _DRY_RUN) -> None:
+def prepare(
+    project: str = _PROJECT,
+    root: Path = ROOT_OPTION,
+    dry_run: bool = _DRY_RUN,
+    traces: Path | None = _TRACES,
+    source: str | None = _SOURCE,
+) -> None:
     """Preprocess and clean traces, preserving provenance and exclusions."""
     from exp.cli.build.execute import dispatch
 
-    dispatch(project, root=root, stage="prepare", dry_run=dry_run)
+    dispatch(project, root=root, stage="prepare", dry_run=dry_run, traces=traces, source=source)
 
 
 @build_app.command()
@@ -55,8 +65,14 @@ def export(project: str = _PROJECT, root: Path = ROOT_OPTION, dry_run: bool = _D
 
 
 @build_app.command()
-def run(project: str = _PROJECT, root: Path = ROOT_OPTION, dry_run: bool = _DRY_RUN) -> None:
+def run(
+    project: str = _PROJECT,
+    root: Path = ROOT_OPTION,
+    dry_run: bool = _DRY_RUN,
+    traces: Path | None = _TRACES,
+    source: str | None = _SOURCE,
+) -> None:
     """Preflight all five stages and run the complete build pipeline."""
     from exp.cli.build.execute import dispatch
 
-    dispatch(project, root=root, stage=None, dry_run=dry_run)
+    dispatch(project, root=root, stage=None, dry_run=dry_run, traces=traces, source=source)

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from exp.common.core.artifacts import JsonObject
 from exp.common.traces.ingest.model_identity import TraceModelIdentityEvidence
 from exp.common.traces.ingest.otlp import TraceNormalizationIssue, TraceNormalizationResult
 from exp.common.traces.ingest.sources import CANONICAL_TRACE_SOURCES
@@ -55,6 +56,7 @@ def persist_normalized_import(
     source_format: str,
     normalized: NormalizedSource,
     dry_run: bool = False,
+    metadata: JsonObject | None = None,
 ) -> tuple[IngestSummary, TraceImportReceipt | None]:
     """Publish file or adapter-supplied canonical traces through the shared SQLite writer.
 
@@ -64,6 +66,7 @@ def persist_normalized_import(
         source_format: Declared source format retained as import provenance.
         normalized: Completed normalization whose temporary storage is still open.
         dry_run: Return diagnostics without creating persistent storage.
+        metadata: Optional validated producer metadata replacing the default normalization metadata.
 
     Returns:
         Payload-free normalization counts and diagnostics, plus a receipt unless dry_run.
@@ -76,7 +79,7 @@ def persist_normalized_import(
         source_format=source_format,
         source=summary.source,
         traces=normalized.traces(),
-        metadata=normalized.metadata(),
+        metadata=normalized.metadata() if metadata is None else metadata,
     )
     return summary, receipt
 

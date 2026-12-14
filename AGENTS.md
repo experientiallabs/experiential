@@ -72,9 +72,11 @@ uv run pytest -q
 - `exp build` is a group locked to `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   Each command takes `PROJECT`, `--root`, and `--dry-run`. Stage planning and checkpoint
   contracts live in `exp/optimize/build/`; CLI modules only declare commands and present results.
-  The stage implementations are unavailable: previews report unknown costs, and execution
-  fails without provider calls or completed checkpoints. `run` checks every stage before any
-  work starts. There is no flat `exp build PROJECT` route or interactive build wizard.
+  `prepare` takes explicit `--traces FILE --source FORMAT`, normalizes and redacts through
+  common ingestion, and saves a sanitized import, quality/mapping output and exact checkpoint.
+  Its dry-run parses locally, quotes $0, and writes no durable state. Downstream stages remain
+  unavailable with unknown costs. `run` checks every stage before any work starts. There is
+  no flat `exp build PROJECT` route or interactive build wizard.
   Canonical ingestion, mining, retrieval, and evaluation-grounding services remain available
   to Python callers. Imports preserve source provenance, prompts, tools, results, exclusions,
   and model identity in shared `<root>/gateway/traffic.db` storage. Each completed stage
@@ -282,8 +284,9 @@ uv run pytest -q
    writeup → `docs/research/`, verified how-to → `docs/reference/`, reusable code → `exp/`.
 
 6. **Benchmark data is external input, not a repository directory.** Ingestion takes an explicit
-   local source export. Build stages remain unavailable; use the retained Python services for
-   evidence preparation and the locked `config` and `eval` surfaces for existing projects.
+   local source export. `build prepare` accepts canonical file exports; downstream stages remain
+   unavailable. Use retained Python services and the locked `config` and `eval` surfaces for
+   existing grounded projects.
    Do not vendor benchmark data, gold dirs, or capture scripts.
 
 7. **Give reusable workflows a clear owner.** A workflow has exactly one home, inside `exp/`.
@@ -367,6 +370,8 @@ uv run pytest -q
     | Concern | Owner | Use |
     | --- | --- | --- |
     | Staged build planning and checkpoint handoffs | `exp/optimize/build/service.py`, `exp/optimize/build/contracts.py`, `exp/optimize/build/checkpoints.py` | `plan_build` previews one stage or all scheduled stages; `execute_build` preflights availability, then binds each actual predecessor before execution; `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests, and predecessor lineage. CLI handlers delegate to this owner. |
+    | Deterministic build preparation | `exp/optimize/build/prepare.py`, `exp/optimize/build/prepare_contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. No implicit latest checkpoint or mutation of existing evaluation/model/build selection. |
+    | Recorded evidence credential redaction | `exp/common/core/artifacts.py` | `redact_recorded_json` reuses the secret-boundary owners for structured fields, embedded JSON, assignments and diagnostics; explicit tool-schema slots preserve parameter labels while redacting credential literals. Generic schema-looking data retains the ordinary boundary. |
     | OpenAI safety identifiers | `exp/runtime/models/providers/openai_payloads.py` | Forward the explicit caller or authority-supplied value to direct OpenAI inference endpoints. |
     | Gemini safety identifiers | `exp/runtime/models/providers/gemini_requests.py` | Attach the host-authorized label only to direct Gemini API and Vertex AI generation requests. |
     | Inline PDF text in gateway requests | `exp/runtime/gateway/pdf_text.py`, `exp/runtime/gateway/pdf_text_worker.py` | Use `expand_inline_pdfs` before search and prompt sizing. It checks native route eligibility and delegates bounded local extraction to the isolated reader. |

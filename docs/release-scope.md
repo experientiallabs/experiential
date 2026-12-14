@@ -9,11 +9,17 @@ on the exact release checkout.
 - Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`; an invocation with no subcommand
   opens the default gateway home screen.
 - `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
-  These stage implementations are unavailable. Execution and dry-run previews exit nonzero;
-  previews report unavailable cost estimates, and neither path calls providers or writes
-  checkpoints. The full-pipeline command checks all stages before executing any work.
-  New project creation through the build CLI is unsupported until the stage implementations
-  are complete. The retained Python evidence and evaluation services remain usable.
+  `prepare PROJECT --traces FILE --source FORMAT` deterministically normalizes and redacts
+  local canonical source exports without provider calls. Dry-run parses locally, quotes $0,
+  and creates no durable state. Execution saves sanitized canonical imports, source/trace
+  mappings, quality and redaction reports, and an exact immutable prepare checkpoint.
+  Source/policy/producer identities govern exact reuse; file paths do not. Usable traces can
+  be published with explicit exclusions, but zero accepted traces create no project state.
+  Existing model, evaluation and completed-build selections are preserved. A prepare result
+  alone is not an evaluation-ready grounded project or runnable environment.
+  `analyze`, `ground`, `sample`, and `export` remain unavailable with unknown estimates.
+  The full-pipeline command checks all stages before executing any work, so it cannot publish
+  a prepare checkpoint while a downstream stage remains unavailable.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is
@@ -129,7 +135,7 @@ reported usage, not account limits, price-invoice agreement, production availabi
   activated through the built-in gateway loader; configure a direct alias or a tag-rules policy.
   Project configurations containing the model-training configuration field are rejected.
   Prepare a fresh project through the Python evidence services from the original traces;
-  the build CLI stages are unavailable.
+  only the prepare build stage is executable.
 - Deterministic gateway certification uses a real loopback upstream and local SQLite. The
   conversational provider matrix's live cells did not run. Neither these fixtures nor the one
   direct TypeSafe smoke establishes hosted-gateway availability, account limits, or invoice accuracy.
