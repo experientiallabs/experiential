@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import time
 import tracemalloc
 from typing import cast
@@ -11,11 +12,13 @@ import pytest
 
 from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.runtime.gateway.lone_surrogates import (
+    _ESCAPED_ASCII,
     MAX_DISCLOSED_PATH_CHARS,
     MAX_DISCLOSED_PATHS,
     SURROGATE_ESCAPE,
     LoneSurrogateRefusal,
     has_lone_surrogate,
+    may_hold_lone_surrogate,
     refuse_lone_surrogates,
     repaired_escapes,
     repaired_text,
@@ -865,3 +868,89 @@ def test_a_namespace_output_schema_is_caller_keyed_schema_content() -> None:
         "tools": [{"type": "namespace", "output_schema": {"$defs": {"id": {"title": "x\ud83d"}}}}]
     }
     assert _replace(body) == ("tools.output_schema->replaced(lone_surrogate)",)
+
+
+_PIECES = ("ab", "<&>", "\U0001f680", "\ud83d", "\ude00", "\\", "u", "ud83d", '"', "\\u")
+
+
+def _fuzz_text(rng: random.Random) -> str:
+    """A string of pieces that pair, split, escape and spell surrogates."""
+    return "".join(rng.choice(_PIECES) for _ in range(rng.randint(0, 6)))
+
+
+def _fuzz_body(rng: random.Random) -> str:
+    """A Chat body whose content, keys, identifier and arguments (one or two layers) vary."""
+    arguments: JsonValue = json.dumps(
+        {_fuzz_text(rng): _fuzz_text(rng)}, ensure_ascii=rng.random() < 0.5
+    )
+    if rng.random() < 0.3:
+        arguments = json.dumps(arguments, ensure_ascii=rng.random() < 0.5)
+    call = {"id": "c", "type": "function", "function": {"name": "f", "arguments": arguments}}
+    body = {
+        "model": "m",
+        "user": _fuzz_text(rng) if rng.random() < 0.2 else "u",
+        "messages": [
+            {"role": "user", "content": _fuzz_text(rng)},
+            {"role": "assistant", "content": None, "tool_calls": [call]},
+        ],
+        "metadata": {_fuzz_text(rng): _fuzz_text(rng)} if rng.random() < 0.2 else {},
+    }
+    text = json.dumps(body, ensure_ascii=rng.random() < 0.6)
+    return text.replace("<", "\\u003c") if rng.random() < 0.3 else text
+
+
+def _walk_outcome(text: str) -> tuple[str, JsonValue]:
+    """What the full walk does to a body: its disclosures and payload, or its refusal."""
+    payload = cast("JsonObject", json.loads(text))
+    try:
+        return repr(_replace(payload)), payload
+    except LoneSurrogateRefusal as exc:
+        return f"refused {exc.param}: {exc.message}", None
+
+
+def _decoded(text: str, *, walk: bool) -> tuple[str, JsonValue]:
+    """The decode-time outcome when the walk runs or is skipped."""
+    return _walk_outcome(text) if walk else ("()", json.loads(text))
+
+
+def test_the_gate_changes_no_decode_outcome() -> None:
+    """The exact gate decodes every body exactly as the old prefilter did.
+
+    The old prefilter walked any body holding a surrogate escape or an
+    escaped printable ASCII character (``SURROGATE_ESCAPE`` and
+    ``_ESCAPED_ASCII``). Whatever the new gate skips, the walk would have left
+    alone: same payload, same disclosures, same refusal.
+    """
+    rng = random.Random(20261214)
+    skipped = 0
+    for _ in range(20_000):
+        text = _fuzz_body(rng)
+        old_walk = (
+            SURROGATE_ESCAPE.search(text) is not None or _ESCAPED_ASCII.search(text) is not None
+        )
+        new_walk = may_hold_lone_surrogate(text)
+        assert _decoded(text, walk=new_walk) == _decoded(text, walk=old_walk), ascii(text)
+        if old_walk and not new_walk:
+            skipped += 1
+            # The refusing surfaces (embeddings, images, audio) share the gate.
+            refuse_lone_surrogates(cast("JsonObject", json.loads(text)))
+    # Valid pairs (most escaped emoji) the old prefilter walked are skipped now.
+    assert skipped > 1_000
+
+
+@pytest.mark.parametrize(
+    ("text", "walks"),
+    [
+        ('{"c": "\\ud83d\\ude80"}', False),  # an escaped emoji is a pair
+        ('{"c": "\\u003cb\\u003e \\u0026"}', False),  # HTML-safe escapes spell no escape
+        ('{"a": "{\\"k\\": \\"\\\\ud83d\\\\ude80\\"}"}', False),  # a pair inside arguments
+        ('{"c": "\\ud83d x"}', True),  # a lone high
+        ('{"c": "\\ude80"}', True),  # a lone low
+        ('{"c": "\\ud83d\\\\ude80"}', True),  # the low is one layer down: no pair
+        ('{"a": "{\\"k\\": \\"\\\\ud83d\\"}"}', True),  # a lone high inside arguments
+        ('{"a": "\\u005cud83d"}', True),  # a spelled backslash composes an escape
+    ],
+)
+def test_the_gate_reads_pairs_per_layer(text: str, walks: bool) -> None:
+    """A pair at one layer skips the walk; a lone, cross-layer or spelled surrogate keeps it."""
+    assert may_hold_lone_surrogate(text) is walks
