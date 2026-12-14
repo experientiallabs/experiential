@@ -1,5 +1,18 @@
 # Images in chat
 
+## Image input
+
+When a user sends an image, the gateway selects a route that can carry it. If no route
+accepts images, the request returns HTTP 400 before provider dispatch, even when text
+accompanies the image. On Chat Completions and Responses the error code is
+`unsupported_capability`. Remove the image from the request or choose an image-capable model.
+
+An image and its question may arrive in separate user messages. All user messages since
+the last assistant reply count as the current turn for this check. When retrying after
+an image refusal, remove the rejected attachment from the conversation you resend.
+Older images and tool screenshots can still become disclosed placeholders on a text-only
+route so the conversation can continue.
+
 ## Input history recovery
 
 On Chat Completions, Responses, and Anthropic Messages, malformed, oversized, or unsupported

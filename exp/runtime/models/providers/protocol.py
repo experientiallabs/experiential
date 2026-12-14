@@ -419,6 +419,21 @@ def preflight_gateway_request(
         )
 
 
+def current_user_image_index(request: GatewayRequest) -> int | None:
+    """Locate a new image, including when its question follows in a separate user message.
+
+    All user messages since the last assistant response belong to this turn.
+    Tool screenshots are replayable results and do not count as user attachments.
+    """
+    for index in range(len(request.messages) - 1, -1, -1):
+        message = request.messages[index]
+        if message.role == "assistant":
+            break
+        if message.role == "user" and message.images:
+            return index
+    return None
+
+
 def _image_location_detail(request: GatewayRequest) -> str | None:
     """Say which message carries the image a text-only route refused.
 
@@ -436,17 +451,16 @@ def _image_location_detail(request: GatewayRequest) -> str | None:
         carries an image part.
     """
     total = len(request.messages)
-    for index, message in enumerate(request.messages):
-        if message.images:
-            return (
-                f"Message {index + 1} of {total} in this request (role {message.role}) "
-                "carries an image, and the selected model route accepts text only. "
-                "Images often come from a pasted screenshot, a clipboard paste that "
-                "included an image, or a tool result earlier in the conversation. "
-                "Remove the image from the conversation (or start a new session), "
-                "or choose an image-capable model alias."
-            )
-    return None
+    index = current_user_image_index(request)
+    if index is None:
+        index = next((i for i, message in enumerate(request.messages) if message.images), None)
+    if index is None:
+        return None
+    return (
+        f"Message {index + 1} of {total} in this request (role {request.messages[index].role}) "
+        "carries an image, and the selected model route accepts text only. "
+        "Remove the image from the conversation or choose an image-capable model alias."
+    )
 
 
 def require_gateway_provider(provider: str) -> None:

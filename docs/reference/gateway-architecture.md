@@ -591,8 +591,8 @@ the user message introduces each attachment by number and `tool_call_id` under a
 and the route discloses `messages.content.tool_result.image->following_user_message` or
 `messages.content.tool_result.document->following_user_message`; the attachment ceilings and
 size bounds apply as for top-level user attachments. A route with no image (or PDF) input at
-all degrades the attachment to placeholder text, disclosed as `messages.content.tool_result.image->placeholder` (or `...document->placeholder`); a user-turn image degrades too, disclosed `messages.content.image->placeholder`:
-the latest turn (the user messages since the model last spoke) asks the model to tell the user (quoting `AuthorizationSnapshot.image_input_notice` when set), earlier turns get `[image not processed]`, and a request with no caller text at all stays refused.
+all replaces the tool attachment with placeholder text and discloses `messages.content.tool_result.image->placeholder` (or `...document->placeholder`).
+A [new user image](gateway-chat-images.md#image-input) on a text-only route returns HTTP 400. Earlier images in a conversation with text become `[image not processed]`, disclosed as `messages.content.image->placeholder`.
 Degrades chain: clearing one capability can expose the next (an image, then a tool-result PDF), so admission re-checks after each and degrades again where allowed. Invalid inline attachments also support [history recovery](gateway-chat-images.md#input-history-recovery) after a rejected request.
 Both OpenAI surfaces accept the Vercel AI SDK's camelCase `promptCacheKey` (sent verbatim by
 opencode and other `ai-sdk` coding clients) as an alias of `prompt_cache_key`: it is renamed

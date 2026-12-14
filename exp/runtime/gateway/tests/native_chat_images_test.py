@@ -14,12 +14,86 @@ import pytest
 from exp.common.core.artifacts import JsonObject
 from exp.common.models import GatewayDeploymentCapabilities, ModelCapabilities
 from exp.runtime.gateway.lifecycle_test import _configured_gateway
-from exp.runtime.gateway.tests.launch_test import _provider_frame, _ServedGateway, _unused_port
+from exp.runtime.gateway.tests.launch_test import (
+    _LoopbackProvider,
+    _provider_frame,
+    _ServedGateway,
+    _unused_port,
+)
 from exp.runtime.openai_protocol.history_media import placeholder_text
 
 _PNG_BASE64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
 )
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_text_only_route_refuses_current_images_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stream: bool
+) -> None:
+    """A question with a new image receives a located 400 even alongside an older image."""
+
+    class Provider(_LoopbackProvider):
+        """Count any dispatch to the text-only endpoint."""
+
+        calls = 0
+
+    provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    thread = threading.Thread(target=provider.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
+    _manager, raw_key = _configured_gateway(
+        tmp_path, base_url=f"http://127.0.0.1:{provider.server_port}/v1"
+    )
+    gateway = _ServedGateway(tmp_path, _unused_port())
+    try:
+        gateway.start()
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{gateway.port}",
+            headers={"Authorization": f"Bearer {raw_key}"},
+            timeout=10,
+        ) as client:
+            for endpoint, field, image, question in (
+                (
+                    "/v1/chat/completions",
+                    "messages",
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{_PNG_BASE64}"},
+                    },
+                    {"type": "text", "text": "What is this?"},
+                ),
+                (
+                    "/v1/responses",
+                    "input",
+                    {"type": "input_image", "image_url": "https://example.test/image.png"},
+                    {"type": "input_text", "text": "What is this?"},
+                ),
+            ):
+                response = client.post(
+                    endpoint,
+                    json={
+                        "model": "coding",
+                        "stream": stream,
+                        field: [
+                            {"role": "user", "content": [image]},
+                            {"role": "assistant", "content": "Please send another."},
+                            {"role": "user", "content": [image, question]},
+                        ],
+                    },
+                )
+                assert response.status_code == 400, response.text
+                error = response.json()["error"]
+                assert error["code"] == "unsupported_capability"
+                assert error["param"] == field
+                assert "Message 3 of 3" in error["message"]
+                assert "image-capable model" in error["message"]
+                assert Provider.calls == 0
+    finally:
+        gateway.stop()
+        provider.shutdown()
+        provider.server_close()
+        thread.join(timeout=5)
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -113,6 +187,27 @@ def test_rejected_opencode_image_allows_text_followup_on_a_text_only_route(
                 json={"model": "coding", "stream": stream, "messages": messages},
             )
             assert refused.status_code == 400, refused.text
+            assert received == []
+
+            # An unservable image in history can be replaced, but this turn's
+            # valid PNG still needs a route that can see it.
+            current = {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Try this instead."},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{_PNG_BASE64}"},
+                    },
+                ],
+            }
+            mixed = client.post(
+                "/v1/chat/completions",
+                json={"model": "coding", "stream": stream, "messages": [*messages, current]},
+            )
+            assert mixed.status_code == 400, mixed.text
+            assert mixed.json()["error"]["code"] == "unsupported_capability"
+            assert "Message 5 of 5" in mixed.json()["error"]["message"]
             assert received == []
 
             messages.append({"role": "user", "content": "Continue without the image."})

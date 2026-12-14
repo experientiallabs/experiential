@@ -128,7 +128,7 @@ def admitted_route_requests(
     """
     request = fast_request(without_prompt_caching(request, authorization), authorization)
     route, resolved_wires, public_request, provider_request, disclosures = prepare_route_requests(
-        route, resolved_wires, request, authorization.fast, authorization.image_input_notice, memo
+        route, resolved_wires, request, authorization.fast, memo=memo
     )
     require_fast_path(provider_request, authorization)
     if disclosures:
@@ -219,7 +219,7 @@ def select_single_route_before_search(
     preview = strip_search_carriers(preview) if preview.web_search is not None else preview
     preview = plan_tool_search(preview, [profile.dialect for profile, _ in resolved_wires]).request
     route, resolved_wires, _, prepared, _ = prepare_route_requests(
-        route, resolved_wires, preview, authorization.fast, authorization.image_input_notice
+        route, resolved_wires, preview, authorization.fast
     )
     route, resolved_wires = _prefer_cache_capable_rungs(route, resolved_wires, prepared)
     route, resolved_wires, placement = _affinity_ordered_rungs(
@@ -249,7 +249,7 @@ def prepare_route_requests(
     resolved_wires: _ResolvedWires,
     request: GatewayRequest,
     fast: bool = False,
-    image_input_notice: str | None = None,
+    *,
     memo: AdmissionMemo | None = None,
 ) -> tuple[GatewayRoute, _ResolvedWires, GatewayRequest, GatewayRequest, tuple[str, ...]]:
     """Pure capability filtering and shaping, with disclosures returned but never recorded.
@@ -405,9 +405,7 @@ def prepare_route_requests(
     for _degrade in range(MAXIMUM_ROUTE_DEGRADES):
         if not (rejections := coercible_rejections(route, protocol_indexes, protocol_errors)):
             break
-        coercion = coerce_route_rejections(
-            rejections, len(rejections), admitted_request, image_input_notice
-        )
+        coercion = coerce_route_rejections(rejections, len(rejections), admitted_request)
         if coercion is None:
             break
         admitted_request = coercion.request

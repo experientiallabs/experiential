@@ -46,6 +46,7 @@ from exp.runtime.models.providers.generation_parameter_validation import (
 from exp.runtime.models.providers.generation_route_compat import (
     compatible_generation_parameter_profile_indexes,
 )
+from exp.runtime.models.providers.protocol import current_user_image_index
 from exp.runtime.models.providers.reasoning_compat import (
     MINIMUM_THINKING_BUDGET_TOKENS,
     REASONING_EFFORTS,
@@ -733,9 +734,7 @@ def _without_clear_thinking_edits(context_management: JsonObject) -> JsonObject 
     return {**context_management, "edits": retained}
 
 
-def coerce_capability(
-    capability: str, request: GatewayRequest, image_input_notice: str | None = None
-) -> RequestCoercion | None:
+def coerce_capability(capability: str, request: GatewayRequest) -> RequestCoercion | None:
     """Build the disclosed coercion for one preflight capability rejection.
 
     Four coercions exist, all only here (after every rung declined the
@@ -747,23 +746,23 @@ def coerce_capability(
     rejection instead would fail every forced-choice request against a model
     the provider serves fine under ``auto``. Dropping ``service_tier`` changes
     pricing and latency semantics, which the caller can act on only when told,
-    so the drop is disclosed rather than silent. Images degrade to placeholder
-    text on an image-incapable route (a screenshot in history wedges every
-    later turn when refused; a tool screenshot always, a caller-turn image only
-    beside caller text somewhere in the request); ``pdf_input`` and
+    so the drop is disclosed rather than silent. A new user image requires
+    a route that can see it. Only tool screenshots and replayed images can
+    become disclosed placeholders on a text-only route. ``pdf_input`` and
     ``pdf_url_input`` degrade only documents a tool returned. Every other
     capability names a feature with no approximation and stays fail-closed.
 
     Args:
         capability: Stable capability literal from the preflight rejection.
         request: Decoded request no rung could preserve.
-        image_input_notice: Host per-model copy for the latest-turn image notice.
 
     Returns:
         The disclosed substitution to retry with, or ``None`` when the
         capability cannot be coerced.
     """
     if capability == "image_input":
+        if current_user_image_index(request) is not None:
+            return None
         pasted = any(message.role != "tool" and message.images for message in request.messages)
         if pasted and not any(
             message.role in ("user", "assistant", "tool") and (message.content or "").strip()
@@ -775,7 +774,7 @@ def coerce_capability(
         if (tool_stripped := strip_tool_result_images(messages)) is not None:
             messages = tool_stripped
             disclosures.append(TOOL_RESULT_IMAGE_DROP_DISCLOSURE)
-        if (stripped := strip_message_images(messages, image_input_notice)) is not None:
+        if (stripped := strip_message_images(messages)) is not None:
             messages = stripped
             disclosures.append(IMAGE_INPUT_DROP_DISCLOSURE)
         if not disclosures:
@@ -834,7 +833,6 @@ def coerce_route_rejections(
     errors: Sequence[ProviderParameterError | ProviderCapabilityError],
     deployment_count: int,
     request: GatewayRequest,
-    image_input_notice: str | None = None,
 ) -> RequestCoercion | None:
     """Pick the one disclosed coercion a set of per-rung rejections allows.
 
@@ -851,7 +849,6 @@ def coerce_route_rejections(
         errors: One rejection per declined deployment, in route order.
         deployment_count: Number of deployments the route offered.
         request: Decoded request no rung could preserve.
-        image_input_notice: Host per-model copy for the latest-turn image notice.
 
     Returns:
         The disclosed substitution to retry with, or ``None`` when nothing
@@ -859,7 +856,7 @@ def coerce_route_rejections(
     """
     capability = route_wide_capability(errors, deployment_count)
     if capability is not None:
-        return coerce_capability(capability, request, image_input_notice)
+        return coerce_capability(capability, request)
     if any(
         isinstance(error, ProviderCapabilityError) and error.capability == "service_tier"
         for error in errors

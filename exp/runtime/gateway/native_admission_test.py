@@ -73,7 +73,6 @@ from exp.runtime.models.providers.dialect_dispatch import (
     IMAGE_INPUT_PLACEHOLDER,
     TOOL_RESULT_DOCUMENT_DROP_DISCLOSURE,
     dialect_stream_payload,
-    image_input_notice,
 )
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.streaming_requests import route_generation_parameter_requests
@@ -1136,61 +1135,37 @@ def test_a_caller_image_and_a_tool_pdf_degrade_in_one_admission() -> None:
     assert TOOL_RESULT_DOCUMENT_DROP_DISCLOSURE in public.ignored_parameters
 
 
-def test_latest_turn_image_carries_the_hosts_per_model_notice() -> None:
-    """The authorization's per-model copy reaches the latest-turn notice.
-
-    The host looks the copy up per alias at authorize time and freezes it on
-    the snapshot; admission quotes it into the placeholder so the model tells
-    the user, while the thread keeps serving.
-    """
+@pytest.mark.parametrize(
+    "surface",
+    [
+        GatewayApiSurface.CHAT_COMPLETIONS,
+        GatewayApiSurface.RESPONSES,
+        GatewayApiSurface.MESSAGES,
+    ],
+)
+def test_a_new_image_beside_text_is_refused_without_a_coercion(surface: GatewayApiSurface) -> None:
+    """The same mixed message that can be replayed must be seen on its own turn."""
     text_only = GatewayDeploymentMetadata(
-        capabilities=GatewayDeploymentCapabilities(
-            supports_streaming=True,
-            supports_streaming_tool_arguments=True,
-        )
+        capabilities=GatewayDeploymentCapabilities(supports_streaming=True)
     )
     route = _mixed_route(
-        "maximize_availability",
-        (_deployment("vllm", gateway=text_only),),
-        GatewayApiSurface.MESSAGES,
+        "maximize_availability", (_deployment("vllm", gateway=text_only),), surface
     )
-    copy = "We're rejecting images on this model for now."
-    authorization = route.snapshot.authorization.model_copy(update={"image_input_notice": copy})
     client = cast(NativeWireClient, object())
     wires = ((GatewayWireProfile(dialect="openai_compatible", url="https://vllm.test"), client),)
-    request = decode_messages(
-        {
-            "model": "coding",
-            "max_tokens": 64,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": "look"},
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "image/png",
-                                "data": _TOOL_IMAGE_PNG,
-                            },
-                        },
-                    ],
-                }
-            ],
-        }
-    ).request.model_copy(update={"include_usage": True})
-
-    _narrowed, _wires_out, public, provider, _placement = admitted_route_requests(
-        route,
-        wires,
-        request,
-        accounting=cast(NativeAttemptAccounting, _AdmissionCoercionCounter()),
-        authorization=authorization,
-    )
-
-    assert provider.messages[0].content == "look" + image_input_notice(copy)
-    assert IMAGE_INPUT_DROP_DISCLOSURE in public.ignored_parameters
+    replay = _pasted_screenshot_request(surface)
+    request = replay.model_copy(update={"messages": replay.messages[:1]})
+    accounting = _AdmissionCoercionCounter()
+    with pytest.raises(ProviderCapabilityError, match="image_input") as raised:
+        admitted_route_requests(
+            route,
+            wires,
+            request,
+            accounting=cast(NativeAttemptAccounting, accounting),
+            authorization=route.snapshot.authorization,
+        )
+    assert "Message 1 of 1" in (raised.value.detail or "")
+    assert accounting.recorded == 0
 
 
 @pytest.mark.parametrize("stream", [True, False])
@@ -2439,9 +2414,7 @@ def test_an_image_refusal_is_never_blamed_on_the_thinking_field() -> None:
     "The parameter 'thinking' is not supported by this model route" for a
     pasted screenshot (25 such 400s on 2026-09-11; removing thinking still
     failed). The rejection the caller sees must be the one the coerced request
-    hits: the image, on ``messages``. The turn is image-only: an image beside
-    caller text degrades to a placeholder instead, so only a
-    request with nothing but images still reaches the refusal.
+    hits: the image, on ``messages``.
     """
     from exp.runtime.anthropic_protocol.requests import decode_messages
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
