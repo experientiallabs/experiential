@@ -18,7 +18,7 @@ import tomllib
 import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 from click import unstyle
@@ -3732,3 +3732,55 @@ def test_buffer_advisory_exception_is_bound_to_the_reviewed_source() -> None:
     assert (
         buffers[0]["checksum"] == "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
     )
+
+
+_ORJSON_ADVISORIES = frozenset({"PYSEC-2026-4403", "PYSEC-2026-4405", "PYSEC-2026-4406"})
+
+
+def _locked_closure(packages: dict[str, Any], starts: list[Any]) -> set[str]:
+    """Every locked package reachable from ``starts``, following requested extras.
+
+    ``packages`` and ``starts`` are raw ``tomllib`` data from ``uv.lock``.
+    """
+    seen: set[tuple[str, tuple[str, ...]]] = set()
+    stack = list(starts)
+    while stack:
+        dependency = stack.pop()
+        name = str(dependency["name"])
+        extras = tuple(str(extra) for extra in dependency.get("extra", ()))
+        if (name, extras) in seen:
+            continue
+        seen.add((name, extras))
+        package = packages.get(name, {})
+        stack.extend(package.get("dependencies", []))
+        optional = package.get("optional-dependencies", {})
+        for extra in extras:
+            stack.extend(optional.get(extra, []))
+    return {name for name, _ in seen}
+
+
+def test_orjson_advisory_exception_covers_only_the_optional_tinker_extra() -> None:
+    """The orjson exception holds only while no required install path can reach orjson."""
+    root = Path(__file__).resolve().parents[2]
+    policy = tomllib.loads((root / ".gitlab/ci/osv-scanner.toml").read_text())
+    ignored = {item["id"] for item in policy["IgnoredVulns"]}
+    if not ignored & _ORJSON_ADVISORIES:
+        return
+    assert _ORJSON_ADVISORIES <= ignored, "the three orjson advisories are one exception"
+    lock = tomllib.loads((root / "uv.lock").read_text())
+    packages = {package["name"]: package for package in lock["package"]}
+    project = packages["experiential"]
+    # The gateway, the CLI and every plain install get the required closure only.
+    assert "orjson" not in _locked_closure(packages, project["dependencies"])
+    dependents = {
+        package["name"]
+        for package in lock["package"]
+        if any(dependency["name"] == "orjson" for dependency in package.get("dependencies", []))
+    }
+    assert dependents == {"tinker"}
+    reaching = {
+        extra
+        for extra, dependencies in project["optional-dependencies"].items()
+        if "orjson" in _locked_closure(packages, dependencies)
+    }
+    assert reaching <= {"sft", "dev"}
