@@ -791,8 +791,19 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
         checkpoint_failure="discard" if policy == "hosted-checkpoint-discard" else "fail",
     )
 
+    # Asynchronous delivery runs on the collector's own thread, after the HTTP
+    # response: assertions wait for the records themselves, never for a time.
+    delivered = threading.Condition()
+
+    def deliver(value: str) -> None:
+        with delivered:
+            records.append(value)
+            delivered.notify_all()
+
     def write_batch(values: tuple[str | bytes, ...]) -> list[bool]:
-        records.extend(values)
+        with delivered:
+            records.extend(values)
+            delivered.notify_all()
         return [True] * len(values)
 
     if destination == "hosted-batched-bytes-references":
@@ -809,7 +820,7 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
     elif destination == "hosted-batched":
         collector = native.CaptureCollector.batched(configuration.model_dump_json(), write_batch)
     else:
-        collector = native.CaptureCollector(configuration.model_dump_json(), records.append)
+        collector = native.CaptureCollector(configuration.model_dump_json(), deliver)
     if policy == "full":
         assert collector.close(1)
 
@@ -969,6 +980,9 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
             assert not collector.close(0)
             # Native output cannot precede durable prompt ownership. Terminal
             # permission adds the response later without discarding the prompt.
+            # The last checkpoint can still be in flight on the delivery thread.
+            with delivered:
+                assert delivered.wait_for(lambda: len(records) >= 6, timeout=10)
             checkpoints = [CaptureRecord.model_validate_json(value) for value in records]
             assert len(checkpoints) == 6
             assert all(record.response is None for record in checkpoints)

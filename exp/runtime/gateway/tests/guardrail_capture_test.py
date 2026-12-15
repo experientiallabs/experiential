@@ -135,6 +135,10 @@ def test_observation_retains_required_release_failure_in_native_settlement(
         assert control._accounting.entry(request_id) is None  # noqa: SLF001 - terminal ownership.
     finally:
         engine.close(timeout_seconds=2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        components.selection_workers.shutdown()
         components.write_ledger.close()
 
 
@@ -192,11 +196,11 @@ def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
             ),
         )
         components = load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "fixture"})
-        control = NativeControlPlane(
-            components,
-            capture=capture,
-            guardrails=_engine(classifier, timeout_ms=750 if outcome == "timeout" else 3000),
-        )
+        # Closed in the finally below: each case's engine owns isolation and observer
+        # worker threads, and leaving them running piled ~7 threads per case into the
+        # xdist worker until later cases' responses stalled past their wait (CI).
+        guardrails = _engine(classifier, timeout_ms=750 if outcome == "timeout" else 3000)
+        control = NativeControlPlane(components, capture=capture, guardrails=guardrails)
         port = _unused_port()
         ready = threading.Event()
         shutdown = exp_gateway_native.shutdown_handle()
@@ -278,6 +282,11 @@ def test_parallel_capture_waits_for_input_approval_and_fails_without_charge(
             classifier.release.set()
             shutdown.request_shutdown()
             worker.join(5)
+            guardrails.close(timeout_seconds=2)
+            # Stop the control plane's settlement sweep, video poller and selection
+            # workers: left running, every case added threads to the xdist worker.
+            assert control.close(2)
+            components.selection_workers.shutdown()
             components.write_ledger.close()
             if outcome == "full":
                 collector.settle("request", False, False)
@@ -336,7 +345,8 @@ def _pending_admission(tmp_path: Path) -> Iterator[_Admission]:
     )
     capture = CaptureController(collector, application_for=lambda _authorization: "capture-fixture")
     classifier = _Classifier("allow")
-    control = NativeControlPlane(components, capture=capture, guardrails=_engine(classifier))
+    guardrails = _engine(classifier)
+    control = NativeControlPlane(components, capture=capture, guardrails=guardrails)
     admission = json.loads(
         control.admit(
             json.dumps({"raw_key": key, "body": _chat_body(), "capture_session_id": "poll-episode"})
@@ -353,6 +363,11 @@ def _pending_admission(tmp_path: Path) -> Iterator[_Admission]:
         control.abandon(json.dumps({"request_id": request_id}))
         collector.settle(request_id, False, False)
         assert collector.close(2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        components.selection_workers.shutdown()
+        guardrails.close(timeout_seconds=2)
         components.write_ledger.close()
 
 
@@ -584,10 +599,11 @@ def test_customer_funded_capture_begins_after_synchronous_input_approval(
         return "capture-fixture"
 
     classifier = _Classifier(outcome)
+    guardrails = _engine(classifier)
     control = NativeControlPlane(
         components,
         capture=CaptureController(collector, application_for=application_for),
-        guardrails=_engine(classifier),
+        guardrails=guardrails,
     )
     try:
         with ThreadPoolExecutor(max_workers=1) as executor:
@@ -623,6 +639,11 @@ def test_customer_funded_capture_begins_after_synchronous_input_approval(
     finally:
         classifier.release.set()
         assert collector.close(2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        components.selection_workers.shutdown()
+        guardrails.close(timeout_seconds=2)
         components.write_ledger.close()
     assert len(records) == (1 if outcome in {"allow", "block"} else 0)
     if records:
@@ -674,10 +695,11 @@ def test_rejected_search_releases_serial_capture_through_native_http(
     with _provider(_content_chunk("unused") + _terminal_frames()) as (base_url, upstream):
         _, key = _configured_gateway(tmp_path, base_url=base_url)
         components = load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "fixture"})
+        guard = _RetrievedGuard()
         control = NativeControlPlane(
             components,
             capture=CaptureController(collector, application_for=application_for),
-            guardrails=_RetrievedGuard(),
+            guardrails=guard,
             web_search=search,
         )
         port = _unused_port()
@@ -731,6 +753,11 @@ def test_rejected_search_releases_serial_capture_through_native_http(
             for request_id in [*registered, "request"]:
                 collector.settle(request_id, False, False)
             assert collector.close(2)
+            # Stop the control plane's settlement sweep, video poller and selection
+            # workers: left running, every case added threads to the xdist worker.
+            assert control.close(2)
+            guard.close(timeout_seconds=2)
+            components.selection_workers.shutdown()
             components.write_ledger.close()
             assert not worker.is_alive()
     assert len(records) == 2
@@ -822,6 +849,11 @@ def test_late_serial_guardrail_rejection_retains_input_before_settlement_recover
         for request_id in [*registered, "request"]:
             collector.settle(request_id, False, False)
         assert collector.close(2)
+        # Stop the control plane's settlement sweep, video poller and selection
+        # workers: left running, every case added threads to the xdist worker.
+        assert control.close(2)
+        guardrail.close(timeout_seconds=2)
+        components.selection_workers.shutdown()
         components.write_ledger.close()
     assert len(records) == 1
     assert CaptureRecord.model_validate_json(records[0]).response is None
