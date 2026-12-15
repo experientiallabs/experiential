@@ -157,7 +157,8 @@ def find_node(
         raise CodeLaunchError(
             f"Node.js {wanted} or newer is required; {path} is {found}. {install}"
         )
-    return NodeRuntime(path=Path(path).resolve(), version=version)
+    # Version-manager shims can dispatch on the invoked filename.
+    return NodeRuntime(path=Path(path).absolute(), version=version)
 
 
 def _is_loopback(url: str) -> bool:
@@ -277,7 +278,7 @@ def exp_code_command(
                 f"cd {checkout} && npm ci && npm run build"
             )
         return [str(node.path), str(cli), *arguments]
-    npx = which("npx", path=str(node.path.parent)) or which("npx")
+    npx = which("npx", path=_node_bin_path(node)) or which("npx")
     if not npx:
         raise CodeLaunchError(
             f"npx was not found next to {node.path} or on PATH. Install npm with Node.js, "
@@ -303,6 +304,12 @@ def python_install_tool(prefix: str = sys.prefix) -> InstallTool:
     return "pip"
 
 
+def _node_bin_path(node: NodeRuntime) -> str:
+    """Search the invoked shim directory first, then its linked installation."""
+    directories = dict.fromkeys((node.path.parent, node.path.resolve().parent))
+    return os.pathsep.join(map(str, directories))
+
+
 def child_environment(
     environment: Mapping[str, str], node: NodeRuntime, target: GatewayTarget | None
 ) -> dict[str, str]:
@@ -310,7 +317,7 @@ def child_environment(
 
     Args:
         environment: Process environment.
-        node: The Node.js runtime, whose directory leads ``PATH`` so ``npx`` uses it.
+        node: The Node.js runtime, whose resolved install directory leads ``PATH``.
         target: The chosen gateway, or ``None`` to let exp-code report that none is configured.
 
     Returns:
@@ -318,7 +325,7 @@ def child_environment(
     """
     child = dict(environment)
     child["PATH"] = os.pathsep.join(
-        filter(None, [str(node.path.parent), environment.get("PATH", "")])
+        filter(None, [str(node.path.resolve().parent), environment.get("PATH", "")])
     )
     child.pop(LAUNCHER_ENV, None)
     if not environment.get(CHECKOUT_ENV):
