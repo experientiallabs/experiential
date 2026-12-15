@@ -203,7 +203,7 @@ class _RecordingLedger:
         self.rate_limit_settlements: list[JsonObject] = []
         self.finished_requests: list[GatewayFailure] = []
         self.request_search_meters: list[int] = []
-        self.budget_rejections: dict[str, BudgetScopeKind] = {}
+        self.budget_rejections: dict[str, BudgetScopeKind | BudgetReservationRejected] = {}
         self.fail_finishes = 0
         self.priced: list[dict[str, object]] = []
         self.fail_prices = 0
@@ -236,6 +236,8 @@ class _RecordingLedger:
         if self.typed_rejection is not None:
             raise AttemptRejectedError("root preflight required", failure=self.typed_rejection)
         scope = self.budget_rejections.get(deployment.deployment_id)
+        if isinstance(scope, BudgetReservationRejected):
+            raise scope
         if scope is not None:
             raise BudgetReservationRejected(scope_kind=scope, reason="scripted")
         self._counter += 1
@@ -1223,6 +1225,138 @@ def test_deployment_budget_rejection_skips_to_the_next_route() -> None:
     started = _start(registry, ordinal=0)
     assert started["route_depth"] == 1
     assert ledger.started[0]["deployment_id"] == "deployment-b"
+
+
+class _MissingPrice(BudgetReservationRejected):
+    """A ledger that refuses to reserve a route with an incomplete price."""
+
+    deployment_failure = GatewayFailure(
+        failure_class=GatewayFailureClass.UNAVAILABLE,
+        safe_message="Pricing is unavailable for this model. Try another model.",
+    )
+
+
+def test_price_rejection_leaves_a_later_deployment_free_to_serve() -> None:
+    """A skipped price check consumes no attempt and leaves no terminal failure."""
+    registry, ledger, _entry = _registry()
+    ledger.budget_rejections["deployment-a"] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private diagnostic"
+    )
+    started = _start(registry, ordinal=0)
+    assert started["route_depth"] == 1
+    assert [row["attempt_ordinal"] for row in ledger.started] == [0]
+    assert not ledger.finished_requests
+
+
+@pytest.mark.parametrize("refuse", [False, True])
+@pytest.mark.parametrize("full_depth", [0, 1])
+def test_price_skip_preserves_the_other_deployments_capacity_policy(
+    refuse: bool, full_depth: int
+) -> None:
+    """A full sibling may overflow or refuse in either order relative to the skip."""
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)
+    pair = (
+        _deployment("deployment-a", connection_sha256="b" * 64),
+        _deployment(
+            "deployment-b",
+            connection_sha256="c" * 64,
+            dispatch=GatewayRungDispatchPolicy(concurrency_bound=1, saturation="refuse")
+            if refuse
+            else GatewayRungDispatchPolicy(concurrency_bound=1),
+        ),
+    )
+    if full_depth == 0:
+        pair = pair[::-1]
+    ledger.budget_rejections["deployment-a"] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
+    )
+    for request_id in ("holder", "caller"):
+        _admit(registry, pair, request_id=request_id)
+    assert _start(registry, ordinal=0, request_id="holder")["route_depth"] == full_depth
+    result = _start(registry, ordinal=0, request_id="caller")
+    if refuse:
+        assert result["exhausted"] is True
+        (terminal,) = ledger.finished_requests
+        assert terminal.failure_class is GatewayFailureClass.THROTTLED
+        assert terminal.retry_after_seconds
+        assert registry.rung_admission_counters() == (1, 0, 1)
+    else:
+        assert result["route_depth"] == full_depth
+        assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+        assert not ledger.finished_requests
+
+
+@pytest.mark.parametrize("throttled_depth", [0, 1])
+def test_price_skip_preserves_a_siblings_provider_throttle_window(throttled_depth: int) -> None:
+    """The only remaining candidate was unclaimable for a known retry interval."""
+    registry, ledger, entry = _registry()
+    missing = entry.route.deployments[1 - throttled_depth]
+    ledger.budget_rejections[missing.deployment_id] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
+    )
+    registry.health.failed(
+        deployment_health_key(entry.authorization, entry.route.deployments[throttled_depth]),
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request",
+            retry_after_seconds=20,
+        ),
+    )
+    assert _start(registry, ordinal=0)["exhausted"] is True
+    (terminal,) = ledger.finished_requests
+    assert terminal.failure_class is GatewayFailureClass.THROTTLED
+    assert "throttle window" in terminal.safe_message
+    assert terminal.retry_after_seconds
+    assert not ledger.started
+
+
+def test_price_skip_of_a_forced_failover_retires_its_previous_shed() -> None:
+    """Once capacity was granted the final reservation failure owns the result."""
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)
+    backup, lead = _bounded_pair(1)
+    _admit(registry, (backup,), request_id="holder")
+    _admit(registry, (lead, backup), request_id="request-one")
+    _start(registry, ordinal=0, request_id="holder")
+    first = _start(registry, ordinal=0)
+    failure: JsonObject = {**_retryable_failure(), "retryable_same_deployment": False}
+    _settle(
+        registry,
+        attempt_id=str(first["attempt_id"]),
+        outcome="failed",
+        finalize=False,
+        failure=failure,
+    )
+    ledger.budget_rejections[backup.deployment_id] = _MissingPrice(
+        scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private"
+    )
+    result = _start(registry, ordinal=1, current_depth=0, failure=failure)
+    assert result["exhausted"] is True
+    assert ledger.finished_requests == [_MissingPrice.deployment_failure]
+    assert registry.loads.inflight(("deployment-a", "b" * 64)) == 1
+
+
+@pytest.mark.parametrize("price_last", [False, True])
+def test_last_reservation_refusal_decides_the_terminal(price_last: bool) -> None:
+    """A real budget and a price refusal on the same route retain distinct remedies."""
+    registry, ledger, _entry = _registry()
+    missing = _MissingPrice(scope_kind=BudgetScopeKind.DEPLOYMENT, reason="private diagnostic")
+    ledger.budget_rejections["deployment-a"] = BudgetScopeKind.DEPLOYMENT if price_last else missing
+    ledger.budget_rejections["deployment-b"] = missing if price_last else BudgetScopeKind.DEPLOYMENT
+    exhausted = _start(registry, ordinal=0)
+    assert exhausted["exhausted"] is True
+    assert not ledger.started
+    assert registry.entry("request-one") is None
+    (failure,) = ledger.finished_requests
+    assert exhausted["failure"] == {
+        "failure_class": failure.failure_class.value,
+        "safe_message": failure.safe_message,
+    }
+    if price_last:
+        assert failure == missing.deployment_failure
+    else:
+        assert failure.failure_class is GatewayFailureClass.QUOTA_EXCEEDED
 
 
 def test_non_deployment_budget_rejection_finalizes_with_quota() -> None:

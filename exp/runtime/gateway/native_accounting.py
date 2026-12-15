@@ -478,7 +478,7 @@ class NativeAttemptAccounting:
             if reasoning_repair:
                 ladder = (current_depth,)
             last_failure = None
-        spill = partial(sideways_claim, failover, self._health, keys, ladder, throttle_probe=probe)
+        spill = partial(sideways_claim, failover, self._health, keys, throttle_probe=probe)
         forced_overflow = False
         capacity_refused = False
         shed_records: dict[int, RungShed] = {}
@@ -528,7 +528,7 @@ class NativeAttemptAccounting:
                     forced_overflow = True
             if route.snapshot.stage_for_depth(candidate).pool_id in entry.denied_destination_pools:
                 self._health.release_probe(keys[candidate])
-                candidate = spill(candidate)
+                candidate = spill(ladder, candidate)
                 continue
             if not entry.attempt_policy.permits(
                 entry.total_attempts, entry.attempt_counts[candidate]
@@ -596,7 +596,7 @@ class NativeAttemptAccounting:
                         self._rung_saturation_refusals += 1
                     break
                 if not forced_overflow:
-                    candidate = spill(candidate)
+                    candidate = spill(ladder, candidate)
                 continue
             throttle_backoff = candidate == redial_depth
             dispatch_reason, preferred_deployment = dispatch_disclosure(
@@ -649,7 +649,7 @@ class NativeAttemptAccounting:
                     entry.denied_destination_pools.add(denied_pool)
                     last_failure = budget_quota_failure()
                     forced_overflow = False
-                    candidate = spill(candidate)
+                    candidate = spill(ladder, candidate)
                     continue
                 if exc.scope_kind is not BudgetScopeKind.DEPLOYMENT:
                     error = (
@@ -661,17 +661,25 @@ class NativeAttemptAccounting:
                     with self._lock:
                         discard_guardrails(self._fence.drop(self._inflight, request_id))
                     raise error from exc
-                # A route whose hard monthly allocation cannot admit this
-                # call is skipped; a later certified route may still serve.
-                last_failure = (
-                    budget_quota_failure()
-                    if candidate == len(route.deployments) - 1
-                    else all_routes_unavailable_failure()
-                )
-                # A forced reservation belongs only to the selected rung, never
-                # a later destination reached after this one's budget rejection.
+                # Only the rejected depth leaves the ladder. Earlier sheds can
+                # still overflow or refuse, and throttle windows still apply.
+                ladder = tuple(d for d in ladder if d != candidate)
+                skipped, candidate = candidate, spill(ladder, candidate)
+                if exc.deployment_failure is None:
+                    last_failure = (
+                        budget_quota_failure()
+                        if skipped == len(route.deployments) - 1
+                        else all_routes_unavailable_failure()
+                    )
+                else:
+                    # Never overflow back onto a deployment that refused to reserve.
+                    if forced_overflow:
+                        policy_sheds = [shed for shed in policy_sheds if shed[0] != skipped]
+                        shed_records.pop(skipped, None)
+                    remaining = failover.ladder if failover is not None else ladder
+                    if candidate is None and not remaining:
+                        last_failure = exc.deployment_failure
                 forced_overflow = False
-                candidate = spill(candidate)
                 continue
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 # A reservation that raised before returning an attempt id
@@ -722,14 +730,11 @@ class NativeAttemptAccounting:
             return started_attempt_payload(
                 attempt_id, candidate, attempt_output_pace(entry, deployment, self._loads)
             )
-        # The account failure holding every claimable circuit open (newer than any running
-        # throttle window there), else throttled naming the caller's confining controls,
-        # else unavailable; never a free-capacity certificate.
+        # Only eligible depths contribute to the circuit or throttle verdict.
         exhaustion = last_failure or self._health.circuit_failure(keys, ladder)
-        if exhaustion is None:
-            exhaustion = unclaimed_route_failure(
-                self._health, keys, ladder, route, first=selected_first, repair=reasoning_repair
-            )
+        exhaustion = exhaustion or unclaimed_route_failure(
+            self._health, keys, ladder, route, first=selected_first, repair=reasoning_repair
+        )
         certified = active and self.finish_request_quietly(
             entry.authorization,
             ledger_failure(exhaustion),

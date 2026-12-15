@@ -432,19 +432,18 @@ a strict path grammar. The path surfaces as `param` in OpenAI-shaped envelopes a
 message as `(param: ...)` on the Anthropic surface; anything unextractable keeps today's
 content-free message.
 
-Before each physical dispatch, the same immediate SQLite transaction reserves the request's
-conservative maximum integer nano-USD cost and inserts its attempt row. Applicable hard limits can
-cover the local team, one identity, one alias pool, and each provider deployment within that pool.
-An exhausted deployment allocation removes only that route from the current certified waterfall.
-If no route can fit the shared team, identity, or total pool allocation, the neutral protocol
-returns HTTP 429 with OpenAI `insufficient_quota` semantics before provider work. Any required
-unknown price makes that route ineligible while a hard limit applies. For conversational requests,
-the input reservation is a tokenizer estimate, not a byte bound: prompt text, tool schemas,
-structured-output schema, and replayed provider carriers are counted once with the o200k BPE,
-inline media reserve documented planning constants instead of their base64 length, and the
-total carries fifteen percent headroom plus per-message and per-tool framing. The same number
-feeds the paid worst-case ceiling and the host's free-tier and token-rate windows; settlement
-replaces it with the provider's exact usage.
+Before dispatch, one immediate SQLite transaction reserves the maximum cost in integer nano-USD
+and inserts the attempt. Exhausted team, identity or pool allocations return HTTP 429
+(`insufficient_quota`). Strict limits require a known price. A deployment refusal skips that
+route and tries eligible alternatives. A ledger can subclass `BudgetReservationRejected` with
+a sanitized `deployment_failure` for deployment scope. If that refusal ends selection, the
+gateway records and returns the failure. Missing pricing marked `unavailable` gives HTTP 503.
+The exception text stays private.
+
+For conversations, the o200k tokenizer counts prompt text, tool schemas, structured-output
+schemas and replayed provider carriers once. Inline media use documented planning constants.
+The estimate includes fifteen percent headroom and per-message and per-tool framing. It feeds
+the cost ceiling and the free-tier and token-rate windows until exact usage arrives at settlement.
 
 A rung may author a `GatewayRungDispatchPolicy` on its gateway metadata (all fields inert by
 default). Its `concurrency_bound` is a per-worker in-flight cap enforced by pure in-process
