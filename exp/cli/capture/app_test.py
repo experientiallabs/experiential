@@ -30,7 +30,15 @@ def test_capture_defaults_to_supported_providers_without_input(
     result = CliRunner().invoke(app, ["capture"], input="")
     assert result.exit_code == 0, result.output
     assert "What would you like to capture?" not in unstyle(result.output)
-    assert calls == [("api.openai.com", "chatgpt.com", "api.anthropic.com")]
+    assert calls == [
+        (
+            "api.openai.com",
+            "chatgpt.com",
+            "api.anthropic.com",
+            "generativelanguage.googleapis.com",
+            "cloudcode-pa.googleapis.com",
+        )
+    ]
 
 
 def test_explicit_domains_replace_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

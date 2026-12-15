@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import re
 
-DEFAULT_CAPTURE_DOMAINS = ("api.openai.com", "chatgpt.com", "api.anthropic.com")
+DEFAULT_CAPTURE_DOMAINS = (
+    "api.openai.com",
+    "chatgpt.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+)
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
 

@@ -10,7 +10,7 @@ The root surface is deliberately small:
 | `exp` | Open the branded home screen. `Run Gateway` is the first option and runs setup when needed. | Interactive gateway menu, or the default gateway in a non-interactive terminal. |
 | `exp login [--root ROOT]` | Sign in to Experiential Cloud, save the returned organization key, and synchronize account-visible models with the catalog's default-route capabilities and undiscounted prices. Known metadata is reused without capability or price questions. | User-local credential plus secret-free hosted provider/model records in `.exp/models.toml`. |
 | `exp code [ARGS ...]` | Run exp-code, the open-source coding and cowork agent (Node.js 22.19+), on a running local gateway or the hosted one through `exp login`. Every argument goes to exp-code. | Agent sessions under `~/.exp-code`; changes in the working directory. |
-| `exp capture [--verbose] [--domain HOST ...]` | Capture supported OpenAI and Anthropic traffic across macOS apps until Ctrl+C, reusing `exp login`. | Cloud traces and bounded private retry batches. |
+| `exp capture [--verbose] [--domain HOST ...]` | Capture supported OpenAI, Anthropic, and Gemini traffic across macOS apps until Ctrl+C, reusing `exp login`. | Cloud traces and bounded private retry batches. |
 | `exp run [PROJECT] [--root ROOT] [--check]` | Start the local gateway directly, optionally with one project-backed alias. | OpenAI-compatible endpoint, readiness routes, and content-free usage view. |
 | `exp eval [PROJECT] --models ALIAS,ALIAS` | Compare models on the project scenarios, simulated with the build's learned memory, or open the terminal project picker. | Saved resumable run, JSON evidence, and offline Pareto report. |
 | `exp build PROJECT [-t PATH] --source SOURCE --root ROOT [--provider NAME ...]` | Import file or gateway traces, mine scenarios, and prepare world-model grounding; omitting traces opens the guided build. | Canonical imports in `gateway/traffic.db`, versioned scenarios, serving RAG, fit RAG and a grounded world model. |
@@ -33,8 +33,13 @@ Capture is experimental. Live Codex capture and recovery from a crashed or froze
 process have been exercised on macOS; broader application and network compatibility still needs testing.
 
 Run `exp capture` in a terminal and leave it open while using your AI applications. It captures
-supported traffic across apps using `api.openai.com`, `chatgpt.com`, and `api.anthropic.com`,
-including Codex and Claude Code, without a provider picker or changing provider base URLs. Capture
+supported traffic across apps using `api.openai.com`, `chatgpt.com`, `api.anthropic.com`,
+`generativelanguage.googleapis.com`, and `cloudcode-pa.googleapis.com`, including Codex, Claude
+Code, and Gemini CLI, without a provider picker or changing provider base URLs. Gemini
+`generateContent` and `streamGenerateContent` calls (the public API, Vertex AI publisher models
+when their host is selected, and the Cloud Code Assist `v1internal:` wrapper Gemini CLI uses
+with a Google sign-in) are recorded with the same message, model, usage, tool-call, and system
+instruction fields as the other protocols. Capture
 reuses the normal Experiential login, or opens the same login flow when no credential exists. The Capture
 tab under API Keys shows the run and its statistics for Platform administrators. A run represents
 one foreground Capture process, rather than one application conversation. No separate capture
