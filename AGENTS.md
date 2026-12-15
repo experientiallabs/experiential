@@ -22,7 +22,7 @@ and ordinary technical terminology. Keep shared interfaces small, performant, an
 Managed with `uv`; lint/format with `ruff`; type-check with `ty`.
 
 ```bash
-uv sync --extra dev
+uv sync --python 3.13 --extra dev
 uv run ruff check .
 uv run ruff format --check .
 uv run ty check

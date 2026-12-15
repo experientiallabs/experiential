@@ -7,7 +7,7 @@ default:
 # Idempotent: an existing .env is never touched.
 setup:
     @test -f .env && echo ".env exists, leaving it alone" || (cp .env.example .env && echo "created .env from .env.example; fill in the keys you have")
-    uv sync --extra dev
+    uv sync --python 3.13 --extra dev
     @echo "next: run 'uv run exp build --help' and start from an explicit local trace export"
 
 # The whole-repo gate (AGENTS.md rule 1).
