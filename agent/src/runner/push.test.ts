@@ -80,6 +80,28 @@ describe("EventPusher", () => {
     }
   });
 
+  it("aborts the active request when the pusher closes after its final flush", async () => {
+    let requestStarted!: (signal: AbortSignal) => void;
+    const started = new Promise<AbortSignal>((resolve) => { requestStarted = resolve; });
+    const fetch = ((_url: string, init?: RequestInit) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error("expected an abort signal");
+      requestStarted(signal);
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }) as typeof globalThis.fetch;
+    const pusher = new EventPusher({ url: "u", token: "t", runId: "r", fetch, intervalMs: 0 });
+    pusher.enqueue(event(1));
+    const signal = await started;
+    await pusher.flush(10);
+    expect(signal.aborted).toBe(false);
+    pusher.close();
+
+    expect(signal.aborted).toBe(true);
+    expect(pusher.isStopped).toBe(true);
+  });
+
   it("bounds the final flush when the receiver is down", async () => {
     const { fetch } = receiver(Array(100).fill(503) as Answer[]);
     const pusher = new EventPusher({ url: "u", token: "t", runId: "r", fetch, backoffStartMs: 10 });
