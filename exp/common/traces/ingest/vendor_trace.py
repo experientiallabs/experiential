@@ -76,6 +76,7 @@ from exp.common.traces.ingest.vendor_records import (
 
 VENDOR_ATTRIBUTE = "exp.source.vendor"
 SOURCE_TRACE_ATTRIBUTE = "exp.source.trace.id"
+DECLARED_TRACE_ATTRIBUTE = "exp.source.trace.declared_id"
 SOURCE_SPAN_ATTRIBUTE = "exp.source.span.id"
 SOURCE_STARTED_ATTRIBUTE = "exp.source.span.started_at"
 SOURCE_ENDED_ATTRIBUTE = "exp.source.span.ended_at"
@@ -480,15 +481,19 @@ def _agent_span(
         One canonical agent-level span emission.
     """
     attributes = _base_attributes(observation, vendor=vendor)
-    attributes["gen_ai.operation.name"] = "invoke_agent"
-    attributes["gen_ai.prompt"] = task
+    observed_request = observation.input_history_prefix is not None
+    if observed_request:
+        attributes[INPUT_HISTORY_PREFIX_KEY] = observation.input_history_prefix
+    else:
+        attributes["gen_ai.prompt"] = task
+    attributes["gen_ai.operation.name"] = "user_request" if observed_request else "invoke_agent"
     if observation.completion_text:
         attributes["gen_ai.completion"] = observation.completion_text
     return _emission(
         observation,
         trace_id=trace_id,
         vendor=vendor,
-        name="agent.trace",
+        name="agent.user_request" if observed_request else "agent.trace",
         attributes=attributes,
         suffix="agent",
         model=None,

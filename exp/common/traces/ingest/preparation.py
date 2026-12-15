@@ -1,6 +1,6 @@
 """Auditable deterministic record cleanup and secret redaction for prepared imports."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -13,10 +13,13 @@ from exp.common.core.artifacts import (
     sha256_json,
 )
 from exp.common.traces import Trace
+from exp.common.traces.ingest.chat_json import CHAT_TRACE_ID_KEYS
 from exp.common.traces.ingest.otlp import TraceNormalizationIssue
 from exp.common.traces.ingest.streaming import NormalizedSource
+from exp.common.traces.ingest.vendor_records import first_text
+from exp.common.traces.ingest.vendor_trace import DECLARED_TRACE_ATTRIBUTE, SOURCE_TRACE_ATTRIBUTE
 
-PREPARATION_POLICY = "canonical-records-redaction-v1"
+PREPARATION_POLICY = "canonical-records-redaction-v2"
 _IDENTITIES = TypeAdapter(tuple[str, ...])
 
 
@@ -44,6 +47,7 @@ class PreparationInventory:
             "CREATE TABLE prepare_records(ordinal INTEGER, digest TEXT, identity TEXT, "
             "duplicate_of INTEGER, synthetic INTEGER, source_trace TEXT);"
             "CREATE INDEX prepare_record_identity ON prepare_records(identity,digest);"
+            "CREATE TABLE prepare_conflicts(group_id TEXT PRIMARY KEY,declared_id TEXT);"
             "CREATE TABLE prepare_traces(payload BLOB);"
             "CREATE TABLE prepare_trace_ids(digest TEXT PRIMARY KEY);"
         )
@@ -66,7 +70,23 @@ class PreparationInventory:
                 (identity_digest, digest),
             ).fetchone()
         synthetic = False
-        if previous is None and identity is None:
+        if (
+            previous is None
+            and self.normalized.source_format == "chat-json"
+            and isinstance(payload, dict)
+            and isinstance(identity, str)
+            and self.normalized.database.execute(
+                "SELECT 1 FROM prepare_records WHERE identity=? LIMIT 1", (identity_digest,)
+            ).fetchone()
+        ):
+            # Chat records are complete histories. Grouping two unequal
+            # histories as one vendor trace would exclude both of them.
+            group_id = f"prepare-conflict-{ordinal}-{digest[:20]}"
+            self.normalized.database.execute(
+                "INSERT INTO prepare_conflicts VALUES (?,?)", (group_id, identity)
+            )
+            payload = {**payload, "trace_id": group_id}
+        elif previous is None and identity is None:
             source = self.normalized.source_format
             if source == "chat-json":
                 if isinstance(payload, list):
@@ -109,20 +129,39 @@ class PreparationInventory:
             (_IDENTITIES.dump_json(tuple(sha256_json(item) for item in identities)), ordinal),
         )
 
-    def sanitize(self) -> None:
+    def sanitize(
+        self,
+        *,
+        redact: Callable[[JsonValue], tuple[JsonValue, int]] = redact_recorded_json,
+        on_accepted: Callable[[Trace, Trace], None] | None = None,
+    ) -> None:
         """Replace all canonical payloads and diagnostics before any durable publication.
 
         Redaction that makes canonical structure invalid excludes that trace explicitly.
         Original trace and source-ID digests retain attribution without saving removed text.
+
+        Args:
+            redact: Corpus-wide policy including mandatory credential scrubbing.
+            on_accepted: Optional in-memory observer of each accepted original
+                and its sanitized counterpart in canonical order.
         """
         database = self.normalized.database
         self.records, self.duplicates, self.synthetic_identities = database.execute(
             "SELECT COUNT(*),COALESCE(SUM(duplicate_of IS NOT NULL),0),"
             "COALESCE(SUM(synthetic),0) FROM prepare_records"
         ).fetchone()
-        for rowid, payload in database.execute("SELECT rowid,payload FROM normalized"):
+        for rowid, payload in database.execute(
+            "SELECT rowid,payload FROM normalized ORDER BY started,trace_id"
+        ):
             original = Trace.model_validate_json(payload)
-            sanitized, count = redact_recorded_json(original.model_dump(mode="json"))
+            origin = original.spans[0].attributes.get(SOURCE_TRACE_ATTRIBUTE)
+            if isinstance(origin, str) and origin.startswith("prepare-conflict-"):
+                conflict = database.execute(
+                    "SELECT declared_id FROM prepare_conflicts WHERE group_id=?", (origin,)
+                ).fetchone()
+                if conflict:
+                    original.spans[0].attributes[DECLARED_TRACE_ATTRIBUTE] = conflict[0]
+            sanitized, count = redact(original.model_dump(mode="json"))
             self.redactions += count
             try:
                 trace = Trace.model_validate(sanitized)
@@ -137,6 +176,8 @@ class PreparationInventory:
                     )
                 )
                 continue
+            if on_accepted is not None:
+                on_accepted(original, trace)
             database.execute(
                 "UPDATE normalized SET payload=?,trace_id=? WHERE rowid=?",
                 (trace.model_dump_json(), trace.trace_id, rowid),
@@ -196,8 +237,8 @@ class PreparationInventory:
             )
         issues = []
         for issue in self.normalized.issues:
-            location, location_count = redact_recorded_json(issue.source_record)
-            message, message_count = redact_recorded_json(issue.message)
+            location, location_count = redact(issue.source_record)
+            message, message_count = redact(issue.message)
             assert isinstance(location, str) and isinstance(message, str)
             self.redactions += location_count + message_count
             issues.append(TraceNormalizationIssue(location, message))
@@ -268,6 +309,8 @@ def _record_identity(source: str, payload: JsonValue) -> JsonValue | None:
     """Read only explicit source identities; payload equality alone is never identity."""
     if not isinstance(payload, dict):
         return None
+    if source == "chat-json":
+        return first_text(payload, CHAT_TRACE_ID_KEYS)
     if source in {"otlp", "otel-genai", "phoenix"} and isinstance(
         resources := payload.get("resourceSpans"), list
     ):
@@ -291,7 +334,6 @@ def _record_identity(source: str, payload: JsonValue) -> JsonValue | None:
         identity = request.get("request_id") if isinstance(request, dict) else None
         return identity if isinstance(identity, str) and identity else None
     keys = {
-        "chat-json": ("trace_id", "conversation_id", "session_id", "thread_id", "id"),
         "posthog": ("uuid",),
         "langfuse": ("id",),
         "langsmith": ("id",),

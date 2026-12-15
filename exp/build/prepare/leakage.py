@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from exp.build.prepare.replay import ReplayCorpus, ReplayTrace
@@ -44,6 +45,44 @@ class LeakageGroup:
     prompts: tuple[Prompt, ...]
 
 
+def leakage_components(
+    links: Iterable[tuple[str, tuple[str, str], tuple[str, ...]]],
+) -> tuple[tuple[str, ...], ...]:
+    """Find the transitive closure of declared conversation and exact input links.
+
+    Args:
+        links: Each row has a unique member ID, scoped conversation key and
+            zero or more input identities. Incomplete inputs must be omitted.
+
+    Returns:
+        Ordered components. Members with no links form singleton groups.
+    """
+    parents: dict[str, str] = {}
+    sessions: dict[tuple[str, str], str] = {}
+    inputs: dict[str, str] = {}
+
+    def root(key: str) -> str:
+        """Find the component representative and shorten repeated lookup paths."""
+        while parents[key] != key:
+            parents[key] = parents[parents[key]]
+            key = parents[key]
+        return key
+
+    for identity, conversation, digests in sorted(links):
+        if identity in parents:
+            raise ValueError("supply a unique ID for each leakage group member")
+        parents[identity] = sessions.setdefault(conversation, identity)
+        for digest in digests:
+            other = inputs.setdefault(digest, identity)
+            left, right = root(identity), root(other)
+            parents[max(left, right)] = min(left, right)
+
+    members: dict[str, list[str]] = defaultdict(list)
+    for key in parents:
+        members[root(key)].append(key)
+    return tuple(tuple(ids) for ids in members.values())
+
+
 def form_leakage_groups(corpus: ReplayCorpus) -> tuple[LeakageGroup, ...]:
     """Connect declared conversations and exact actor inputs without joining transcripts.
 
@@ -57,37 +96,20 @@ def form_leakage_groups(corpus: ReplayCorpus) -> tuple[LeakageGroup, ...]:
     Returns:
         Disjoint groups in stable source order with no semantic similarity inference.
     """
-    parents: dict[str, str] = {}
-    sessions: dict[tuple[str, str], str] = {}
-    inputs: dict[str, str] = {}
-    prompts: list[Prompt] = []
-
-    def root(key: str) -> str:
-        """Find the component representative and shorten repeated lookup paths."""
-        while parents[key] != key:
-            parents[key] = parents[parents[key]]
-            key = parents[key]
-        return key
-
-    for trace in sorted(corpus.traces, key=lambda t: t.trace_id):
-        identity = trace.trace_id
-        parents[identity] = sessions.setdefault(trace.conversation_key, identity)
+    positions: dict[str, list[Prompt]] = defaultdict(list)
+    for trace in corpus.traces:
         digest = ""
         for index, message in enumerate(trace.messages):
             digest = sha256_json([digest, message.role, message.content])
             if message.role == "user":
-                prompts.append(Prompt(trace, index, digest))
-                other = inputs.setdefault(digest, identity)
-                left, right = root(identity), root(other)
-                parents[max(left, right)] = min(left, right)
-
-    members: dict[str, list[str]] = defaultdict(list)
-    positions: dict[str, list[Prompt]] = defaultdict(list)
-    for key in parents:
-        members[root(key)].append(key)
-    for prompt in prompts:
-        positions[root(prompt.trace.trace_id)].append(prompt)
+                positions[trace.trace_id].append(Prompt(trace, index, digest))
+    members = leakage_components(
+        (t.trace_id, t.conversation_key, tuple(p.digest for p in positions[t.trace_id]))
+        for t in corpus.traces
+    )
     return tuple(
-        LeakageGroup(stable_id("lineage", [*ids]), tuple(ids), tuple(positions[key]))
-        for key, ids in members.items()
+        LeakageGroup(
+            stable_id("lineage", [*ids]), ids, tuple(p for key in ids for p in positions[key])
+        )
+        for ids in members
     )

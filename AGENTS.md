@@ -159,8 +159,10 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
 - `exp build` is a group locked to `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   Each command takes `PROJECT`, `--root`, and `--dry-run`. Stage planning and checkpoint
   contracts live in `exp/build/`; CLI modules only declare commands and present results.
-  `prepare` takes explicit `--traces FILE --source FORMAT`, normalizes and redacts through
-  common ingestion, and saves a sanitized import, quality/mapping output and exact checkpoint.
+  `prepare` takes explicit `--traces FILE --source FORMAT` with a unique `--source-id` per
+  file for multiple exports. It normalizes and redacts through common ingestion and saves
+  a sanitized import, request and call evidence, leakage groups, reports and an exact
+  checkpoint. `--bundle-out` and `--restore` transfer that checkpoint and its dependencies.
   Its dry-run parses locally, quotes $0, and writes no durable state. Downstream stages remain
   unavailable with unknown costs. `run` checks every stage before any work starts. There is
   no flat `exp build PROJECT` route or interactive build wizard.
@@ -301,8 +303,9 @@ Rules 1 through 4 are in [Engineering standards](#engineering-standards).
    above. Promote durable writeups to `docs/research/`, verified how-to guides to
    `docs/reference/` and reusable Python code to `exp/`.
 
-6. **Benchmark data is external input.** `exp build prepare` consumes a declared local source
-   export. Downstream stages remain unavailable. Do not vendor benchmark inputs or capture scripts.
+6. **Benchmark data is external input.** `exp build prepare` consumes declared local source
+   exports or restores a verified bundle. Downstream stages remain unavailable. Do not vendor
+   benchmark inputs or capture scripts.
 
 7. **Give reusable workflows a clear owner.** A workflow has exactly one home, inside `exp/`.
    If a workflow is generally useful, implement it in `exp/` and expose it through the CLI. When a

@@ -32,7 +32,7 @@ unavailable and report unknown costs. `run` checks every stage before any public
 
 | Command | Purpose and saved output |
 | --- | --- |
-| `exp build prepare PROJECT --traces FILE --source FORMAT` | Normalize and redact one local export; save a canonical import, quality/mapping artifact, and immutable checkpoint. |
+| `exp build prepare PROJECT --traces FILE --source FORMAT` | Prepare one or more local exports and save one verified corpus and checkpoint. |
 | `exp build analyze PROJECT` | Shared-environment analysis, unavailable. |
 | `exp build ground PROJECT` | Grounded rules, memory, and context, unavailable. |
 | `exp build sample PROJECT` | Tasks and rubrics, unavailable. |
@@ -50,30 +50,60 @@ exp build prepare support-agent --traces traces.jsonl --source chat-json --dry-r
 exp build prepare support-agent --traces traces.jsonl --source chat-json
 ```
 
-Dry-run parses a private temporary snapshot and reports accepted traces/spans, decoded
-records, exact duplicate removals, exclusion diagnostics, redactions, reuse, estimated
-logical payload size, and $0 provider spend. It creates no project, import, report,
-artifact, checkpoint, catalog, credentials, or spend authorization.
+For multiple files, repeat all three options in matching order. Give each source a
+unique nonsecret label. Source labels determine the order in the saved corpus.
+
+```bash
+exp build prepare support-agent \
+  --traces chats.jsonl --source chat-json --source-id chats \
+  --traces spans.json --source otlp --source-id spans \
+  --redact email --redact phone --verbose --dry-run
+```
+
+Dry-run parses private temporary snapshots and reports per-source counts and exclusions,
+combined requests, inputs, model and tool calls, replay eligibility, leakage groups,
+redactions, reuse, estimated logical payload size and $0 provider spend. It creates no
+durable state. Add `--verbose` for individual record dispositions, duplicate links and
+transformation counts. Both views omit message text.
+
+IDs are scoped to each source by default. Use `--identity-namespace NAME` only when
+all exports share a trusted original ID space. Matching IDs and agreeing evidence then
+count once with links to every copy. Conflicts retain both outcomes and a warning.
+Independent requests with the same complete model input share an input reference.
+Preparation compares inputs before redaction. Leakage groups connect requests in one
+conversation and requests with identical known inputs, including transitive links.
 
 Preparation preserves canonical event order, tool pairing, failures and unknown outcomes.
-Only identical records carrying source-declared identities are transport duplicates;
-identical anonymous conversations and repeated actions remain distinct. No embeddings,
+Only identical records carrying source-declared identities are transport duplicates.
+Identical anonymous conversations and repeated actions remain distinct. No embeddings,
 semantic grouping, rewritten tasks, inferred schemas or truncation are applied. The report
 separates declared tools from observed names lacking a schema. Source byte and original
 record digests retain attribution without saving an extra unsanitized source copy.
 
 Recorded credentials are redacted before durable publication, including embedded JSON and
-normalization diagnostics. Credential field names are preserved with exact `[REDACTED]` values; only keys whose
-own text contains a secret receive opaque labels.
+normalization diagnostics. Credential field names are preserved with exact `[REDACTED]` values.
+Keys containing a secret receive opaque labels.
 A string assigning an unrecognized credential value is fully redacted. Explicit tool-schema
-parameter names and required references stay intact; credential defaults, constants, enums
-and examples are redacted. Such altered schemas are marked in the trace mapping. Other names
-and paths are retained. This is a deterministic credential policy, not general PII removal.
+parameter names and required references stay intact. Credential defaults, constants, enums
+and examples are redacted. Altered schemas are marked in the trace mapping.
 
-Valid traces may be published alongside explicit exclusions. Zero accepted traces block all
-publication. Interrupted publication can retain a sanitized import or output artifact;
-retry verifies and reuses it before publishing a complete checkpoint. Identical bytes at a
-new path reuse the same result; changed evidence, policy or producer create a new immutable
+| Option | Treatment beyond credentials |
+| --- | --- |
+| `--redaction B` (default) | Preserve personal and task identifiers unless selected with repeatable `--redact CATEGORY`. Selected values receive pseudonyms. |
+| `--redaction C` | Pseudonymize detected values in all categories. |
+| `--redaction D` | Replace detected values with `[REDACTED]`. This can break links between task details. |
+
+Categories are `email`, `phone`, `name`, `order`, `account`, `ip` and `address`. Detection
+uses field names and text patterns. It can miss identifiers or mask unrelated text.
+Pseudonyms preserve exact matches within a category across the input collection.
+Treat prepared evidence, reports and bundles as private in every mode.
+
+Valid traces may be published alongside explicit exclusions. An unanswered prompt is
+usable evidence even when no reply can be replayed. An unreadable required source or
+zero accepted traces blocks publication. Interrupted publication can retain a sanitized
+import or output artifact. Retry verifies and reuses it before publishing a complete checkpoint.
+Identical bytes at a new path reuse the same result under the same source declarations.
+Changed evidence, policy or producer create a new immutable
 handoff. Prepare initializes an absent project and preserves its existing configuration.
 The printed checkpoint identifies this exact output. The CLI prints a concrete `Report: <path>` containing full diagnostics.
 
@@ -87,9 +117,28 @@ Execution returns a tuple of checkpoint references. Pass the preparation referen
 `load_prepared_corpus(ProjectStore(root, project), checkpoint)` from
 `exp.build.prepare.service` to verify the canonical import before downstream use.
 
-The output artifact contains `prepared.json`, `report.json`, `source-records.jsonl`, and
-`trace-map.jsonl`; `prepared.json` binds the canonical import in `gateway/traffic.db` by
-identity and ordered-content digest.
+Use `load_prepared_evidence(store, checkpoint)` from the same module to inspect the
+verified requests, calls, histories and groups. For each call, `evidence.call_messages(call.call_id)`
+resolves its own recorded messages. Look up `call.input_id` in `evidence.inputs` for
+instructions, tools, context and flags for missing, truncated or redacted input.
+Missing inputs cannot be materialized. A final unanswered user message has its own
+request and no invented model call.
+
+The output artifact contains `prepared.json`, `report.json`, `source-records.jsonl`,
+`trace-map.jsonl` and `evidence.json`. The header binds the canonical import in
+`gateway/traffic.db` by identity and ordered-content digest. To move the result, write
+a private bundle and restore it in a fresh workspace. The original exports and database
+are unnecessary for restoration.
+
+```bash
+exp build prepare support-agent --traces traces.jsonl --source chat-json --bundle-out private.json
+exp build prepare review --root ./review-root --restore private.json --dry-run
+exp build prepare review --root ./review-root --restore private.json
+```
+
+Use a trusted source for bundles. Digest verification checks integrity. Python callers
+can also pass the independently obtained checkpoint reference as `expected` to
+`restore_prepare_bundle` from `exp.build.prepare.bundle`.
 
 ### Mining and replaying plain chat in Python
 

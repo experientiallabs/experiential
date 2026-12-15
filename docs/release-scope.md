@@ -9,9 +9,11 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
 - `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   `prepare PROJECT --traces FILE --source FORMAT` deterministically normalizes and redacts
   local canonical source exports without provider calls. Dry-run parses locally, quotes $0,
-  and creates no durable state. Execution saves sanitized canonical imports, source/trace
-  mappings, quality and redaction reports, and an exact immutable prepare checkpoint.
-  Source/policy/producer identities govern exact reuse; file paths do not. Usable traces can
+  and creates no durable state. Labeled exports form one corpus containing source mappings,
+  requests including unanswered prompts, model inputs and outcomes, tool evidence,
+  leakage groups and quality reports. Personal identifier detection is heuristic.
+  A private bundle can transfer a verified checkpoint and its sanitized import.
+  Source declarations, content, policy and producer govern exact reuse across paths. Usable traces can
   be published with explicit exclusions, but zero accepted traces create no project state.
   Prepare preserves the project configuration and stops after publishing the trace evidence.
   `analyze`, `ground`, `sample`, and `export` remain unavailable with unknown estimates.

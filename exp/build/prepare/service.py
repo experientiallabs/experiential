@@ -1,44 +1,37 @@
-"""Provider-free preparation through canonical ingestion and immutable project artifacts.
+"""Provider-free preparation and verification of one immutable evidence collection.
 
-Python callers use ``execute_build("support", root=Path(".exp"),
-stage=BuildStage.PREPARE, prepare_input=PrepareInput(path=Path("traces.jsonl"),
-source="chat-json"))``. The returned checkpoint is the only completed-stage selection.
-Preparation leaves the existing project configuration intact.
+Use PrepareInput with one primary export and any additional labeled sources.
+Preview with plan_prepare, then pass the returned preview to execute_prepare.
+The returned checkpoint pins both the canonical import and the request index.
 """
 
-import hashlib
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import ClassVar
 
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint, StagePlan
+from exp.build.prepare.collection import Collection, prepare_collection, trace_digest
 from exp.build.prepare.contracts import (
     PreparedCorpus,
     PrepareInput,
-    PrepareIssue,
     PreparePlan,
     PreparePreview,
     PrepareReport,
 )
+from exp.build.prepare.evidence_records import EvidenceSource, PreparedEvidence
 from exp.common.core.artifacts import (
     ArtifactInput,
-    JsonObject,
     assert_secret_free,
     canonical_json_bytes,
     envelope_matches_manifest,
-    redact_recorded_json,
     sha256_bytes,
     stable_id,
 )
 from exp.common.project import ProjectConfig, ProjectStore, artifact_input
 from exp.common.release_revision import installed_execution_revision
-from exp.common.traces.ingest.persistence import persist_normalized_import
-from exp.common.traces.ingest.preparation import PREPARATION_POLICY, PreparationInventory
-from exp.common.traces.ingest.streaming import NormalizedSource, normalization_workspace
-from exp.common.traces.sqlite import SQLiteTraceStore
+from exp.common.traces.ingest.preparation import PREPARATION_POLICY
+from exp.common.traces.sqlite import SQLiteTraceStore, TraceImportEvidence
 from exp.common.traces.sqlite_import import prepare_import
 from exp.common.traces.sqlite_schema import trace_database_path
 
@@ -47,176 +40,188 @@ OUTPUT_PATH = "prepared.json"
 REPORT_PATH = "report.json"
 RECORDS_PATH = "source-records.jsonl"
 TRACES_PATH = "trace-map.jsonl"
+EVIDENCE_PATH = "evidence.json"
 _TRANSFORMATIONS = (
-    "Canonical source adapter preserves conversations, ordering, tool pairing and failures.",
-    "Only identical records with a declared source identity are removed as transport duplicates.",
-    "Anonymous chat/capture records get positional identities; actions are not deduplicated.",
-    "Credential names remain with [REDACTED] values. Secret-bearing keys get opaque labels.",
-    "Embedded JSON uses the same redaction; known tokens and environment names are redacted.",
-    "A string with a remaining credential assignment is fully redacted; no account/path rewriting.",
-    "No tool schema is invented; observed tool names without declarations are listed separately.",
-    "Incomplete canonical traces remain with unknown outcomes; adapter exclusions remain explicit.",
-    "Records without an emitted canonical group remain explicitly unmapped in the inventory.",
+    "Normalize declared sources independently and preserve their record mappings.",
+    "Remove only exact transport duplicates with declared identity within each export.",
+    "Retain failed and unanswered requests and recorded tool interactions.",
+    "Redact credentials and apply the selected corpus-wide redaction policy.",
+    "Link conversations and exact inputs for leakage control without joining transcripts.",
 )
 
 
 @dataclass(frozen=True)
 class _Prepared:
-    """One private parsed snapshot held open through planning or execution.
+    """Private result of planning, discarded when the caller receives the preview.
 
     Attributes:
-        normalized: Canonical sanitized records on temporary disk.
-        metadata: Sanitized import metadata, including the explicit preparation policy.
-        output: Typed immutable handoff for the prepared import.
-        output_id: Content-addressed identity binding every published payload.
-        files: Report and mapping payloads, excluding the timestamped output envelope.
-        report: Typed deterministic report for the CLI and later consumers.
+        collection: Sanitized import and verified source inventory.
+        output_id: Identity fixed by all canonical bytes and the producer.
+        output: Envelope absent when no evidence survived preparation.
+        files: Domain files without the time-dependent output envelope.
     """
 
-    normalized: NormalizedSource
-    metadata: JsonObject
-    output: PreparedCorpus | None
+    collection: Collection
     output_id: str
+    output: PreparedCorpus | None
     files: dict[str, bytes]
-    report: PrepareReport
+
+
+def _output_id(
+    import_id: str, policy: str, revision: str, digest: str, files: dict[str, bytes]
+) -> str:
+    """Bind all canonical bytes while excluding the time of first publication."""
+    return stable_id(
+        "prepared",
+        {
+            "import_id": import_id,
+            "policy": policy,
+            "code_revision": revision,
+            "corpus": digest,
+            "files": {path: sha256_bytes(payload) for path, payload in files.items()},
+        },
+    )
+
+
+def _prepare(inputs: PrepareInput) -> _Prepared:
+    """Compute the exact source, import and artifact identities before any durable write."""
+    data = prepare_collection(inputs, policy=PREPARATION_POLICY, transformations=_TRANSFORMATIONS)
+    report = data.report
+    files = {
+        REPORT_PATH: canonical_json_bytes(report),
+        RECORDS_PATH: data.records,
+        TRACES_PATH: data.mapping,
+        EVIDENCE_PATH: canonical_json_bytes(data.evidence),
+    }
+    revision = installed_execution_revision()
+    digest = trace_digest(data.traces)
+    with prepare_import(report.source_format, data.source, data.traces, data.metadata) as imported:
+        output_id = _output_id(imported.import_id, PREPARATION_POLICY, revision, digest, files)
+        output = None
+        if data.traces:
+            output = PreparedCorpus(
+                created_at=datetime.now(UTC),
+                code_revision=revision,
+                source=data.source,
+                policy=PREPARATION_POLICY,
+                source_format=report.source_format,
+                import_id=imported.import_id,
+                corpus_sha256=digest,
+                report_sha256=sha256_bytes(files[REPORT_PATH]),
+                records_sha256=sha256_bytes(data.records),
+                traces_sha256=sha256_bytes(data.mapping),
+                evidence_sha256=sha256_bytes(files[EVIDENCE_PATH]),
+                trace_count=len(data.traces),
+            )
+        return _Prepared(data, output_id, output, files)
 
 
 def plan_prepare(store: ProjectStore, inputs: PrepareInput) -> PreparePreview:
-    """Parse and validate locally, verify exact reuse, and create no durable state."""
-    with _prepare(inputs) as prepared:
-        reference = _existing(store, prepared)
-        size = prepared.report.canonical_bytes + sum(map(len, prepared.files.values()))
-        if prepared.output is not None:
-            size += len(canonical_json_bytes(prepared.output))
-        return PreparePreview(
-            report=prepared.report,
-            output_id=prepared.output_id,
-            checkpoint=reference,
-            expected_saved_bytes=size,
-        )
+    """Parse locally and verify exact reuse without publishing artifacts or imports."""
+    prepared = _prepare(inputs)
+    size = sum(map(len, prepared.files.values())) + prepared.collection.report.canonical_bytes
+    if prepared.output is not None:
+        size += len(canonical_json_bytes(prepared.output))
+    return PreparePreview(
+        report=prepared.collection.report,
+        output_id=prepared.output_id,
+        checkpoint=_existing(store, prepared),
+        expected_saved_bytes=size,
+    )
 
 
 def execute_prepare(
     store: ProjectStore, inputs: PrepareInput, preview: PreparePreview
 ) -> ArtifactInput:
-    """Publish one sanitized import and complete handoff after an exact preview check.
+    """Recompute the preview, then publish import, artifact and completion marker in order.
 
-    Import publication and artifact publication have distinct atomic boundaries. A later
-    failure may leave a reusable sanitized import or output artifact, but never a completed
-    checkpoint. Retry the same command to verify/reuse those immutable intermediate results.
+    Unfinished writes do not constitute a checkpoint. A retry verifies and
+    adopts any matching evidence that was already committed.
     """
-    with _prepare(inputs) as prepared:
-        if prepared.output_id != preview.output_id:
-            raise ValueError(
-                "prepare source or policy changed after preview; inspect a new dry run and retry"
-            )
-        if prepared.output is None:
-            raise ValueError(
-                "prepare has no accepted traces; fix the reported exclusions and export again"
-            )
-        if (reference := _existing(store, prepared)) is not None:
-            return reference
-        if store.exists():
-            store.load_project()
-        else:
-            store.initialize(ProjectConfig(project_id=store.paths.project_id))
-        _, receipt = persist_normalized_import(
-            store.paths.project_id,
-            root=store.paths.root,
-            source_format=inputs.source,
-            normalized=prepared.normalized,
-            metadata=prepared.metadata,
+    prepared = _prepare(inputs)
+    if prepared.output_id != preview.output_id:
+        raise ValueError(
+            "prepare source or policy changed after preview; inspect a new dry run and retry"
         )
-        if receipt is None or receipt.import_id != prepared.output.import_id:
-            raise ValueError(
-                "prepared import identity changed; inspect source and retry preparation"
-            )
-        output, manifest = store.artifacts.write_or_replay(
-            artifact_id=prepared.output_id,
-            artifact_type=OUTPUT_TYPE,
-            envelope=prepared.output,
-            envelope_path=OUTPUT_PATH,
-            envelope_type=PreparedCorpus,
-            files={**prepared.files, OUTPUT_PATH: canonical_json_bytes(prepared.output)},
+    if prepared.output is None:
+        raise ValueError(
+            "prepare has no accepted traces; fix the reported exclusions and export again"
         )
-        output_ref = artifact_input(manifest)
-        checkpoint = StageCheckpoint(
-            stage=BuildStage.PREPARE,
-            output=output_ref,
-            inputs=(output_ref,),
-            created_at=output.created_at,
-            code_revision=output.code_revision,
-            source=output.source,
-        )
-        _, checkpoint_manifest = store.artifacts.write_or_replay(
-            artifact_id=_checkpoint_id(prepared.output_id),
-            artifact_type=CHECKPOINT_TYPE,
-            envelope=checkpoint,
-            envelope_path=CHECKPOINT_PATH,
-            envelope_type=StageCheckpoint,
-            files={CHECKPOINT_PATH: canonical_json_bytes(checkpoint)},
-        )
-        reference = artifact_input(checkpoint_manifest)
-        load_prepared_corpus(store, reference)
+    if (reference := _existing(store, prepared)) is not None:
         return reference
-
-
-def load_prepared_corpus(store: ProjectStore, reference: ArtifactInput) -> PreparedCorpus:
-    """Verify a prepare checkpoint, mapped payloads and its exact canonical import.
-
-    Analyze callers must use this loader so missing/corrupt canonical import content cannot
-    masquerade as a complete handoff merely because the checkpoint manifest is present.
-    """
-    checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.PREPARE)
-    stored = store.artifacts.read(checkpoint.output.artifact_id)
-    if stored.manifest.artifact_type != OUTPUT_TYPE:
+    try:
+        return _publish(store, prepared)
+    except OSError as exc:
         raise ValueError(
-            "prepare checkpoint output is not a prepared corpus; select a prepare result"
-        )
-    output = PreparedCorpus.model_validate_json(
-        store.artifacts.read_bytes(checkpoint.output.artifact_id, OUTPUT_PATH)
-    )
-    if not envelope_matches_manifest(output, stored.manifest):
-        raise ValueError("prepared corpus provenance differs from its immutable manifest")
-    if output.policy != PREPARATION_POLICY:
-        raise ValueError(
-            "unsupported preparation policy; prepare the source with this release again"
-        )
-    for path, digest in (
-        (REPORT_PATH, output.report_sha256),
-        (RECORDS_PATH, output.records_sha256),
-        (TRACES_PATH, output.traces_sha256),
-    ):
-        if sha256_bytes(store.artifacts.read_bytes(checkpoint.output.artifact_id, path)) != digest:
-            raise ValueError("prepared corpus mapping or report changed; restore verified evidence")
-    report = PrepareReport.model_validate_json(
-        store.artifacts.read_bytes(checkpoint.output.artifact_id, REPORT_PATH)
-    )
+            "Cannot stage trace import or publish evidence. Check disk space and retry."
+        ) from exc
+
+
+def _publish(store: ProjectStore, prepared: _Prepared) -> ArtifactInput:
+    """Publish only a complete and rechecked inventory, writing the checkpoint last."""
+    assert prepared.output is not None
+    if store.exists():
+        store.load_project()
+    else:
+        store.initialize(ProjectConfig(project_id=store.paths.project_id))
+    data = prepared.collection
     imports = SQLiteTraceStore(trace_database_path(store.paths.root))
-    if output.import_id not in imports.list_imports(store.paths.project_id):
-        raise ValueError(
-            "prepared import is not associated with this project; restore verified evidence "
-            "or prepare the source in a fresh project"
-        )
-    imported = imports.read_import(output.import_id)
+    receipt = imports.write_import(
+        store.paths.project_id,
+        source_format=data.report.source_format,
+        source=data.source,
+        traces=data.traces,
+        metadata=data.metadata,
+    )
+    if receipt.import_id != prepared.output.import_id:
+        raise ValueError("prepared import identity changed; inspect source and retry preparation")
+    imported = imports.read_import(receipt.import_id)
+    verify_payload(prepared.output_id, prepared.output, prepared.files, imported)
+    output, manifest = store.artifacts.write_or_replay(
+        artifact_id=prepared.output_id,
+        artifact_type=OUTPUT_TYPE,
+        envelope=prepared.output,
+        envelope_path=OUTPUT_PATH,
+        envelope_type=PreparedCorpus,
+        files={**prepared.files, OUTPUT_PATH: canonical_json_bytes(prepared.output)},
+    )
+    output_ref = artifact_input(manifest)
+    checkpoint = StageCheckpoint(
+        stage=BuildStage.PREPARE,
+        output=output_ref,
+        inputs=(output_ref,),
+        created_at=output.created_at,
+        code_revision=output.code_revision,
+        source=output.source,
+    )
+    _, checkpoint_manifest = store.artifacts.write_or_replay(
+        artifact_id=checkpoint_id(prepared.output_id),
+        artifact_type=CHECKPOINT_TYPE,
+        envelope=checkpoint,
+        envelope_path=CHECKPOINT_PATH,
+        envelope_type=StageCheckpoint,
+        files={CHECKPOINT_PATH: canonical_json_bytes(checkpoint)},
+    )
+    reference = artifact_input(checkpoint_manifest)
+    load_prepared_corpus(store, reference)
+    return reference
+
+
+def _verify_import(
+    output: PreparedCorpus,
+    report: PrepareReport,
+    imported: TraceImportEvidence,
+    evidence: PreparedEvidence,
+) -> None:
+    """Require normalized bytes, source scopes and request evidence to describe one input."""
     if (
         imported.source_format != output.source_format
+        or imported.source != output.source
+        or imported.import_id != output.import_id
         or imported.metadata.get("preparation_policy") != output.policy
         or imported.metadata.get("schema_version") != 1
-    ):
-        raise ValueError("prepared import policy or source format differs from its output")
-    digest = hashlib.sha256()
-    byte_count = span_count = 0
-    for trace in imported.traces:
-        assert_secret_free(trace)
-        payload = canonical_json_bytes(trace) + b"\n"
-        digest.update(payload)
-        byte_count += len(payload)
-        span_count += len(trace.spans)
-    if (
-        imported.source != output.source
         or len(imported.traces) != output.trace_count
-        or digest.hexdigest() != output.corpus_sha256
+        or trace_digest(imported.traces) != output.corpus_sha256
     ):
         raise ValueError("prepared import differs from its checkpoint; restore verified evidence")
     if (
@@ -225,132 +230,132 @@ def load_prepared_corpus(store: ProjectStore, reference: ArtifactInput) -> Prepa
         or report.source_format != output.source_format
         or report.source_sha256 != output.source.sha256
         or report.accepted_traces != output.trace_count
-        or report.accepted_spans != span_count
-        or report.canonical_bytes != byte_count
+        or report.accepted_spans != sum(len(t.spans) for t in imported.traces)
+        or report.canonical_bytes != sum(len(canonical_json_bytes(t)) + 1 for t in imported.traces)
         or report.exclusion_diagnostics != len(report.issues)
-        or [issue.model_dump(mode="json") for issue in report.issues]
+        or [
+            issue.model_dump(mode="json", exclude={"source_id", "reason"})
+            for issue in report.issues
+        ]
         != imported.metadata.get("issues")
+        or report.redaction.model_dump(mode="json") != imported.metadata.get("redaction")
+        or [s.model_dump(mode="json") for s in report.sources] != imported.metadata.get("sources")
+        or report.counts != evidence.counts
     ):
         raise ValueError(
             "prepare report differs from the canonical import; restore verified evidence"
         )
-    return output
+    offset = 0
+    segments = []
+    for source in report.sources:
+        stop = offset + source.accepted_traces
+        traces = imported.traces[offset:stop]
+        if any(t.source.identity.sha256 != source.source_sha256 for t in traces):
+            raise ValueError("prepare source membership changed; restore verified evidence")
+        segments.append(
+            EvidenceSource(source_id=source.source_id, namespace=source.namespace, traces=traces)
+        )
+        offset = stop
+    if offset != len(imported.traces):
+        raise ValueError("prepare report differs from trace membership; restore verified evidence")
+    evidence.verify_sources(segments)
+
+
+def verify_payload(
+    output_id: str, output: PreparedCorpus, files: dict[str, bytes], imported: TraceImportEvidence
+) -> PreparedEvidence:
+    """Check a complete saved handoff or transferred copy before consuming any records."""
+    digests = {
+        REPORT_PATH: output.report_sha256,
+        RECORDS_PATH: output.records_sha256,
+        TRACES_PATH: output.traces_sha256,
+        EVIDENCE_PATH: output.evidence_sha256,
+    }
+    if (
+        output.policy != PREPARATION_POLICY
+        or output.inputs
+        or set(files) != set(digests)
+        or any(sha256_bytes(files[key]) != digest for key, digest in digests.items())
+        or output_id
+        != _output_id(
+            output.import_id, output.policy, output.code_revision, output.corpus_sha256, files
+        )
+    ):
+        raise ValueError("prepare policy, mapping or report differs; restore verified evidence")
+    report = PrepareReport.model_validate_json(files[REPORT_PATH])
+    evidence = PreparedEvidence.model_validate_json(files[EVIDENCE_PATH])
+    assert_secret_free(imported)
+    assert_secret_free(report)
+    assert_secret_free(evidence)
+    _verify_import(output, report, imported, evidence)
+    return evidence
+
+
+def load_preparation(
+    store: ProjectStore, reference: ArtifactInput
+) -> tuple[PreparedCorpus, PreparedEvidence]:
+    """Load one exact, complete handoff and verify its project-scoped dependencies.
+
+    Args:
+        store: Project receiving the evidence.
+        reference: Exact checkpoint identity returned by execution or restoration.
+
+    Returns:
+        The verified prepared corpus and its materializable request evidence.
+    """
+    checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.PREPARE)
+    identifier = checkpoint.output.artifact_id
+    manifest = store.artifacts.read(identifier).manifest
+    if manifest.artifact_type != OUTPUT_TYPE:
+        raise ValueError("input is not a prepared corpus; select a prepare result")
+    output = PreparedCorpus.model_validate_json(store.artifacts.read_bytes(identifier, OUTPUT_PATH))
+    if (
+        not envelope_matches_manifest(output, manifest)
+        or output.policy != PREPARATION_POLICY
+        or reference.artifact_id != checkpoint_id(identifier)
+        or checkpoint.source != output.source
+        or checkpoint.code_revision != output.code_revision
+    ):
+        raise ValueError("prepare policy or provenance differs; restore verified evidence")
+    imports = SQLiteTraceStore(trace_database_path(store.paths.root))
+    if output.import_id not in imports.list_imports(store.paths.project_id):
+        raise ValueError(
+            "prepared import is not associated with this project; restore verified evidence"
+        )
+    imported = imports.read_import(output.import_id)
+    files = {
+        item.path: store.artifacts.read_bytes(identifier, item.path)
+        for item in manifest.files
+        if item.path != OUTPUT_PATH
+    }
+    return output, verify_payload(identifier, output, files, imported)
+
+
+def load_prepared_corpus(store: ProjectStore, reference: ArtifactInput) -> PreparedCorpus:
+    """Verify the canonical import and its complete request graph before returning metadata."""
+    return load_preparation(store, reference)[0]
+
+
+def load_prepared_evidence(store: ProjectStore, reference: ArtifactInput) -> PreparedEvidence:
+    """Resolve an exact verified checkpoint to inspect requests and materialize model inputs."""
+    return load_preparation(store, reference)[1]
 
 
 def _existing(store: ProjectStore, prepared: _Prepared) -> ArtifactInput | None:
     """Verify a completed result against the newly parsed snapshot without any writes."""
-    checkpoint_id = _checkpoint_id(prepared.output_id)
-    if prepared.output is None or not store.artifacts.exists(checkpoint_id):
+    identifier = checkpoint_id(prepared.output_id)
+    if prepared.output is None or not store.artifacts.exists(identifier):
         return None
-    reference = artifact_input(store.artifacts.read(checkpoint_id).manifest)
+    reference = artifact_input(store.artifacts.read(identifier).manifest)
     output = load_prepared_corpus(store, reference)
     if output != prepared.output.model_copy(update={"created_at": output.created_at}):
         raise ValueError("prepare result differs from exact replay; restore verified evidence")
-    checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.PREPARE)
-    if checkpoint.output.artifact_id != prepared.output_id:
-        raise ValueError("prepare checkpoint names an unexpected output; restore verified evidence")
     return reference
 
 
-def _checkpoint_id(output_id: str) -> str:
-    """Derive the completed prepare marker from its exact output identity."""
+def checkpoint_id(output_id: str) -> str:
+    """Derive the completed prepare marker from the exact output identity."""
     return stable_id("prepare-checkpoint", output_id)
-
-
-@contextmanager
-def _prepare(inputs: PrepareInput) -> Iterator[_Prepared]:
-    """Own stable temporary parsing, deterministic cleanup and sanitized publication bytes."""
-    with normalization_workspace(inputs.source) as normalized:
-        inventory = PreparationInventory(normalized)
-        try:
-            normalized.file(
-                inputs.path,
-                record_transform=inventory.record,
-                record_observer=inventory.observe,
-                content_identity=True,
-            )
-            inventory.sanitize()
-        except ValueError as exc:
-            safe, _ = redact_recorded_json(str(exc))
-            raise ValueError(
-                f"Cannot prepare source: {safe}. Review the declared format and export again."
-            ) from None
-        metadata, count = redact_recorded_json(normalized.metadata())
-        assert isinstance(metadata, dict)
-        metadata["preparation_policy"] = PREPARATION_POLICY
-        assert_secret_free(metadata)
-        inventory.redactions += count
-        corpus_digest = hashlib.sha256()
-        size = spans = 0
-        for trace in normalized.traces():
-            payload = canonical_json_bytes(trace) + b"\n"
-            corpus_digest.update(payload)
-            size += len(payload)
-            spans += len(trace.spans)
-        summary = normalized.summary()
-        assert summary.source.sha256 is not None
-        report = PrepareReport(
-            policy=PREPARATION_POLICY,
-            source_format=inputs.source,
-            source_sha256=summary.source.sha256,
-            source_bytes=(normalized.directory / "source").stat().st_size,
-            source_records=inventory.records,
-            unmapped_source_records=normalized.database.execute(
-                "SELECT COUNT(*) FROM prepare_records WHERE CAST(source_trace AS TEXT)='[]'"
-            ).fetchone()[0],
-            duplicate_records=inventory.duplicates,
-            synthetic_identities=inventory.synthetic_identities,
-            accepted_traces=summary.trace_count,
-            accepted_spans=spans,
-            exclusion_diagnostics=len(summary.issues),
-            redactions=inventory.redactions,
-            canonical_bytes=size,
-            issues=tuple(
-                PrepareIssue(source_record=i.source_record, message=i.message)
-                for i in summary.issues
-            ),
-            transformations=_TRANSFORMATIONS,
-        )
-        files = {
-            REPORT_PATH: canonical_json_bytes(report),
-            RECORDS_PATH: b"".join(
-                canonical_json_bytes(row) + b"\n" for row in inventory.record_mapping()
-            ),
-            TRACES_PATH: b"".join(row + b"\n" for row in inventory.trace_mapping()),
-        }
-        assert_secret_free(report)
-        revision = installed_execution_revision()
-        with prepare_import(
-            inputs.source, summary.source, normalized.traces(), metadata
-        ) as imported:
-            output_id = stable_id(
-                "prepared",
-                {
-                    "import_id": imported.import_id,
-                    "policy": PREPARATION_POLICY,
-                    "code_revision": revision,
-                    "corpus": corpus_digest.hexdigest(),
-                    "files": {path: sha256_bytes(payload) for path, payload in files.items()},
-                },
-            )
-            output = (
-                None
-                if not summary.trace_count
-                else PreparedCorpus(
-                    created_at=datetime.now(UTC),
-                    code_revision=revision,
-                    source=summary.source,
-                    policy=PREPARATION_POLICY,
-                    source_format=inputs.source,
-                    import_id=imported.import_id,
-                    corpus_sha256=corpus_digest.hexdigest(),
-                    report_sha256=sha256_bytes(files[REPORT_PATH]),
-                    records_sha256=sha256_bytes(files[RECORDS_PATH]),
-                    traces_sha256=sha256_bytes(files[TRACES_PATH]),
-                    trace_count=summary.trace_count,
-                )
-            )
-            yield _Prepared(normalized, metadata, output, output_id, files, report)
 
 
 @dataclass(frozen=True)

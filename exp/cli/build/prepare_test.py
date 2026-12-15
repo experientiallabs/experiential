@@ -65,3 +65,104 @@ def test_prepare_rejects_partial_input_selection(tmp_path: Path) -> None:
     )
     assert result.exit_code != 0 and "supply both" in result.output
     assert not (tmp_path / "root").exists()
+
+
+def test_multiple_named_exports_preview_publish_and_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Combined preparation keeps prompt-only input and offers private transfer."""
+    from exp.build.prepare import service
+
+    monkeypatch.setattr(service, "installed_execution_revision", lambda: "collection-cli-test")
+    first = tmp_path / "one.jsonl"
+    second = tmp_path / "two.jsonl"
+    first.write_text(
+        '{"id":"1","messages":[{"role":"user","content":"ask john@example.com"}]}\n{bad json}\n'
+    )
+    second.write_text(
+        '{"id":"1","messages":[{"role":"user","content":"Other"},{"role":"assistant","content":"answer"}]}'
+    )
+    bundle = tmp_path / "export.json"
+    root = tmp_path / "output"
+    args = [
+        "build",
+        "prepare",
+        "project",
+        "--root",
+        str(root),
+        "--traces",
+        str(first),
+        "--source",
+        "chat-json",
+        "--source-id",
+        "one",
+        "--traces",
+        str(second),
+        "--source",
+        "chat-json",
+        "--source-id",
+        "two",
+        "--redact",
+        "email",
+        "--bundle-out",
+        str(bundle),
+    ]
+    runner = CliRunner()
+    for verbose in (False, True):
+        result = runner.invoke(app, [*args, "--dry-run", *(["--verbose"] if verbose else [])])
+        assert result.exit_code == 0, result.output
+        assert "john@example.com" not in result.output and "bad json" not in result.output
+        for label in (
+            "one (chat-json)",
+            "two (chat-json)",
+            "Requests: 2",
+            "Unanswered: 1",
+            "Replayable exchanges: 1",
+            "Redaction: B",
+            "$0.000000",
+            "Output: prepared-",
+        ):
+            assert label in result.output
+        assert ("one record 1:" in result.output) == verbose
+        assert not root.exists() and not bundle.exists()
+    saved = runner.invoke(app, args)
+    assert saved.exit_code == 0, saved.output
+    assert "john@example.com" not in bundle.read_text()
+    first.unlink()
+    second.unlink()
+    fresh = tmp_path / "fresh"
+    restore = ["build", "prepare", "other", "--root", str(fresh), "--restore", str(bundle)]
+    inspected = runner.invoke(app, [*restore, "--dry-run"])
+    assert inspected.exit_code == 0, inspected.output
+    assert not fresh.exists()
+    restored = runner.invoke(app, restore)
+    assert restored.exit_code == 0, restored.output
+    assert (
+        restored.output.split("Checkpoint: ")[1].split()[0]
+        == saved.output.split("Checkpoint: ")[1].split()[0]
+    )
+
+
+def test_run_checks_all_stages_with_multiple_inputs(tmp_path: Path) -> None:
+    """Even a valid multi-source preview cannot trigger a partial whole build."""
+    source = tmp_path / "chat.json"
+    source.write_text('{"messages":[{"role":"user","content":"question"}]}')
+    root = tmp_path / "root"
+    args = [
+        "build",
+        "run",
+        "project",
+        "--root",
+        str(root),
+        "--dry-run",
+        "--verbose",
+        "--redaction",
+        "C",
+    ]
+    for tag in ("one", "two"):
+        args.extend(["--traces", str(source), "--source", "chat-json", "--source-id", tag])
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 1, result.output
+    assert "analyze: not implemented" in result.output
+    assert "Requests: 2" in result.output and "Redaction: C" in result.output
+    assert not root.exists()
