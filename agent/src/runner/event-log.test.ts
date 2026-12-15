@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,26 @@ describe("EventLog", () => {
     const again = new EventLog(path);
     again.emit({ type: "error", message: "c" });
     expect(readEventLog(path).map((event) => event.seq)).toEqual([1, 2, 3]);
+  });
+
+  it.each([
+    { tail: '{"seq":2,"type":"error","message":"unfinished', prior: [1] },
+    { tail: '{"seq":2,"ts":7,"type":"error","message":"complete"}', prior: [1, 2] }
+  ])("keeps the first restarted event readable after an unterminated record", ({ tail, prior }) => {
+    const path = join(dir, "events.jsonl");
+    const original = JSON.stringify({ seq: 1, ts: 7, type: "error", message: "saved" }) + "\n" + tail;
+    writeFileSync(path, original);
+    const log = new EventLog(path, () => 8);
+    const seq = prior.length + 1;
+    const seen: number[][] = [];
+    log.onWritten(() => seen.push(readEventLog(path).map((event) => event.seq)));
+    log.emit({ type: "error", message: "after restart" });
+
+    expect(readEventLog(path).map((event) => event.seq)).toEqual([...prior, seq]);
+    expect(seen).toEqual([[...prior, seq]]);
+    expect(readFileSync(path, "utf8")).toBe(
+      original + "\n" + JSON.stringify({ seq, ts: 8, type: "error", message: "after restart" }) + "\n"
+    );
   });
 
   it("coalesces text and flushes on a different event type or after the interval", async () => {
