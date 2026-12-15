@@ -91,6 +91,60 @@ The output artifact contains `prepared.json`, `report.json`, `source-records.jso
 `trace-map.jsonl`; `prepared.json` binds the canonical import in `gateway/traffic.db` by
 identity and ordered-content digest.
 
+### Mining and replaying plain chat in Python
+
+You can inspect recorded conversations, select representative requests and freeze a
+suite of reply tests entirely in memory. These functions need no project, model client
+or filesystem access. They run independently of the build commands.
+
+```python
+from exp.build.analyze.representatives import select_representatives
+from exp.build.prepare.replay import ReplayInput, classify_replay_inputs
+from exp.build.sample.replay import replay_cases
+from exp.build.sample.rubrics import Rubric, RubricCheck, freeze_suite
+
+chat = ReplayInput(
+    trace_id="returns-1",
+    messages=(
+        {"role": "system", "content": "Customers may return orders within 60 days."},
+        {"role": "user", "content": "How long do I have to return an order?"},
+        {"role": "assistant", "content": "30 days."},
+        {"role": "user", "content": "What about an exchange?"},
+    ),
+)
+corpus = classify_replay_inputs([chat])
+selection = select_representatives(corpus, fit_budget=10, seed=7)
+assert len(selection.drafts) == 2
+assert corpus.replayable_count == corpus.draft_count == 1
+
+cases = replay_cases(corpus)
+rubric = Rubric(checks=(
+    RubricCheck(check_id="window", label="Return policy", question="Does it say 60 days?"),
+))
+suite = freeze_suite(cases, rubrics={cases[0].task_id: rubric})
+assert suite.cases[0].messages[-1].role == "user"
+assert rubric.reward({"window": True}) == 1.0
+```
+
+Use distinct trace IDs. Set `conversation_id` when records share a conversation.
+You can also pass canonical `Trace` objects with contiguous recorded chat inputs and
+outputs. Only messages retained by the source are available. Use `ReplayInput` to
+include unanswered prompts. Review `corpus.exclusions` for rejected traces. Any tool
+call or result excludes the entire trace from these text utilities.
+
+Mining groups exact actor inputs, including history, before seeded selection. Each
+conversation and any linked duplicates stay in a single partition. Set
+`held_out_budget` to request held-out drafts. Inspect `selection.coverage` for
+shortfalls when whole groups cannot fill both budgets.
+
+Replay creates one case per complete user and assistant exchange. Use `max_cases`
+and `seed` for a repeatable subset. Each represented conversation has total weight
+one. Send only `case.messages` to the candidate. A later case includes earlier
+recorded replies but never its own target. Store the suite privately and verify
+`suite.revision` when restoring it. Recorded replies can be wrong. The caller
+supplies judgments against the policy, and `reward` averages the deciding checks.
+An unavailable deciding judgment yields `None`.
+
 ## Direct provider capture on macOS
 
 Capture is experimental. Live Codex capture and recovery from a crashed or frozen Capture
