@@ -1,0 +1,33 @@
+{{- if .Values.standalone }}
+{{- $config := required "Set config to the training run configuration" .Values.config }}
+{{- if not (has ($config.recipe | default "sdpo") (list "dapo" "sdpo")) -}}{{ fail "config.recipe must be dapo or sdpo" }}{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "experiential-recipes.v1.name" . }}-config
+immutable: true
+data:
+  config.json: {{ toJson $config | quote }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "experiential-recipes.v1.name" . }}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - {{ include "experiential-recipes.v1.install" . | nindent 10 }}
+      containers:
+        - {{ include "experiential-recipes.v1.trainer" . | nindent 10 }}
+      volumes: {{ include "experiential-recipes.v1.volumes" . | nindent 8 }}
+{{- end }}

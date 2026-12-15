@@ -1,0 +1,64 @@
+name: Training recipes
+on:
+  pull_request:
+    paths:
+      - exp/common/core/files.py
+      - exp/common/core/host_scope.py
+      - exp/common/core/locks.py
+      - exp/optimize/model/rl/**
+      - .github/workflows/rl-recipes.yml
+  push:
+    tags: ["v*-rl-recipes"]
+permissions:
+  contents: read
+env:
+  CHART: exp/optimize/model/rl/chart
+  IMAGE: ghcr.io/experientiallabs/experiential/rl-recipes
+jobs:
+  chart:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Render the batch recipes and build the init image
+        run: |
+          for recipe in dapo sdpo; do
+            helm lint --strict "$CHART" --set dataClaim=data --set config.recipe="$recipe"
+            helm template test "$CHART" --set dataClaim=data --set config.recipe="$recipe" > "$RUNNER_TEMP/$recipe.yaml"
+          done
+          test -z "$(helm template embedded "$CHART" --set standalone=false)"
+          docker build -f exp/optimize/model/rl/Dockerfile -t recipes-check .
+          docker run --rm -v "$RUNNER_TEMP:/opt/recipes" recipes-check
+          for module in files host_scope locks; do test -f "$RUNNER_TEMP/exp/common/core/$module.py"; done
+          test -f "$RUNNER_TEMP/exp/optimize/model/rl/run.py"
+  publish:
+    if: github.event_name == 'push' && github.ref_protected && github.repository == 'experientiallabs/experiential'
+    needs: chart
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Publish the matching recipe image and OCI chart
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%-rl-recipes}"
+          test "$version" = "$(awk '/^version:/ { print $2 }' "$CHART/Chart.yaml")"
+          test "$version" = "$(awk -F'\"' '/^appVersion:/ { print $2 }' "$CHART/Chart.yaml")"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 -f exp/optimize/model/rl/Dockerfile \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$RUNNER_TEMP/image.json" -t "$IMAGE:$version" --push .
+          digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/image.json")"
+          sed -i "s/^recipeImageDigest:.*/recipeImageDigest: $digest/" "$CHART/values.yaml"
+          helm package "$CHART" -d "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/experiential-recipes-$version.tgz" oci://ghcr.io/experientiallabs/experiential/charts

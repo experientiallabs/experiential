@@ -1,0 +1,15 @@
+# Embedders can render the named pod templates without installing a standalone job.
+standalone: true
+recipeImage: ghcr.io/experientiallabs/experiential/rl-recipes
+recipeImageDigest: ""
+runtimeImage: radixark/miles:v0.2.0@sha256:c5e9ebe1dbb02faa094cf5036b57c4f3aadac9a53992f4d143823a6c20fb377c
+dataClaim: ""
+# Supply a JSON object using a values file, or --set-json config=...
+config: {}
+resume: false
+downloadModel: true
+# Optional existing Secret for private model downloads, key "token".
+modelTokenSecret: ""
+nodeSelector: {}
+tolerations: []
+sharedMemory: 16Gi

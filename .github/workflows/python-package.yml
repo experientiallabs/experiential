@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', '!v*-rl-recipes']
   workflow_dispatch:
     inputs:
       source:
