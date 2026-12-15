@@ -170,11 +170,13 @@ uv run pytest -q
   path, and execution must honor the approved estimate without changing saved warning budgets.
 - Long-lived gateway serving is exempt from one-shot spend consent. Startup performs no provider
   call; every later request requires key-derived authority and content-free attempt accounting.
-- `exp optimize model PROJECT` runs only a project-bound immutable W12 to W13 SFT configuration.
-  It never builds a dataset, creates teacher rollouts, changes routing roles, or launches a
-  simulator. The config freezes the W12 manifest, native Tinker base-model snapshot, capability
-  digest, and credential-reference digest without persisting any secret. A finite cap requires a
-  conservative estimate for every exact scheduled batch before shared cost authorization;
+- `exp optimize model PROJECT` can prepare or reuse a project-bound immutable W12 dataset and
+  configuration from completed routed interactions before local preflight for bounded W13 SFT.
+  The separate `--training-job` path takes an explicitly persisted job. Neither path creates
+  teacher rollouts, changes routing roles, or launches a simulator. The configuration freezes the
+  W12 manifest, native Tinker base-model snapshot, capability digest, and credential-reference
+  digest without persisting any secret. A finite cap requires a conservative estimate for every
+  exact scheduled batch before shared cost authorization;
   `--yes` confirms the displayed estimate after those checks. Completed W13 artifacts are
   recursively verified before an opaque sampling handle is atomically registered in `models.toml`.
 - Changes to this composition seam require focused persisted-dataset, resume, budget, immutable
