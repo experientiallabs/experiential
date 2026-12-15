@@ -277,10 +277,17 @@ def test_selected_only_route_plans_search_without_discarded_fallback(
         backend: WebSearchBackend | None,
         *,
         deadline_monotonic: float,
+        query_override: str | None = None,
     ) -> WebSearchPlan:
         """Observe the planner's actual inputs while running its normal implementation."""
         seen.extend(dialects)
-        return plan_web_search(incoming, dialects, backend, deadline_monotonic=deadline_monotonic)
+        return plan_web_search(
+            incoming,
+            dialects,
+            backend,
+            deadline_monotonic=deadline_monotonic,
+            query_override=query_override,
+        )
 
     with (
         patch("exp.runtime.gateway.native_bridge.resolve_admission_route", resolve),

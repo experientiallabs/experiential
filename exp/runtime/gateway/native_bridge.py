@@ -49,6 +49,7 @@ from exp.runtime.gateway.native_admission import (
     admitted_route_requests,
     fold_parallel_tool_call_disclosures,
     log_reasoning_continuation_rejection,
+    record_admission_coercions,
     record_dead_admission_rungs,
     resolve_admission_route,
     select_single_route_before_search,
@@ -127,6 +128,7 @@ from exp.runtime.gateway.native_settlement import (
 )
 from exp.runtime.gateway.native_tool_search import NativeToolSearchMixin
 from exp.runtime.gateway.native_videos import NativeVideosMixin
+from exp.runtime.gateway.pdf_text import PDF_TEXT_DISCLOSURE, expand_inline_pdfs
 from exp.runtime.gateway.provider_preferences import reorder_admitted_route as _reorder
 from exp.runtime.gateway.provider_preferences import route_by_provider_preferences
 from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
@@ -139,7 +141,7 @@ from exp.runtime.gateway.surfaces import reasoning_carrier_parameter
 from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.backend import WebSearchBackend, default_web_search_backend
-from exp.runtime.gateway.web_search.plan import plan_web_search
+from exp.runtime.gateway.web_search.plan import derive_query, plan_web_search
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
@@ -484,6 +486,22 @@ class NativeControlPlane(
                 return self._escalate_accepted(authorization, UNAVAILABLE_AT_ADMISSION)
             route = select_route_deployments(route, dispatchable.indexes)
             resolved_wires = dispatchable.resolved_wires
+            # Inspect extracted text before any search, prompt sizing or provider work.
+            expanded = expand_inline_pdfs(route, resolved_wires, request, deadline=deadline)
+            # Only the inspected caller text can supply a gateway search query.
+            query_override = None
+            if expanded is not request and request.web_search is not None:
+                query_override = derive_query(request)
+            if expanded is not request and guardrails is not None:
+                try:
+                    inspected = guardrails.inspect_input(expanded, defer=parallel_guardrail)
+                    if inspected.messages != expanded.messages:
+                        # A rewrite can change the question. Never search the old wording.
+                        query_override = ""
+                    expanded = inspected
+                except GuardrailRejected as exc:
+                    reject_admitted_input(self, authorization, exc.failure, pending_capture)
+            request = expanded
             route, resolved_wires, selected_placement = select_single_route_before_search(
                 route,
                 resolved_wires,
@@ -498,6 +516,7 @@ class NativeControlPlane(
                 [profile.dialect for profile, _client in resolved_wires],
                 self._web_search,
                 deadline_monotonic=deadline,
+                query_override=query_override,
             )
             request, web_search_admission = searched.request, searched.admission
             # Caller-declared tool search on a route with no native one (tool_search.plan).
@@ -576,6 +595,8 @@ class NativeControlPlane(
                 )
             )
             placement = selected_placement or placement
+            if PDF_TEXT_DISCLOSURE in public_request.ignored_parameters:
+                record_admission_coercions(self._accounting, authorization, (PDF_TEXT_DISCLOSURE,))
             rung_authorization = tier_authorization(authorization, provider_request)
             route, resolved_wires, placement = signature_affinity.lead(
                 route, resolved_wires, request, placement
