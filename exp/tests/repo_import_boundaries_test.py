@@ -12,11 +12,12 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 EXP_DIR = REPO_ROOT / "exp"
 FORBIDDEN_IMPORTS = {
-    "common": frozenset({"runtime", "build", "cli"}),
-    "runtime": frozenset({"build", "cli"}),
-    "build": frozenset({"cli"}),
+    "common": frozenset({"runtime", "build", "eval", "cli"}),
+    "runtime": frozenset({"build", "eval", "cli"}),
+    "build": frozenset({"eval", "cli"}),
+    "eval": frozenset({"build", "cli"}),
 }
-PACKAGE_ORDER = {"common": 0, "runtime": 1, "build": 2, "cli": 3}
+PACKAGE_ORDER = {"common": 0, "runtime": 1, "build": 2, "eval": 2, "cli": 3}
 
 
 def _module_name(path: Path) -> str:

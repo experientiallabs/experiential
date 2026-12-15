@@ -47,6 +47,7 @@ banned = (
     "uvicorn",
     "exp.runtime.gateway.native_server",
     "exp.build",
+    "exp.eval",
     "exp.cli.route_app",
 )
 roots = {k.split(".")[0] for k in sys.modules}
@@ -76,6 +77,7 @@ banned = (
     "exp.cli.gateway.app",
     "exp.runtime.router",
     "exp.build",
+    "exp.eval",
     "fastapi",
     "sklearn",
     "uvicorn",
@@ -105,6 +107,7 @@ for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
 assert "exp.cli.build.execute" not in sys.modules
 assert "exp.build.service" not in sys.modules
 assert "exp.build.prepare.service" not in sys.modules
+assert "exp.eval" not in sys.modules
 """
     )
 

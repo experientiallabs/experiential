@@ -96,12 +96,16 @@ such as `uv.lock` and `Cargo.lock` fall outside the suffix list. Keep generated 
 
 Organize code hierarchically by domain. Keep application code out of the flat `exp/`
 namespace. Production imports may point inward in the order
-`exp.cli` → `exp.build` → `exp.runtime` → `exp.common`. A package can use any inner layer.
+`exp.cli` → (`exp.build`, `exp.eval`) → `exp.runtime` → `exp.common`. A package can use any inner layer.
+Build and evaluation are independent application packages. Neither imports the other.
 Common has no outward dependencies. The [import checks](./exp/tests/repo_import_boundaries_test.py)
 enforce this direction and check for cycles between the four layers.
 
 - `exp/cli/` owns command composition, arguments and presentation. `exp/build/` owns
   staged application orchestration.
+- `exp/eval/` owns Python comparisons over prepared tasks, run persistence, and report evidence.
+  The caller supplies an `EvaluationRuntime` for trials and grading. Keep environment
+  construction, scenario mining and rubric authoring in the build domain.
 - `exp/runtime/` owns execution. Provider clients live in `exp/runtime/models/providers/`
   and share HTTP transport contracts in `exp/runtime/transport/`.
   Provider-neutral gateway request, stream-event, target and persistence interfaces live

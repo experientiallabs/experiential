@@ -85,6 +85,10 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   when present, catalog snapshots, stdout, stderr, logs, usage responses, and HTTP error bodies.
 - Python callers can prepare traces through `exp.build.service` and load gateway selectors
   with `exp.load_project_router` and `exp.load_router`.
+- The Python package `exp.eval` compares models on supplied tasks. The caller provides
+  a versioned trial runtime and grader with per-operation cost bounds. Runs retain completed
+  trials and grades for replay and export JSON evidence and JSONL rollouts. Comparisons
+  use only task and repeat pairs with a score and a known candidate cost for every model.
 - The installed-wheel checks validate the prepare checkpoint and its referenced artifact,
   including the producer revision and input manifest digests.
 
