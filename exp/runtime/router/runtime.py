@@ -364,7 +364,7 @@ class RouterRuntime:
             self._expire_decisions()
             existing = self._request_decisions.get(request_key)
             if existing is not None:
-                self._request_decisions.move_to_end(request_key)
+                self._renew_retained(request_key)
                 return existing
             episode_decision = self._episode_decisions.get(identity_sha256)
             if episode_decision is None:
@@ -857,6 +857,15 @@ class RouterRuntime:
     def _expiry(self) -> float:
         """Return one deadline for newly retained process-local decisions."""
         return self._clock() + self._decision_ttl_seconds
+
+    def _renew_retained(self, request_key: tuple[Sha256, Sha256]) -> None:
+        """Renew one reused request and its episode, so active episodes outlive idle ones."""
+        self._request_decisions.move_to_end(request_key)
+        self._request_expiry[request_key] = self._expiry()
+        identity_sha256 = request_key[0]
+        if identity_sha256 in self._episode_decisions:
+            self._episode_decisions.move_to_end(identity_sha256)
+            self._episode_expiry[identity_sha256] = self._expiry()
 
     def _insert_episode(self, key: str, decision: RoutingDecision) -> None:
         """Insert one episode decision with TTL and bounded least-recent eviction."""
