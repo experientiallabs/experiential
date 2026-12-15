@@ -603,6 +603,14 @@ Its generic compatible route does not infer those markers from the model name al
 setting model-specific when the provider serves other model families. See
 [OpenCode prompt caching](https://opencode.ai/docs/models/#prompt-caching).
 
+On the GPT-6.2 Astra, GPT-6.2 Sol and GPT-6.3 Astra Responses routes, leading Chat
+`system` and `developer` messages and equivalent Responses input items stay in
+the initial `developer` group. This keeps reusable guidance in the prefix that
+[OpenAI can cache](https://developers.openai.com/api/docs/guides/prompt-caching).
+Use the top-level Responses `instructions` field for guidance specific to the
+current request. These models read it after the cacheable input. The gateway
+excludes it from the conversation resumed by `previous_response_id`.
+
 OpenAI's 12-hour prompt cache lifetime rides Responses `prompt_cache_options.ttl: "12h"`
 ([OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching): "In the
 Responses API, set `prompt_cache_options.ttl` to choose the minimum cache lifetime"). `"30m"` is

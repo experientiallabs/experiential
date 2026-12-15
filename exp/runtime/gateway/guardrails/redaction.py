@@ -20,19 +20,26 @@ def restored_provider_authority(
     the original prefix objects, reattaching every hidden field without asking
     the classifier to receive or echo it.
     """
-    default_indexes = tuple(
-        index for index, message in enumerate(original) if message.model_system_prompt_default
-    )
-    if default_indexes:
+    if any(
+        message.model_system_prompt_default or message.responses_instructions
+        for message in original
+    ):
         # HTTP classifiers round-trip only the visible projection. They may
-        # redact default text, but cannot ambiguously move its provenance.
+        # redact instructions, but cannot move their provenance.
         if tuple(message.role for message in original) != tuple(
             message.role for message in replacement
         ):
             return None
-    # Classifiers cannot author this marker, even when no default was injected.
+    # Classifiers cannot mark a caller's input item as per-request guidance.
     replacement = tuple(
-        message.model_copy(update={"model_system_prompt_default": index in default_indexes})
+        message.model_copy(
+            update={
+                "model_system_prompt_default": index < len(original)
+                and original[index].model_system_prompt_default,
+                "responses_instructions": index < len(original)
+                and original[index].responses_instructions,
+            }
+        )
         for index, message in enumerate(replacement)
     )
 

@@ -372,8 +372,10 @@ def test_messages_visible_reasoning_with_sealed_replay_survives_standalone_inges
     )
 
 
+@pytest.mark.parametrize("instructions", [None, "Only for the first turn."])
 def test_explicit_response_lineage_restores_reasoning_without_prefix_joining(
     tmp_path: Path,
+    instructions: str | None,
 ) -> None:
     """A parent link supplies plaintext evidence without decrypting or guessing a session."""
     call = {
@@ -383,7 +385,9 @@ def test_explicit_response_lineage_restores_reasoning_without_prefix_joining(
         "name": "lookup",
         "arguments": '{ "id" : "A" }',
     }
-    parent_request = decode_responses({"model": "coding", "input": "Find record A"}).request
+    parent_request = decode_responses(
+        {"model": "coding", "input": "Find record A", "instructions": instructions}
+    ).request
     parent = _experience().model_copy(
         update={
             "protocol": "responses",

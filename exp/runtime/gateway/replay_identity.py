@@ -96,6 +96,8 @@ def _replay_carriers(request: GatewayRequest) -> tuple[list[JsonObject], list[Js
     replay: list[JsonObject] = []
     for message_index, message in enumerate(request.messages):
         authority: JsonObject = {"message_index": message_index}
+        if message.responses_instructions:
+            authority["responses_instructions"] = True
         if message.provider_item_id is not None:
             authority["provider_item_id"] = message.provider_item_id
             authority["provider_output_index"] = message.provider_output_index

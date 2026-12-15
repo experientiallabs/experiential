@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from exp.common.core.artifacts import JsonObject, JsonValue
 from exp.common.models import ChatMaxTokensField
+from exp.common.models.known_models import canonical_model_id
 from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
 from exp.runtime.models.providers.deepseek import is_deepseek_model_id
@@ -47,6 +48,9 @@ from exp.runtime.models.providers.wire_messages import (
 )
 
 _INPUT_MESSAGE_ROLES = frozenset({"user", "system", "developer"})
+# OpenAI's prompt-caching guide places top-level instructions after input on
+# these releases. Only the initial developer messages belong to the prefix.
+_TRAILING_INSTRUCTIONS_MODELS = frozenset({"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"})
 # Item ids another gateway's Responses emulation mints; no OpenAI wire issues
 # them, and OpenAI refuses a replayed item carrying one ("Expected an ID that
 # begins with 'rs'" / 'msg'; 164 requests across six orgs in the 48h to
@@ -206,7 +210,17 @@ def openai_responses_stream_payload(
         update={"messages": fold_tool_result_attachments(request.messages, kinds=("document",))}
     )
     breakpoints = forwards_prompt_cache_options and request.prompt_cache_breakpoints
+    trailing_instructions = (
+        forwards_prompt_cache_options
+        and canonical_model_id("openai", model_id.removeprefix("openai/"))
+        in _TRAILING_INSTRUCTIONS_MODELS
+    )
+    leading = trailing_instructions
     for message in request.messages:
+        if leading and (
+            message.role not in {"system", "developer"} or message.provider_native_item is not None
+        ):
+            leading = False
         if message.provider_native_item is not None:
             # Codex-native input items (tool namespaces, freeform tool
             # history, hosted tool echoes) re-emit byte-for-byte at their
@@ -222,11 +236,17 @@ def openai_responses_stream_payload(
         elif message.role in {"system", "developer"}:
             if message.content is None:
                 raise ProviderResponseError("instruction messages require text")
-            # Leading instructions ride the instructions field; one arriving
-            # after conversation began, or carrying a cache breakpoint, keeps its
-            # position as an input item.
-            if items or (breakpoints and carries_breakpoints(message)):
-                item: JsonObject = {"role": message.role, "content": message.content}
+            # On GPT-6.2, hoisting even one leading message removes it from
+            # cacheable input. Only explicit per-request guidance belongs there,
+            # including when previous_response_id prepended an earlier turn.
+            as_input = (
+                not message.responses_instructions
+                if trailing_instructions
+                else bool(items) or (breakpoints and carries_breakpoints(message))
+            )
+            if as_input:
+                role = "developer" if leading else message.role
+                item: JsonObject = {"role": role, "content": message.content}
                 items.append(responses_breakpoints(message, item) if breakpoints else item)
             else:
                 instructions.append(message.content)
@@ -251,7 +271,8 @@ def openai_responses_stream_payload(
     if request.json_object_output:
         # JSON mode requires an instruction in input itself; the top-level
         # instructions field alone does not satisfy the provider's check.
-        items.insert(0, {"role": "system", "content": JSON_OBJECT_SYSTEM_INSTRUCTION})
+        role = "developer" if trailing_instructions else "system"
+        items.insert(0, {"role": role, "content": JSON_OBJECT_SYSTEM_INSTRUCTION})
     # Upstream storage stays disabled regardless of the caller's `store`
     # selector: continuation state is gateway-owned, the gateway never
     # references a provider-stored response, and disabled storage is what
@@ -335,11 +356,18 @@ def openai_responses_stream_payload(
         # BYOK-only: the caller pays this provider directly, so their tier
         # selection (and its pricing) is between them and the provider.
         payload["service_tier"] = request.service_tier
-    if request.provider_prompt_cache_key is not None and forwards_prompt_cache_key:
+    # Exclude guidance only while it actually trails input. If it filled an
+    # otherwise empty input above, it is itself the reusable prefix.
+    cache_key = (
+        request.provider_input_cache_key
+        if trailing_instructions and "instructions" in payload
+        else request.provider_prompt_cache_key
+    )
+    if cache_key is not None and forwards_prompt_cache_key:
         # Tenant-namespaced cache-affinity key (derived at admission): it
         # changes cache-hit cost, never semantics, so rungs that do not route
         # by it omit it structurally with no decline and no disclosure.
-        payload["prompt_cache_key"] = request.provider_prompt_cache_key
+        payload["prompt_cache_key"] = cache_key
     # Admission reaches this wire with a lifetime only on a rung declaring
     # ``supports_prompt_cache_ttl_12h``; the defaults ("implicit", "30m") are never sent.
     cache_options = prompt_cache_options_payload(

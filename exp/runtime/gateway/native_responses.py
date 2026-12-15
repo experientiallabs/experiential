@@ -87,9 +87,11 @@ class ContinuationContext:
     retain: bool = True
 
     def record_input(self, request: GatewayRequest) -> None:
-        """Retain sealed caller history, excluding per-request model defaults."""
+        """Retain input items, excluding defaults and per-request instructions."""
         self.messages = tuple(
-            message for message in request.messages if not message.model_system_prompt_default
+            message
+            for message in request.messages
+            if not message.model_system_prompt_default and not message.responses_instructions
         )
 
 

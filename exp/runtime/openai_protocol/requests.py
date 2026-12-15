@@ -539,18 +539,18 @@ def decode_responses(
             )
         )
     except ValidationError as exc:
-        # History reconstruction folds echoed items into canonical messages,
-        # so a canonical-contract violation (such as duplicate call_ids in one
-        # assistant segment) first surfaces here, past the wire models. It is
-        # caller-shaped input all the same: name the rule instead of letting
-        # the exception escape as an unclassified 500.
+        # History reconstruction can expose errors across input items, such
+        # as duplicate call_ids in one assistant segment. Return a caller error.
         detail = exc.errors(include_url=False)[0]
         raise invalid_field(
             "input",
             "Invalid value for 'input': " + detail["msg"].removeprefix("Value error, ") + ".",
         ) from exc
     if request.instructions is not None:
-        messages.insert(0, GatewayMessage(role="developer", content=request.instructions))
+        guidance = GatewayMessage(
+            role="developer", content=request.instructions, responses_instructions=True
+        )
+        messages.insert(0, guidance)
     trimmed, document_disclosures = trim_history_documents(tuple(messages))
     response_messages = (
         ()
