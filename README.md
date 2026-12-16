@@ -52,8 +52,10 @@ exp code -p "Summarize sales.csv into report.docx"
 exp-code is built on [Pi](https://github.com/earendil-works/pi). For print, JSON, and RPC modes,
 see the [CLI guide](./agent/README.md).
 
-The **exp-code desktop app** is in beta for Apple Silicon Macs and x64 Linux.
-[Desktop guide and downloads](./docs/reference/exp-code-desktop.md#download-and-install)
+### exp-code desktop app (beta)
+
+We recommend the [exp-code CLI](#exp-code-cli) for everyday use.
+[Download the desktop beta](./docs/reference/exp-code-desktop.md#download-and-install) for Apple Silicon Macs or x64 Linux.
 
 Enable **Browser access** in Settings to work alongside a chat in your regular Chrome window. Either of you can open a tab.
 [Use your Chrome tabs from chat](./docs/reference/exp-code-desktop.md#use-a-browser-from-chat)
