@@ -24,3 +24,18 @@ def test_signed_token_embedding_rejects_narrow_vectors() -> None:
     """Widths below eight dimensions are unusable and fail closed."""
     with pytest.raises(ValueError, match="at least 8 dimensions"):
         signed_token_embedding("hello", 7)
+
+
+@pytest.mark.parametrize(
+    ("text", "dimensions"),
+    [("cancel refund", 16), ("refund status", 64), ("timeout old", 256)],
+)
+def test_signed_token_embedding_handles_cancelling_token_collisions(
+    text: str, dimensions: int
+) -> None:
+    """Opposite-signed bucket collisions still produce one deterministic unit vector."""
+    vector = signed_token_embedding(text, dimensions)
+    assert vector == signed_token_embedding(text, dimensions)
+    assert len(vector) == dimensions
+    assert all(math.isfinite(value) for value in vector)
+    assert math.isclose(math.sqrt(sum(value * value for value in vector)), 1.0, abs_tol=1e-9)
