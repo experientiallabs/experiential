@@ -154,7 +154,10 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
   `analyze`, `ground`, `sample` or `export` without explicit human approval.
   Keep each stage a black box. Alternative implementations must satisfy the same
   contract and its tests. Consume earlier evidence through the immediate
-  predecessor's public reader.
+  predecessor's public reader. A shared type can travel through the predecessor's
+  contract without giving a consumer direct access to earlier stages. The
+  [import checks](./exp/tests/repo_import_boundaries_test.py) distinguish these
+  handoffs from pipeline composition, private transfer and standalone replay.
 - `exp/common/traces/ingest/` owns reusable source parsing, trace normalization, provenance,
   streaming and import persistence. Gateway-specific capture/protocol adapters live under
   `exp/runtime/gateway/ingest/` and supply canonical evidence to the shared ingestion layer.

@@ -19,6 +19,58 @@ FORBIDDEN_IMPORTS = {
 }
 PACKAGE_ORDER = {"common": 0, "runtime": 1, "build": 2, "eval": 2, "cli": 3}
 
+# Types may flow through successive handoffs. Reading or executing an older
+# stage directly would couple the consumer to the producer's storage and policy.
+_INPUT_TYPES = {
+    "analyze": "prepare.evidence_records",
+    "ground": "analyze.contracts",
+    "sample": "ground.contracts",
+    "export": "sample.contracts",
+}
+_INPUT_READERS = {
+    "analyze": "prepare.service.load_prepared_evidence",
+    "ground": "analyze.artifacts.load_analysis",
+    "sample": "ground.service.load_grounding",
+    "export": "sample.service.load_suite",
+}
+# The record types in these helpers are imported by the contract modules,
+# including indirectly through replay types and package initializers.
+_BUILD_TYPE_OWNERS = {
+    "prepare.evidence_records",
+    "prepare.leakage",
+    "prepare.replay",
+    "prepare.redaction",
+    "analyze.representatives",
+    "analyze.tagging.questions",
+    "sample.rubrics",
+    "sample.replay",
+}
+# These operations bind individual records or transfer snapshots. Scope the
+# exceptions to named symbols in their actual consumers, never an entire stage.
+_BUILD_HELPERS = {
+    "analyze.bundle": {
+        "prepare.bundle.PrepareBundle",
+        "prepare.bundle.preflight_manifests",
+        "prepare.bundle.prepare_snapshot",
+        "prepare.bundle.restore_prepare_snapshot",
+        "prepare.bundle.verify_manifest",
+    },
+    "analyze.representatives": {
+        "prepare.leakage.LeakageGroup",
+        "prepare.leakage.Prompt",
+        "prepare.leakage.form_leakage_groups",
+        "prepare.replay.ReplayCorpus",
+        "prepare.replay.ReplayMessage",
+    },
+    "sample.replay": {
+        "analyze.representatives.SelectedPrompt",
+        "analyze.representatives.assign_partitions",
+        "prepare.leakage.form_leakage_groups",
+        "prepare.replay.ReplayCorpus",
+    },
+    "sample.engine": {"ground.tools.normalize_tools"},
+}
+
 
 def _module_name(path: Path) -> str:
     """Return one production path's importable module name."""
@@ -104,6 +156,13 @@ def _import_targets(tree: ast.AST, package: str) -> Iterable[str]:
                     continue
             else:
                 target = node.module or ""
+            if (package == "exp.build" or package.startswith("exp.build.")) and (
+                target == "exp.build" or target.startswith("exp.build.")
+            ):
+                # Distinguish the reader from execution in the same module, and
+                # resolve imports of the form "from exp.build import prepare".
+                yield from (f"{target}.{alias.name}" for alias in node.names)
+                continue
             if target:
                 yield target
                 if target == "exp":
@@ -122,6 +181,42 @@ def _import_targets(tree: ast.AST, package: str) -> Iterable[str]:
             yield target
 
 
+def _build_import_allowed(path: Path, target: str) -> bool:
+    """Check direct build imports, including the dependencies of package initializers."""
+    if "tests" in path.relative_to(EXP_DIR).parts:
+        return True
+    owner = _module_name(path).removeprefix("exp.build.")
+    if owner in {"registry", "service", "bundle"}:
+        return True
+    dependency = target.removeprefix("exp.build.")
+    stage = owner.partition(".")[0]
+    module, _, symbol = dependency.rpartition(".")
+    if dependency in _BUILD_HELPERS.get(owner, set()):
+        return True
+    # Contract modules and package initialization cannot load stage implementations.
+    contract = owner in _BUILD_TYPE_OWNERS or path.name in {
+        "__init__.py",
+        "contracts.py",
+        "interfaces.py",
+        "base.py",
+    }
+    if dependency.startswith("base."):
+        return not contract or dependency.split(".")[1] in {"contracts", "interfaces", "errors"}
+    if dependency.startswith(f"{stage}."):
+        if not contract:
+            return True
+        return any(
+            name.endswith((".contracts", ".base", ".interfaces")) or name in _BUILD_TYPE_OWNERS
+            for name in (dependency, module)
+        )
+
+    if stage in _INPUT_TYPES and (
+        dependency == _INPUT_TYPES[stage] or module == _INPUT_TYPES[stage]
+    ):
+        return symbol != "*" and not symbol.startswith("_")
+    return not contract and dependency == _INPUT_READERS.get(stage)
+
+
 def _violations(path: Path, source: str) -> frozenset[tuple[str, str]]:
     """Return forbidden package edges in one source string."""
     owner_parts = _module_name(path).split(".")
@@ -131,6 +226,12 @@ def _violations(path: Path, source: str) -> frozenset[tuple[str, str]]:
     for target in _import_targets(tree, _module_package(path)):
         parts = target.split(".")
         if len(parts) >= 2 and parts[0] == "exp" and parts[1] in FORBIDDEN_IMPORTS.get(owner, ()):
+            violations.add((path.relative_to(REPO_ROOT).as_posix(), target))
+        if (
+            owner == "build"
+            and parts[:2] == ["exp", "build"]
+            and not _build_import_allowed(path, target)
+        ):
             violations.add((path.relative_to(REPO_ROOT).as_posix(), target))
     return frozenset(violations)
 
@@ -232,4 +333,61 @@ def test_literal_dynamic_import_forms_are_detected(source: str) -> None:
 def test_nonliteral_unrelated_and_inward_dynamic_imports_are_not_flagged(source: str) -> None:
     """The guard avoids guessing variable values, local functions, or permitted inward edges."""
     path = EXP_DIR / "runtime" / "fixture.py"
+    assert not _violations(path, source)
+
+
+@pytest.mark.parametrize(
+    ("module", "source"),
+    [
+        ("prepare/service", "from exp.build.analyze.contracts import Analysis"),
+        ("ground/reader", "from exp.build.prepare.service import load_prepared_evidence"),
+        ("sample/engine", "from ..analyze import artifacts as upstream"),
+        ("export/packages", "from exp.build import prepare as source"),
+        ("export/service", "import exp.build.sample.engine as engine"),
+        ("export/service", "from exp.build.sample.service import execute_sample"),
+        ("ground/reader", "from exp.build.analyze.artifacts import load_analysis, read_output"),
+        ("ground/reader", "from exp.build.analyze.contracts import _Internal"),
+        ("sample/reader", "from exp.build.ground.service import *"),
+        ("sample/reader", "from exp import build"),
+        ("sample/impl/alternate", 'import importlib as i\ni.import_module("exp.build.prepare")'),
+        ("sample/reader", '__import__("exp.build.registry")'),
+        ("base/interfaces", "from ..ground.service import GroundStage"),
+        ("base/contracts", "from .. import sample"),
+        ("base/contracts", "from .publication import load_result"),
+        ("pipeline", "from exp.build.export.contracts import ExportPlan"),
+        ("ground/contracts", "from . import construction"),
+        ("ground/contracts", "from exp.build.analyze.artifacts import load_analysis"),
+        ("analyze/families/contracts", "from .clustering import cluster_features"),
+        ("sample/__init__", "from .service import SampleStage"),
+        ("sample/rubrics", "from .engine import sample_tasks"),
+        ("analyze/tagging/questions", "from .authoring import propose_questions"),
+        ("sample/replay", "from exp.build.prepare.service import execute_prepare"),
+    ],
+)
+def test_build_stage_shortcuts_are_rejected(module: str, source: str) -> None:
+    """Reject skipped stages, implementation dependencies and imports through the registry."""
+    path = EXP_DIR / "build" / f"{module}.py"
+    assert _violations(path, source), (module, source)
+
+
+@pytest.mark.parametrize(
+    ("module", "source"),
+    [
+        ("registry", "from exp.build.export.service import ExportStage"),
+        ("bundle", "from exp.build.analyze.bundle import AnalysisBundle"),
+        ("pipeline", "from exp.build.base.interfaces import Stage"),
+        ("base/interfaces", "from . import contracts"),
+        ("analyze/service", "from ..prepare.service import load_prepared_evidence"),
+        ("ground/construction", "from exp.build.analyze.contracts import FamilyEvidence"),
+        ("ground/service", "from exp.build.analyze.artifacts import load_analysis as open_input"),
+        ("sample/contracts", "from ..ground.contracts import EnvironmentRef"),
+        ("export/service", "from ..sample.service import load_suite"),
+        ("sample/replay", "from exp.build.prepare.replay import ReplayCorpus"),
+        ("sample/rubrics", "from .replay import ReplayCase"),
+        ("sample/impl/alternate", "from ..contracts import SampleInput"),
+    ],
+)
+def test_build_stage_contracts_and_composition_are_allowed(module: str, source: str) -> None:
+    """Allow predecessor interfaces, independent implementations and standalone replay."""
+    path = EXP_DIR / "build" / f"{module}.py"
     assert not _violations(path, source)
