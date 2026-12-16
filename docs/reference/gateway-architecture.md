@@ -444,13 +444,7 @@ structured-output schema, and replayed provider carriers are counted once with t
 inline media reserve documented planning constants instead of their base64 length, and the
 total carries fifteen percent headroom plus per-message and per-tool framing. The same number
 feeds the paid worst-case ceiling and the host's free-tier and token-rate windows; settlement
-replaces it with the provider's exact usage.
-With `EXP_GATEWAY_RESERVATION_SEGMENT_MEMO=1` (off by default) a prompt longer than two 64 KiB
-segments is counted segment by segment, cut where no o200k pre-token can span the boundary, and
-each segment's count is remembered per process under its SHA-256 (digests and integers only, at
-most 32,768 entries for ten minutes). A coding-agent session's unchanged prefix is then a hash
-lookup on its next turn instead of a re-encode; the count is identical either way. The worker's
-`/metrics` exports `exp_gateway_reservation_segment_memo_hits_total` and `_misses_total`.
+replaces it with the provider's exact usage (long prompts: [segment memo](reservation-segment-memo.md)).
 
 A rung may author a `GatewayRungDispatchPolicy` on its gateway metadata (all fields inert by
 default). Its `concurrency_bound` is a per-worker in-flight cap enforced by pure in-process
