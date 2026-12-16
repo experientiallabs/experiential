@@ -20,6 +20,8 @@ from importlib import resources
 
 import tiktoken
 
+from exp.runtime.gateway.reservation_segment_memo import count_exact
+
 RESERVATION_ENCODING = "o200k_base"
 """BPE used to count prompt text for every route.
 
@@ -149,12 +151,14 @@ def reservation_token_bound(
     sum of the counts of the halves); the prefix is counted exactly and the
     suffix is bounded by its UTF-8 length, since every byte-level BPE token
     covers at least one byte. Without a reset inside the window the whole text
-    is bounded by its UTF-8 length.
+    is bounded by its UTF-8 length. The exact part goes through the segment
+    memo (:mod:`exp.runtime.gateway.reservation_segment_memo`) when its
+    operator switch is on, which returns the same count.
     """
     if len(text) <= exact_characters:
-        return count_reservation_tokens(text)
+        return count_exact(text, count_reservation_tokens)
     split = _pretokenizer_reset(text, exact_characters)
-    return count_reservation_tokens(text[:split]) + _utf8_length(text[split:])
+    return count_exact(text[:split], count_reservation_tokens) + _utf8_length(text[split:])
 
 
 _RESET_SEARCH_NEWLINES = 4_096
