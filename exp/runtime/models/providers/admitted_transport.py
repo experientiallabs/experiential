@@ -19,7 +19,7 @@ from exp.common.core.artifacts import (
 )
 from exp.common.models import ModelCatalog
 from exp.common.project import ArtifactStore, ArtifactStoreError, artifact_input
-from exp.common.project.request_budget import validate_provider_response
+from exp.common.project.request_budget import validate_provider_response, validate_recorded_request
 from exp.runtime.models.call_evidence import current_call_intent, current_consumer
 from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.attempt_timeouts import ATTEMPT_TIMEOUT_PROTOCOL
@@ -136,6 +136,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         admission: HostProviderAdmission | None = None,
         route: ProviderRoute | None = None,
         spend_ceiling: OperationSpendCeiling | None = None,
+        recorded_gateway_input: bool = False,
     ) -> None:
         """Bind physical capacity, immutable receipts and an aware global deadline.
 
@@ -145,6 +146,8 @@ class AdmittedJsonTransport(JsonHttpTransport):
         the provider and alias scopes; the registry binds it per client with :meth:`for_route`,
         and an unbound transport is scoped by its endpoint host. ``spend_ceiling`` defaults to
         the ceiling installed in the current operation scope when the transport is built.
+        For recorded gateway inputs, validate the recorded-evidence boundary
+        and retain only the request digest alongside its dispatch receipt.
         """
         if deadline.tzinfo is None:
             raise ValueError("transport deadline must be timezone-aware")
@@ -156,6 +159,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         self._clock = clock or _utc_now
         self._ceiling = spend_ceiling or current_spend_ceiling()
         self._priced_alias: str | None = None
+        self._recorded_gateway_input = recorded_gateway_input
 
     @property
     def spend_ceiling(self) -> OperationSpendCeiling | None:
@@ -217,7 +221,13 @@ class AdmittedJsonTransport(JsonHttpTransport):
         """
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("physical request timeout must be finite and positive")
-        retained = _retained_request(url, payload)
+        if self._recorded_gateway_input and payload is not None:
+            if urlsplit(url).path not in ("/v1/chat/completions", "/v1/systemone"):
+                raise ValueError("Use recorded input only on gateway chat or SystemOne routes.")
+            validate_recorded_request(payload)
+            retained = None
+        else:
+            retained = _retained_request(url, payload)
         try:
             validate_provider_response(json.dumps(retained, ensure_ascii=False, allow_nan=False))
         except ArtifactStoreError as error:

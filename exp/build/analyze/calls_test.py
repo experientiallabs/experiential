@@ -1,0 +1,89 @@
+"""Test reusable pinned model results and single-repair accounting."""
+
+from pathlib import Path
+
+import pytest
+
+from exp.build.analyze.calls import BoundModels, model_pins, progress
+from exp.build.analyze.contracts import AnalysisBinding
+from exp.build.analyze.families.contracts import Description
+from exp.build.analyze.tests.support import KEY_ENV, FixtureGateway, fixed_input, prepared_project
+from exp.runtime.models.gateway import GatewaySession
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
+
+
+def test_same_questions_reused_across_pilot_and_scoring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A matched pilot answer is reusable for a retained column with identical text."""
+    monkeypatch.setenv(KEY_ENV, "test")
+    options = fixed_input()
+    store, upstream = prepared_project(tmp_path)
+    binding = AnalysisBinding(
+        upstream=upstream,
+        producer="test",
+        policy=options.policy,
+        gateway_sha256=options.gateway.fingerprint,
+        models=model_pins(options),
+    )
+    fixture = FixtureGateway()
+    with GatewaySession(
+        options.gateway,
+        ledger=tmp_path / "ledger",
+        max_usd=1,
+        artifacts=store.artifacts,
+        transport=fixture,
+    ) as session:
+        models = BoundModels(binding, store=store, operation="test", session=session)
+        expected = models.decide("discovery.pilot", {"request": "refund"}, {"q": "Can it refund?"})
+        assert (
+            models.decide("tagging.environment", {"request": "refund"}, {"q": "Can it refund?"})
+            == expected
+        )
+        assert fixture.history == ["decide"]
+        assert progress(store, "test") == ({"discovery.pilot": 1}, {"tagging.environment": 1})
+        models.decide("tagging.environment", {"request": "refund"}, {"q": "Can it ship?"})
+        assert fixture.history == ["decide", "decide"]
+
+
+def test_invalid_chat_is_repaired_once_then_replayed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Invalid structured data is never cached as a successful review."""
+    monkeypatch.setenv(KEY_ENV, "test")
+    options = fixed_input()
+    store, upstream = prepared_project(tmp_path)
+    binding = AnalysisBinding(
+        upstream=upstream,
+        producer="test",
+        policy=options.policy,
+        gateway_sha256=options.gateway.fingerprint,
+        models=model_pins(options),
+    )
+    replies = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "model": "general",
+                    "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 42, "completion_tokens": 13},
+                },
+            )
+            for content in ("{}", '{"description":"Orders","tools":[],"state":["orders"]}')
+        ]
+    )
+    with GatewaySession(
+        options.gateway,
+        ledger=tmp_path / "ledger",
+        max_usd=1,
+        artifacts=store.artifacts,
+        transport=replies,
+    ) as session:
+        models = BoundModels(binding, store=store, operation="test", session=session)
+        for _ in range(2):
+            answer = models.chat("review", "Return JSON", {"operation": "draft"}, Description)
+            assert answer.description == "Orders"
+        assert len(replies.requests) == 2
+        assert session.summary().settled_usd == pytest.approx(2 * (42 + 13 * 2) / 1e6)

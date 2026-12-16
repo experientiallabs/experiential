@@ -14,6 +14,7 @@ from exp.common.sqlite.connection import (
     MAXIMUM_IDLE_CONNECTIONS,
     close_idle_connections,
     persistent_connection,
+    read_database_snapshot,
 )
 
 
@@ -21,6 +22,31 @@ from exp.common.sqlite.connection import (
 def _fresh_cache() -> None:
     """Start and end every test with no idle connections on this thread."""
     close_idle_connections()
+
+
+def test_preview_never_initializes_or_writes_database(tmp_path: Path) -> None:
+    """Read cold and active WAL databases without creating a missing database."""
+    path = tmp_path / "example #1.db"
+    with pytest.raises(ValueError, match="regular file"), read_database_snapshot(path):
+        pytest.fail("No snapshot exists yet")
+    assert not list(tmp_path.iterdir())
+    writer = sqlite3.connect(path)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE evidence (value INTEGER)")
+        writer.execute("INSERT INTO evidence VALUES (7)")
+        writer.commit()
+        with read_database_snapshot(path) as live:
+            assert live.execute("SELECT value FROM evidence").fetchone()["value"] == 7
+            with pytest.raises(sqlite3.OperationalError):
+                live.execute("DELETE FROM evidence")
+    finally:
+        writer.close()
+    before = path.read_bytes()
+    with read_database_snapshot(path) as cold:
+        assert cold.execute("SELECT value FROM evidence").fetchone()[0] == 7
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_idle_connections_per_thread_are_bounded_least_recently_used_first(

@@ -14,6 +14,47 @@ from pathlib import Path
 from exp.common.core.host_scope import require_host_scope
 
 
+@contextmanager
+def read_database_snapshot(path: Path) -> Iterator[sqlite3.Connection]:
+    """Inspect an existing local database without initializing or recovering it.
+
+    Planning reads may run before a workspace is initialized. A closed database
+    can be read immutably without creating WAL sidecars. If a live WAL exists,
+    use its index to include committed records. Execution must revalidate any
+    planning snapshot before acting on it.
+
+    Args:
+        path: Existing local SQLite database file.
+
+    Yields:
+        A read-only transaction with row names, closed on context exit.
+
+    Raises:
+        ValueError: The path is unsafe or the WAL needs recovery.
+        sqlite3.Error: The database cannot be opened or queried.
+    """
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing or unsafe database path. Select an existing regular file.")
+    wal = path.with_name(path.name + "-wal")
+    shm = path.with_name(path.name + "-shm")
+    if wal.is_symlink() or shm.is_symlink():
+        raise ValueError("Unsafe database sidecars. Restore a valid database.")
+    if wal.exists():
+        if not shm.exists():
+            raise ValueError("Database needs recovery. Reopen its owning operation first.")
+        options = "mode=ro"
+    else:
+        options = "mode=ro&immutable=1"
+    connection = sqlite3.connect(f"{path.absolute().as_uri()}?{options}", uri=True)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("BEGIN")
+        yield connection
+    finally:
+        connection.close()
+
+
 def connect_database(
     path: Path,
     *,

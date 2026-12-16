@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from exp.build.analyze.service import AnalyzeStage
 from exp.build.base.contracts import BuildStage
 from exp.build.prepare.contracts import PrepareInput, PreparePlan
 from exp.build.prepare.service import PrepareStage
@@ -19,7 +20,8 @@ def test_registry_binds_each_request_independently(tmp_path: Path) -> None:
     assert isinstance(first, PrepareStage)
     assert first.prepare_input == inputs
     assert tuple(item.name for item in rest) == tuple(BuildStage)[1:]
-    assert all(isinstance(item, UnavailableStage) for item in rest)
+    assert isinstance(rest[0], AnalyzeStage)
+    assert all(isinstance(item, UnavailableStage) for item in rest[1:])
     (second,) = select_stages(BuildStage.PREPARE, prepare_input=None)
     assert isinstance(second, PrepareStage) and second.prepare_input is None
     with pytest.raises(ValueError, match="source files are accepted only by prepare or run"):

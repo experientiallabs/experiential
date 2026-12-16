@@ -16,7 +16,13 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   Source declarations, content, policy and producer govern exact reuse across paths. Usable traces can
   be published with explicit exclusions, but zero accepted traces create no project state.
   Prepare preserves the project configuration and stops after publishing the trace evidence.
-  `analyze`, `ground`, `sample`, and `export` remain unavailable with unknown estimates.
+  `analyze PROJECT --input PREPARE_CHECKPOINT` scores requests through pinned Experiential
+  gateway aliases, clusters environment features, reviews memberships and records actor
+  errors separately. It supports read-only cost previews, resumable work, selective
+  recomputation and private transfer. The loopback integration uses controlled model
+  responses. It checks execution and preservation of evidence. Model quality and
+  production pricing remain deployment-specific.
+  `ground`, `sample`, and `export` remain unavailable with unknown estimates.
   The full-pipeline command checks all stages before executing any work, so it cannot publish
   a prepare checkpoint while a downstream stage remains unavailable.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
@@ -131,7 +137,7 @@ reported usage, not account limits, price-invoice agreement, production availabi
 - Model training and router fitting are not supported. Configure a direct alias or a tag-rules
   policy. The gateway checks the immutable inputs of frozen project policies before serving.
   Use a fresh project for configurations that this release rejects.
-  only the prepare build stage is executable.
+  Only the prepare and analyze build stages are executable.
 - Deterministic gateway certification uses a real loopback upstream and local SQLite. The
   conversational provider matrix's live cells did not run. Neither these fixtures nor the one
   direct TypeSafe smoke establishes hosted-gateway availability, account limits, or invoice accuracy.

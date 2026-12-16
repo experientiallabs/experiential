@@ -10,7 +10,36 @@ from exp.common.core.artifacts import ArtifactEnvelope
 from exp.common.project import ArtifactCorruptionError, ArtifactStoreError, ProjectStore
 from exp.common.project.database import project_connection
 from exp.common.project.manifests import artifact_input
-from exp.common.project.request_budget import RequestBudgetStore, RequestReceipt
+from exp.common.project.request_budget import (
+    RequestBudgetStore,
+    RequestReceipt,
+    validate_provider_response,
+    validate_recorded_request,
+)
+
+
+def test_recorded_gateway_request_checks_nested_credentials_and_tool_schemas() -> None:
+    """Allow only recorded placeholders and explicit schema labels in recorded inputs."""
+    schema = {"name": "lookup", "parameters": {"properties": {"password": {"type": "string"}}}}
+    safe = json.dumps({"tool": schema, "arguments": json.dumps({"password": "[REDACTED]"})})
+    validate_recorded_request({"content": safe})
+    with pytest.raises(ArtifactStoreError):
+        validate_provider_response(safe)
+    for invalid in (
+        "password=do-not-send",
+        '{"password":"do-not-send","password":"[REDACTED]"}',
+        json.dumps(
+            {
+                "tool": {
+                    "name": "lookup",
+                    "parameters": {"properties": {"password": {"default": "do-not-send"}}},
+                }
+            }
+        ),
+        json.dumps({"arguments": json.dumps({"password": "do-not-send"})}),
+    ):
+        with pytest.raises(ValueError, match="Unsafe recorded"):
+            validate_recorded_request({"content": invalid})
 
 
 def test_unbilled_failure_receipt_requires_explicit_zero_charge_attempt_proof() -> None:

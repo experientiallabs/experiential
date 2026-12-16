@@ -382,17 +382,7 @@ class PreparedEvidence(ContractModel):
 
     def input_messages(self, input_id: str) -> tuple[JsonObject, ...]:
         """Materialize a recorded input without sharing mutable content with the caller."""
-        item = next((item for item in self.inputs if item.input_id == input_id), None)
-        if item is None or item.missing:
-            raise ValueError("no recorded input for this ID, inspect its fidelity and source")
-        records = {m.history_id: m for m in self.histories}
-        messages = []
-        cursor = item.history_id
-        while cursor is not None:
-            part = records[cursor]
-            messages.append(deepcopy(part.message))
-            cursor = part.previous
-        return tuple(reversed(messages))
+        return HistoryIndex(self).input_messages(input_id)
 
     def request_messages(self, request_id: str) -> tuple[JsonObject, ...]:
         """Resolve the original user cutoff, excluding any subsequent model output."""
@@ -407,3 +397,25 @@ class PreparedEvidence(ContractModel):
             if call.call_id == call_id:
                 return self.input_messages(call.input_id)
         raise ValueError("unknown call ID, select an invocation from the prepared evidence")
+
+
+class HistoryIndex:
+    """Resolve repeated inputs in time proportional to each recorded history."""
+
+    def __init__(self, evidence: PreparedEvidence) -> None:
+        """Build request-independent indexes once for a complete evidence scan."""
+        self._inputs = {item.input_id: item for item in evidence.inputs}
+        self._records = {m.history_id: m for m in evidence.histories}
+
+    def input_messages(self, input_id: str) -> tuple[JsonObject, ...]:
+        """Materialize one input with independent, mutable message copies."""
+        item = self._inputs.get(input_id)
+        if item is None or item.missing:
+            raise ValueError("no recorded input for this ID, inspect its fidelity and source")
+        messages = []
+        cursor = item.history_id
+        while cursor is not None:
+            part = self._records[cursor]
+            messages.append(deepcopy(part.message))
+            cursor = part.previous
+        return tuple(reversed(messages))

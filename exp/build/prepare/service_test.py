@@ -238,7 +238,7 @@ def test_whole_run_preflight_blocks_prepare_publication(tmp_path: Path) -> None:
     """Even a valid source cannot start prepare when downstream stage execution is unavailable."""
     inputs = source_file(tmp_path, [conversation()])
     root = tmp_path / "root"
-    with pytest.raises(StageUnavailableError, match="analyze: not implemented"):
+    with pytest.raises(StageUnavailableError, match="ground: not implemented"):
         execute_build("support", root=root, prepare_input=inputs)
     assert not root.exists()
 

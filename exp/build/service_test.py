@@ -16,10 +16,11 @@ def test_plan_lists_every_stage_in_order_without_creating_project(tmp_path: Path
     plan = plan_build("support", root=root)
     assert tuple(item.stage for item in plan.stages) == tuple(BuildStage)
     assert plan.stages[0].estimated_cost_usd == 0.0
-    assert all(item.estimated_cost_usd is None and item.blockers for item in plan.stages[1:])
+    assert plan.stages[1].estimated_cost_usd is None and not plan.stages[1].blockers
+    assert all(item.estimated_cost_usd is None and item.blockers for item in plan.stages[2:])
     assert [item.input_pending for item in plan.stages] == [False, True, True, True, True]
     assert all(
-        item.blockers == (f"{item.stage.value}: not implemented",) for item in plan.stages[1:]
+        item.blockers == (f"{item.stage.value}: not implemented",) for item in plan.stages[2:]
     )
     assert not root.exists()
 
@@ -45,21 +46,20 @@ def test_single_stage_has_explicit_input_dependency(tmp_path: Path, stage: Build
 @pytest.mark.parametrize("stage", (None, *BuildStage))
 def test_execution_never_claims_completed_outputs(tmp_path: Path, stage: BuildStage | None) -> None:
     """Unavailable stages cannot produce a successful empty checkpoint sequence."""
-    message = "requires --traces" if stage == BuildStage.PREPARE else "not implemented"
+    message = {BuildStage.PREPARE: "requires --traces", BuildStage.ANALYZE: "requires --input"}.get(
+        stage, "not implemented"
+    )
     with pytest.raises(StageUnavailableError, match=message):
         execute_build("support", root=tmp_path, stage=stage)
     assert not list(tmp_path.iterdir())
 
 
-def test_exact_upstream_checkpoint_is_visible_but_does_not_enable_stub(tmp_path: Path) -> None:
-    """A valid saved input is reusable without making its unimplemented consumer runnable."""
+def test_analysis_rejects_wrong_domain_payload_before_dispatch(tmp_path: Path) -> None:
+    """A generic checkpoint with no verified preparation cannot authorize tagging."""
     store, reference = checkpoint(tmp_path)
     before = store.artifacts.list_ids()
-    plan = plan_build(
-        "support", root=tmp_path, stage=BuildStage.ANALYZE, input_checkpoint=reference
-    )
-    assert plan.stages[0].input_checkpoint == reference
-    assert plan.stages[0].blockers == ("analyze: not implemented",)
+    with pytest.raises(ValueError, match="not a prepared corpus"):
+        plan_build("support", root=tmp_path, stage=BuildStage.ANALYZE, input_checkpoint=reference)
     assert store.artifacts.list_ids() == before
 
 

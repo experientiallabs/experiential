@@ -17,8 +17,10 @@ from exp.common.core.artifacts import (
     SecretBoundaryError,
     assert_key_secret_free,
     assert_prose_secret_free,
+    assert_secret_free,
     assert_text_secret_free,
     canonical_json_bytes,
+    redact_recorded_json,
     stable_id,
 )
 from exp.common.project.errors import ArtifactStoreError
@@ -132,6 +134,44 @@ def _validate_response_values(value: JsonValue) -> None:
                 continue
             if nested != current:
                 pending.append(nested)
+
+
+def _unpack_recording(value: JsonValue) -> JsonValue:
+    """Expose embedded JSON tool schemas and arguments to the recorded-data boundary."""
+    if isinstance(value, dict):
+        return {key: _unpack_recording(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_unpack_recording(item) for item in value]
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[", '"')):
+        try:
+            decoded = _response_json(value)
+        except json.JSONDecodeError:
+            return value
+        return _unpack_recording(decoded)
+    return value
+
+
+def validate_recorded_request(value: JsonValue) -> None:
+    """Require an already sanitized recording before digest-only gateway admission.
+
+    Args:
+        value: Complete recorded-evidence request before the HTTP transport.
+
+    Raises:
+        ValueError: Sanitization would change the supplied evidence, or an
+            embedded document has duplicate keys or cannot be safely inspected.
+    """
+    try:
+        assert_secret_free(value)
+        unpacked = _unpack_recording(value)
+        assert_secret_free(unpacked)
+        _, changes = redact_recorded_json(unpacked)
+        if changes:
+            raise SecretBoundaryError("recorded request requires redaction")
+    except (ValueError, ArtifactStoreError, RecursionError):
+        raise ValueError(
+            "Unsafe recorded gateway request. Redact credentials and remove duplicate JSON keys."
+        ) from None
 
 
 class RequestReceipt(ContractModel):

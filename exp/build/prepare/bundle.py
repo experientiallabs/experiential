@@ -12,6 +12,7 @@ from pydantic import Field
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint
 from exp.build.prepare.contracts import PreparedCorpus, PrepareReport
+from exp.build.prepare.evidence_records import PreparedEvidence
 from exp.build.prepare.service import (
     OUTPUT_PATH,
     OUTPUT_TYPE,
@@ -36,7 +37,7 @@ from exp.common.traces.sqlite_import import prepare_import
 from exp.common.traces.sqlite_schema import trace_database_path
 
 
-class _Bundle(ContractModel):
+class PrepareBundle(ContractModel):
     """A closed collection of two artifacts and their single authorized import.
 
     Attributes:
@@ -70,10 +71,10 @@ class _Bundle(ContractModel):
         """Serialize the completion receipt reproducibly."""
         return {CHECKPOINT_PATH: canonical_json_bytes(self.checkpoint)}
 
-    def verify(self) -> None:
+    def verify(self) -> PreparedEvidence:
         """Verify the complete chain before opening any destination for writing."""
-        _check_manifest(self.marker, self.checkpoint, CHECKPOINT_TYPE, self.marker_files())
-        _check_manifest(self.manifest, self.output, OUTPUT_TYPE, self.output_files())
+        verify_manifest(self.marker, self.checkpoint, CHECKPOINT_TYPE, self.marker_files())
+        verify_manifest(self.manifest, self.output, OUTPUT_TYPE, self.output_files())
         if (
             self.checkpoint.stage != BuildStage.PREPARE
             or self.checkpoint.output != artifact_input(self.manifest)
@@ -91,7 +92,7 @@ class _Bundle(ContractModel):
         ) as staged:
             if staged.import_id != self.imported.import_id:
                 raise ValueError("canonical import changed")
-        verify_payload(
+        return verify_payload(
             self.manifest.artifact_id,
             self.output,
             {key: value.encode() for key, value in self.files.items()},
@@ -99,7 +100,7 @@ class _Bundle(ContractModel):
         )
 
 
-def _check_manifest(
+def verify_manifest(
     manifest: ArtifactManifest, envelope: ArtifactEnvelope, kind: str, files: dict[str, bytes]
 ) -> None:
     """Verify artifact type, exact file set, byte digests and envelope identity."""
@@ -123,10 +124,17 @@ def write_prepare_bundle(store: ProjectStore, reference: ArtifactInput, path: Pa
     Raises:
         ValueError: The destination already holds different data or publication fails.
     """
+    bundle = prepare_snapshot(store, reference)
+    bundle.verify()
+    write_private_bundle(path, canonical_json_bytes(bundle))
+
+
+def prepare_snapshot(store: ProjectStore, reference: ArtifactInput) -> PrepareBundle:
+    """Collect an exact preparation dependency for transfer without opening a destination."""
     output = load_prepared_corpus(store, reference)
     checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.PREPARE)
     manifest = store.artifacts.read(checkpoint.output.artifact_id).manifest
-    bundle = _Bundle(
+    return PrepareBundle(
         schema_version=1,
         checkpoint=checkpoint,
         marker=store.artifacts.read(reference.artifact_id).manifest,
@@ -142,8 +150,10 @@ def write_prepare_bundle(store: ProjectStore, reference: ArtifactInput, path: Pa
             output.import_id
         ),
     )
-    bundle.verify()
-    payload = canonical_json_bytes(bundle)
+
+
+def write_private_bundle(path: Path, payload: bytes) -> None:
+    """Publish private bundle bytes atomically without replacing a different file."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
@@ -162,15 +172,13 @@ def write_prepare_bundle(store: ProjectStore, reference: ArtifactInput, path: Pa
                 staging.unlink(missing_ok=True)
         fsync_directory_best_effort(path.parent)
     except OSError as exc:
-        raise ValueError(
-            "cannot write private prepare bundle, check permissions and disk space"
-        ) from exc
+        raise ValueError("cannot write private bundle, check permissions and disk space") from exc
 
 
-def _read(path: Path, expected: ArtifactInput | None) -> _Bundle:
+def _read(path: Path, expected: ArtifactInput | None) -> PrepareBundle:
     """Reject untrusted paths, malformed contents and altered dependencies without echoing them."""
     try:
-        data = _Bundle.model_validate_json(path.read_bytes())
+        data = PrepareBundle.model_validate_json(path.read_bytes())
         data.verify()
         if expected is not None and expected != data.reference:
             raise ValueError("unexpected reference")
@@ -205,8 +213,12 @@ def restore_prepare_bundle(
     Raises:
         ValueError: An input digest or existing immutable artifact disagrees.
     """
-    data = _read(path, expected)
-    for manifest in (data.manifest, data.marker):
+    return restore_prepare_snapshot(store, _read(path, expected))
+
+
+def preflight_manifests(store: ProjectStore, *manifests: ArtifactManifest) -> None:
+    """Fail before publishing dependencies if any immutable destination conflicts."""
+    for manifest in manifests:
         if (
             store.artifacts.exists(manifest.artifact_id)
             and store.artifacts.read(manifest.artifact_id).manifest != manifest
@@ -214,6 +226,12 @@ def restore_prepare_bundle(
             raise ValueError(
                 "different artifact already exists, restore bundle in a fresh workspace"
             )
+
+
+def restore_prepare_snapshot(store: ProjectStore, data: PrepareBundle) -> ArtifactInput:
+    """Install a preparation dependency with exact immutable bindings after verification."""
+    data.verify()
+    preflight_manifests(store, data.manifest, data.marker)
     if store.exists():
         store.load_project()
     else:

@@ -163,8 +163,12 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
   file for multiple exports. It normalizes and redacts through common ingestion and saves
   a sanitized import, request and call evidence, leakage groups, reports and an exact
   checkpoint. `--bundle-out` and `--restore` transfer that checkpoint and its dependencies.
-  Its dry-run parses locally, quotes $0, and writes no durable state. Downstream stages remain
-  unavailable with unknown costs. `run` checks every stage before any work starts. There is
+  Its dry-run parses locally, quotes $0, and writes no durable state. `analyze` takes an
+  explicit preparation checkpoint via `--input`. It scores and reviews the entire corpus
+  through pinned Experiential gateway aliases after a local read-only cost preview.
+  It stores reviewed families, unassigned requests and separate actor error scores.
+  `ground`, `sample` and `export` remain unavailable with unknown costs.
+  `run` checks every stage before any work starts. There is
   no flat `exp build PROJECT` route or interactive build wizard.
   Imports preserve source provenance, prompts, tools, results, exclusions,
   and model identity in shared `<root>/gateway/traffic.db` storage. Each completed stage
@@ -304,8 +308,8 @@ Rules 1 through 4 are in [Engineering standards](#engineering-standards).
    `docs/reference/` and reusable Python code to `exp/`.
 
 6. **Benchmark data is external input.** `exp build prepare` consumes declared local source
-   exports or restores a verified bundle. Downstream stages remain unavailable. Do not vendor
-   benchmark inputs or capture scripts.
+   exports or restores a verified bundle. `exp build analyze` consumes verified preparation
+   evidence. Do not vendor benchmark inputs or capture scripts.
 
 7. **Give reusable workflows a clear owner.** A workflow has exactly one home, inside `exp/`.
    If a workflow is generally useful, implement it in `exp/` and expose it through the CLI. When a
@@ -398,6 +402,8 @@ Rules 1 through 4 are in [Engineering standards](#engineering-standards).
     | Protocol field declarations | `exp/runtime/google_protocol/wire_models.py`, `exp/runtime/openai_protocol/wire_models.py`, `exp/runtime/openai_protocol/chat_wire.py`, `exp/runtime/openai_protocol/responses_wire.py` | Keep shared OpenAI message types separate from endpoint schemas. Decode embeddings in `exp/runtime/openai_protocol/embeddings_requests.py`. |
     | Durable router journal | `exp/runtime/router/journal_events.py`, `exp/runtime/router/journal.py`, `exp/runtime/router/journal_validation.py` | `RuntimeInteractionJournal` coordinates persistence. The event models and content identities are shared with the state transition checks. |
     | Build stage composition | `exp/build/service.py`, `exp/build/registry.py`, `exp/build/base/interfaces.py`, `exp/build/unavailable.py` | `plan_build` and `execute_build` use `select_stages` to bind request inputs once. Each handler implements `Stage`. Use `UnavailableStage` for a stage that cannot run yet. |
+    | Environment analysis | `exp/build/analyze/service.py`, `engine.py`, `artifacts.py`, `tagging/`, `families/` | Keep feature probabilities and actor errors separate. Verify the entire preparation and analysis chain before reuse. Preserve progress and spend on resume. |
+    | Analysis model access | `exp/runtime/models/gateway.py`, `exp/runtime/models/gateway_local.py` | Resolve alias pins and prices before spend consent. Route every call through Experiential and account for each physical dispatch. |
     | Staged build planning and checkpoint handoffs | `exp/build/pipeline.py`, `exp/build/base/contracts.py`, `exp/build/base/checkpoints.py`, `exp/build/base/errors.py` | `plan_stages` previews the selected handlers. `execute_stages` checks every blocker before starting, then verifies each exact input and planned output identity. `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests and predecessor lineage. |
     | Deterministic build preparation | `exp/build/prepare/service.py`, `exp/build/prepare/contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. Do not implicitly select the latest checkpoint or change the project configuration. |
     | Recorded evidence credential redaction | `exp/common/core/artifacts.py` | `redact_recorded_json` reuses the secret-boundary owners for structured fields, embedded JSON, assignments and diagnostics; explicit tool-schema slots preserve parameter labels while redacting credential literals. Generic schema-looking data retains the ordinary boundary. |

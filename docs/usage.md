@@ -27,13 +27,14 @@ The root surface is deliberately small:
 ## Staged environment build
 
 `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
-Preparation is deterministic and provider-free. The four downstream stages remain
+Preparation is deterministic and provider-free. Analysis uses the Experiential gateway.
+The three downstream stages remain
 unavailable and report unknown costs. `run` checks every stage before any publication.
 
 | Command | Purpose and saved output |
 | --- | --- |
 | `exp build prepare PROJECT --traces FILE --source FORMAT` | Prepare one or more local exports and save one verified corpus and checkpoint. |
-| `exp build analyze PROJECT` | Shared-environment analysis, unavailable. |
+| `exp build analyze PROJECT --input PREPARE_CHECKPOINT` | Score the entire prepared corpus, review environment families and save actor error evidence, a report and an exact checkpoint. |
 | `exp build ground PROJECT` | Grounded rules, memory, and context, unavailable. |
 | `exp build sample PROJECT` | Tasks and rubrics, unavailable. |
 | `exp build export PROJECT` | Runnable Harbor packages, unavailable. |
@@ -139,6 +140,154 @@ exp build prepare review --root ./review-root --restore private.json
 Use a trusted source for bundles. Digest verification checks integrity. Python callers
 can also pass the independently obtained checkpoint reference as `expected` to
 `restore_prepare_bundle` from `exp.build.prepare.bundle`.
+
+### Analyze a saved trace preparation
+
+Use the checkpoint ID from the preparation receipt in the same project and root.
+You can append `@SHA256` to check an independently recorded manifest digest.
+Analysis reads the sanitized import without opening the original exports.
+
+Configure a direct SystemOne decision alias and a chat alias supporting JSON
+responses in your Experiential gateway. The defaults are `clef` and `general`.
+For local direct aliases with complete prices and context limits, analysis
+uses the snapshots under `--root`. The default URL is `http://127.0.0.1:8000/v1`.
+Provide a gateway key with access to both aliases in `EXP_GATEWAY_KEY` for execution.
+
+```bash
+exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --dry-run
+exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --max-usd 10
+```
+
+Dry-run is read-only and needs no gateway key. It checks the exact predecessor,
+shows role-specific call and cost bounds including possible repairs, reports
+verified work and accounts for previously reserved spend. Discovery and review
+estimates can be conservative because bank sizes, prompt lengths and the final
+family count are unknown before execution. `--max-usd` bounds total modeled
+spend for this operation, including resumes. The usual CLI consent policy
+applies. `--yes` accepts the displayed estimate within the hard limit.
+Missing prices block paid work.
+
+Use `--config analysis.toml` to configure another gateway or adjust the defaults.
+Only load trusted settings. They select the endpoint that receives your private
+evidence and the environment variable that supplies its key. For a remote
+Experiential gateway, use HTTPS and supply both model tables with the actual
+alias revision pins and upper-bound prices for those revisions. For example,
+replace the illustrative revisions and prices below before running.
+
+```toml
+decision_model = "clef"
+llm_model = "general"
+
+[gateway]
+base_url = "https://gateway.example.org/v1"
+key_env = "EXP_GATEWAY_KEY"
+
+[gateway.models.clef]
+kind = "decision"
+identity = "decision-revision"
+context_tokens = 65536
+max_output_tokens = 32
+input_usd_per_million = 1.0
+output_usd_per_million = 0.0
+
+[gateway.models.general]
+kind = "chat"
+identity = "chat-revision"
+context_tokens = 65536
+max_output_tokens = 8192
+input_usd_per_million = 2.0
+output_usd_per_million = 8.0
+
+[tagging]
+seed = 0
+author_size = 256
+pilot_size = 256
+environment_limit = 256
+shared_error_limit = 32
+family_error_limit = 32
+
+[clustering.request]
+max_clusters = 12
+seeds = 8
+folds = 5
+min_stability = 0.8
+
+[review]
+sample_size = 32
+batch_size = 16
+```
+
+The client verifies alias and revision headers on successful HTTP calls.
+Explicit prices are operator-supplied bounds. Verify them against the deployed
+gateway before authorizing spend. To change the default aliases or sampling seed,
+use `--decision-model`, `--llm-model` or `--seed`. A `[roles]` table may override
+individual roles such as `"discovery.author"`, `"tagging.environment"` and `review`.
+
+**Question banks.** In `discover` mode the author proposes yes/no questions from
+a seeded sample and examples covering additional tools and record structures.
+The pilot measures how well questions distinguish different environments. In
+`extend` mode supplied questions take priority. In `fixed` mode only the supplied
+questions are scored. For a small or homogeneous corpus where discovery yields
+no qualifying questions, try a fixed bank. Save the following example as `bank.toml`.
+
+```toml
+bank_id = "orders"
+version = 1
+
+[[questions]]
+id = "refund"
+level = "request"
+purpose = "environment"
+text = "Can the agent reverse a payment?"
+
+[[questions]]
+id = "unverified"
+level = "request"
+purpose = "error"
+text = "Did the actor report success without verifying the outcome?"
+```
+
+```bash
+exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --mode fixed --bank bank.toml --dry-run
+```
+
+Environment features describe available tools and inferred state. A Bernoulli
+mixture clusters request vectors using shared setup and the individual request's
+execution. Every request is reviewed, including unanswered prompts. A reviewer
+may accept, reject or mark a request uncertain. Rejected and uncertain requests
+remain in the report as unassigned. Actor errors are scored separately, with
+shared and family-specific questions. A family requires at least one applicable
+error question. No tasks or simulators are created.
+
+**Resume and transfer.** Repeating a matching command reuses verified work.
+If the result was saved before a checkpoint write failed, the same command
+verifies the result and its spend ledger and finishes without a model call.
+An incomplete response blocks completion. Reconcile any unknown charges
+before retrying. Use `--rerun-from discovery|tagging|clustering|review|errors`
+to deliberately repeat a step and dependent work against the matching completed
+analysis. Earlier checkpoints stay intact. `errors` repeats both error scopes
+while preserving environment memberships. Preview recomputation with `--dry-run`.
+
+The receipt identifies the checkpoint and a readable JSON report. The immutable
+output includes `report.json` with family sizes and revisions, question selection
+counts by reason and spend by gateway alias. The full `analysis.json` includes
+the supporting evidence and individual review reasons. Use `--bundle-out private-analysis.json`
+to export the result and the exact preparation it needs. Protect these files as
+private evidence. Verify the source of any bundle before importing it.
+
+```bash
+exp build analyze review --root ./review-root --restore private-analysis.json --dry-run
+exp build analyze review --root ./review-root --restore private-analysis.json
+```
+
+Python callers pass an exact `input_checkpoint` and an `AnalyzeInput` from
+`exp.build.analyze.contracts` as `analyze_input` to `plan_build` and `execute_build`
+with `stage=BuildStage.ANALYZE`. Pass the approved plan's `preview` as
+`approved_analysis` to bind execution to the reviewed estimate.
+`exp.build.analyze.artifacts.load_analyzed_corpus(store, reference)` verifies
+both stages and resolves the complete typed result. For direct in-memory use,
+`exp.build.analyze.engine.analyze_evidence` accepts prepared evidence, an
+`AnalysisPolicy` and a caller-owned `AnalysisModels` binding.
 
 ### Mining and replaying plain chat in Python
 

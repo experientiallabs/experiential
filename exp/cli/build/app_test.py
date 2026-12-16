@@ -42,7 +42,9 @@ def test_unavailable_stages_fail_without_writes_or_provider_calls(
         arguments.append("--dry-run")
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code != 0, result.output
-    assert ("requires --traces" if command == "prepare" else "not implemented") in result.output
+    assert {"prepare": "requires --traces", "analyze": "requires --input"}.get(
+        command, "not implemented"
+    ) in result.output
     assert not root.exists()
     if dry_run:
         assert (
@@ -53,7 +55,7 @@ def test_unavailable_stages_fail_without_writes_or_provider_calls(
         assert "checkpoints written" in result.output
     if command == "run":
         output = " ".join(result.output.replace("│", " ").split())
-        for stage in COMMANDS[1:-1]:
+        for stage in COMMANDS[2:-1]:
             assert f"{stage}: not implemented" in output
 
 

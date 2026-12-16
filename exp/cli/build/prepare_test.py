@@ -163,6 +163,6 @@ def test_run_checks_all_stages_with_multiple_inputs(tmp_path: Path) -> None:
         args.extend(["--traces", str(source), "--source", "chat-json", "--source-id", tag])
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 1, result.output
-    assert "analyze: not implemented" in result.output
+    assert "ground: not implemented" in result.output
     assert "Requests: 2" in result.output and "Redaction: C" in result.output
     assert not root.exists()

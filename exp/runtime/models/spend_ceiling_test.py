@@ -38,6 +38,7 @@ from exp.runtime.models.spend_ceiling import (
     install_spend_ceiling,
     observed_token_usage,
     operation_spend_scope,
+    read_spend_summary,
     request_token_bounds,
 )
 from exp.runtime.models.structured_completion import CompletionPlan, StructuredCompletion
@@ -49,6 +50,25 @@ URL = "https://fixture.invalid/v1/chat/completions"
 # its byte-bounded input tokens plus its output allowance.
 TARIFF = AliasTariff(input_usd_per_million=1.0, output_usd_per_million=1.0)
 TARIFFS = {"actor": TARIFF, "judge": TARIFF}
+
+
+def test_read_spend_summary_is_a_nonmutating_preview(tmp_path: Path) -> None:
+    """Inspect committed usage and pending reservations without writing or recovering."""
+    path = tmp_path / "spend.db"
+    assert read_spend_summary(path) is None
+    assert not path.exists()
+    ceiling = OperationSpendCeiling(path, tariffs=TARIFFS)
+    ceiling.authorize_policy(ceiling_usd=5, unpriced_attempts=0)
+    settled = ceiling.reserve(alias="actor", url=URL, payload=_payload())
+    ceiling.mark_dispatched(settled, "ok")
+    ceiling.settle(settled, _ok())
+    pending = ceiling.reserve(alias="judge", url=URL, payload=_payload())
+    ceiling.mark_dispatched(pending, "pending")
+    expected = ceiling.summary()
+    previous = {file: file.read_bytes() for file in tmp_path.iterdir() if file.is_file()}
+    assert read_spend_summary(path) == expected
+    assert expected.in_flight_usd == pending.reserved_usd
+    assert {file: file.read_bytes() for file in tmp_path.iterdir() if file.is_file()} == previous
 
 
 def _payload(output_tokens: int = 1000) -> JsonObject:
