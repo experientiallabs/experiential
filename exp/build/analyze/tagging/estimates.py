@@ -17,6 +17,7 @@ from exp.build.analyze.tagging.contracts import Purpose, Question, TaggingConfig
 from exp.build.analyze.tagging.sampling import discovery_samples, pilot_views
 from exp.build.analyze.tagging.scoring import question_batches
 from exp.build.analyze.views import compact_view
+from exp.build.base.costs import TokenForecast
 from exp.runtime.gateway.decisions_contracts import (
     MAX_DECISION_QUESTIONS,
     DecisionRequest,
@@ -180,6 +181,7 @@ def estimate_tagging(
     *,
     max_families: int,
     models: AnalysisModels | None = None,
+    author_costs: dict[str, TokenForecast] | None = None,
 ) -> dict[str, int]:
     """Estimate maximum first-pass calls by role, excluding repairs and physical retries.
 
@@ -193,6 +195,7 @@ def estimate_tagging(
         config: Proposed question bank and discovery budgets.
         max_families: Upper bound on conditional approved family count.
         models: Read-only role capacities, or None for single-question bounds.
+        author_costs: Optional destination for measured shared author prompt usage.
 
     Returns:
         Uncached logical model call counts. No model calls are issued.
@@ -224,6 +227,10 @@ def estimate_tagging(
             batches = author_batches(examples, domain, None, supplied, candidates, models)
             calls[author] += len(batches)
             candidates = sum(batch.limit for batch in batches)
+            if author_costs is not None:
+                forecast = author_costs.setdefault(author, TokenForecast())
+                for batch in batches:
+                    forecast.chat(batch.instructions, batch.payload, batch.expected_reply_tokens)
         else:
             calls[author] += min(len(examples), candidates)
         subset = pilot_views(views, samples.pilot)

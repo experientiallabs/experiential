@@ -63,6 +63,15 @@ def test_build_plan_roundtrip_approval_and_zero_spend_replay(
     before = store.artifacts.list_ids()
     preview = plan_analyze(store, ref, config)
     assert preview.requests == 2 and not preview.checkpoint and preview.ceiling_usd > 0
+    assert 0 < preview.expected_cost_usd < preview.upper_bound_usd == preview.ceiling_usd
+    assert preview.expected_cost_usd == pytest.approx(
+        sum(e.expected_usd for e in preview.estimates)
+    )
+    assert all(0 < e.expected_calls <= e.calls for e in preview.estimates)
+    limited = plan_analyze(store, ref, config.model_copy(update={"max_usd": 0.000001}))
+    assert limited.expected_cost_usd == preview.expected_cost_usd
+    assert limited.upper_bound_usd == preview.upper_bound_usd
+    assert limited.ceiling_usd == 0.000001 < limited.expected_cost_usd
     assert not store.paths.runtime_directory.exists()
     with pytest.raises(ValueError, match="preview changed"):
         execute_analyze(
@@ -82,6 +91,7 @@ def test_build_plan_roundtrip_approval_and_zero_spend_replay(
     monkeypatch.delenv(KEY_ENV)
     replay = plan_analyze(store, ref, config)
     assert replay.checkpoint == checkpoint and replay.ceiling_usd == 0
+    assert replay.expected_cost_usd == replay.upper_bound_usd == 0
     assert execute_analyze(store, ref, config, replay) == checkpoint
 
 
@@ -97,6 +107,7 @@ def test_retry_preserves_decisions_and_ceiling(tmp_path: Path) -> None:
     assert len(store.artifacts.list_ids(artifact_type="build-stage-checkpoint")) == 1
     resume = plan_analyze(store, ref, config)
     assert resume.operation_id == first.operation_id and resume.completed_calls == 1
+    assert 0 < resume.expected_cost_usd < first.expected_cost_usd
     assert 0 < resume.accounted_usd < resume.ceiling_usd <= first.ceiling_usd
     success = FixtureGateway()
     saved = execute_analyze(store, ref, config, resume, transport=success)

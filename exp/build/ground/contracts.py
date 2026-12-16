@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Literal, Protocol
 
 from pydantic import Field, JsonValue, field_validator
@@ -410,6 +411,7 @@ class FamilyPreview(ContractModel):
         examples: Number of recorded observations in the fixed context.
         calls: New probe dispatches expected.
         bound_usd: New maximum charge before the operation ceiling.
+        expected_usd: Projected new spend for the uncached replay prompts and replies.
     """
 
     family_ref: FamilyRef
@@ -418,6 +420,7 @@ class FamilyPreview(ContractModel):
     examples: int
     calls: int
     bound_usd: float = Field(ge=0, allow_inf_nan=False)
+    expected_usd: float = Field(ge=0, allow_inf_nan=False)
 
 
 class GroundPreview(ContractModel):
@@ -446,6 +449,16 @@ class GroundPreview(ContractModel):
     estimated_cost_usd: float
     accounted_usd: float
     ceiling_usd: float
+
+    @property
+    def expected_cost_usd(self) -> float:
+        """Forecast the remaining replay spend independently of the operation cap."""
+        return math.fsum(item.expected_usd for item in self.selection)
+
+    @property
+    def upper_bound_usd(self) -> float:
+        """Return maximum new charges before applying the operation cap."""
+        return math.fsum(item.bound_usd for item in self.selection)
 
 
 class GroundPlan(StagePlan):

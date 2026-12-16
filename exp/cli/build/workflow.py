@@ -22,7 +22,7 @@ from exp.build.sample.contracts import SampleInput, SamplePlan
 from exp.build.sample.service import load_suite
 from exp.build.service import execute_build, plan_build
 from exp.cli.build.analysis import checkpoint_reference, render_analysis_preview
-from exp.cli.build.execute import prepare_inputs, prepare_receipt, render_plan
+from exp.cli.build.execute import prepare_inputs, prepare_receipt, render_plan, render_spend
 from exp.cli.shared.consent import require_spend_consent
 from exp.cli.shared.options import usage_error
 from exp.cli.shared.theme import EXP_THEME
@@ -108,15 +108,14 @@ def _details(plan: StagePlan, *, verbose: bool) -> None:
         _console.print(
             Text(f"Families: {g.families}   Requests: {g.requests}   Review: {g.review_mode}")
         )
-        _console.print(
-            Text(f"Accounted: ${g.accounted_usd:.6f}   Operation limit: ${g.ceiling_usd:.6f}")
-        )
+        render_spend(g)
         if verbose or g.review_mode != "disabled":
             for family in g.selection:
                 _console.print(
                     Text(
                         f"  {family.family_ref.family_id}   Supported: {family.supported}   "
-                        f"Calls: {family.calls}   Bound: ${family.bound_usd:.6f}"
+                        f"Calls: {family.calls}   Expected: ${family.expected_usd:.6f}   "
+                        f"Bound: ${family.bound_usd:.6f}"
                     )
                 )
     elif isinstance(plan, SamplePlan):

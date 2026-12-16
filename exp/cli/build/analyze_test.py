@@ -44,6 +44,12 @@ def test_fixed_bank_toml_and_missing_consent_never_dispatch(
     assert dry.exit_code == 0, dry.output
     assert "discovery.author" not in dry.output
     assert "tagging.environment" in dry.output and "review" in dry.output
+    assert "Expected cost" in dry.output and "Upper bound" in dry.output
+    assert "Hard cap" in dry.output
+    limited = runner.invoke(app, [*args, "--dry-run", "--max-usd", "0.01"])
+    assert limited.exit_code == 0, limited.output
+    assert "Hard cap" in limited.output and "$0.010000" in limited.output
+    assert "exceeds the remaining" in limited.output
     denied = runner.invoke(app, args)
     assert denied.exit_code != 0 and "--yes" in denied.output, denied.output
     assert KEY_ENV not in denied.output and not store.paths.runtime_directory.exists()

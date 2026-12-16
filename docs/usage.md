@@ -160,14 +160,33 @@ exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --dry-run
 exp build analyze support-agent --input "$PREPARE_CHECKPOINT" --max-usd 10
 ```
 
-Dry-run is read-only and needs no gateway key. It checks the exact predecessor,
-shows role-specific call and cost bounds including possible repairs, reports
-verified work and accounts for previously reserved spend. Discovery and review
-estimates can be conservative because bank sizes, prompt lengths and the final
-family count are unknown before execution. `--max-usd` bounds total modeled
-spend for this operation, including resumes. The usual CLI consent policy
-applies. `--yes` accepts the displayed estimate within the hard limit.
-Missing prices block paid work.
+Dry-run is read-only and needs no gateway key. With an exact predecessor,
+analysis and grounding show three amounts.
+
+| Amount | Meaning |
+| --- | --- |
+| Expected cost | Forecast for completing the remaining work in one successful pass. This may exceed the remaining allowance. |
+| Upper bound | Conservative cost of the remaining work before the cap, including possible repairs and conditional reviews. |
+| Hard cap | Effective cumulative spending ceiling, including earlier work. Set `--max-usd` to restrict it. |
+
+Consent uses the remaining allowance. The forecast never authorizes spending.
+On resume, completed calls reduce the forecast at their role's mean cost.
+An exact completed checkpoint costs nothing to reuse. Missing prices block paid work.
+
+The forecast uses pinned rates and local token counts. It measures every
+request and conversation, sampling up to 64 calls, actions and observations
+per level and scoring scope. Each decision question is priced for its own
+copy of the state, even when multiple questions share a batch. Supplied
+questions use their declared levels and measured lengths.
+
+Before discovery, the forecast assumes the configured proposal and retained
+question counts are filled. It distributes new environment questions evenly
+over requests and conversations, and error questions over requests, calls,
+actions and observations where present. Until review, it groups requests by
+available tools, using observed tools when declarations are absent, up to
+the cluster limit. Actual choices can change the billed volume considerably.
+The forecast assumes short structured replies, with no retries or rechecks.
+Use `--verbose` to inspect the assumptions alongside per-role costs.
 
 Use `--config analysis.toml` to configure another gateway or adjust the defaults.
 Only load trusted settings. They select the endpoint that receives your private
@@ -293,6 +312,10 @@ Python callers pass an exact `input_checkpoint` and an `AnalyzeInput` from
 `exp.build.analyze.contracts` as `analyze_input` to `plan_build` and `execute_build`
 with `stage=BuildStage.ANALYZE`. Pass the approved plan's `preview` as
 `approved_analysis` to bind execution to the reviewed estimate.
+For a resolved analysis or grounding plan, read `preview.expected_cost_usd`,
+`preview.upper_bound_usd` and `preview.ceiling_usd` for the forecast, upper
+bound and effective cap. The plan's `estimated_cost_usd` is the remaining
+allowance used for consent.
 `exp.build.analyze.artifacts.load_analyzed_corpus(store, reference)` verifies
 both stages and resolves the complete typed result. For direct in-memory use,
 `exp.build.analyze.engine.analyze_evidence` accepts prepared evidence, an
@@ -356,7 +379,9 @@ uses temperature zero and a fixed seed. Choose a subset with repeated `--family 
 The default `disabled` review spends nothing and records skipped reviews.
 `advisory` and `blocking` replay a bounded sample twice where available using a
 priced, pinned gateway binding. Only blocking mode requires a pass. Use
-`--dry-run` and `--max-usd` before paid review. These probes check known examples
+`--dry-run` and `--max-usd` before paid review. The forecast counts uncached
+replays using their actual prompts and the recorded observations to estimate
+reply length. These probes check known examples
 and repeatability. They do not establish generalization. For strict deployment
 identity, supply a pinned simulator in the ground gateway model table. A bare
 alias with review disabled relies on the job's alias configuration.

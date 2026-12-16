@@ -30,7 +30,13 @@ from exp.build.ground.reader import (
     select_families,
     set_reference,
 )
-from exp.build.ground.review import Attempt, decide_family, plan_replays, replay_once
+from exp.build.ground.review import (
+    Attempt,
+    decide_family,
+    expected_replay_usd,
+    plan_replays,
+    replay_once,
+)
 from exp.common.core.artifacts import ArtifactInput, canonical_json_bytes
 from exp.common.core.locks import file_write_lock
 from exp.common.project import ProjectStore
@@ -162,6 +168,9 @@ def _plan(store: ProjectStore, upstream: ArtifactInput, inputs: GroundInput) -> 
                 examples=len(candidate.probes),
                 calls=remaining,
                 bound_usd=remaining * model.bound_usd() if model and remaining else 0,
+                expected_usd=(
+                    remaining * expected_replay_usd(candidate, model) if model and remaining else 0
+                ),
             )
         )
     spend = read_gateway_spend(ledger) if enabled and not checkpoint else None

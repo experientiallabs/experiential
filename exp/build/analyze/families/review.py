@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 from pydantic import JsonValue
 
@@ -29,6 +29,7 @@ from exp.build.analyze.families.contracts import (
     request_index,
 )
 from exp.build.analyze.views import compact_view, view_variants
+from exp.build.base.costs import TokenForecast
 from exp.common.core.artifacts import ContractModel, JsonObject, canonical_json_bytes, sha256_json
 
 _ROLE = "review"
@@ -108,6 +109,59 @@ def _output(models: AnalysisModels) -> int:
 def _input_limit(models: AnalysisModels, instructions: str) -> int:
     """Reserve the full reply, system instructions, message framing and repair prompt."""
     return models.context_tokens(_ROLE) - _output(models) - estimate_tokens(instructions) - 512
+
+
+def _batch_capacity(models: AnalysisModels, config: ReviewConfig) -> int:
+    """Reserve each member's ID, decision, evidence reason and JSON framing."""
+    return min(config.batch_size, (_output(models) - 32) // 224)
+
+
+def forecast_review(
+    groups: Sequence[Views],
+    config: ReviewConfig,
+    models: AnalysisModels,
+    measure: Callable[[EvidenceView, int], int],
+    *,
+    seed: int,
+    random_fraction: float,
+) -> TokenForecast:
+    """Price one draft and membership pass over provisional request groups.
+
+    Pack in evidence order with the live context and verdict limits. Budget
+    128 tokens for a short proposal and 64 per JSON verdict. Assume no
+    membership corrections, with one final reconciliation.
+    """
+    work = TokenForecast()
+    output = _output(models)
+    description = min(128, output)
+    for group in groups:
+        sample = sample_views(group, config.sample_size, seed, random_fraction)
+        for drafting, rows in ((True, sample), (False, group)):
+            prompt = _DRAFT if drafting else _REVIEW
+            header = 32 if drafting else 32 + description
+            room = max(1, _input_limit(models, prompt) - header)
+            capacity = len(rows) if drafting else max(1, _batch_capacity(models, config))
+            batches = used = count = 0
+            for view in rows:
+                wrapper = estimate_tokens({"request_id": view.request_id, "state": {}})
+                size = wrapper + measure(view, max(1, room - wrapper))
+                if not count or count == capacity or used + size > room:
+                    batches += 1
+                    used = count = 0
+                used += size
+                count += 1
+                work.input_tokens += size
+            work.calls += batches
+            work.input_tokens += batches * (estimate_tokens(prompt) + header)
+            work.output_tokens += batches * description if drafting else len(rows) * 64
+            if drafting and batches > 1:
+                work.calls += 1
+                work.input_tokens += estimate_tokens(_COMBINE) + batches * description + 32
+                work.output_tokens += description
+    work.calls += 1
+    work.input_tokens += estimate_tokens(_RECONCILE) + len(groups) * (description + 96)
+    work.output_tokens += estimate_tokens({"changes": []})
+    return work
 
 
 def _ask[T: ContractModel](
@@ -243,13 +297,10 @@ def _batches(
         "cluster_ids": list(clusters),
         "proposals": [p.model_dump(mode="json") for p in proposals],
     }
-    # Reserve space for a request ID, decision, evidence reason and JSON framing.
-    capacity = (_output(models) - 32) // 224
+    capacity = _batch_capacity(models, config)
     if capacity < 1:
         raise ValueError("Review verdicts require a larger model output limit. Allow at least 256.")
-    for payload, refs in _pack_views(
-        models, views, _REVIEW, header, min(capacity, config.batch_size)
-    ):
+    for payload, refs in _pack_views(models, views, _REVIEW, header, capacity):
         reply = _ask(models, _REVIEW, payload, Verdicts)
         reply.check((ref.request_id for ref in refs), len(proposals))
         yield ReviewBatch(cluster_ids=clusters, views=refs, verdicts=reply.verdicts)

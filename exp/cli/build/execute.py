@@ -8,8 +8,10 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.text import Text
 
+from exp.build.analyze.contracts import AnalyzePreview
 from exp.build.base.checkpoints import load_checkpoint
 from exp.build.base.contracts import BuildStage
+from exp.build.ground.contracts import GroundPreview
 from exp.build.prepare.bundle import (
     inspect_prepare_bundle,
     restore_prepare_bundle,
@@ -154,6 +156,22 @@ def prepare_receipt(store: ProjectStore, reference: ArtifactInput, *, verbose: b
     _console.print(Text(f"Report: {path}"))
 
 
+def render_spend(preview: AnalyzePreview | GroundPreview) -> None:
+    """Keep the first-pass forecast separate from authorization and cumulative spend."""
+    remaining = max(0.0, preview.ceiling_usd - preview.accounted_usd)
+    _console.print(Text(f"Expected cost: ${preview.expected_cost_usd:.6f} remaining"))
+    _console.print(Text(f"Upper bound: ${preview.upper_bound_usd:.6f} before the cap"))
+    _console.print(Text(f"Hard cap: ${preview.ceiling_usd:.6f} cumulative"))
+    _console.print(
+        Text(f"Accounted: ${preview.accounted_usd:.6f}   Remaining allowance: ${remaining:.6f}")
+    )
+    if preview.expected_cost_usd > remaining:
+        _console.print(
+            "Expected cost exceeds the remaining allowance. The stage may stop early.",
+            style="yellow",
+        )
+
+
 def render_plan(plan: BuildPlan, *, verbose: bool = False) -> None:
     """Show each stage's readiness without presenting an unavailable estimate as zero."""
     _console.print(Text(f"Build preflight: {plan.project}", style="bold"))
@@ -164,7 +182,11 @@ def render_plan(plan: BuildPlan, *, verbose: bool = False) -> None:
         estimate = (
             "unavailable" if item.estimated_cost_usd is None else f"${item.estimated_cost_usd:.6f}"
         )
-        _console.print(Text(f"    Estimated cost: {estimate}"))
+        if item.estimated_cost_usd is None or item.stage not in (
+            BuildStage.ANALYZE,
+            BuildStage.GROUND,
+        ):
+            _console.print(Text(f"    Estimated cost: {estimate}"))
         if isinstance(item, PreparePlan):
             _render_prepare(item.preview.report, verbose=verbose)
             _console.print(

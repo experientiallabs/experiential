@@ -4,12 +4,73 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from exp.build.analyze.base import AnalysisModels, Level, Views, estimate_tokens
 from exp.build.analyze.tagging.contracts import Question, ScoreRow
 from exp.build.analyze.views import compact_view
 from exp.common.core.artifacts import sha256_json
 from exp.runtime.gateway.decisions_contracts import MAX_DECISION_QUESTIONS
+
+_QUESTION_FRAMING = 64
+_PROJECTED_TEXT = 32
+
+
+@dataclass(frozen=True)
+class QuestionLayout:
+    """One level's wire batches and context footprint.
+
+    Attributes:
+        batches: Ordered supplied questions only. Projections never generate wire content.
+        calls: Batch count including projected additions, honoring partially filled batches.
+        room: State allowance after the widest batch and protocol framing.
+        text_tokens: Total question text and identifier tokens per scored unit.
+    """
+
+    batches: tuple[dict[str, str], ...]
+    calls: int
+    room: int
+    text_tokens: int
+
+
+def question_layout(
+    questions: Sequence[Question], context_tokens: int, *, projected: int = 0
+) -> QuestionLayout:
+    """Size batches, available evidence space and per-unit question text for one level.
+
+    Unknown questions are forecast at 32 tokens including their generated ID.
+    Actual execution always passes only the measured, ordered questions.
+    """
+    batches: list[dict[str, str]] = []
+    size = largest = text = 0
+    room = context_tokens - 512
+    for question in questions:
+        length = estimate_tokens({question.id: question.text})
+        text += length
+        width = length + _QUESTION_FRAMING
+        if width >= room:
+            raise ValueError("A decision question is too large. Shorten it or raise the context.")
+        # Leave at least half the input for evidence unless one question exceeds that share.
+        if not batches or len(batches[-1]) == MAX_DECISION_QUESTIONS or size + width > room // 2:
+            batches.append({})
+            size = 0
+        batches[-1][question.id] = question.text
+        size += width
+        largest = max(largest, size)
+    calls = len(batches)
+    if projected:
+        # Forecast in constant space even for a very large configured discovery budget.
+        width = _PROJECTED_TEXT + _QUESTION_FRAMING
+        text += projected * _PROJECTED_TEXT
+        if batches:
+            free = min(MAX_DECISION_QUESTIONS - len(batches[-1]), (room // 2 - size) // width)
+            filled = min(projected, max(0, free))
+            largest = max(largest, size + filled * width)
+            projected -= filled
+        capacity = max(1, min(MAX_DECISION_QUESTIONS, room // 2 // width))
+        calls += (projected + capacity - 1) // capacity
+        largest = max(largest, min(projected, capacity) * width)
+    return QuestionLayout(tuple(batches), calls, room - largest, text)
 
 
 def question_batches(
@@ -27,22 +88,8 @@ def question_batches(
     Raises:
         ValueError: A single question cannot fit with the framing allowance.
     """
-    batches: list[dict[str, str]] = []
-    size = largest = 0
-    # Keep at least half the input available to evidence in small models
-    # unless a single question already exceeds that share.
-    room = context_tokens - 512
-    for question in questions:
-        width = estimate_tokens({question.id: question.text}) + 64
-        if width >= room:
-            raise ValueError("A decision question is too large. Shorten it or raise the context.")
-        if not batches or len(batches[-1]) == MAX_DECISION_QUESTIONS or size + width > room // 2:
-            batches.append({})
-            size = 0
-        batches[-1][question.id] = question.text
-        size += width
-        largest = max(largest, size)
-    return tuple(batches), room - largest
+    layout = question_layout(questions, context_tokens)
+    return layout.batches, layout.room
 
 
 def score_views(

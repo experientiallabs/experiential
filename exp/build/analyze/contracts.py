@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Literal, Protocol, Self
 
 from pydantic import Field, JsonValue, model_validator
@@ -120,12 +121,16 @@ class RoleEstimate(ContractModel):
         alias: Selected gateway alias.
         calls: Conservative count of logical calls, including conditional work.
         max_usd: Upper bound on new spend including possible repairs.
+        expected_calls: Projected remaining logical calls under the planning assumptions.
+        expected_usd: Projected remaining cost before applying the spending cap.
     """
 
     role: str
     alias: ArtifactId
     calls: int = Field(ge=0)
     max_usd: float = Field(ge=0, allow_inf_nan=False)
+    expected_calls: int = Field(ge=0)
+    expected_usd: float = Field(ge=0, allow_inf_nan=False)
 
 
 class AnalyzePreview(ContractModel):
@@ -160,6 +165,16 @@ class AnalyzePreview(ContractModel):
     checkpoint: ArtifactInput | None
     pending_output: ArtifactInput | None
     rerun_from: RerunFrom | None
+
+    @property
+    def expected_cost_usd(self) -> float:
+        """Forecast new spend for the remaining work, even if the cap is lower."""
+        return math.fsum(item.expected_usd for item in self.estimates)
+
+    @property
+    def upper_bound_usd(self) -> float:
+        """Return the conservative maximum for remaining work before the hard cap."""
+        return math.fsum(item.max_usd for item in self.estimates)
 
 
 class AnalyzePlan(StagePlan):

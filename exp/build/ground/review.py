@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from pydantic import Field
 
+from exp.build.base.costs import TokenForecast
 from exp.build.ground.construction import Candidate
 from exp.build.ground.contracts import (
     FamilyOutcome,
@@ -24,7 +25,8 @@ from exp.common.core.artifacts import (
     sha256_json,
 )
 from exp.common.project.records import ProjectRecords
-from exp.runtime.models.gateway import GatewayOutcomeUnknown, GatewaySession
+from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
+from exp.runtime.models.gateway import GatewayModel, GatewayOutcomeUnknown, GatewaySession
 
 
 class Receipt(ContractModel):
@@ -69,6 +71,24 @@ def _payload(candidate: Candidate) -> JsonObject:
         ),
         "actions": [p.action for p in candidate.probes],
     }
+
+
+def expected_replay_usd(candidate: Candidate, model: GatewayModel) -> float:
+    """Price one real replay prompt with the recorded observations as a reply-size proxy."""
+    if candidate.world is None:
+        return 0.0
+    reply: JsonObject = {
+        "observations": [probe.expected for probe in candidate.probes],
+        "effects": [None for _ in candidate.probes],
+    }
+    tokens = count_reservation_tokens(canonical_json_bytes(reply).decode())
+    work = TokenForecast()
+    work.chat(
+        candidate.world.simulator.system_prompt,
+        _payload(candidate),
+        min(tokens, model.max_output_tokens),
+    )
+    return min(work.cost_usd(model), model.bound_usd())
 
 
 def plan_replays(

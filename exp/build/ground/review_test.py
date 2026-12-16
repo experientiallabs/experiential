@@ -44,6 +44,11 @@ def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.delenv(KEY_ENV, raising=False)
     preview = plan_ground(store, ref, options)
     assert preview.estimated_cost_usd > 0
+    assert 0 < preview.expected_cost_usd < preview.upper_bound_usd == preview.estimated_cost_usd
+    limited = plan_ground(store, ref, options.model_copy(update={"max_usd": 0.000001}))
+    assert limited.upper_bound_usd == preview.upper_bound_usd
+    assert limited.expected_cost_usd == preview.expected_cost_usd
+    assert limited.estimated_cost_usd == limited.ceiling_usd == 0.000001
     assert preview.selection[0].calls == 2
     monkeypatch.setenv(KEY_ENV, "fixture")
     http = ScriptedJsonTransport([_response(), _response()])
@@ -62,6 +67,7 @@ def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.Monk
     other = options.model_copy(update={"review_mode": "advisory"})
     reused = plan_ground(store, ref, other)
     assert reused.estimated_cost_usd == 0
+    assert reused.expected_cost_usd == reused.upper_bound_usd == 0
     clone = load_grounding(store, execute_ground(store, ref, other, reused))
     assert clone.usable_environments == reader.usable_environments
     assert clone.set_ref != reader.set_ref and clone.report.reused_calls == 2
@@ -107,6 +113,7 @@ def test_resume_only_unpaid_probe_and_block_unknown(
         execute_ground(store, ref, options, preview, transport=http)
     resume = plan_ground(store, ref, options)
     assert resume.selection[0].calls == 1
+    assert resume.expected_cost_usd == pytest.approx(preview.expected_cost_usd / 2)
     assert resume.accounted_usd > 0 and resume.ceiling_usd <= preview.ceiling_usd
     uncertain = ScriptedJsonTransport([ProviderTransportError("ambiguous")])
     with pytest.raises(GatewayOutcomeUnknown):

@@ -70,6 +70,7 @@ def test_full_run_from_raw_traces_through_gateway_to_harbor(
         monkeypatch.setenv("EXP_GATEWAY_KEY", key)
         result = runner.invoke(app, [*args, "--yes"])
         assert result.exit_code == 0, (result.output, repr(result.exception))
+        assert "Expected cost" in result.output and "Hard cap" in result.output
         pins = re.findall(r"Checkpoint: (\S+-checkpoint-[0-9a-f]+)", result.output)
         assert len(pins) == 5
         assert "Harbor tasks: 2" in result.output and len(list(dest.glob("tasks/*"))) == 2
@@ -109,6 +110,10 @@ def test_standalone_stages_and_resume_at_analysis(
         before = store.artifacts.list_ids()
         preview = runner.invoke(app, [*invocation, "--dry-run"])
         assert preview.exit_code == 0, preview.output
+        if command == "ground":
+            assert "Expected cost: $0.000000" in preview.output
+            assert "Upper bound: $0.000000" in preview.output
+            assert "Hard cap: $0.000000" in preview.output
         assert store.artifacts.list_ids() == before and not out.exists()
         done = runner.invoke(app, invocation)
         assert done.exit_code == 0, done.output

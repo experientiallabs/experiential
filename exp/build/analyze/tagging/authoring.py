@@ -189,6 +189,12 @@ class AuthorBatch:
         assert isinstance(limit, int)
         return limit
 
+    @property
+    def expected_reply_tokens(self) -> int:
+        """Allow a short JSON question per slot and three additional ratings for errors."""
+        width = 32 if self.payload["purpose"] == "environment" else 56
+        return min(self.max_tokens, 8 + width * self.limit)
+
 
 def author_batches(
     views: Views,

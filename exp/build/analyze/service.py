@@ -25,6 +25,7 @@ from exp.build.analyze.contracts import (
 )
 from exp.build.analyze.engine import analyze_views
 from exp.build.analyze.families.review import estimate_review
+from exp.build.analyze.forecast import forecast_work
 from exp.build.analyze.tagging.service import (
     CHAT_ROLES,
     DECISION_ROLES,
@@ -35,6 +36,7 @@ from exp.build.analyze.tagging.service import (
 from exp.build.analyze.verify import report_for
 from exp.build.analyze.views import evidence_views
 from exp.build.base.contracts import BuildStage, StagePlan
+from exp.build.base.costs import TokenForecast
 from exp.build.prepare.service import load_prepared_evidence
 from exp.common.core.artifacts import ArtifactInput, stable_id
 from exp.common.core.locks import file_write_lock
@@ -72,9 +74,10 @@ def _estimate(
     views: Views,
     inputs: AnalyzeInput,
     completed: dict[str, int],
+    reused: dict[str, int],
     baseline: AnalyzedCorpus | None,
 ) -> tuple[RoleEstimate, ...]:
-    """Bound successful calls and repairs before the number of families is known."""
+    """Price the forecast separately from the maximum used for authorization."""
     spec = inputs.clustering.request
     if spec is None:
         raise ValueError("Enable request clustering to produce reviewed families.")
@@ -87,7 +90,10 @@ def _estimate(
         and not any(q.purpose == "error" for q in options.bank.questions)
     ):
         raise ValueError("No usable error questions. Include an error question in the fixed bank.")
-    counts = estimate_tagging(views, options, max_families=len(requests), models=limits)
+    authors: dict[str, TokenForecast] = {}
+    counts = estimate_tagging(
+        views, options, max_families=len(requests), models=limits, author_costs=authors
+    )
     widths = batch_sizes(views, options, limits)
     sizes = fixed_input_bytes(
         views,
@@ -98,6 +104,9 @@ def _estimate(
     step = inputs.rerun_from
     if step != "errors":
         counts.update(estimate_review(requests, inputs.review, max_clusters=spec.max_clusters))
+    forecasts = forecast_work(
+        views, binding, limits, authors, baseline.result if baseline else None, step
+    )
     estimates = []
     for role, count in sorted(counts.items()):
         if step in ("clustering", "review", "errors") and role.startswith(
@@ -124,8 +133,18 @@ def _estimate(
                 widths.get(role, MAX_DECISION_QUESTIONS), input_bytes=sizes.get(role)
             )
         if remaining:
+            work = forecasts.get(role, TokenForecast())
+            done = completed.get(role, 0) + reused.get(role, 0)
+            maximum = remaining * bound
             estimates.append(
-                RoleEstimate(role=role, alias=pin.alias, calls=remaining, max_usd=remaining * bound)
+                RoleEstimate(
+                    role=role,
+                    alias=pin.alias,
+                    calls=remaining,
+                    max_usd=maximum,
+                    expected_calls=min(remaining, max(0, work.calls - done)),
+                    expected_usd=min(maximum, work.cost_usd(pin.model, completed=done)),
+                )
             )
     return tuple(estimates)
 
@@ -222,7 +241,9 @@ def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInpu
             raise ValueError(
                 "Saved analysis differs from its operation. Restore verified evidence."
             )
-    estimates = () if checkpoint or pending else _estimate(binding, views, inputs, calls, previous)
+    estimates = (
+        () if checkpoint or pending else _estimate(binding, views, inputs, calls, reused, previous)
+    )
     accounted = spend.accounted_usd if spend and not checkpoint else 0.0
     maximum = math.fsum(e.max_usd for e in estimates)
     ceiling = spend.ceiling_usd if spend else maximum

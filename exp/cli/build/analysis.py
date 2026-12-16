@@ -21,6 +21,7 @@ from exp.build.analyze.contracts import AnalysisReport, AnalyzeInput, AnalyzePla
 from exp.build.analyze.tagging.questions import load_question_bank
 from exp.build.base.contracts import BuildStage
 from exp.build.service import execute_build, plan_build
+from exp.cli.build.execute import render_spend
 from exp.cli.shared.consent import require_spend_consent
 from exp.cli.shared.options import usage_error
 from exp.cli.shared.theme import EXP_THEME
@@ -121,20 +122,29 @@ def render_analysis_preview(plan: AnalyzePlan, *, verbose: bool) -> None:
     if preview.completed_calls:
         _console.print(Text(f"Verified model calls: {preview.completed_calls}"))
     if preview.estimates:
-        _console.print("Upper bounds include repairs and conditional review and family work.")
+        _console.print(
+            "Expected costs assume one successful pass. Bounds allow repairs and rechecks."
+        )
+        if any(row.role.endswith(".pilot") for row in preview.estimates):
+            _console.print(
+                "Discovery assumes filled question budgets split evenly across eligible levels."
+            )
+        if verbose:
+            _console.print(
+                "Families are projected from tool inventories unless already reviewed. "
+                "Large call, action and observation populations use deterministic samples."
+            )
         for role in preview.estimates:
             _console.print(
-                Text(f"  {role.role} ({role.alias}): up to {role.calls} calls, ${role.max_usd:.6f}")
+                Text(
+                    f"  {role.role} ({role.alias}): expected ${role.expected_usd:.6f} "
+                    f"({role.expected_calls} calls), up to ${role.max_usd:.6f} ({role.calls} calls)"
+                )
             )
     if verbose:
         _console.print(Text(f"Binding: {preview.binding_sha256}"))
         _console.print(Text(f"Planned output: {plan.planned_output_id}"))
-    _console.print(
-        Text(
-            f"Accounted: ${preview.accounted_usd:.6f}   Operation limit: ${preview.ceiling_usd:.6f}"
-        )
-    )
-    _console.print(Text(f"Estimated cost: ${plan.estimated_cost_usd:.6f} additional maximum"))
+    render_spend(preview)
 
 
 def _receipt(
