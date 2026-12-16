@@ -99,6 +99,16 @@ def _unit(
     )
 
 
+def action_id(call_id: str, span_id: str) -> str:
+    """Address a tool invocation within its owning model call."""
+    return stable_id("action", [call_id, span_id])
+
+
+def observation_id(call_id: str, result_span_id: str) -> str:
+    """Address an observed response within its owning model call."""
+    return stable_id("observation", [call_id, result_span_id])
+
+
 def _children(
     request: PreparedRequest,
     group: str,
@@ -112,16 +122,20 @@ def _children(
         features.update(_action_features(action))
     yield _unit("call", call.call_id, request, group, state, features)
     for action in call.actions:
-        identity = [call.call_id, action.span_id]
         focused = {**state, "focus": _action(action)}
         action_features = set(_action_features(action))
         yield _unit(
-            "action", stable_id("action", identity), request, group, focused, action_features
+            "action",
+            action_id(call.call_id, action.span_id),
+            request,
+            group,
+            focused,
+            action_features,
         )
         if action.result_span_id is not None:
             yield _unit(
                 "observation",
-                stable_id("observation", [call.call_id, action.result_span_id]),
+                observation_id(call.call_id, action.result_span_id),
                 request,
                 group,
                 focused,

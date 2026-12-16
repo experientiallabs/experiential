@@ -2,24 +2,33 @@
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Literal, Protocol, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from exp.build.analyze.base import Level
 from exp.build.analyze.families.contracts import (
     ClusteringConfig,
     ClusteringResult,
+    EnvironmentFamily,
     FamilyReview,
     ReviewConfig,
 )
-from exp.build.analyze.tagging.contracts import TaggingConfig, TaggingResult
+from exp.build.analyze.tagging.contracts import (
+    Probability,
+    Question,
+    QuestionBank,
+    TaggingConfig,
+    TaggingResult,
+)
 from exp.build.base.contracts import BuildStage, StagePlan
+from exp.build.prepare.evidence_records import CallStatus
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
     ArtifactId,
     ArtifactInput,
     ContractModel,
+    JsonObject,
     Sha256,
     sha256_json,
     stable_id,
@@ -294,3 +303,196 @@ class AnalyzedCorpus(ArtifactEnvelope):
                 "Analysis provenance differs from the binding. Restore verified evidence."
             )
         return self
+
+
+class TraceOrigin(ContractModel):
+    """Provenance of one occurrence, without the recording's other requests.
+
+    Attributes:
+        trace_ref: Source-qualified occurrence identity.
+        source_id: Declared export label.
+        trace_id: Recording identity within that source.
+        trace_sha256: Digest of the sanitized recording.
+    """
+
+    trace_ref: ArtifactId
+    source_id: ArtifactId
+    trace_id: str
+    trace_sha256: Sha256
+
+
+class RecordedInput(ContractModel):
+    """Sanitized input visible at one specific request or model invocation.
+
+    Attributes:
+        input_id: Identity of the observed input before sanitization.
+        messages: Complete available ordered history, empty when missing.
+        tools: Available tool schemas, including unused tools.
+        instructions: Separately supplied instructions, when recorded.
+        context: Additional recorded request settings.
+        redacted: Whether sanitization changed the input.
+        truncated: Whether the source reported missing content.
+        missing: Whether the message list was unavailable.
+        exact: Whether preparation could preserve the original input exactly.
+    """
+
+    input_id: ArtifactId
+    messages: tuple[JsonObject, ...] = Field(repr=False)
+    tools: JsonValue = Field(repr=False)
+    instructions: JsonValue = Field(repr=False)
+    context: JsonObject = Field(repr=False)
+    redacted: bool
+    truncated: bool
+    missing: bool
+    exact: bool
+
+
+class RecordedAction(ContractModel):
+    """An observed tool invocation and any linked response.
+
+    Attributes:
+        action_id: Scoring identity for the invocation.
+        observation_id: Response scoring identity, absent for a missing observation.
+        span_id: Invocation span within the source recording.
+        result_span_id: Paired response span when recorded.
+        tool_call_id: Original tool call identity when supplied.
+        name: Tool name from the recording.
+        arguments: Recorded arguments, including malformed values.
+        result: Recorded response. An observed null still has an observation ID.
+        failed: Whether the source marked the tool response as failed.
+    """
+
+    action_id: ArtifactId
+    observation_id: ArtifactId | None
+    span_id: str
+    result_span_id: str | None
+    tool_call_id: str | None
+    name: str
+    arguments: JsonValue = Field(repr=False)
+    result: JsonValue = Field(repr=False)
+    failed: bool
+
+
+class RecordedCall(ContractModel):
+    """One model invocation, with its own input even after a context change.
+
+    Attributes:
+        call_id: Scoring identity of this model call.
+        trace_ref: Origin of this invocation among the request's occurrences.
+        span_ids: Ordered source spans for this call.
+        model_id: Recorded model identity when supplied.
+        input: Input at dispatch, including any history compaction.
+        output: Recorded answer when observed.
+        status: Outcome reported for this invocation.
+        actions: Tool attempts in invocation order.
+    """
+
+    call_id: ArtifactId
+    trace_ref: ArtifactId
+    span_ids: tuple[str, ...]
+    model_id: str | None
+    input: RecordedInput
+    output: JsonValue = Field(repr=False)
+    status: CallStatus
+    actions: tuple[RecordedAction, ...]
+
+
+class ScoredQuestion(ContractModel):
+    """One original prediction with the exact proposition and supporting unit.
+
+    Attributes:
+        question: Wording, level, purpose and family scope.
+        probability: Estimated probability of a positive answer.
+        unit_id: Conversation, request, call, action or observation scored.
+        evidence_sha256: Digest of the possibly compacted model input for scoring.
+    """
+
+    question: Question
+    probability: Probability
+    unit_id: ArtifactId
+    evidence_sha256: Sha256
+
+
+class RequestEvidence(ContractModel):
+    """One approved request with resolved observations and separate score scopes.
+
+    Attributes:
+        request_id: Logical member identity.
+        conversation_id: Conversation sharing the initial context.
+        ordinal: One-based position in the recording.
+        leakage_group_id: Original group identity across the entire corpus.
+        traces: All source occurrences supporting this member.
+        input: History and settings through the initiating user message.
+        calls: Only this request's invocations, in recorded order.
+        status: Final observed outcome, including unanswered requests.
+        replayable: Whether the recording supplies a complete plain-chat exchange.
+        review_reason: Evidence supporting the final acceptance.
+        environment: Feature scores with inherited conversation scores first.
+        environment_vector: Exact ordered vector used for request clustering.
+        shared_errors: Corpus-wide error predictions applicable to this member.
+        family_errors: Additional predictions specific to the approved family.
+    """
+
+    request_id: ArtifactId
+    conversation_id: ArtifactId
+    ordinal: int
+    leakage_group_id: ArtifactId
+    traces: tuple[TraceOrigin, ...]
+    input: RecordedInput
+    calls: tuple[RecordedCall, ...]
+    status: CallStatus | Literal["unanswered"]
+    replayable: bool
+    review_reason: str = Field(repr=False)
+    environment: tuple[ScoredQuestion, ...] = Field(repr=False)
+    environment_vector: tuple[Probability, ...] = Field(repr=False)
+    shared_errors: tuple[ScoredQuestion, ...] = Field(repr=False)
+    family_errors: tuple[ScoredQuestion, ...] = Field(repr=False)
+
+
+class FamilyEvidence(ContractModel):
+    """A private, resolved view of one approved family from an exact checkpoint.
+
+    Attributes:
+        checkpoint: Analysis checkpoint pin, including its manifest digest.
+        family: Reviewed membership, revision and shared tools and state description.
+        requests: Approved records in the exact order of the family's member IDs.
+        environment_bank: Ordered vocabulary of environment features.
+        shared_error_bank: Error vocabulary shared across the corpus.
+        family_error_bank: Additional error questions scoped to this family.
+    """
+
+    checkpoint: ArtifactInput
+    family: EnvironmentFamily = Field(repr=False)
+    requests: tuple[RequestEvidence, ...] = Field(repr=False)
+    environment_bank: QuestionBank = Field(repr=False)
+    shared_error_bank: QuestionBank = Field(repr=False)
+    family_error_bank: QuestionBank = Field(repr=False)
+
+
+class Analysis(Protocol):
+    """Read approved families from one verified analysis without I/O or model calls."""
+
+    @property
+    def checkpoint(self) -> ArtifactInput:
+        """Return the exact completed analysis reference for downstream lineage."""
+        ...
+
+    @property
+    def approved_families(self) -> tuple[EnvironmentFamily, ...]:
+        """Return only final approved families in review order."""
+        ...
+
+    def family_evidence(self, family_id: str, *, revision: str | None = None) -> FamilyEvidence:
+        """Resolve one family's private evidence in member order.
+
+        Args:
+            family_id: Opaque identity from approved_families.
+            revision: Optional digest to check when reusing an earlier selection.
+
+        Returns:
+            Member inputs, transitions and scores with independent JSON values.
+
+        Raises:
+            ValueError: The family is absent or its revision differs.
+        """
+        ...

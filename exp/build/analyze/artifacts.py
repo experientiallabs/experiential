@@ -1,11 +1,13 @@
 """Publish and load analysis evidence with exact preparation and report lineage."""
 
 from exp.build.analyze.base import Views
-from exp.build.analyze.contracts import AnalyzedCorpus
+from exp.build.analyze.contracts import Analysis, AnalyzedCorpus
+from exp.build.analyze.output import AnalysisSnapshot
 from exp.build.analyze.verify import verify_analysis
 from exp.build.analyze.views import evidence_views
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint
+from exp.build.prepare.evidence_records import PreparedEvidence
 from exp.build.prepare.service import load_prepared_evidence
 from exp.common.core.artifacts import (
     ArtifactInput,
@@ -39,6 +41,17 @@ def read_analysis(
 ) -> AnalyzedCorpus:
     """Verify a handoff using the already resolved evidence of the exact predecessor."""
     marker = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
+    return _read_marked_output(store, reference, marker, upstream, views)
+
+
+def _read_marked_output(
+    store: ProjectStore,
+    reference: ArtifactInput,
+    marker: StageCheckpoint,
+    upstream: ArtifactInput,
+    views: Views,
+) -> AnalyzedCorpus:
+    """Bind an already verified marker to the evidence used to read its output."""
     key = marker.output.artifact_id
     if (
         marker.upstream != upstream
@@ -82,8 +95,22 @@ def read_output(
     return result
 
 
+def _load_verified(
+    store: ProjectStore, reference: ArtifactInput
+) -> tuple[AnalyzedCorpus, PreparedEvidence]:
+    """Verify the selected checkpoint against one materialization of its exact evidence."""
+    marker = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
+    if marker.upstream is None:
+        raise ValueError("Missing prepare checkpoint. Restore an intact analysis bundle.")
+    evidence = load_prepared_evidence(store, marker.upstream)
+    output = _read_marked_output(
+        store, reference, marker, marker.upstream, evidence_views(evidence)
+    )
+    return output, evidence
+
+
 def load_analyzed_corpus(store: ProjectStore, reference: ArtifactInput) -> AnalyzedCorpus:
-    """Verify the complete checkpoint chain and resolve all evidence for grounding.
+    """Verify the complete checkpoint chain and return the persisted analysis for inspection.
 
     Args:
         store: Authorized project containing both stages and the sanitized import.
@@ -95,11 +122,24 @@ def load_analyzed_corpus(store: ProjectStore, reference: ArtifactInput) -> Analy
     Raises:
         ValueError: The saved analysis or its preparation is missing or inconsistent.
     """
-    marker = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
-    if marker.upstream is None:
-        raise ValueError("Missing prepare checkpoint. Restore an intact analysis bundle.")
-    evidence = load_prepared_evidence(store, marker.upstream)
-    return read_analysis(store, reference, marker.upstream, evidence_views(evidence))
+    return _load_verified(store, reference)[0]
+
+
+def load_analysis(store: ProjectStore, reference: ArtifactInput) -> Analysis:
+    """Open approved families for consumption without model calls or durable writes.
+
+    Args:
+        store: Authorized project containing the completed analysis or restored bundle.
+        reference: Exact analysis checkpoint returned by execution or restore.
+
+    Returns:
+        An in-memory reader bound to one verified snapshot. It requires no open store.
+
+    Raises:
+        ValueError: The checkpoint or its dependencies are missing or inconsistent.
+    """
+    corpus, evidence = _load_verified(store, reference)
+    return AnalysisSnapshot(reference, corpus.result, evidence)
 
 
 def publish_analysis(store: ProjectStore, output: AnalyzedCorpus) -> ArtifactInput:

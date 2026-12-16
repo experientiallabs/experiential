@@ -289,6 +289,24 @@ both stages and resolves the complete typed result. For direct in-memory use,
 `exp.build.analyze.engine.analyze_evidence` accepts prepared evidence, an
 `AnalysisPolicy` and a caller-owned `AnalysisModels` binding.
 
+To inspect approved members, pass the analysis checkpoint returned by execution
+or restore to the public reader. Each request includes the history at its user
+turn, the inputs recorded for individual calls, tool observations, leakage group
+and scored questions. Treat the resolved evidence as private.
+
+```python
+from exp.build.analyze.artifacts import load_analysis
+
+analysis = load_analysis(store, checkpoint)
+for family in analysis.approved_families:
+    evidence = analysis.family_evidence(family.family_id, revision=family.revision)
+    for request in evidence.requests:
+        messages = request.input.messages
+        calls = request.calls
+        features = request.environment
+        errors = request.shared_errors + request.family_errors
+```
+
 ### Mining and replaying plain chat in Python
 
 You can inspect recorded conversations, select representative requests and freeze a
