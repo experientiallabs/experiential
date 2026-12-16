@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from copy import deepcopy
 
 from pydantic import JsonValue
 
 from exp.build.analyze.base import EvidenceView, Level, Views, estimate_tokens
 from exp.build.prepare.evidence_records import (
     HistoryIndex,
+    HistoryMessage,
     PreparedCall,
     PreparedEvidence,
     PreparedInput,
@@ -18,7 +20,7 @@ from exp.build.prepare.evidence_records import (
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes, sha256_json, stable_id
 from exp.common.traces.ingest.trace_extensions import json_value
 
-VIEW_VERSION = 1
+VIEW_VERSION = 2
 
 
 def _shape(path: str, data: JsonValue) -> Iterator[str]:
@@ -64,19 +66,116 @@ def _action(action: ToolAction) -> JsonObject:
     return body
 
 
-def _call(call: PreparedCall, item: PreparedInput, parent: PreparedInput) -> JsonObject:
-    """Retain call-specific input changes with their exact prepared reference."""
-    data: JsonObject = {
+def _call(call: PreparedCall) -> JsonObject:
+    """Keep each distinct invocation and its ordered, paired observations."""
+    return {
         "call_id": call.call_id,
         "input_id": call.input_id,
         "model": call.model_id,
         "status": call.status,
-        "output": call.output,
+        "output": _output(call),
         "actions": [_action(action) for action in call.actions],
     }
-    if call.input_id != parent.input_id:
-        data["input"] = _input(item)
-    return data
+
+
+def _output(call: PreparedCall) -> JsonValue:
+    """Avoid repeating standard function calls already represented by the actions.
+
+    Preserve any other assistant content and nonstandard or mismatched tool
+    payloads verbatim. Compare canonical JSON so booleans never equal integers.
+    """
+    output = call.output
+    if not call.actions or not isinstance(output, list) or len(output) != 1:
+        return output
+    message = output[0]
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        return output
+    tools: list[JsonValue] = [
+        {
+            "type": "function",
+            "id": action.tool_call_id,
+            "function": {"name": action.name, "arguments": action.arguments},
+        }
+        for action in call.actions
+    ]
+    if canonical_json_bytes(message.get("tool_calls")) != canonical_json_bytes(tools):
+        return output
+    return [{key: value for key, value in message.items() if key != "tool_calls"}]
+
+
+def _execution_delta(call: PreparedCall, messages: list[JsonObject]) -> JsonObject:
+    """Reference matching results in arrival order, retaining any ambiguous suffix in full."""
+    explicit: JsonObject = {"additional_messages": list(messages)}
+    output = call.output
+    if not isinstance(output, list):
+        return explicit
+    if canonical_json_bytes(messages[: len(output)]) != canonical_json_bytes(output):
+        return explicit
+    results = [a for a in call.actions if a.result_span_id is not None]
+    pending = {a.tool_call_id: a for a in results}
+    observations = messages[len(output) :]
+    if len(observations) != len(results) or len(pending) != len(results):
+        return explicit
+    order: list[str] = []
+    for observed in observations:
+        call_id = observed.get("tool_call_id")
+        if not isinstance(call_id, str) or call_id not in pending:
+            return explicit
+        action = pending.pop(call_id)
+        order.append(call_id)
+        expected: JsonObject = {
+            "role": "tool",
+            "tool_call_id": action.tool_call_id,
+            "content": action.result,
+        }
+        if "name" in observed:
+            expected["name"] = action.name
+        if "tool_is_error" in observed:
+            expected["tool_is_error"] = action.failed
+        if canonical_json_bytes(observed) != canonical_json_bytes(expected):
+            return explicit
+    if order != [a.tool_call_id for a in results]:
+        return {"tool_result_order": list(order)}
+    return {}
+
+
+def _input_changes(
+    previous: PreparedInput,
+    current: PreparedInput,
+    last: PreparedCall | None,
+    records: dict[str, HistoryMessage],
+    history: list[JsonValue],
+) -> tuple[JsonObject, list[JsonValue]]:
+    """Describe an input relative to the preceding invocation or the opening request.
+
+    An ordinary tool loop appends the previous output and its observations.
+    Walk the prepared prefix links to check that assumption. Explicitly record
+    a different suffix, including an empty one, or a full replacement history
+    when the previous prefix is no longer visible. Return the request changes
+    and the full message sequence for independently scored child views.
+    """
+    before = _input(previous)
+    changes: JsonObject = {
+        key: value
+        for key, value in _input(current).items()
+        if canonical_json_bytes(value) != canonical_json_bytes(before[key])
+    }
+    fields: JsonObject = {"input_changes": changes} if changes else {}
+    cursor = current.history_id
+    added: list[JsonObject] = []
+    while cursor is not None and cursor != previous.history_id:
+        part = records[cursor]
+        added.append(deepcopy(part.message))
+        cursor = part.previous
+    added.reverse()
+    if cursor != previous.history_id:
+        fields["messages"] = list(added)
+        return fields, list(added)
+    if last is not None:
+        fields.update(_execution_delta(last, added))
+    elif added:
+        fields["additional_messages"] = list(added)
+    return fields, [*history, *added]
 
 
 def _unit(
@@ -122,7 +221,7 @@ def _children(
         features.update(_action_features(action))
     yield _unit("call", call.call_id, request, group, state, features)
     for action in call.actions:
-        focused = {**state, "focus": _action(action)}
+        focused = {**state, "focus": {"span_id": action.span_id}}
         action_features = set(_action_features(action))
         yield _unit(
             "action",
@@ -152,6 +251,7 @@ def evidence_views(evidence: PreparedEvidence) -> Views:
     compacted tool loop. All values come from the sanitized preparation.
     """
     history = HistoryIndex(evidence)
+    records = {part.history_id: part for part in evidence.histories}
     inputs = {item.input_id: item for item in evidence.inputs}
     calls = {item.call_id: item for item in evidence.calls}
     groups = {rid: group.lineage_group_id for group in evidence.groups for rid in group.request_ids}
@@ -177,27 +277,31 @@ def evidence_views(evidence: PreparedEvidence) -> Views:
         }
         children: list[JsonValue] = []
         last: PreparedCall | None = None
+        previous = item
+        seen: list[JsonValue] = list(messages)
         for call_id in request.call_ids:
-            last = calls[call_id]
-            visible = inputs[last.input_id]
+            call = calls[call_id]
+            visible = inputs[call.input_id]
             features.update(_schema_features(visible.tools))
-            for action in last.actions:
+            for action in call.actions:
                 features.update(_action_features(action))
-            execution = _call(last, visible, item)
-            seen_messages = history.input_messages(visible.input_id) if not visible.missing else ()
-            if last.input_id != request.input_id and seen_messages:
-                if messages and seen_messages[: len(messages)] == messages:
-                    execution["additional_messages"] = list(seen_messages[len(messages) :])
-                else:
-                    execution["messages"] = list(seen_messages)
-            children.append(execution)
+            changes, seen = _input_changes(previous, visible, last, records, seen)
+            execution = _call(call)
+            step: JsonObject = {**execution, **changes}
+            if call_id == request.call_ids[-1] and call.status == "complete":
+                del step["output"]
+            children.append(step)
             child: JsonObject = {
                 **_input(visible),
                 "user_request": current,
-                "messages": list(seen_messages) if seen_messages else None,
                 "call": execution,
             }
-            views.extend(_children(request, group, last, visible, child))
+            for unit in _children(request, group, call, visible, child):
+                # Share the validated, detached prefix across read-only child views.
+                # Revalidating each full transcript would copy every nested message.
+                state = {**unit.state, "messages": seen or None}
+                views.append(unit.model_copy(update={"state": state}))
+            previous, last = visible, call
         context["calls"] = children
         context["status"] = request.status
         context["assistant_response"] = last.output if last and last.status == "complete" else None

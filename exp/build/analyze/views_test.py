@@ -10,7 +10,7 @@ from exp.build.prepare.evidence import prepare_evidence
 from exp.build.prepare.evidence_records import EvidenceSource
 from exp.build.prepare.evidence_test import _chat, _normalize, _source
 from exp.build.prepare.service_test import conversation
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, canonical_json_bytes
 from exp.common.traces import INPUT_HISTORY_PREFIX_KEY, INPUT_MESSAGES_KEY
 
 
@@ -44,6 +44,84 @@ def test_tool_actions_and_results_are_individually_addressable() -> None:
     assert "called:lookup" in views[-1].features
     assert "lookup.arguments.query:str" in views[-1].features
     assert "failed lookup" in str(views[-1].state)
+
+
+def test_request_keeps_each_attempt_once_and_child_inputs_complete() -> None:
+    """Remove cumulative transcript copies without merging genuine repeated attempts."""
+    source = conversation()
+    source["tools"] = [
+        {"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}
+    ]
+    evidence = prepare_evidence([_source("sales", _normalize(source))])
+    before = canonical_json_bytes(evidence)
+    views = evidence_views(evidence)
+    request = views[-1]
+    encoded = canonical_json_bytes(request.state)
+    assert encoded.count(b"failed lookup") == 2
+    assert encoded.count(b"same lookup") == 2
+    assert encoded.count(b"Neither attempt") == 1
+    assert encoded.count(b'"tools"') == 1
+    children = [v for v in views if v.level == "call"]
+    for child, call in zip(children, evidence.calls, strict=True):
+        assert child.state["messages"] == list(evidence.call_messages(call.call_id))
+    first_action = next(v for v in views if v.level == "action")
+    assert canonical_json_bytes(first_action.state).count(b"failed lookup") == 1
+    assert first_action.state["focus"] == {"span_id": evidence.calls[0].actions[0].span_id}
+    assert canonical_json_bytes(evidence) == before
+
+
+def test_request_keeps_changed_tools_and_unexpected_visible_messages() -> None:
+    """Keep a genuine input edit even when its prefix matches the preceding call."""
+    trace = _normalize(conversation())
+    trace.spans[-1].attributes["gen_ai.tool.definitions"] = [{"name": "contact"}]
+    trace.spans[-1].attributes["gen_ai.system_instructions"] = "Escalate missing orders."
+    trace.spans[-1].attributes.pop(INPUT_HISTORY_PREFIX_KEY)
+    revised = [*trace.message_history[:3], {"role": "assistant", "content": "Revised summary"}]
+    trace.spans[-1].attributes[INPUT_MESSAGES_KEY] = json.dumps(revised)
+    scoped = trace.model_copy(update={"message_history": trace.message_history[:3]})
+    evidence = prepare_evidence([_source("sales", scoped)])
+    views = evidence_views(evidence)
+    calls = views[-1].state["calls"]
+    assert isinstance(calls, list) and isinstance(calls[-1], dict)
+    assert calls[-1]["input_changes"] == {
+        "tools": [{"name": "contact"}],
+        "instructions": "Escalate missing orders.",
+    }
+    assert calls[-1]["additional_messages"] == revised[3:]
+    assert views[-2].state["messages"] == revised
+
+
+def test_parallel_results_keep_their_visible_order_without_copying_payloads() -> None:
+    """Keep the original action order and record an independently ordered response batch."""
+    trace = _normalize(
+        {
+            "id": "parallel",
+            "messages": [
+                {"role": "user", "content": "Check both orders"},
+                {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "type": "function",
+                            "id": name,
+                            "function": {"name": "lookup", "arguments": json.dumps({"id": name})},
+                        }
+                        for name in ("a", "b")
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "b", "content": "missing", "tool_is_error": True},
+                {"role": "tool", "tool_call_id": "a", "content": "shipped"},
+                {"role": "assistant", "content": "One found"},
+            ],
+        }
+    )
+    evidence = prepare_evidence([_source("sales", trace)])
+    views = evidence_views(evidence)
+    calls = views[-1].state["calls"]
+    assert isinstance(calls, list) and isinstance(calls[-1], dict)
+    assert canonical_json_bytes(calls).count(b"shipped") == 1
+    assert calls[-1]["tool_result_order"] == ["b", "a"]
+    assert views[-2].state["messages"] == list(evidence.call_messages(evidence.calls[-1].call_id))
 
 
 def test_large_structured_duplicate_observation_preserves_schema_and_counts() -> None:
@@ -84,8 +162,10 @@ def test_request_includes_inline_changed_policy_and_compaction() -> None:
     # Only the earlier invocations still reference the shared prefix.
     scoped = trace.model_copy(update={"message_history": trace.message_history[:3]})
     evidence = prepare_evidence([_source("support", scoped)])
-    view = request_view(evidence, evidence.requests[0].request_id)
+    views = evidence_views(evidence)
+    view = views[-1]
     calls = view.state["calls"]
     assert isinstance(calls, list) and isinstance(calls[-1], dict)
     assert calls[-1]["messages"] == replacement
+    assert views[-2].state["messages"] == replacement
     assert "New rules" not in str(view.state["history"])
