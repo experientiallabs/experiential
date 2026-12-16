@@ -10,7 +10,7 @@ metadata:
 
 ## Create
 
-1. Check the library: `python3 -c "import reportlab"`. If it fails, run `pip install reportlab`.
+1. Check the library: `python3 -c "import reportlab"`. If it fails, run `pip install reportlab`. If `python3` itself is missing, tell the user to install Python 3 (python.org or their package manager) and stop. If pip refuses with `externally-managed-environment`, use a virtual environment instead: `python3 -m venv "${TMPDIR:-/tmp}/exp-code-venv"`, then its `bin/pip install ...` and `bin/python`.
 2. For flowing documents use Platypus: `SimpleDocTemplate`, `Paragraph` with `getSampleStyleSheet()` styles (`Title`, `Heading1`, `BodyText`), `Spacer`, `Table` with a `TableStyle`, and `Image` for charts.
 3. Anything longer than one page gets a title and page numbers (draw the number in an `onPage` callback with `canvas.drawRightString`).
 4. Use A4 or Letter as the user's locale suggests; keep margins of at least 2 cm.

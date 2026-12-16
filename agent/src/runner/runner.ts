@@ -174,7 +174,7 @@ function runnerTools(spec: RunInput, options: RunnerOptions, gateway: GatewayCon
   const shell = account ? sandboxBashOperations(account) : createLocalBashOperations();
   const tools: ToolDefinition[] = [
     createReadToolDefinition(options.workDir, account ? { operations: sandboxReadOperations(account, options.sessionDir) } : {}) as ToolDefinition,
-    createWebFetchTool({ shell, cwd: options.workDir }) as ToolDefinition,
+    createWebFetchTool({ shell: account ? shell : undefined, cwd: options.workDir }) as ToolDefinition,
     createWebSearchTool({ gateway, model: spec.model, fetch: options.fetch }) as ToolDefinition
   ];
   if (account) {

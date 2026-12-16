@@ -43,9 +43,9 @@ export function addConversationSection(options: PromptSections, instructions: st
   if (text !== "") options.sections[CONVERSATION_SECTION_NAME] = text;
 }
 
-/** Add the cowork section to Pi's structured system prompt options. */
-export function addCoworkSection(options: PromptSections): void {
-  options.sections[COWORK_SECTION_NAME] = COWORK_SECTION;
+/** Add the cowork section to Pi's structured system prompt options, with a note on missing commands when there is one. */
+export function addCoworkSection(options: PromptSections, environmentNote?: string): void {
+  options.sections[COWORK_SECTION_NAME] = environmentNote === undefined ? COWORK_SECTION : `${COWORK_SECTION}\n${environmentNote}`;
 }
 
 /** The upstream default preamble, which names the upstream harness. */

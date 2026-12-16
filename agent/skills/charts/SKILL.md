@@ -8,7 +8,7 @@ metadata:
 
 # Charts
 
-1. Check the library: `python3 -c "import matplotlib"`. If it fails, run `pip install matplotlib`. Use the non-interactive backend: `import matplotlib; matplotlib.use("Agg")`.
+1. Check the library: `python3 -c "import matplotlib"`. If it fails, run `pip install matplotlib`. Use the non-interactive backend: `import matplotlib; matplotlib.use("Agg")`. If `python3` itself is missing, tell the user to install Python 3 (python.org or their package manager) and stop. If pip refuses with `externally-managed-environment`, use a virtual environment instead: `python3 -m venv "${TMPDIR:-/tmp}/exp-code-venv"`, then its `bin/pip install ...` and `bin/python`.
 2. Pick the form from the question: a line for change over time, bars for comparing categories, a scatter for a relationship between two measures, a histogram for a distribution. Avoid pie charts beyond three slices and avoid 3D.
 3. Every chart has a title, labeled axes with units, and a legend only when there is more than one series.
 4. Keep it clean: remove the top and right spines, use a light grid on the value axis only, start bar axes at zero, and format large numbers with thousands separators.
