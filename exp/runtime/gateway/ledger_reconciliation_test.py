@@ -47,6 +47,7 @@ from exp.runtime.gateway.platform import AttemptSettlementRequest
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.service_tiers import GatewayServiceTierAdmission
 from exp.runtime.gateway.sqlite import migrations
+from exp.runtime.gateway.sqlite.frozen_rate_migration import FROZEN_RATE_COLUMNS
 from exp.runtime.gateway.sqlite.platform import SQLiteGatewayPlatform
 from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
 from exp.runtime.gateway.stream_contracts import BilledUnits
@@ -1087,6 +1088,7 @@ def test_schema32_preserves_legacy_failure_without_inventing_recovery(tmp_path: 
             "billed_input_quantity_milli",
             "image_input_rate",
             "long_context_image_input_rate",
+            *FROZEN_RATE_COLUMNS,
         ):
             connection.execute(f"ALTER TABLE gateway_attempts DROP COLUMN {column}")
         connection.execute("PRAGMA user_version = 31")
@@ -1104,6 +1106,8 @@ def test_schema32_preserves_legacy_failure_without_inventing_recovery(tmp_path: 
     for column in ("billed_input_quantity_milli", "image_input_rate"):
         assert after.pop(column) is None
     assert after.pop("long_context_image_input_rate") is None
+    for column in FROZEN_RATE_COLUMNS:
+        assert after.pop(column) is None
     assert after == before
     with pytest.raises(GatewayLedgerError, match="differs from durable accounting evidence"):
         ledger.finish_attempt(attempt_id=attempt, terminal_event=_observed(), failure=None)
