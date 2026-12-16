@@ -115,6 +115,34 @@ def _response_json(payload: str, *, preserve_nested_duplicates: bool = False) ->
     )
 
 
+def has_duplicate_recorded_json_keys(value: str) -> bool:
+    """Detect ambiguous JSON keys in an encoded string and its nested string values.
+
+    Malformed non-JSON text remains ordinary recorded evidence. This uses the
+    same strict decoder as request admission, without retaining decoded data.
+    """
+    if not value.lstrip().startswith(("{", "[", '"')):
+        return False
+    try:
+        decoded = _response_json(value)
+    except ArtifactStoreError:
+        return True
+    except (json.JSONDecodeError, RecursionError):
+        return False
+    if decoded == value:
+        return False
+    pending: list[JsonValue] = [decoded]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and has_duplicate_recorded_json_keys(item):
+            return True
+    return False
+
+
 def _validate_response_values(value: JsonValue) -> None:
     """Check credential fields and assignments, including JSON encoded inside string leaves."""
     pending = [value]

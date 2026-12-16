@@ -11,6 +11,7 @@ from exp.build.prepare.evidence_records import EvidenceSource
 from exp.build.prepare.evidence_test import _chat, _normalize, _source
 from exp.build.prepare.service_test import conversation
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes
+from exp.common.project.request_budget import validate_recorded_request
 from exp.common.traces import INPUT_HISTORY_PREFIX_KEY, INPUT_MESSAGES_KEY
 
 
@@ -131,6 +132,29 @@ def test_fitting_request_uses_original_state_before_any_shortening() -> None:
     size = estimate_tokens(request.state)
     assert size < len(canonical_json_bytes(request.state))
     assert compact_view(request, size) is request
+
+
+def test_duplicate_keys_in_embedded_output_are_explicitly_omitted() -> None:
+    """Keep prepared evidence intact while making a malformed JSON string safe to send."""
+    bad = '{"answer":"first","answer":"second"}'
+    view = EvidenceView(
+        level="request",
+        unit_id="request",
+        request_id="request",
+        conversation_id="conversation",
+        group_id="group",
+        state={"calls": [{"output": [{"role": "assistant", "content": bad}]}]},
+    )
+    original = canonical_json_bytes(view.state)
+    rendered = compact_view(view, 4096)
+    assert rendered is not view
+    assert rendered.state["omissions"] == ["$.calls[0].output[0].content"]
+    encoded = canonical_json_bytes(rendered.state)
+    assert b'"invalid_embedded_json":"duplicate_keys"' in encoded
+    assert f'"original_length":{len(bad)}'.encode() in encoded
+    assert b"first" not in encoded
+    validate_recorded_request(rendered.state)
+    assert canonical_json_bytes(view.state) == original
 
 
 def test_large_structured_duplicate_observation_preserves_schema_and_counts() -> None:

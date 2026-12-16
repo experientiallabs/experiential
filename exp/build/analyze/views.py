@@ -18,6 +18,7 @@ from exp.build.prepare.evidence_records import (
     ToolAction,
 )
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes, sha256_json, stable_id
+from exp.common.project.request_budget import has_duplicate_recorded_json_keys
 from exp.common.traces.ingest.trace_extensions import json_value
 
 VIEW_VERSION = 2
@@ -371,14 +372,42 @@ def _shorten(
     return data
 
 
+def _omit_duplicate_json(value: JsonValue, path: str, omitted: list[str]) -> JsonValue:
+    """Replace ambiguous nested JSON with an explicit, content-free omission marker."""
+    if isinstance(value, dict):
+        return {
+            key: _omit_duplicate_json(item, f"{path}.{key}", omitted) for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            _omit_duplicate_json(item, f"{path}[{index}]", omitted)
+            for index, item in enumerate(value)
+        ]
+    if isinstance(value, str) and has_duplicate_recorded_json_keys(value):
+        omitted.append(path)
+        return {
+            "invalid_embedded_json": "duplicate_keys",
+            "original_length": len(value),
+        }
+    return value
+
+
 def view_variants(view: EvidenceView) -> Iterator[EvidenceView]:
     """Yield the lossless state first, then deterministic reductions for sizing and replay."""
-    yield view
+    unsafe: list[str] = []
+    state = _omit_duplicate_json(view.state, "$", unsafe)
+    if unsafe:
+        assert isinstance(state, dict)
+        state["omissions"] = list(unsafe)
+        safe = view.model_copy(update={"state": state})
+    else:
+        safe = view
+    yield safe
     for limit in (4096, 2048, 1024, 512, 256, 128, 64):
         omitted: list[str] = []
-        data = _shorten(view.state, limit, "$", omitted, {})
+        data = _shorten(safe.state, limit, "$", omitted, {})
         assert isinstance(data, dict)
-        data["omissions"] = list(dict.fromkeys(omitted))
+        data["omissions"] = list(dict.fromkeys([*unsafe, *omitted]))
         yield view.model_copy(update={"state": data})
 
 
