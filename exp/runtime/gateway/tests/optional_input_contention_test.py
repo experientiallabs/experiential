@@ -106,7 +106,10 @@ def _serving_with_capture(
 
 @pytest.mark.parametrize(
     ("capture_mode", "distinct_budgets"),
-    [(mode, False) for mode in ("off", "on", "full", "hosted", "hosted-checkpoint-discard")]
+    [
+        (mode, False)
+        for mode in ("off", "on", "full", "full-fail", "hosted", "hosted-checkpoint-discard")
+    ]
     + [("off", True)],
 )
 def test_optional_release_survives_occupied_serving_pool_and_late_denial(
@@ -145,7 +148,9 @@ def test_optional_release_survives_occupied_serving_pool_and_late_denial(
                 settlement_required=capture_mode.startswith("hosted"),
                 asynchronous_delivery=capture_mode.startswith("hosted"),
                 maximum_pending_records=1,
-                checkpoint_failure="discard",
+                # "full-fail" keeps the default: a refused deferred registration
+                # fails the request; every other mode discards (serves uncaptured).
+                checkpoint_failure="fail" if capture_mode == "full-fail" else "discard",
                 delivery=(
                     CaptureDeliveryLimits(maximum_record_bytes=1024, maximum_bytes=6400)
                     if capture_mode == "hosted-checkpoint-discard"
@@ -155,7 +160,7 @@ def test_optional_release_survives_occupied_serving_pool_and_late_denial(
             records.append,
         )
     )
-    if capture_mode == "full":
+    if capture_mode.startswith("full"):
         assert collector is not None and collector.begin(_request_json())
     capture = (
         None
@@ -259,9 +264,9 @@ def test_optional_release_survives_occupied_serving_pool_and_late_denial(
                 classifier.release.set()
                 callbacks_release.set()
                 status, body = future.result(timeout=3)
-                assert status == (503 if capture_mode == "full" else 200), body
-                assert ("safe-answer" in body) == (capture_mode != "full")
-                if capture_mode == "full":
+                assert status == (503 if capture_mode == "full-fail" else 200), body
+                assert ("safe-answer" in body) == (capture_mode != "full-fail")
+                if capture_mode == "full-fail":
                     assert "capture_unavailable" in body
                 for blocker in blockers:
                     assert blocker.result(timeout=2).status_code == 200
@@ -269,16 +274,16 @@ def test_optional_release_survives_occupied_serving_pool_and_late_denial(
                 provider_release.set()
                 callbacks_release.set()
                 classifier.release.set()
-                if capture_mode == "full":
+                if capture_mode.startswith("full"):
                     assert collector is not None
                     collector.settle("request", False, False)
             with sqlite3.connect(components.ledger.database_path) as db:
                 assert db.execute("select terminal_state from gateway_requests").fetchall() == [
-                    ("failed" if capture_mode == "full" else "completed",)
+                    ("failed" if capture_mode == "full-fail" else "completed",)
                 ]
                 assert db.execute(
                     "select budget_settled_nano_usd from gateway_attempts"
-                ).fetchall() == [(0 if capture_mode == "full" else 90_000,)]
+                ).fetchall() == [(0 if capture_mode == "full-fail" else 90_000,)]
         engine.close(timeout_seconds=2)
         if collector is not None:
             assert collector.close(2)
