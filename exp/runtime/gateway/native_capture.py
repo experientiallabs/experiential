@@ -134,6 +134,9 @@ class CaptureConfiguration(ContractModel):
             any output is exposed. ``"discard"`` drops that request's capture,
             counts it in ``CaptureCollector.checkpoint_discarded()``, and returns
             the response unchanged, so capture pressure never fails a request.
+            It also covers the deferred registration of an inspected request
+            (the input latch): ``"discard"`` serves a request the collector
+            refuses to register uncaptured instead of 503 ``capture_unavailable``.
     """
 
     delivery: CaptureDeliveryLimits = Field(default_factory=CaptureDeliveryLimits)

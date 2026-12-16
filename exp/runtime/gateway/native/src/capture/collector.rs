@@ -48,7 +48,9 @@ pub(crate) struct Configuration {
     pub spill: Option<super::spill::Configuration>,
     /// What a hosted prompt checkpoint that cannot be handed to delivery does
     /// to its request: fail it (the default) or discard that capture and
-    /// release the response unchanged.
+    /// release the response unchanged. `Discard` also serves an inspected
+    /// request whose deferred registration the collector refuses (the input
+    /// latch) uncaptured, instead of failing it with `capture_unavailable`.
     #[serde(default)]
     pub checkpoint_failure: CheckpointFailure,
 }
