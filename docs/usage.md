@@ -147,8 +147,10 @@ Use the checkpoint ID from the preparation receipt in the same project and root.
 You can append `@SHA256` to check an independently recorded manifest digest.
 Analysis reads the sanitized import without opening the original exports.
 
-Configure a direct SystemOne decision alias and a chat alias supporting JSON
-responses in your Experiential gateway. The defaults are `clef` and `general`.
+Configure two direct aliases in your Experiential gateway. By default, `clef`
+scores probabilities through SystemOne and `deepseek-v4.1-flash-1214-uncensored`
+authors questions, deduplicates them and reviews environment families. The chat
+alias must support JSON responses. Use `--llm-model` to select a different alias.
 For local direct aliases with complete prices and context limits, analysis
 uses the snapshots under `--root`. The default URL is `http://127.0.0.1:8000/v1`.
 Provide a gateway key with access to both aliases in `EXP_GATEWAY_KEY` for execution.
@@ -176,7 +178,7 @@ replace the illustrative revisions and prices below before running.
 
 ```toml
 decision_model = "clef"
-llm_model = "general"
+llm_model = "deepseek-v4.1-flash-1214-uncensored"
 
 [gateway]
 base_url = "https://gateway.example.org/v1"
@@ -190,7 +192,7 @@ max_output_tokens = 32
 input_usd_per_million = 1.0
 output_usd_per_million = 0.0
 
-[gateway.models.general]
+[gateway.models."deepseek-v4.1-flash-1214-uncensored"]
 kind = "chat"
 identity = "chat-revision"
 context_tokens = 65536
@@ -319,13 +321,15 @@ exp build run support-agent --input "$ANALYZE_CHECKPOINT" \
   --out ./private-dataset --archive ./private-tasks.zip
 ```
 
-Alternatively, inspect and control each stage independently. Set the simulator
-model to a chat alias available to the eventual verifier. The actor is selected
-when the task runs.
+Alternatively, inspect and control each stage independently. Grounding defaults
+to `deepseek-v4.1-flash-1214-uncensored` for the simulator and optional replay
+review. Use `--simulator-model` to override it independently of analysis.
+Sampling and export preserve this selection. The verifier uses the same simulator
+to grade the trial, so it needs access to that alias. Choose the actor at trial time.
 
 ```bash
 exp build ground support-agent --input "$ANALYZE_CHECKPOINT" \
-  --simulator-model general --review-mode disabled --verbose
+  --review-mode disabled --verbose
 exp build sample support-agent --input "$GROUND_CHECKPOINT" --limit 10 --seed 42
 exp build export support-agent --input "$SAMPLE_CHECKPOINT" \
   --out ./private-selection --bundle-out ./private-build.json
@@ -365,11 +369,11 @@ configured local gateway aliases for analysis.
 ```toml
 [analyze]
 decision_model = "clef"
-llm_model = "general"
+llm_model = "deepseek-v4.1-flash-1214-uncensored"
 max_usd = 10.0
 
 [ground]
-simulator_model = "general"
+simulator_model = "deepseek-v4.1-flash-1214-uncensored"
 review_mode = "disabled"
 
 [sample]

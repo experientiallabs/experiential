@@ -11,6 +11,7 @@ import pytest
 from exp.build.analyze.contracts import AnalyzeInput
 from exp.build.analyze.service import execute_analyze, plan_analyze
 from exp.build.analyze.tagging.contracts import Question, QuestionBank, TaggingConfig
+from exp.build.base.contracts import DEFAULT_CHAT_MODEL
 from exp.build.prepare.contracts import PrepareInput
 from exp.build.prepare.service import execute_prepare, plan_prepare
 from exp.common.core.artifacts import ArtifactInput, JsonObject
@@ -35,7 +36,7 @@ def settings() -> GatewaySettings:
                 input_usd_per_million=1.0,
                 output_usd_per_million=0.0,
             ),
-            "general": GatewayModel(
+            DEFAULT_CHAT_MODEL: GatewayModel(
                 identity="chat-rev",
                 kind="chat",
                 context_tokens=65536,

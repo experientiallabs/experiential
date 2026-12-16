@@ -13,6 +13,22 @@ from exp.runtime.transport.contracts import JsonHttpResponse
 from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
+def test_default_model_pins_separate_chat_from_probability_scoring() -> None:
+    """Use one dated chat deployment across authors, deduplication and family review."""
+    pins = model_pins(fixed_input())
+    chat = "deepseek-v4.1-flash-1214-uncensored"
+    assert {role: pin.alias for role, pin in pins.items()} == {
+        "discovery.author": chat,
+        "discovery.pilot": "clef",
+        "errors.author": chat,
+        "errors.deduplicate": chat,
+        "errors.pilot": "clef",
+        "errors.score": "clef",
+        "review": chat,
+        "tagging.environment": "clef",
+    }
+
+
 def test_same_questions_reused_across_pilot_and_scoring(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -66,7 +82,7 @@ def test_invalid_chat_is_repaired_once_then_replayed(
             JsonHttpResponse(
                 status_code=200,
                 body={
-                    "model": "general",
+                    "model": options.llm_model,
                     "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 42, "completion_tokens": 13},
                 },

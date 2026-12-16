@@ -15,7 +15,7 @@ from exp.build.analyze.contracts import (
 from exp.build.analyze.contracts import (
     ScoredQuestion as ScoredQuestion,
 )
-from exp.build.base.contracts import BuildStage, StagePlan
+from exp.build.base.contracts import DEFAULT_CHAT_MODEL, BuildStage, StagePlan
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
     ArtifactId,
@@ -35,7 +35,7 @@ class GroundInput(ContractModel):
     """Request private simulator definitions for approved families.
 
     Attributes:
-        simulator_model: Experiential chat alias. Defaults to general.
+        simulator_model: Build chat alias for simulation, replay review and grading.
         seed: Fixed simulator and reviewer seed. Defaults to zero.
         review_mode: Skip paid probes by default. Advisory keeps flagged
             worlds available. Blocking admits only passing worlds.
@@ -44,7 +44,7 @@ class GroundInput(ContractModel):
         max_usd: Optional hard limit including any previous attempts.
     """
 
-    simulator_model: ArtifactId = "general"
+    simulator_model: ArtifactId = DEFAULT_CHAT_MODEL
     seed: int = Field(default=0, ge=0, strict=True)
     review_mode: ReviewMode = "disabled"
     family_ids: tuple[ArtifactId, ...] = ()

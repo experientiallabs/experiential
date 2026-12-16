@@ -21,7 +21,7 @@ from exp.build.analyze.tagging.contracts import (
     TaggingConfig,
     TaggingResult,
 )
-from exp.build.base.contracts import BuildStage, StagePlan
+from exp.build.base.contracts import DEFAULT_CHAT_MODEL, BuildStage, StagePlan
 from exp.build.prepare.evidence_records import CallStatus
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
@@ -58,7 +58,7 @@ class AnalyzeInput(AnalysisPolicy):
     Attributes:
         gateway: Trusted gateway endpoint and pinned capabilities and prices.
         decision_model: Alias answering probability questions, default clef.
-        llm_model: Alias for JSON authoring and review, default general.
+        llm_model: Alias for authoring, deduplication and review. Uses the build chat default.
         roles: Overrides by role, for example discovery.author or review.
         max_usd: Optional cumulative hard limit for this operation, including resumes.
         rerun_from: Intentionally recompute this step and its dependents.
@@ -66,7 +66,7 @@ class AnalyzeInput(AnalysisPolicy):
 
     gateway: GatewaySettings = Field(default_factory=GatewaySettings)
     decision_model: ArtifactId = "clef"
-    llm_model: ArtifactId = "general"
+    llm_model: ArtifactId = DEFAULT_CHAT_MODEL
     roles: dict[str, ArtifactId] = Field(default_factory=dict)
     max_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     rerun_from: RerunFrom | None = None

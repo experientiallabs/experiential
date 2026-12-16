@@ -12,6 +12,8 @@ from exp.common.core.artifacts import (
     sorted_unique_inputs,
 )
 
+DEFAULT_CHAT_MODEL = "deepseek-v4.1-flash-1214-uncensored"
+
 
 class BuildStage(StrEnum):
     """The ordered stages of a trace-to-environment build."""

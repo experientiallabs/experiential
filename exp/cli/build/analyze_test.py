@@ -23,7 +23,7 @@ def test_fixed_bank_toml_and_missing_consent_never_dispatch(
     bank = tmp_path / "bank.toml"
     bank.write_text(tomli_w.dumps(inputs.tagging.bank.model_dump(mode="json", exclude_none=True)))
     gateway = inputs.gateway.model_dump(mode="json")
-    gateway["models"]["general"]["input_usd_per_million"] = 1000.0
+    gateway["models"][inputs.llm_model]["input_usd_per_million"] = 1000.0
     config = tmp_path / "settings.toml"
     config.write_text(
         tomli_w.dumps({"tagging": {"bank": bank.name, "mode": "fixed"}, "gateway": gateway})

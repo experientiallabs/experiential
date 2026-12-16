@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from exp.build.analyze.tests.support import KEY_ENV, analyzed_project, settings
+from exp.build.base.contracts import DEFAULT_CHAT_MODEL
 from exp.build.ground.contracts import GroundInput
 from exp.build.ground.service import (
     execute_ground,
@@ -29,7 +30,7 @@ def _response(text: str = "Provide the number.") -> JsonHttpResponse:
     return JsonHttpResponse(
         status_code=200,
         body={
-            "model": "general",
+            "model": DEFAULT_CHAT_MODEL,
             "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 400, "completion_tokens": 35},
         },
