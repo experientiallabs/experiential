@@ -13,7 +13,7 @@ from exp.build.ground.service import execute_ground, plan_ground
 from exp.build.prepare.service_test import conversation, execute, source_file
 from exp.build.sample.contracts import SampleInput
 from exp.build.sample.service import SampleStage, execute_sample, load_suite, plan_sample
-from exp.common.core.artifacts import ArtifactInput
+from exp.common.core.artifacts import ArtifactInput, JsonObject
 from exp.common.project import ProjectStore
 
 
@@ -100,3 +100,49 @@ def test_interactive_tool_sample_uses_only_approved_private_observations(
     assert "failed lookup" in str(transitions)
     assert "sensitive-value" not in task.model_dump_json()
     assert "effects" in {check.check_id for check in task.grading.rubric.checks}
+
+
+def test_recorded_tool_scope_is_independent_of_other_family_members(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep missing, empty, declared and observed tool evidence distinct in one world."""
+    credit: JsonObject = {
+        "type": "function",
+        "function": {
+            "name": "credit",
+            "description": "Credit an order.",
+            "parameters": {"type": "object"},
+        },
+    }
+    rows: list[JsonObject] = [
+        {
+            "id": "declared",
+            "messages": [{"role": "user", "content": "Credit order."}],
+            "tools": [credit],
+        },
+        {"id": "empty", "messages": [{"role": "user", "content": "Explain order."}], "tools": []},
+        {"id": "missing", "messages": [{"role": "user", "content": "Describe order."}]},
+        conversation(),
+    ]
+    store, prepared = execute(tmp_path / "root", source_file(tmp_path, rows))
+    inputs = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    analysis = execute_analyze(
+        store, prepared, inputs, plan_analyze(store, prepared, inputs), transport=FixtureGateway()
+    )
+    ground = GroundInput()
+    upstream = execute_ground(store, analysis, ground, plan_ground(store, analysis, ground))
+    options = SampleInput()
+    ref = execute_sample(store, upstream, options, plan_sample(store, upstream, options))
+    suite = load_suite(store, ref)
+    tasks = {task.actor.request: task for task in map(suite.resolve, suite.task_refs)}
+    assert len(tasks) == 4 and len(suite.report.environments) == 1
+    assert tasks["Credit order."].actor.tools == (credit,)
+    for prompt in ("Explain order.", "Describe order."):
+        assert not tasks[prompt].actor.tools
+        assert "effects" not in {c.check_id for c in tasks[prompt].grading.rubric.checks}
+    observed = tasks["Find the order twice"]
+    assert len(observed.simulation.environment.tools) == 2
+    (lookup,) = observed.actor.tools
+    assert "lookup" in str(lookup) and "credit" not in str(lookup)
+    assert "effects" in {c.check_id for c in observed.grading.rubric.checks}

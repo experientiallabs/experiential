@@ -234,6 +234,28 @@ def _text(value: JsonValue) -> str:
     return ""
 
 
+def _recorded_tools(world: GroundedEnvironment, member: RequestEvidence) -> tuple[JsonObject, ...]:
+    """Honor an explicit declaration, otherwise expose only tools this request used."""
+    if member.input.tools is not None:
+        tools = normalize_tools(member.input.tools)
+        if any(tool not in world.tools for tool in tools):
+            raise ValueError(
+                "Recorded tools differ from the world. Rebuild grounding for this family."
+            )
+        return tools
+    observed = {action.name for call in member.calls for action in call.actions}
+    tools = tuple(
+        tool
+        for tool in world.tools
+        if isinstance(function := tool.get("function"), dict)
+        and isinstance(name := function.get("name"), str)
+        and name in observed
+    )
+    if len(tools) != len(observed):
+        raise ValueError("An observed tool is missing from the world. Rebuild grounding.")
+    return tools
+
+
 def _recorded(
     world: GroundedEnvironment, member: RequestEvidence, inputs: SampleInput
 ) -> FrozenTask | None:
@@ -256,9 +278,7 @@ def _recorded(
         ):
             system: JsonObject = {"role": "system", "content": instructions}
             messages = (system, *messages)
-    tools = world.tools if item.tools is None else normalize_tools(item.tools)
-    if any(tool not in world.tools for tool in tools):
-        raise ValueError("Recorded tools differ from the world. Rebuild grounding for this family.")
+    tools = _recorded_tools(world, member)
     try:
         actor = _actor(messages, request, tools)
     except OpenAIProtocolError:
