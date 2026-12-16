@@ -75,15 +75,29 @@ def test_compaction_and_batch_bounds() -> None:
         id="a", purpose="environment", text="Can it modify billing?", level="request"
     )
     (view,) = request_views(1)
-    large = view.model_copy(update={"state": {"content": "x" * 9000}})
+    content = "Line item unavailable. " * 2000
+    large = view.model_copy(update={"state": {"content": content}})
     (row,) = score_views((large,), [question], model, role="tagging.environment")
     sent = model.decisions[0][1]
     assert sent["omissions"] and row.evidence_sha256 == sha256_json(sent)
-    assert large.state["content"] == "x" * 9000
+    assert large.state["content"] == content
     with pytest.raises(ValueError, match="too large"):
         question_batches([question], 550)
     with pytest.raises(ValueError, match="Duplicate"):
         score_views((view,), [question, question], model, role="tagging.environment")
+
+
+def test_scoring_preserves_a_large_but_token_efficient_state() -> None:
+    """Send the exact evidence when it fits after reserving the question and framing."""
+    model = GoldModels(context=4096)
+    question = Question(id="a", purpose="environment", text="Can it ship?", level="request")
+    (view,) = request_views(1)
+    state: JsonObject = {"content": "x" * 9000}
+    (row,) = score_views(
+        (view.model_copy(update={"state": state}),), [question], model, role="tagging.environment"
+    )
+    assert model.decisions[0][1] == state
+    assert row.evidence_sha256 == sha256_json(state)
 
 
 class _Missing(GoldModels):

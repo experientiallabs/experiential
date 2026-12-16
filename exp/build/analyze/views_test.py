@@ -124,6 +124,15 @@ def test_parallel_results_keep_their_visible_order_without_copying_payloads() ->
     assert views[-2].state["messages"] == list(evidence.call_messages(evidence.calls[-1].call_id))
 
 
+def test_fitting_request_uses_original_state_before_any_shortening() -> None:
+    """A token budget smaller than the JSON byte size can hold the full evidence."""
+    evidence = prepare_evidence([_source("sales", _normalize(conversation()))])
+    request = evidence_views(evidence)[-1]
+    size = estimate_tokens(request.state)
+    assert size < len(canonical_json_bytes(request.state))
+    assert compact_view(request, size) is request
+
+
 def test_large_structured_duplicate_observation_preserves_schema_and_counts() -> None:
     """Trimming is loss-aware and unable to silently discard required definitions."""
     result = json.dumps([{"name": "order", "body": "x" * 10000} for _ in range(10)])

@@ -24,6 +24,7 @@ from exp.common.core.artifacts import (
     ArtifactId,
     ContractModel,
     JsonObject,
+    canonical_json_bytes,
     stable_id,
 )
 
@@ -129,7 +130,7 @@ class Proposals(ContractModel):
         if isinstance(context, dict) and len(self.questions) > context["limit"]:
             raise ValueError("Too many proposals. Keep to the requested question limit.")
         for q in self.questions:
-            if estimate_tokens(q.text) > MAX_AUTHORED_BYTES:
+            if len(canonical_json_bytes(q.text)) > MAX_AUTHORED_BYTES:
                 raise ValueError("Shorten the proposed question to fit the authoring allowance.")
             if isinstance(context, dict) and (
                 isinstance(q, _ErrorProposal) != (context["purpose"] == "error")

@@ -371,6 +371,17 @@ def _shorten(
     return data
 
 
+def view_variants(view: EvidenceView) -> Iterator[EvidenceView]:
+    """Yield the lossless state first, then deterministic reductions for sizing and replay."""
+    yield view
+    for limit in (4096, 2048, 1024, 512, 256, 128, 64):
+        omitted: list[str] = []
+        data = _shorten(view.state, limit, "$", omitted, {})
+        assert isinstance(data, dict)
+        data["omissions"] = list(dict.fromkeys(omitted))
+        yield view.model_copy(update={"state": data})
+
+
 def compact_view(view: EvidenceView, max_tokens: int) -> EvidenceView:
     """Fit a versioned derived view within a conservative input allowance.
 
@@ -384,16 +395,9 @@ def compact_view(view: EvidenceView, max_tokens: int) -> EvidenceView:
     Raises:
         ValueError: Essential structure cannot fit even at the smallest detail limit.
     """
-    size = len(canonical_json_bytes(view.state))
-    if size <= max_tokens:
-        return view
-    for limit in (4096, 2048, 1024, 512, 256, 128, 64):
-        omitted: list[str] = []
-        data = _shorten(view.state, limit, "$", omitted, {})
-        assert isinstance(data, dict)
-        data["omissions"] = list(dict.fromkeys(omitted))
-        if estimate_tokens(data) <= max_tokens:
-            return view.model_copy(update={"state": data})
+    for candidate in view_variants(view):
+        if estimate_tokens(candidate.state) <= max_tokens:
+            return candidate
     raise ValueError(
         f"Essential evidence for {view.unit_id} exceeds budget. Choose a larger context model."
     )

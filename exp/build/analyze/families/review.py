@@ -28,8 +28,8 @@ from exp.build.analyze.families.contracts import (
     ViewRef,
     request_index,
 )
-from exp.build.analyze.views import compact_view
-from exp.common.core.artifacts import ContractModel, JsonObject, sha256_json
+from exp.build.analyze.views import compact_view, view_variants
+from exp.common.core.artifacts import ContractModel, JsonObject, canonical_json_bytes, sha256_json
 
 _ROLE = "review"
 _GOAL = (
@@ -128,7 +128,7 @@ def _view_ref(original: EvidenceView, rendered: EvidenceView) -> ViewRef:
         request_id=original.request_id,
         source_sha256=sha256_json(original),
         state_sha256=sha256_json(rendered.state),
-        state_bytes=estimate_tokens(rendered.state),
+        state_bytes=len(canonical_json_bytes(rendered.state)),
         omissions=tuple(str(path) for path in omitted) if isinstance(omitted, list) else (),
     )
 
@@ -151,7 +151,9 @@ def verify_review_views(review: FamilyReview, views: Views) -> None:
             if ref in checked:
                 continue
             view = original.get(ref.request_id)
-            if view is None or _view_ref(view, compact_view(view, ref.state_bytes)) != ref:
+            if view is None or not any(
+                _view_ref(view, candidate) == ref for candidate in view_variants(view)
+            ):
                 raise ValueError("Review input or omissions differ. Restore the exact evidence.")
             checked.add(ref)
 
@@ -169,7 +171,7 @@ def _pack_views(
     records: list[JsonValue] = []
     references: list[ViewRef] = []
     for view in views:
-        overhead = estimate_tokens({"request_id": view.request_id, "state": {}}) - 2
+        overhead = estimate_tokens({"request_id": view.request_id, "state": {}})
         allowance = room - overhead
         rendered = compact_view(view, allowance)
         width = overhead + estimate_tokens(rendered.state)

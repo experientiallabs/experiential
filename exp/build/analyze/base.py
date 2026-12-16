@@ -10,6 +10,7 @@ from typing import Literal, Protocol
 from pydantic import Field, JsonValue
 
 from exp.common.core.artifacts import ArtifactId, ContractModel, JsonObject, canonical_json_bytes
+from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
 
 type Level = Literal["conversation", "request", "call", "action", "observation"]
 
@@ -72,8 +73,12 @@ class AnalysisModels(Protocol):
 
 
 def estimate_tokens(value: JsonValue) -> int:
-    """Conservatively bound text tokens by the canonical UTF-8 byte count."""
-    return len(canonical_json_bytes(value))
+    """Estimate context use with the gateway's offline BPE over the exact JSON text.
+
+    Providers can use different tokenizers. Spend reservations keep their
+    independent wire byte and model capacity bounds.
+    """
+    return count_reservation_tokens(canonical_json_bytes(value).decode())
 
 
 def sample_views(views: Views, size: int, seed: int, random_fraction: float = 0.5) -> Views:

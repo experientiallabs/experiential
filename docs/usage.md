@@ -261,6 +261,13 @@ remain in the report as unassigned. Actor errors are scored separately, with
 shared and family-specific questions. A family requires at least one applicable
 error question. No tasks or simulators are created.
 
+For request tagging, analysis includes each tool attempt and its result once.
+It preserves changes to the model's visible history, instructions and tools.
+It estimates context use locally with the gateway's packaged `o200k_base`
+tokenizer and shortens evidence only when the full view exceeds the available
+space. Provider token counts can differ. Spending limits still use conservative
+upper bounds, and the prepared evidence stays intact.
+
 **Resume and transfer.** Repeating a matching command reuses verified work.
 If the result was saved before a checkpoint write failed, the same command
 verifies the result and its spend ledger and finishes without a model call.

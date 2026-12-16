@@ -5,6 +5,8 @@ import random
 import pytest
 
 from exp.build.analyze.base import EvidenceView, estimate_tokens, sample_views
+from exp.common.core.artifacts import canonical_json_bytes
+from exp.runtime.gateway.reservation_tokenizer import count_reservation_tokens
 
 
 def _unit(index: int, *features: str) -> EvidenceView:
@@ -27,11 +29,17 @@ def test_greedy_recomputes_coverage_and_ignores_repeated_features() -> None:
     assert sample_views(views, 4, 8) == sample_views(views[::-1], 4, 8)
     assert len(sample_views(views, 5, 1)) == 3
     assert sample_views(views, 0, 1) == ()
-    assert estimate_tokens("é") == 4
     with pytest.raises(ValueError, match="Duplicate"):
         sample_views(views + views, 1, 1)
     with pytest.raises(ValueError, match="fraction"):
         sample_views(views, 1, 1, 1.1)
+
+
+def test_context_estimate_counts_the_serialized_prompt_locally() -> None:
+    """Count escaped JSON, Unicode and special token strings as ordinary prompt text."""
+    state = {"message": 'Order "café"\n<|endoftext|> delivered. ' * 40}
+    encoded = canonical_json_bytes(state)
+    assert estimate_tokens(state) == count_reservation_tokens(encoded.decode()) < len(encoded)
 
 
 def test_seeded_prefix_precedes_distinct_additions() -> None:

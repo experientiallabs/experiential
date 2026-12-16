@@ -52,7 +52,7 @@ def test_author_shortfall_and_oversized_essential_evidence() -> None:
     (small,) = request_views(1)
     with pytest.raises(ValueError, match="author context"):
         author_batches((small,), "error", None, (), 1, GoldModels(context=300))
-    view = small.model_copy(update={"state": {"tools": ["x" * 8192]}})
+    view = small.model_copy(update={"state": {"tools": ["Lookup an order. " * 2000]}})
     with pytest.raises(ValueError, match="context"):
         author_batches((view,), "environment", None, (), 1, GoldModels(context=4096))
 
@@ -68,6 +68,8 @@ def test_response_validation_is_scoped_to_the_submitted_request() -> None:
         Proposals.model_validate({"questions": [q]}, context={"limit": 2, "purpose": "error"})
     with pytest.raises(ValueError, match="question mark"):
         Proposals.model_validate({"questions": [{**q, "text": "Maybe"}]})
+    with pytest.raises(ValueError, match="authoring allowance"):
+        Proposals.model_validate({"questions": [{**q, "text": "é" * 256 + "?"}]})
     with pytest.raises(ValueError, match="IDs"):
         EquivalentGroups.model_validate(
             {"groups": [["a", "b"]]}, context={"candidates": [{"id": "a"}], "retained": []}
