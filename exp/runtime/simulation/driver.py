@@ -116,7 +116,7 @@ class Gateway:
         if endpoint:
             key = os.getenv("EXPERIENTIAL_EVALUATION_KEY")
         else:
-            endpoint = os.getenv("EXPLABS_BASE_URL") or "https://api.experientiallabs.ai/v1"
+            endpoint = os.getenv("EXPLABS_GATEWAY_BASE_URL") or "https://api.experientiallabs.ai/v1"
             key = os.getenv("EXPLABS_API_KEY")
         url = urlsplit(endpoint)
         if (

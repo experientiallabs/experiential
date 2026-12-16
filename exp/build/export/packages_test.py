@@ -22,14 +22,15 @@ from exp.runtime.simulation import driver
 def packages(tmp_path_factory: pytest.TempPathFactory) -> HarborPackages:
     """Resolve a real, independently reusable suite without live credentials."""
     store, upstream = sampled_project(tmp_path_factory.mktemp("sample"))
-    return HarborPackages(load_suite(store, upstream), ExportInput())
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("EXPLABS_API_KEY", "private-runtime-grant")
+        env.setenv("EXPLABS_GATEWAY_BASE_URL", "https://private-runtime-host.invalid/v1")
+        env.setenv("EXPLABS_ACTOR_MODEL", "private-runtime-actor")
+        return HarborPackages(load_suite(store, upstream), ExportInput())
 
 
-def test_visible_history_and_private_task_files(
-    packages: HarborPackages, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_visible_history_and_private_task_files(packages: HarborPackages, tmp_path: Path) -> None:
     """A multi-turn request keeps its original context but never discloses private answers."""
-    monkeypatch.setenv("EXPLABS_API_KEY", "private-runtime-grant")
     root = packages.materialize(tmp_path / "dataset")
     assert packages.materialize(root) == root
     assert (
@@ -48,10 +49,10 @@ def test_visible_history_and_private_task_files(
             data = path.read_bytes()
             assert sha256_bytes(data) == entry.sha256
             assert len(data) == entry.size_bytes
-            assert b"private-runtime-grant" not in data
+            assert b"private-runtime-" not in data
         config = tomllib.loads((task / "task.toml").read_text())
         assert config["metadata"]["harbor_mode"] == "simulation"
-        assert config["verifier"]["env"]["EXPLABS_API_KEY"] == "${EXPLABS_API_KEY}"
+        assert "env" not in config["verifier"]
         assert "env" not in config["agent"]
         tests = task / "tests"
         assert (tests / "driver.py").read_bytes() == Path(driver.__file__).read_bytes()
@@ -59,6 +60,7 @@ def test_visible_history_and_private_task_files(
         subprocess.run(["sh", "-n", "tests/test.sh"], cwd=task, check=True)
         binding = json.loads((tests / "task.json").read_bytes())
         assert binding["revision"] == packaged.task_ref.revision
+        assert binding["judge_model"] == binding["simulator_model"]
         instruction = (task / "instruction.md").read_text()
         visible = json.loads(instruction.splitlines()[-1])
         assert visible["messages"] == binding["actor_messages"]

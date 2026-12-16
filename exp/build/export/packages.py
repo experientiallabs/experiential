@@ -55,16 +55,11 @@ workdir = "/app"
 [verifier]
 environment_mode = "shared"
 user = "root"
-
-[verifier.env]
-EXPLABS_API_KEY = "${EXPLABS_API_KEY}"
-EXPLABS_BASE_URL = "${EXPLABS_BASE_URL:-https://api.experientiallabs.ai/v1}"
-EXPLABS_ACTOR_MODEL = "${EXPLABS_ACTOR_MODEL:-}"
 """
 
 
 def _task_config(task: ResolvedTask) -> bytes:
-    """Emit a TOML-safe display title with credentials resolved only during verification."""
+    """Leave gateway credentials and actor selection to the runner for each trial."""
     title = json.dumps(task.title, ensure_ascii=False).replace("\x7f", "\\u007f")
     return (f'schema_version = "1.4"\n\n[metadata]\ntitle = {title}' + _SETTINGS).encode()
 
@@ -101,6 +96,8 @@ def _binding(task: ResolvedTask) -> bytes:
         "tools": list(task.actor.tools),
         "simulator_model": simulator.model,
         "simulator_revision": simulator.model_revision,
+        # Runners can price grading before dispatch. The simulator grades its own transcript.
+        "judge_model": simulator.model,
         "system_prompt": simulator.system_prompt,
         "seed": simulator.seed,
         "initial_state": simulation.initial_state,

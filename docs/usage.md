@@ -426,23 +426,31 @@ evidence is unknown. Completed checkpoints remain usable after a later refusal
 or interruption. Run the same settings to reuse matching outputs.
 
 **Harbor execution.** The Linux package targets trusted users and the Harbor
-1.4 task schema. Select a task directory under `tasks/`. The baseline uses
-Harbor's `nop` agent to let the private verifier run the complete actor and
-simulator interaction. Supply a scoped key and choose a compatible actor
-outside the frozen dataset. Running a trial spends against that key. Build
-spending limits do not cover future trials.
+1.4 task schema. Each task leaves the verifier environment to the trial runner.
+Select a task directory under `tasks/`. Set `EXPLABS_API_KEY` to a scoped key and
+`EXPLABS_ACTOR_MODEL` to a compatible actor alias in the runner's environment.
+Harbor's `nop` agent lets the private verifier run the actor and simulator.
+Running a trial spends against that key. Build spending limits do not cover
+future trials.
 
 ```bash
-export EXPLABS_BASE_URL=https://api.experientiallabs.ai/v1
-export EXPLABS_ACTOR_MODEL="$ACTOR_MODEL"
-harbor run --path "$TASK_DIRECTORY" --agent nop
+harbor run --path "$TASK_DIRECTORY" --agent nop \
+  --verifier-env 'EXPLABS_API_KEY=${EXPLABS_API_KEY}' \
+  --verifier-env 'EXPLABS_ACTOR_MODEL=${EXPLABS_ACTOR_MODEL}'
 ```
 
-Provide `EXPLABS_API_KEY` in the job environment. The sandbox needs access to
-the Experiential endpoint. The actor receives visible messages and tool schemas.
-Each tool observation comes from the simulator. The same private conversation
-grades the final submission. For an answer-only task, leave the actor variable
-unset to grade an agent-written `/app/answer.txt`. Submit a regular UTF-8 file
+Keep the single quotes so Harbor resolves the variables at verification time
+and the shell keeps the key out of command arguments. The sandbox needs access
+to `https://api.experientiallabs.ai/v1` by default. To select another gateway,
+set `EXPLABS_GATEWAY_BASE_URL` to its HTTPS `/v1` URL and add
+`--verifier-env 'EXPLABS_GATEWAY_BASE_URL=${EXPLABS_GATEWAY_BASE_URL}'`.
+Python runners can supply the same values in the trial's `VerifierConfig.env`.
+
+The actor receives visible messages and tool schemas. The simulator returns tool
+observations and grades the final submission in the same private conversation.
+The private `tests/task.json` records that model under `judge_model` so runners
+can plan grading costs. For an answer-only task, omit the actor model setting
+and use an agent that writes `/app/answer.txt`. Submit a regular UTF-8 file
 owned by the workspace user, at most 8 MiB, with no symbolic or hard links.
 An unsafe file fails before model dispatch and produces no reward. A valid grade writes a scalar
 to `/logs/verifier/reward.txt`. Unavailable grading fails the verifier without

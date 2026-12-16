@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -165,9 +166,29 @@ def test_gateway_does_not_reuse_host_credentials_for_a_scoped_job(
     with pytest.raises(ValueError, match="matching job"):
         Gateway()
     monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL")
-    monkeypatch.setenv("EXPLABS_BASE_URL", "http://remote.invalid/v1")
+    monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "http://remote.invalid/v1")
     with pytest.raises(ValueError, match="trusted"):
         Gateway()
+
+
+def test_verifier_uses_the_gateway_and_key_supplied_for_the_trial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Send a verifier request only to the gateway selected by the trial runner."""
+    monkeypatch.delenv("EXPLABS_EVALUATION_GATEWAY_URL", raising=False)
+    monkeypatch.setenv("EXPLABS_GATEWAY_BASE_URL", "https://trial.invalid:8443/v1")
+    monkeypatch.setenv("EXPLABS_API_KEY", "trial-key")
+    with patch.object(driver, "HTTPSConnection", autospec=True) as connect:
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps(
+            {"choices": [{"message": _message("ok"), "finish_reason": "stop"}]}
+        ).encode()
+        assert Gateway()({"model": "world"}) == _message("ok")
+        assert connect.call_args.args == ("trial.invalid", 8443)
+        request = connect.return_value.request.call_args
+        assert request.args == ("POST", "/v1/chat/completions")
+        assert request.kwargs["headers"]["Authorization"] == "Bearer trial-key"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="The packaged Harbor verifier runs on Linux")
