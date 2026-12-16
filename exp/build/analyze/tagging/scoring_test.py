@@ -97,7 +97,7 @@ def test_large_decision_batch_keeps_provider_context_headroom() -> None:
     ]
     batches, room = question_batches(questions, 131072)
     assert [len(batch) for batch in batches] == [16, 16]
-    assert room < 124000
+    assert room < 105000
 
 
 def test_scoring_preserves_a_large_but_token_efficient_state() -> None:

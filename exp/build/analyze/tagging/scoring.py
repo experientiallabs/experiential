@@ -16,7 +16,7 @@ from exp.runtime.gateway.decisions_contracts import MAX_DECISION_QUESTIONS
 _QUESTION_FRAMING = 64
 _PROJECTED_TEXT = 32
 ANALYSIS_QUESTION_LIMIT = min(16, MAX_DECISION_QUESTIONS)
-_CONTEXT_PERCENT = 95
+_CONTEXT_PERCENT = 80
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,9 @@ def question_layout(
     """
     batches: list[dict[str, str]] = []
     size = largest = text = 0
-    # The offline tokenizer can count fewer tokens than the decision provider.
+    # The decision provider counted over 102,000 input tokens for an evidence
+    # state the offline tokenizer measured below 94,000. Reserve capacity for
+    # that measured drift and the question payload before sending the request.
     room = context_tokens * _CONTEXT_PERCENT // 100 - 512
     for question in questions:
         length = estimate_tokens({question.id: question.text})
