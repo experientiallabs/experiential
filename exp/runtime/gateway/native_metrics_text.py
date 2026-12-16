@@ -113,11 +113,11 @@ _CONTROL_PLANE_COUNTERS: tuple[tuple[str, str], ...] = (
     ),
     (
         "reservation_segment_memo_hits",
-        "Prompt segments whose reservation count was reused.",
+        "Reservation segment counts reused.",
     ),
     (
         "reservation_segment_memo_misses",
-        "Prompt segments the reservation tokenizer encoded.",
+        "Reservation segments encoded.",
     ),
     (
         "reconciled_expired_requests",

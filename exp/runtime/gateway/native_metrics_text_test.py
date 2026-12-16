@@ -164,10 +164,10 @@ exp_gateway_throttle_backoff_redials_total 7
 # HELP exp_gateway_throttle_backoff_forced_admissions_total Redials forced past a rung shed.
 # TYPE exp_gateway_throttle_backoff_forced_admissions_total counter
 exp_gateway_throttle_backoff_forced_admissions_total 6
-# HELP exp_gateway_reservation_segment_memo_hits_total Prompt segments whose reservation count was reused.
+# HELP exp_gateway_reservation_segment_memo_hits_total Reservation segment counts reused.
 # TYPE exp_gateway_reservation_segment_memo_hits_total counter
 exp_gateway_reservation_segment_memo_hits_total 41
-# HELP exp_gateway_reservation_segment_memo_misses_total Prompt segments the reservation tokenizer encoded.
+# HELP exp_gateway_reservation_segment_memo_misses_total Reservation segments encoded.
 # TYPE exp_gateway_reservation_segment_memo_misses_total counter
 exp_gateway_reservation_segment_memo_misses_total 9
 # HELP exp_gateway_reconciled_expired_requests_total Crashed requests reconciled at startup.
