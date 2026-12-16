@@ -68,14 +68,19 @@ class Candidate:
 
 
 def _scoped_members(requests: tuple[RequestEvidence, ...]) -> set[str]:
-    """Require contiguous, known family membership for all preceding user cutoffs."""
-    by_conversation: defaultdict[str, list[RequestEvidence]] = defaultdict(list)
+    """Require a complete approved prefix within a single source recording.
+
+    Snapshots of one conversation share leakage membership, but each recording
+    numbers its own turns. An overlapping snapshot cannot fill a gap in another.
+    """
+    by_recording: defaultdict[str, list[RequestEvidence]] = defaultdict(list)
     for request in requests:
-        by_conversation[request.conversation_id].append(request)
+        for origin in request.traces:
+            by_recording[origin.trace_ref].append(request)
     scoped: set[str] = set()
-    for conversation in by_conversation.values():
+    for recording in by_recording.values():
         users: list[JsonObject] = []
-        for request in sorted(conversation, key=lambda r: r.ordinal):
+        for request in sorted(recording, key=lambda r: r.ordinal):
             actor = request.input
             if (
                 request.ordinal != len(users) + 1

@@ -11,6 +11,60 @@ from exp.build.ground.construction import construct_family
 from exp.build.ground.contracts import FamilyRef, GroundBinding, GroundInput
 from exp.build.ground.service import execute_ground, load_grounding, plan_ground
 from exp.build.prepare.service_test import conversation, execute, source_file
+from exp.common.core.artifacts import JsonObject
+
+
+def test_shared_conversation_preserves_independent_recording_histories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve overlapping snapshots separately without borrowing missing turns."""
+    first: JsonObject = {"role": "user", "content": "Refund the order."}
+    answer: JsonObject = {"role": "assistant", "content": "Which order?"}
+    last: JsonObject = {"role": "user", "content": "Order 42."}
+    rows: list[JsonObject] = [
+        {"id": "early", "conversation_id": "orders", "messages": [first, answer]},
+        {"id": "later", "conversation_id": "orders", "messages": [first, answer, last]},
+        {
+            "id": "other",
+            "conversation_id": "orders",
+            "messages": [{"role": "user", "content": "Find my receipt."}],
+        },
+    ]
+    store, prepared = execute(tmp_path / "root", source_file(tmp_path, rows))
+    options = fixed_input()
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    ref = execute_analyze(
+        store, prepared, options, plan_analyze(store, prepared, options), transport=FixtureGateway()
+    )
+    analysis = load_analysis(store, ref)
+    (family,) = analysis.approved_families
+    evidence = analysis.family_evidence(family.family_id)
+    assert len({r.conversation_id for r in evidence.requests}) == 1
+    assert len({r.leakage_group_id for r in evidence.requests}) == 1
+    binding = GroundBinding(
+        families=(FamilyRef(family_id=family.family_id, revision=family.revision),),
+        simulator_model="general",
+        model_revision=None,
+        seed=0,
+        review_mode="disabled",
+        gateway_sha256=None,
+    )
+    candidate = construct_family(evidence, binding)
+    assert len(candidate.support) == 4
+    assert all(m.status == "supported" for m in candidate.support)
+    followup = next(r for r in evidence.requests if r.ordinal == 2)
+    assert followup.input.messages == (first, answer, last)
+
+    # Even an identical turn in another snapshot cannot establish membership here.
+    narrowed = tuple(r for r in evidence.requests if r.ordinal == 2 or r.traces != followup.traces)
+    subset = evidence.model_copy(
+        update={
+            "requests": narrowed,
+            "family": family.model_copy(update={"members": tuple(r.request_id for r in narrowed)}),
+        }
+    )
+    outcomes = construct_family(subset, binding).support
+    assert {m.request_id for m in outcomes if m.status == "uncertain"} == {followup.request_id}
 
 
 def test_later_member_cannot_import_out_of_family_turn(tmp_path: Path) -> None:
