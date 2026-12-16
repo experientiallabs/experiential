@@ -204,7 +204,9 @@ class BoundModels:
             """Keep only validated results and send no invalid content into repair prompts."""
             prompt = instructions
             for attempt in range(2):
-                raw = session.chat(alias, prompt, payload, max_tokens=max_tokens)
+                raw = session.chat(
+                    alias, prompt, payload, max_tokens=max_tokens, reasoning_effort="none"
+                )
                 try:
                     value = parse(raw)
                     return canonical_json_bytes(value).decode()

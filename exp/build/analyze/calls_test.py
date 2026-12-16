@@ -102,4 +102,5 @@ def test_invalid_chat_is_repaired_once_then_replayed(
             answer = models.chat("review", "Return JSON", {"operation": "draft"}, Description)
             assert answer.description == "Orders"
         assert len(replies.requests) == 2
+        assert all(request.payload["reasoning_effort"] == "none" for request in replies.requests)
         assert session.summary().settled_usd == pytest.approx(2 * (42 + 13 * 2) / 1e6)

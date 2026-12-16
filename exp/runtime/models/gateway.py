@@ -450,8 +450,9 @@ class GatewaySession:
         *,
         max_tokens: int | None = None,
         seed: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> str:
-        """Request one JSON message, fixing temperature at zero for a seeded simulation."""
+        """Request one JSON message with an optional provider-supported reasoning level."""
         model = self._settings.require(alias, "chat")
         limit = model.max_output_tokens if max_tokens is None else max_tokens
         if not 0 < limit <= model.max_output_tokens:
@@ -467,6 +468,8 @@ class GatewaySession:
         }
         if seed is not None:
             body.update({"seed": seed, "temperature": 0})
+        if reasoning_effort is not None:
+            body["reasoning_effort"] = reasoning_effort
         response = self._post(alias, "chat/completions", body)
         choices = response.get("choices")
         if (
