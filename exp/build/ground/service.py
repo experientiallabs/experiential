@@ -37,6 +37,7 @@ from exp.common.project import ProjectStore
 from exp.common.project.records import ProjectRecords
 from exp.common.release_revision import installed_execution_revision
 from exp.runtime.models.gateway import (
+    GatewayModel,
     GatewaySession,
     GatewaySettings,
     ModelKind,
@@ -107,10 +108,10 @@ def load_ground_diagnostics(store: ProjectStore, operation: str) -> GroundReport
     return EnvironmentSet.model_validate_json(raw).report
 
 
-def _plan(store: ProjectStore, upstream: ArtifactInput, inputs: GroundInput) -> _Work:
-    """Bind local evidence, selected revisions, replay cache and cumulative spend."""
-    analysis = load_analysis(store, upstream)
-    families = select_families(analysis, inputs.family_ids)
+def _resolve_gateway(
+    store: ProjectStore, inputs: GroundInput
+) -> tuple[GatewaySettings, GatewayModel | None]:
+    """Check static model and pricing requirements before earlier stages can spend."""
     gateway = inputs.gateway
     alias = inputs.simulator_model
     enabled = inputs.review_mode != "disabled"
@@ -118,9 +119,20 @@ def _plan(store: ProjectStore, upstream: ArtifactInput, inputs: GroundInput) -> 
         aliases: dict[str, ModelKind] = {alias: "chat"}
         gateway = local_gateway_settings(store.paths.root, gateway, aliases)
     model = gateway.require(alias, "chat") if enabled or gateway.models else None
+    if enabled and model is not None:
+        model.bound_usd()
+    return gateway, model
+
+
+def _plan(store: ProjectStore, upstream: ArtifactInput, inputs: GroundInput) -> _Work:
+    """Bind local evidence, selected revisions, replay cache and cumulative spend."""
+    analysis = load_analysis(store, upstream)
+    families = select_families(analysis, inputs.family_ids)
+    gateway, model = _resolve_gateway(store, inputs)
+    enabled = inputs.review_mode != "disabled"
     binding = GroundBinding(
         families=families,
-        simulator_model=alias,
+        simulator_model=inputs.simulator_model,
         model_revision=model.identity if model else None,
         seed=inputs.seed,
         review_mode=inputs.review_mode,
@@ -318,18 +330,27 @@ class GroundStage:
         predecessor_scheduled: bool = False,
     ) -> StagePlan:
         """Validate the exact upstream checkpoint or require a pending analysis."""
+        inputs = self.ground_input or GroundInput()
         if input_checkpoint is None:
+            blockers = ()
+            if predecessor_scheduled:
+                try:
+                    _resolve_gateway(store, inputs)
+                except ValueError as exc:
+                    blockers = (f"Grounding gateway unavailable. {exc}",)
+            else:
+                blockers = (
+                    "ground requires --input ANALYZE_CHECKPOINT. Run exp build analyze first.",
+                )
             return StagePlan(
                 stage=self.name,
                 purpose=self.purpose,
                 prerequisite=BuildStage.ANALYZE,
                 input_pending=predecessor_scheduled,
                 estimated_cost_usd=None,
-                blockers=()
-                if predecessor_scheduled
-                else ("ground requires --input ANALYZE_CHECKPOINT. Run exp build analyze first.",),
+                blockers=blockers,
             )
-        preview = plan_ground(store, input_checkpoint, self.ground_input or GroundInput())
+        preview = plan_ground(store, input_checkpoint, inputs)
         return GroundPlan(
             purpose=self.purpose,
             prerequisite=BuildStage.ANALYZE,
