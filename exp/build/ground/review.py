@@ -141,7 +141,6 @@ def replay_once(
     if session is None or candidate.world is None:
         raise ValueError("Missing probe authorization. Preview grounding again.")
     sim = candidate.world.simulator
-    previously_settled = session.summary().settled_usd
     records.write(attempt.key, b"pending", exclusive=True)
     try:
         text = session.chat(sim.model, sim.system_prompt, _payload(candidate), seed=sim.seed)
@@ -157,11 +156,14 @@ def replay_once(
     except ValueError:
         records.replace(attempt.key, expected=b"pending", replacement=None)
         raise
+    charge = session.last_charge_usd
+    if charge is None:
+        raise ValueError("Missing settled replay charge. Inspect the gateway spend ledger.")
     receipt = Receipt(
         key=attempt.key,
         operation=operation,
         result=replay,
-        charged_usd=session.summary().settled_usd - previously_settled,
+        charged_usd=charge,
     )
     records.replace(attempt.key, expected=b"pending", replacement=canonical_json_bytes(receipt))
     return receipt

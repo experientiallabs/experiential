@@ -30,6 +30,7 @@ from exp.build.analyze.families.contracts import (
 )
 from exp.build.analyze.views import compact_view, view_variants
 from exp.build.base.costs import TokenForecast
+from exp.build.base.parallel import ordered_map
 from exp.common.core.artifacts import ContractModel, JsonObject, canonical_json_bytes, sha256_json
 
 _ROLE = "review"
@@ -257,27 +258,32 @@ def _combine(models: AnalysisModels, cluster_id: str, partials: list[Description
             groups[-1].append(proposal)
         if len(groups) >= len(partials):
             raise ValueError("Cannot combine proposal drafts. Increase the review model context.")
-        partials = [
-            group[0]
-            if len(group) == 1
-            else _ask(
+
+        def combine(group: list[Description]) -> Description:
+            """Merge one independent group of partial proposals."""
+            if len(group) == 1:
+                return group[0]
+            return _ask(
                 models,
                 _COMBINE,
                 {**header, "partials": [p.model_dump(mode="json") for p in group]},
                 Description,
             )
-            for group in groups
-        ]
+
+        partials = list(ordered_map(groups, combine))
     return partials[0]
 
 
 def _draft(models: AnalysisModels, cluster_id: str, sample: Views) -> ClusterDraft:
     """Describe a cluster from only the sampled canonical views."""
     header: JsonObject = {"operation": "draft", "cluster_id": cluster_id}
-    batches = tuple(
-        DraftBatch(views=refs, proposal=_ask(models, _DRAFT, payload, Description))
-        for payload, refs in _pack_views(models, sample, _DRAFT, header, len(sample))
-    )
+
+    def draft(item: tuple[JsonObject, tuple[ViewRef, ...]]) -> DraftBatch:
+        """Describe one independent evidence batch."""
+        payload, refs = item
+        return DraftBatch(views=refs, proposal=_ask(models, _DRAFT, payload, Description))
+
+    batches = tuple(ordered_map(_pack_views(models, sample, _DRAFT, header, len(sample)), draft))
     proposal = _combine(models, cluster_id, [b.proposal for b in batches])
     return ClusterDraft(cluster_id=cluster_id, batches=batches, proposal=proposal)
 
@@ -300,10 +306,15 @@ def _batches(
     capacity = _batch_capacity(models, config)
     if capacity < 1:
         raise ValueError("Review verdicts require a larger model output limit. Allow at least 256.")
-    for payload, refs in _pack_views(models, views, _REVIEW, header, capacity):
+
+    def review(item: tuple[JsonObject, tuple[ViewRef, ...]]) -> ReviewBatch:
+        """Review one independent batch against the same proposal."""
+        payload, refs = item
         reply = _ask(models, _REVIEW, payload, Verdicts)
         reply.check((ref.request_id for ref in refs), len(proposals))
-        yield ReviewBatch(cluster_ids=clusters, views=refs, verdicts=reply.verdicts)
+        return ReviewBatch(cluster_ids=clusters, views=refs, verdicts=reply.verdicts)
+
+    yield from ordered_map(_pack_views(models, views, _REVIEW, header, capacity), review)
 
 
 def _reconcile(

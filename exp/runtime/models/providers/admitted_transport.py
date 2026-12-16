@@ -160,6 +160,12 @@ class AdmittedJsonTransport(JsonHttpTransport):
         self._ceiling = spend_ceiling or current_spend_ceiling()
         self._priced_alias: str | None = None
         self._recorded_gateway_input = recorded_gateway_input
+        self._settled_usd: float | None = None
+
+    @property
+    def settled_usd(self) -> float | None:
+        """Return this transport view's last settled request charge."""
+        return self._settled_usd
 
     @property
     def spend_ceiling(self) -> OperationSpendCeiling | None:
@@ -174,12 +180,14 @@ class AdmittedJsonTransport(JsonHttpTransport):
         """
         view = copy(self)
         view._priced_alias = alias
+        view._settled_usd = None
         return view
 
     def for_route(self, route: ProviderRoute) -> AdmittedJsonTransport:
         """Return a view sharing this ledger, deadline and admission, scoped to ``route``."""
         view = copy(self)
         view._route = route
+        view._settled_usd = None
         return view
 
     def _route_for(self, url: str) -> ProviderRoute:
@@ -341,7 +349,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
             )
             raise
         if reservation is not None and ceiling is not None:
-            ceiling.settle(reservation, response)
+            self._settled_usd = ceiling.settle(reservation, response)
         slot.record(
             status_code=response.status_code,
             retry_after_seconds=response.retry_after_seconds,

@@ -1,7 +1,9 @@
 """Exercise metered, resumable, exact-case simulator review with local gateway replies."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -14,6 +16,7 @@ from exp.build.ground.service import (
     load_grounding,
     plan_ground,
 )
+from exp.common.core.artifacts import JsonObject
 from exp.runtime.models.gateway import GatewayCallError, GatewayOutcomeUnknown
 from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
 from exp.runtime.transport.scripted import ScriptedJsonTransport
@@ -71,6 +74,41 @@ def test_exact_repeated_probe_and_reuse(tmp_path: Path, monkeypatch: pytest.Monk
     clone = load_grounding(store, execute_ground(store, ref, other, reused))
     assert clone.usable_environments == reader.usable_environments
     assert clone.set_ref != reader.set_ref and clone.report.reused_calls == 2
+
+
+def test_replay_probes_overlap_and_keep_individual_charges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run both independent fidelity probes together and attribute each receipt."""
+    store, ref = analyzed_project(tmp_path)
+    options = GroundInput(review_mode="blocking", gateway=settings())
+    monkeypatch.setenv(KEY_ENV, "fixture")
+    barrier = Barrier(2)
+
+    class ConcurrentTransport(ScriptedJsonTransport):
+        """Require two requests to arrive before either returns."""
+
+        def post(
+            self,
+            url: str,
+            *,
+            headers: Mapping[str, str],
+            payload: JsonObject,
+            timeout_seconds: float,
+        ) -> JsonHttpResponse:
+            """Hold each wire until the other probe is in flight."""
+            barrier.wait(timeout=5)
+            return super().post(
+                url, headers=headers, payload=payload, timeout_seconds=timeout_seconds
+            )
+
+    transport = ConcurrentTransport([_response(), _response()])
+    result = execute_ground(
+        store, ref, options, plan_ground(store, ref, options), transport=transport
+    )
+    report = load_grounding(store, result).report
+    assert report.spent_usd > 0
+    assert sum(report.family_spend_usd.values()) == pytest.approx(report.spent_usd)
 
 
 def test_advisory_preserves_warnings_but_blocking_refuses(

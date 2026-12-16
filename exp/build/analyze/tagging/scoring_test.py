@@ -1,5 +1,7 @@
 """Exercise scope-specific scoring and the public probability model seam."""
 
+from threading import Barrier
+
 import pytest
 
 from exp.build.analyze.base import EvidenceView, Views
@@ -109,6 +111,34 @@ def test_scoring_preserves_a_large_but_token_efficient_state() -> None:
     )
     assert model.decisions[0][1] == state
     assert row.evidence_sha256 == sha256_json(state)
+
+
+def test_independent_scoring_calls_overlap_without_reordering_rows() -> None:
+    """Every state can be scored concurrently while output follows the input order."""
+    barrier = Barrier(4)
+
+    class ConcurrentDecisions(GoldModels):
+        """Require four independent decisions to start together."""
+
+        def decide(
+            self, role: str, state: JsonObject, questions: dict[str, str]
+        ) -> dict[str, float]:
+            """Wait for every worker, then return a state-specific score."""
+            barrier.wait(timeout=5)
+            value = state["p"]
+            assert isinstance(value, float)
+            return {key: value for key in questions}
+
+    views = tuple(
+        _units()[1].model_copy(
+            update={"unit_id": f"r{i}", "request_id": f"r{i}", "state": {"p": i / 10.0}}
+        )
+        for i in range(4)
+    )
+    question = Question(id="parallel", purpose="environment", level="request", text="Can it ship?")
+    rows = score_views(views, (question,), ConcurrentDecisions(), role="tagging.environment")
+    assert [row.request_id for row in rows] == [f"r{i}" for i in range(4)]
+    assert [row.values for row in rows] == [(i / 10.0,) for i in range(4)]
 
 
 class _Missing(GoldModels):

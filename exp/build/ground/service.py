@@ -11,6 +11,7 @@ from typing import ClassVar
 
 from exp.build.analyze.artifacts import load_analysis
 from exp.build.base.contracts import BuildStage, StagePlan
+from exp.build.base.parallel import ordered_map
 from exp.build.base.publication import completed_result, load_result, output_id, publish_result
 from exp.build.ground.construction import Candidate
 from exp.build.ground.contracts import (
@@ -32,6 +33,7 @@ from exp.build.ground.reader import (
 )
 from exp.build.ground.review import (
     Attempt,
+    Receipt,
     decide_family,
     expected_replay_usd,
     plan_replays,
@@ -271,10 +273,16 @@ def _execute(
             )
             if session.fingerprint != work.binding.gateway_sha256:
                 raise ValueError("Gateway settings changed. Review the new estimate.")
+        jobs = ((candidate, attempt) for candidate, attempts in work.items for attempt in attempts)
+
+        def run_replay(item: tuple[Candidate, Attempt]) -> tuple[str, Receipt]:
+            """Settle one independent probe before combining family verdicts."""
+            candidate, attempt = item
+            return attempt.key, replay_once(candidate, attempt, work.records, key, session)
+
+        receipts_by_key = dict(ordered_map(jobs, run_replay))
         for candidate, attempts in work.items:
-            receipts = tuple(
-                replay_once(candidate, a, work.records, key, session) for a in attempts
-            )
+            receipts = tuple(receipts_by_key[a.key] for a in attempts)
             family_spend[candidate.family.family_id] = math.fsum(
                 r.charged_usd for r in receipts if r.operation == key
             )

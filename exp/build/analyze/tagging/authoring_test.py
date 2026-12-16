@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from threading import Barrier
+
 import pytest
 
 from exp.build.analyze.tagging.authoring import (
+    AuthorBatch,
     EquivalentGroups,
     Proposals,
     author_batches,
@@ -45,6 +48,56 @@ def test_author_pass_keeps_every_request_and_respects_output_cap() -> None:
     assert generated[0].question.level == "request"
     assert not generated[0].ratings
     assert len(model.prompts) == len(batches)
+
+
+def test_authoring_batches_run_concurrently_in_stable_order() -> None:
+    """Start independent author requests together while retaining proposal order."""
+    barrier = Barrier(4)
+
+    class ConcurrentAuthor(GoldModels):
+        """Return one distinct response from each concurrently started batch."""
+
+        def chat[T: ContractModel](
+            self,
+            role: str,
+            instructions: str,
+            payload: JsonObject,
+            response: type[T],
+            *,
+            max_tokens: int = 4096,
+        ) -> T:
+            """Wait for the other batch calls before returning its proposal."""
+            assert role == "discovery.author"
+            barrier.wait(timeout=5)
+            index = payload["index"]
+            assert isinstance(index, int)
+            return response.model_validate(
+                {
+                    "questions": [
+                        {"text": f"Can this environment serve task {index}?", "level": "request"}
+                    ]
+                },
+                context=payload,
+            )
+
+    batches = tuple(
+        AuthorBatch(
+            instructions="Author an environment feature.",
+            payload={
+                "purpose": "environment",
+                "family_id": None,
+                "existing_questions": [],
+                "limit": 1,
+                "index": i,
+            },
+            max_tokens=256,
+        )
+        for i in range(4)
+    )
+    results = propose_questions(ConcurrentAuthor(), batches, purpose="environment", family_id=None)
+    assert [item.question.text for item in results] == [
+        f"Can this environment serve task {i}?" for i in range(4)
+    ]
 
 
 def test_author_shortfall_and_oversized_essential_evidence() -> None:

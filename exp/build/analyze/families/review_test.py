@@ -279,14 +279,19 @@ def test_context_bound_batches_reconcile_all_drafts_and_preserve_source() -> Non
     report = review_families(mixed, result, model, config)
     assert model.operations["combine"] >= 1 and len(report.batches) > 1
     assert len(report.drafts[0].sample) == 12
-    for batch, ref_batch in zip(
-        (p for p in model.payloads if p["operation"] == "review"), report.batches, strict=True
-    ):
-        requests = batch["requests"]
+    rendered = {}
+    for payload in model.payloads:
+        if payload["operation"] != "review":
+            continue
+        requests = payload["requests"]
         assert isinstance(requests, list)
-        for entry, ref in zip(requests, ref_batch.views, strict=True):
+        for entry in requests:
             assert isinstance(entry, dict)
-            assert ref.state_bytes == len(canonical_json_bytes(entry["state"]))
+            rendered[str(entry["request_id"])] = entry["state"]
+    assert len(rendered) == 12
+    for batch in report.batches:
+        for ref in batch.views:
+            assert ref.state_bytes == len(canonical_json_bytes(rendered[ref.request_id]))
     omitted = [v for b in report.batches for v in b.views if v.omissions]
     assert len(omitted) == 1 and omitted[0].request_id == "r0"
     verify_review_views(report, mixed)

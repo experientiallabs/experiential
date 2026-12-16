@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from exp.build.analyze.base import AnalysisModels, Level, Views, estimate_tokens
+from exp.build.analyze.base import AnalysisModels, EvidenceView, Level, Views, estimate_tokens
 from exp.build.analyze.tagging.contracts import Question, ScoreRow
 from exp.build.analyze.views import compact_view
-from exp.common.core.artifacts import sha256_json
+from exp.build.base.parallel import ordered_map
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.runtime.gateway.decisions_contracts import MAX_DECISION_QUESTIONS
 
 _QUESTION_FRAMING = 64
@@ -123,30 +124,44 @@ def score_views(
         level: question_batches(columns, models.context_tokens(role))
         for level, columns in ordered.items()
     }
+
+    def tasks() -> Iterator[tuple[EvidenceView, JsonObject, dict[str, str], bool]]:
+        """Render one state and yield its independent question batches in source order."""
+        for view in views:
+            if view.level not in plans:
+                continue
+            batches, room = plans[view.level]
+            state = compact_view(view, room).state
+            for index, batch in enumerate(batches):
+                yield view, state, batch, index == len(batches) - 1
+
+    def decide(
+        item: tuple[EvidenceView, JsonObject, dict[str, str], bool],
+    ) -> tuple[EvidenceView, JsonObject, dict[str, str], bool, dict[str, float]]:
+        """Score one independent state and question batch."""
+        view, state, batch, last = item
+        return view, state, batch, last, models.decide(role, state, batch)
+
     rows: list[ScoreRow] = []
-    for view in views:
-        if view.level not in plans:
-            continue
-        batches, room = plans[view.level]
-        state = compact_view(view, room).state
-        values: list[float] = []
-        for batch in batches:
-            answers = models.decide(role, state, batch)
-            if answers.keys() != batch.keys():
-                raise ValueError(
-                    f"Incomplete decision for {view.unit_id}. Check the model and resume tagging."
-                )
-            values.extend(answers[key] for key in batch)
-        rows.append(
-            ScoreRow(
-                unit_id=view.unit_id,
-                request_id=view.request_id,
-                level=view.level,
-                question_ids=tuple(q.id for q in ordered[view.level]),
-                values=tuple(values),
-                evidence_sha256=sha256_json(state),
+    values: list[float] = []
+    for view, state, batch, last, answers in ordered_map(tasks(), decide):
+        if answers.keys() != batch.keys():
+            raise ValueError(
+                f"Incomplete decision for {view.unit_id}. Check the model and resume tagging."
             )
-        )
+        values.extend(answers[key] for key in batch)
+        if last:
+            rows.append(
+                ScoreRow(
+                    unit_id=view.unit_id,
+                    request_id=view.request_id,
+                    level=view.level,
+                    question_ids=tuple(q.id for q in ordered[view.level]),
+                    values=tuple(values),
+                    evidence_sha256=sha256_json(state),
+                )
+            )
+            values = []
     return tuple(rows)
 
 

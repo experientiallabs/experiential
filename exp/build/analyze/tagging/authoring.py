@@ -20,6 +20,7 @@ from exp.build.analyze.tagging.contracts import (
 )
 from exp.build.analyze.tagging.selection import ranked_questions
 from exp.build.analyze.views import compact_view
+from exp.build.base.parallel import ordered_map
 from exp.common.core.artifacts import (
     ArtifactId,
     ContractModel,
@@ -290,10 +291,14 @@ def propose_questions(
     role = ENV_AUTHOR if purpose == "environment" else ERROR_AUTHOR
     known = {(q.level, " ".join(q.text.casefold().split())) for q in retained}
     candidates: list[Candidate] = []
-    for batch in batches:
-        proposals = models.chat(
+
+    def author(batch: AuthorBatch) -> Proposals:
+        """Submit one independently bounded authoring batch."""
+        return models.chat(
             role, batch.instructions, batch.payload, Proposals, max_tokens=batch.max_tokens
         )
+
+    for proposals in ordered_map(batches, author):
         for proposed in proposals.questions:
             key = (proposed.level, " ".join(proposed.text.casefold().split()))
             if key in known:

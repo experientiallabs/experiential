@@ -6,6 +6,7 @@ import math
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from threading import Lock
 
 from pydantic import Field, TypeAdapter, ValidationError
 
@@ -120,6 +121,9 @@ class BoundModels:
             else None
         )
         self._events = _events(store, operation) if store else None
+        # Equal prompts from different evidence units share one paid receipt.
+        # Stripes bound lock storage independently of corpus size.
+        self._key_locks = tuple(Lock() for _ in range(256))
 
     def context_tokens(self, role: str) -> int:
         """Resolve the context capacity of this model role."""
@@ -149,6 +153,19 @@ class BoundModels:
                 request,
             ]
         )
+        with self._key_locks[int(key[:2], 16)]:
+            return self._resolve_key(role, key, pin.alias, parse, invoke)
+
+    def _resolve_key[T](
+        self,
+        role: str,
+        key: str,
+        alias: str,
+        parse: Callable[[str], T],
+        invoke: Callable[[GatewaySession, str], str],
+    ) -> T:
+        """Read or create one exact receipt while equal prompts share a stripe."""
+        assert self._session is not None and self._events is not None and self._cache is not None
         cached = self._cache.read(key)
         if cached is not None:
             if cached == b"pending":
@@ -162,7 +179,7 @@ class BoundModels:
         else:
             self._cache.write(key, b"pending", exclusive=True)
             try:
-                raw = invoke(self._session, pin.alias)
+                raw = invoke(self._session, alias)
                 result = parse(raw)
             except GatewayOutcomeUnknown:
                 raise

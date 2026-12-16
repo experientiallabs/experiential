@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import local
 from types import TracebackType
 from typing import Literal, Self
 from urllib.parse import urlsplit
@@ -320,6 +321,7 @@ class GatewaySession:
     ) -> None:
         """Bind immutable settings, credentials, spend authority and attempt receipts."""
         self._settings = settings.model_copy(deep=True)
+        self._last_charge = local()
         self._key = os.environ.get(settings.key_env, "").strip()
         if (
             not self._key
@@ -384,6 +386,11 @@ class GatewaySession:
         """Return durable cumulative spend and unknown reservations."""
         return self._ceiling.summary()
 
+    @property
+    def last_charge_usd(self) -> float | None:
+        """Return the charge for this thread's latest completed gateway request."""
+        return getattr(self._last_charge, "value", None)
+
     def _verify_pin(self, response: httpx.Response) -> None:
         """Refuse missing or mismatched gateway routing receipts before accepting results."""
         if response.status_code != 200:
@@ -415,6 +422,7 @@ class GatewaySession:
             admission=self._admission,
             recorded_gateway_input=True,
         ).priced_as(_tariff_id(alias, question_count))
+        self._last_charge.value = None
         try:
             response = call.post(
                 f"{self._settings.base_url}/{path}",
@@ -435,6 +443,7 @@ class GatewaySession:
                 "Gateway call outcome unknown. Check the gateway and reconcile "
                 "the operation before retrying."
             ) from None
+        self._last_charge.value = call.settled_usd
         if response.status_code != 200:
             raise GatewayCallError(
                 f"Gateway refused the request (HTTP {response.status_code}). "

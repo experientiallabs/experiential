@@ -187,6 +187,11 @@ available tools, using observed tools when declarations are absent, up to
 the cluster limit. Actual choices can change the billed volume considerably.
 The forecast assumes short structured replies, with no retries or rechecks.
 Use `--verbose` to inspect the assumptions alongside per-role costs.
+Independent model requests run concurrently, with at most 64 in flight for
+each build operation. Authoring replies, feature scores, reviews and replay
+results are assembled in their original order. Dependent steps still wait
+for the preceding evidence. The operation's hard cap applies to all in-flight
+reservations, so a cap below the combined reservations may limit concurrency.
 
 Use `--config analysis.toml` to configure another gateway or adjust the defaults.
 Only load trusted settings. They select the endpoint that receives your private
