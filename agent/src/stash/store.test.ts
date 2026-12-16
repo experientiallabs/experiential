@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,35 @@ describe("prompt stash store", () => {
     s.save([]);
     expect(files()).toEqual([]);
     s.save([]); // removing a missing file is fine
+  });
+
+  it.skipIf(process.platform === "win32")("preserves the last stash when a write exceeds the file limit", () => {
+    const s = store({ token: "limit" });
+    const previous = entry("previous", "previous draft");
+    s.save([previous]);
+    const saveUnderLimit = `
+      const { StashStore } = await import(process.argv[1]);
+      process.on("SIGXFSZ", () => {});
+      const limited = new StashStore({
+        dir: process.argv[2], cwd: process.argv[3], host: "h", pid: 100, token: "limit"
+      });
+      try {
+        limited.save([{ id: "large", text: "draft ".repeat(20000), stashedAt: 2 }]);
+      } catch (error) {
+        process.stderr.write(error.code + "\\n");
+        process.exitCode = 1;
+      }
+    `;
+    const result = spawnSync("bash", [
+      "-c", 'ulimit -f 8 && exec "$@"', "stash-file-limit",
+      process.execPath, "--input-type=module", "-e", saveUnderLimit,
+      new URL("./store.ts", import.meta.url).href, dir, cwd
+    ], { encoding: "utf8", timeout: 10000 });
+
+    expect(s.load()).toEqual([previous]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("EFBIG");
+    expect(files()).toEqual([s.path.slice(dir.length + 1)]);
   });
 
   it("never writes the undo history to disk", () => {
