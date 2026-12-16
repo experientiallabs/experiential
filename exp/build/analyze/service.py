@@ -130,10 +130,8 @@ def _estimate(
     return tuple(estimates)
 
 
-def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInput) -> _Preflight:
-    """Resolve the sole matching operation and verify every dependency without writes."""
-    evidence = load_prepared_evidence(store, upstream)
-    views = evidence_views(evidence)
+def _resolve_models(store: ProjectStore, inputs: AnalyzeInput) -> AnalyzeInput:
+    """Resolve capabilities locally even when preparation is still pending."""
     if not inputs.gateway.models:
         aliases: dict[str, ModelKind] = {
             inputs.roles.get(role, inputs.llm_model): "chat" for role in CHAT_ROLES | {"review"}
@@ -142,6 +140,14 @@ def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInpu
             aliases[inputs.roles.get(role, inputs.decision_model)] = "decision"
         pins = local_gateway_settings(store.paths.root, inputs.gateway, aliases)
         inputs = inputs.model_copy(update={"gateway": pins})
+    return inputs
+
+
+def _preflight(store: ProjectStore, upstream: ArtifactInput, inputs: AnalyzeInput) -> _Preflight:
+    """Resolve the sole matching operation and verify every dependency without writes."""
+    evidence = load_prepared_evidence(store, upstream)
+    views = evidence_views(evidence)
+    inputs = _resolve_models(store, inputs)
     binding = AnalysisBinding(
         upstream=upstream,
         producer=installed_execution_revision(),
@@ -386,6 +392,12 @@ class AnalyzeStage:
     ) -> StagePlan:
         """Require verified predecessor evidence and return a credential-free cost bound."""
         if input_checkpoint is None:
+            blockers = ()
+            if predecessor_scheduled:
+                try:
+                    model_pins(_resolve_models(store, self.analyze_input or AnalyzeInput()))
+                except ValueError as exc:
+                    blockers = (f"Analysis gateway unavailable. {exc}",)
             return StagePlan(
                 stage=self.name,
                 purpose=self.purpose,
@@ -397,7 +409,7 @@ class AnalyzeStage:
                     "requires a completed prepare checkpoint",
                 )
                 if not predecessor_scheduled
-                else (),
+                else blockers,
             )
         preview = plan_analyze(store, input_checkpoint, self.analyze_input or AnalyzeInput())
         return AnalyzePlan(

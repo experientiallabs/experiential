@@ -22,9 +22,13 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   recomputation and private transfer. The loopback integration uses controlled model
   responses. It checks execution and preservation of evidence. Model quality and
   production pricing remain deployment-specific.
-  `ground`, `sample`, and `export` remain unavailable with unknown estimates.
-  The full-pipeline command checks all stages before executing any work, so it cannot publish
-  a prepare checkpoint while a downstream stage remains unavailable.
+  `ground` freezes simulator prompts with bounded family examples. Review is disabled
+  by default. Optional advisory and blocking probes measure replay of recorded examples.
+  `sample` selects recorded requests or accepts supplied cases with private task bindings.
+  Its default rubrics are deterministic templates. `export` produces a private Linux
+  Harbor collection with an optional ZIP. A packaged result records file verification.
+  Model quality, live connectivity, deployment availability and runtime costs require
+  separate checks. `run` starts from exports or continues after a saved checkpoint.
 - `exp login` opens the Platform approval flow for Experiential Cloud, stores the returned
   organization key in the user-data credential file, and synchronizes the authenticated account's
   hosted provider/model identities into the secret-free project catalog; no credential value is

@@ -45,7 +45,6 @@ def prepare(
     dispatch(
         project,
         root=root,
-        stage="prepare",
         dry_run=dry_run,
         traces=traces,
         source=source,

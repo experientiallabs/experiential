@@ -30,7 +30,7 @@ from exp.common.traces.sqlite_schema import TraceStoreError
 _console = Console(theme=EXP_THEME)
 
 
-def _inputs(
+def prepare_inputs(
     paths: list[Path],
     formats: list[str],
     labels: list[str],
@@ -76,7 +76,6 @@ def dispatch(
     project: str,
     *,
     root: Path,
-    stage: str | None,
     dry_run: bool,
     traces: list[Path] | None = None,
     source: list[str] | None = None,
@@ -88,12 +87,11 @@ def dispatch(
     bundle_out: Path | None = None,
     restore: Path | None = None,
 ) -> None:
-    """Run the shared planner or executor without starting unavailable work.
+    """Prepare trace evidence or verify a transferred preparation.
 
     Args:
         project: Local project name.
         root: Artifact root.
-        stage: One stage name, or None for the full pipeline.
         dry_run: Show readiness and cost information without execution or persistence.
         traces: Explicit local source files for prepare or run.
         source: Declared formats paired with those files.
@@ -105,7 +103,6 @@ def dispatch(
         bundle_out: Optional destination for the completed checkpoint.
         restore: Optional verified bundle used in place of source files.
     """
-    selected = None if stage is None else BuildStage(stage)
     with usage_error(ValueError, ArtifactStoreError, ProjectStoreError, TraceStoreError):
         if restore is not None:
             if any((traces, source, source_id, identity_namespace, redaction, redact, bundle_out)):
@@ -118,32 +115,28 @@ def dispatch(
                 _console.print("Estimated cost: $0.000000. Dry run: no writes.")
                 return
             reference = restore_prepare_bundle(store, restore)
-            _receipt(store, reference, verbose=verbose)
+            prepare_receipt(store, reference, verbose=verbose)
             return
-        inputs = _inputs(
+        inputs = prepare_inputs(
             traces or [], source or [], source_id or [], identity_namespace, redaction, redact or []
         )
         if dry_run:
-            plan = plan_build(project, root=root, stage=selected, prepare_input=inputs)
+            plan = plan_build(project, root=root, stage=BuildStage.PREPARE, prepare_input=inputs)
             render_plan(plan, verbose=verbose)
             if any(item.blockers for item in plan.stages):
                 raise typer.Exit(1)
             return
-        references = execute_build(project, root=root, stage=selected, prepare_input=inputs)
+        (reference,) = execute_build(
+            project, root=root, stage=BuildStage.PREPARE, prepare_input=inputs
+        )
         store = ProjectStore(root, project)
-        for index, reference in enumerate(references):
-            if selected not in (None, BuildStage.PREPARE) or index:
-                _console.print(
-                    Text(f"Checkpoint: {reference.artifact_id} sha256:{reference.sha256}")
-                )
-                continue
-            _receipt(store, reference, verbose=verbose)
-            if bundle_out is not None:
-                write_prepare_bundle(store, reference, bundle_out)
-                _console.print(Text(f"Private bundle: {bundle_out}"))
+        prepare_receipt(store, reference, verbose=verbose)
+        if bundle_out is not None:
+            write_prepare_bundle(store, reference, bundle_out)
+            _console.print(Text(f"Private bundle: {bundle_out}"))
 
 
-def _receipt(store: ProjectStore, reference: ArtifactInput, *, verbose: bool) -> None:
+def prepare_receipt(store: ProjectStore, reference: ArtifactInput, *, verbose: bool) -> None:
     """Present a completed handoff and publish its readable local report."""
     _console.print(Text(f"Checkpoint: {reference.artifact_id} sha256:{reference.sha256}"))
     checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.PREPARE)

@@ -9,6 +9,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from exp.build.sample.replay import ReplayCase
 from exp.common.core.artifacts import ContractModel, Sha256, assert_secret_free, sha256_json
+from exp.runtime.simulation.driver import score_checks
 
 type Verdict = Literal["passed", "failed", "not_scored"]
 type _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -64,19 +65,9 @@ class Rubric(ContractModel):
         Raises:
             ValueError: Check identities differ or a verdict is not boolean or None.
         """
-        if set(results) != {check.check_id for check in self.checks}:
-            raise ValueError("supply a result for every rubric check and no others")
-        if any(
-            value is not None and not isinstance(value, bool)
-            for value in (*results.values(), overall)
-        ):
-            raise ValueError("supply boolean check results or None for unavailable judgments")
-        deciding = [results[c.check_id] for c in self.checks if c.role == "deciding"]
-        if not deciding:
-            return float(overall) if overall is not None else None
-        if None in deciding:
-            return None
-        return sum(v is True for v in deciding) / len(deciding)
+        return score_checks(
+            {check.check_id: check.role for check in self.checks}, results, overall=overall
+        )
 
 
 class Calibration(ContractModel):

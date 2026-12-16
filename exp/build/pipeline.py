@@ -1,7 +1,9 @@
 """Plan and execute bound stages through implementation-independent contracts."""
 
+from collections.abc import Callable
+
 from exp.build.base.checkpoints import load_checkpoint
-from exp.build.base.contracts import StagePlan
+from exp.build.base.contracts import BuildStage, StagePlan
 from exp.build.base.errors import StageUnavailableError
 from exp.build.base.interfaces import Stage
 from exp.common.core.artifacts import ArtifactInput
@@ -61,7 +63,7 @@ def plan_stages(
     Args:
         store: Project whose existing inputs may be inspected.
         stages: One bound handler or the scheduled handlers in checkpoint order.
-        input_checkpoint: Explicit saved input for one downstream stage.
+        input_checkpoint: Exact predecessor for the first selected stage.
 
     Returns:
         Ordered previews with pending inputs for scheduled predecessors.
@@ -73,15 +75,20 @@ def plan_stages(
         raise ValueError("select at least one build stage")
     if input_checkpoint is not None:
         prerequisite = stages[0].name.prerequisite
-        if len(stages) != 1 or prerequisite is None:
-            raise ValueError("only a single downstream stage accepts an input checkpoint")
+        if prerequisite is None:
+            raise ValueError("only a downstream stage accepts an input checkpoint")
         load_checkpoint(store.artifacts, input_checkpoint, stage=prerequisite)
     plans: list[StagePlan] = []
     for handler in stages:
         if plans and plans[-1].stage != handler.name.prerequisite:
             raise ValueError("schedule build stages in checkpoint order")
         plans.append(
-            _plan_stage(store, handler, input_checkpoint, predecessor_scheduled=bool(plans))
+            _plan_stage(
+                store,
+                handler,
+                None if plans else input_checkpoint,
+                predecessor_scheduled=bool(plans),
+            )
         )
     return tuple(plans)
 
@@ -91,13 +98,17 @@ def execute_stages(
     stages: tuple[Stage, ...],
     *,
     input_checkpoint: ArtifactInput | None = None,
+    before_stage: Callable[[StagePlan], None] | None = None,
+    after_stage: Callable[[BuildStage, ArtifactInput], None] | None = None,
 ) -> tuple[ArtifactInput, ...]:
     """Preflight the pipeline and bind each exact predecessor before execution.
 
     Args:
         store: Project in which the stages can publish verified outputs.
         stages: Ordered handlers bound to the requested inputs.
-        input_checkpoint: Explicit saved input for one downstream stage.
+        input_checkpoint: Exact predecessor for the first selected stage.
+        before_stage: Called with the exact executable plan, may raise to deny consent.
+        after_stage: Called with the verified result so progress survives later failures.
 
     Returns:
         Completed checkpoint references in stage order.
@@ -134,6 +145,8 @@ def execute_stages(
                 + "; ".join(current.blockers)
                 + ". Completed checkpoints remain available for reuse."
             )
+        if before_stage is not None:
+            before_stage(current)
         reference = handler.execute(store, current)
         checkpoint = load_checkpoint(store.artifacts, reference, stage=item.stage)
         if checkpoint.upstream != previous:
@@ -144,5 +157,7 @@ def execute_stages(
         ):
             raise ValueError("stage output differs from its planned identity")
         completed.append(reference)
+        if after_stage is not None:
+            after_stage(item.stage, reference)
         previous = reference
     return tuple(completed)

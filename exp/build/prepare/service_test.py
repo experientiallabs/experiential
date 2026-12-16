@@ -235,10 +235,10 @@ def test_checkpoint_requires_its_project_import_association(tmp_path: Path) -> N
 
 
 def test_whole_run_preflight_blocks_prepare_publication(tmp_path: Path) -> None:
-    """Even a valid source cannot start prepare when downstream stage execution is unavailable."""
+    """Block publication when whole-run model configuration is missing."""
     inputs = source_file(tmp_path, [conversation()])
     root = tmp_path / "root"
-    with pytest.raises(StageUnavailableError, match="ground: not implemented"):
+    with pytest.raises(StageUnavailableError, match="Analysis gateway unavailable"):
         execute_build("support", root=root, prepare_input=inputs)
     assert not root.exists()
 

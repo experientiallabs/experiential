@@ -28,17 +28,17 @@ The root surface is deliberately small:
 
 `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
 Preparation is deterministic and provider-free. Analysis uses the Experiential gateway.
-The three downstream stages remain
-unavailable and report unknown costs. `run` checks every stage before any publication.
+The default grounding, sampling and packaging steps run locally. Optional grounding
+probes and actual Harbor trials can incur inference charges.
 
 | Command | Purpose and saved output |
 | --- | --- |
 | `exp build prepare PROJECT --traces FILE --source FORMAT` | Prepare one or more local exports and save one verified corpus and checkpoint. |
 | `exp build analyze PROJECT --input PREPARE_CHECKPOINT` | Score the entire prepared corpus, review environment families and save actor error evidence, a report and an exact checkpoint. |
-| `exp build ground PROJECT` | Grounded rules, memory, and context, unavailable. |
-| `exp build sample PROJECT` | Tasks and rubrics, unavailable. |
-| `exp build export PROJECT` | Runnable Harbor packages, unavailable. |
-| `exp build run PROJECT --traces FILE --source FORMAT` | Preflight the full pipeline; unavailable downstream stages prevent all writes. |
+| `exp build ground PROJECT --input ANALYZE_CHECKPOINT` | Build a private LLM simulator for each selected approved family. |
+| `exp build sample PROJECT --input GROUND_CHECKPOINT` | Select supported requests and freeze task inputs, episodes and rubrics. |
+| `exp build export PROJECT --input SAMPLE_CHECKPOINT` | Materialize a private Harbor dataset and optionally a ZIP. |
+| `exp build run PROJECT --traces FILE --source FORMAT` | Plan all stages, then authorize paid work as its inputs resolve. Use `--input CHECKPOINT` instead of traces to resume after a saved stage. |
 
 Every command accepts `--root ROOT` and `--dry-run`. Prepare accepts the declared sources
 `braintrust`, `chat-json`, `experiential`, `langfuse`, `langsmith`, `mastra`, `otel-genai`,
@@ -306,6 +306,111 @@ for family in analysis.approved_families:
         features = request.environment
         errors = request.shared_errors + request.family_errors
 ```
+
+### Continue from analysis through Harbor
+
+Each command accepts the exact preceding checkpoint ID, optionally pinned as
+`ID@SHA256`. To finish a saved analysis in a single invocation, use the same
+project and root as the source checkpoint.
+
+```bash
+exp build run support-agent --input "$ANALYZE_CHECKPOINT" --dry-run
+exp build run support-agent --input "$ANALYZE_CHECKPOINT" \
+  --out ./private-dataset --archive ./private-tasks.zip
+```
+
+Alternatively, inspect and control each stage independently. Set the simulator
+model to a chat alias available to the eventual verifier. The actor is selected
+when the task runs.
+
+```bash
+exp build ground support-agent --input "$ANALYZE_CHECKPOINT" \
+  --simulator-model general --review-mode disabled --verbose
+exp build sample support-agent --input "$GROUND_CHECKPOINT" --limit 10 --seed 42
+exp build export support-agent --input "$SAMPLE_CHECKPOINT" \
+  --out ./private-selection --bundle-out ./private-build.json
+exp build export restored --restore ./private-build.json --out ./restored-selection
+```
+
+Each step reports its checkpoint and a local report. The default export directory
+is beneath the project's runtime directory. Use a new or identical destination.
+The ZIP has one directory per task and a manifest at its root. A checkpoint bundle
+includes the full authorized upstream evidence. Restrict access to every output,
+including the ZIP and verifier files. Anyone who can read the package can see
+private grading and simulation data.
+
+**Grounding.** A fixed prompt includes the family's tool and state description and
+a bounded collection of observed transitions or recorded answers. The simulator
+uses temperature zero and a fixed seed. Choose a subset with repeated `--family ID`.
+The default `disabled` review spends nothing and records skipped reviews.
+`advisory` and `blocking` replay a bounded sample twice where available using a
+priced, pinned gateway binding. Only blocking mode requires a pass. Use
+`--dry-run` and `--max-usd` before paid review. These probes check known examples
+and repeatability. They do not establish generalization. For strict deployment
+identity, supply a pinned simulator in the ground gateway model table. A bare
+alias with review disabled relies on the job's alias configuration.
+
+**Sampling.** By default each supported record produces a task using its
+observed cutoff, available actions, private evidence and template checks.
+Use a stage TOML file via `--config` for exact selections, feature or error
+filters, supplied cases and custom rubrics. Task-specific deciding checks
+are recommended before training. Inspect the actual examples and task inputs.
+Generation of new scenarios by a model and automatic calibration are outside
+this baseline.
+
+For a whole run, put each stage's options under its own table. For an individual
+command omit the corresponding outer table. The following example uses
+configured local gateway aliases for analysis.
+
+```toml
+[analyze]
+decision_model = "clef"
+llm_model = "general"
+max_usd = 10.0
+
+[ground]
+simulator_model = "general"
+review_mode = "disabled"
+
+[sample]
+limit = 10
+seed = 42
+max_turns = 12
+max_actions = 16
+```
+
+Use `exp build run support-agent --traces traces.jsonl --source chat-json --config run.toml`
+for the entire build. A preview marks estimates pending where the preceding
+evidence is unknown. Completed checkpoints remain usable after a later refusal
+or interruption. Run the same settings to reuse matching outputs.
+
+**Harbor execution.** The Linux package targets trusted users and the Harbor
+1.4 task schema. Select a task directory under `tasks/`. The baseline uses
+Harbor's `nop` agent to let the private verifier run the complete actor and
+simulator interaction. Supply a scoped key and choose a compatible actor
+outside the frozen dataset. Running a trial spends against that key. Build
+spending limits do not cover future trials.
+
+```bash
+export EXPLABS_BASE_URL=https://api.experientiallabs.ai/v1
+export EXPLABS_ACTOR_MODEL="$ACTOR_MODEL"
+harbor run --path "$TASK_DIRECTORY" --agent nop
+```
+
+Provide `EXPLABS_API_KEY` in the job environment. The sandbox needs access to
+the Experiential endpoint. The actor receives visible messages and tool schemas.
+Each tool observation comes from the simulator. The same private conversation
+grades the final submission. For an answer-only task, leave the actor variable
+unset to grade an agent-written `/app/answer.txt`. A valid grade writes a scalar
+to `/logs/verifier/reward.txt`. Unavailable grading fails the verifier without
+a numeric reward. Packaging runs no trial. Test the chosen runtime and models
+before treating a particular task as verified.
+
+Python callers use `load_grounding`, `load_suite` and `load_export` from their
+respective stage service modules. Each accepts a project store and an exact
+checkpoint. Resolve a world and its supported evidence through the grounding
+reader, or use `suite.resolve(task_ref)` to obtain one entire private task.
+The export reader supports `materialize(directory)` and `write_archive(path)`.
 
 ### Mining and replaying plain chat in Python
 

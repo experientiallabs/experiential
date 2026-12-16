@@ -149,6 +149,12 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
 
 ## Evidence and routing lifecycle
 
+- **Build stage contracts are frozen.** Never change the public inputs, outputs,
+  reader interfaces, checkpoint semantics or behavioral guarantees of `prepare`,
+  `analyze`, `ground`, `sample` or `export` without explicit human approval.
+  Keep each stage a black box. Alternative implementations must satisfy the same
+  contract and its tests. Consume earlier evidence through the immediate
+  predecessor's public reader.
 - `exp/common/traces/ingest/` owns reusable source parsing, trace normalization, provenance,
   streaming and import persistence. Gateway-specific capture/protocol adapters live under
   `exp/runtime/gateway/ingest/` and supply canonical evidence to the shared ingestion layer.
@@ -167,8 +173,13 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
   explicit preparation checkpoint via `--input`. It scores and reviews the entire corpus
   through pinned Experiential gateway aliases after a local read-only cost preview.
   It stores reviewed families, unassigned requests and separate actor error scores.
-  `ground`, `sample` and `export` remain unavailable with unknown costs.
-  `run` checks every stage before any work starts. There is
+  `ground` constructs family simulators and offers disabled, advisory and blocking
+  replay review. `sample` freezes tasks with private grading and episode settings.
+  `export` writes private Harbor directories and optional ZIP archives. Keep the
+  portable trial in `exp/runtime/simulation/` and the actor choice outside the task.
+  `run` checks the selected stages before starting, then authorizes each paid plan
+  against its exact predecessor. It accepts sources or an explicit resume checkpoint.
+  There is
   no flat `exp build PROJECT` route or interactive build wizard.
   Imports preserve source provenance, prompts, tools, results, exclusions,
   and model identity in shared `<root>/gateway/traffic.db` storage. Each completed stage
@@ -403,6 +414,8 @@ Rules 1 through 4 are in [Engineering standards](#engineering-standards).
     | Durable router journal | `exp/runtime/router/journal_events.py`, `exp/runtime/router/journal.py`, `exp/runtime/router/journal_validation.py` | `RuntimeInteractionJournal` coordinates persistence. The event models and content identities are shared with the state transition checks. |
     | Build stage composition | `exp/build/service.py`, `exp/build/registry.py`, `exp/build/base/interfaces.py`, `exp/build/unavailable.py` | `plan_build` and `execute_build` use `select_stages` to bind request inputs once. Each handler implements `Stage`. Use `UnavailableStage` for a stage that cannot run yet. |
     | Environment analysis | `exp/build/analyze/service.py`, `engine.py`, `artifacts.py`, `tagging/`, `families/` | Keep feature probabilities and actor errors separate. Verify the entire preparation and analysis chain before reuse. Preserve progress and spend on resume. |
+    | Simulator, task and package handoffs | `exp/build/analyze/artifacts.py`, `exp/build/ground/service.py`, `exp/build/sample/service.py`, `exp/build/export/service.py` | Consume approved evidence through `load_analysis`, `load_grounding`, `load_suite` and `load_export`. Use `exp/build/base/publication.py` for single-record publication and `exp/build/bundle.py` for private downstream transfer. |
+    | Interactive trial and rubric scoring | `exp/runtime/simulation/driver.py` | Keep the exported verifier standalone and standard-library only. Use the same scalar reward mapping in the Python rubric. Separate unscored failures from numeric zero. |
     | Analysis model access | `exp/runtime/models/gateway.py`, `exp/runtime/models/gateway_local.py` | Resolve alias pins and prices before spend consent. Route every call through Experiential and account for each physical dispatch. |
     | Staged build planning and checkpoint handoffs | `exp/build/pipeline.py`, `exp/build/base/contracts.py`, `exp/build/base/checkpoints.py`, `exp/build/base/errors.py` | `plan_stages` previews the selected handlers. `execute_stages` checks every blocker before starting, then verifies each exact input and planned output identity. `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests and predecessor lineage. |
     | Deterministic build preparation | `exp/build/prepare/service.py`, `exp/build/prepare/contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. Do not implicitly select the latest checkpoint or change the project configuration. |

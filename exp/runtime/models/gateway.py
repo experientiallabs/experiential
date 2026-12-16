@@ -428,9 +428,15 @@ class GatewaySession:
         return response.body
 
     def chat(
-        self, alias: str, instructions: str, payload: JsonObject, *, max_tokens: int | None = None
+        self,
+        alias: str,
+        instructions: str,
+        payload: JsonObject,
+        *,
+        max_tokens: int | None = None,
+        seed: int | None = None,
     ) -> str:
-        """Ask the selected chat alias for one JSON-formatted message."""
+        """Request one JSON message, fixing temperature at zero for a seeded simulation."""
         model = self._settings.require(alias, "chat")
         limit = model.max_output_tokens if max_tokens is None else max_tokens
         if not 0 < limit <= model.max_output_tokens:
@@ -444,6 +450,8 @@ class GatewaySession:
             "max_completion_tokens": limit,
             "response_format": {"type": "json_object"},
         }
+        if seed is not None:
+            body.update({"seed": seed, "temperature": 0})
         response = self._post(alias, "chat/completions", body)
         choices = response.get("choices")
         if (

@@ -1,4 +1,4 @@
-"""Behavioral coverage for unavailable build stages and the CLI cutover."""
+"""Behavioral coverage for incomplete build requests and the CLI cutover."""
 
 from pathlib import Path
 
@@ -22,7 +22,7 @@ def test_stage_help_describes_project_root_and_preview(command: str) -> None:
 
 @pytest.mark.parametrize("command", COMMANDS)
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_unavailable_stages_fail_without_writes_or_provider_calls(
+def test_stages_with_missing_inputs_fail_without_writes_or_provider_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, dry_run: bool
 ) -> None:
     """Execution and preview never construct provider clients or create completed evidence."""
@@ -31,8 +31,8 @@ def test_unavailable_stages_fail_without_writes_or_provider_calls(
     from exp.runtime.models import RuntimeModelCatalog
 
     def forbid_connection(*_args: object, **_kwargs: object) -> None:
-        """Any network connection would violate the stub's provider-free contract."""
-        pytest.fail("build stub attempted a network connection")
+        """Any network connection would violate the preview's provider-free contract."""
+        pytest.fail("unconfigured build attempted a network connection")
 
     monkeypatch.setattr(socket.socket, "connect", forbid_connection)
     monkeypatch.setattr(RuntimeModelCatalog, "__init__", forbid_connection)
@@ -42,21 +42,19 @@ def test_unavailable_stages_fail_without_writes_or_provider_calls(
         arguments.append("--dry-run")
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code != 0, result.output
-    assert {"prepare": "requires --traces", "analyze": "requires --input"}.get(
-        command, "not implemented"
-    ) in result.output
+    missing = "requires --traces" if command in ("prepare", "run") else "requires --input"
+    assert missing in result.output
     assert not root.exists()
     if dry_run:
+        free = command in ("prepare", "run", "sample", "export")
         assert (
-            "Estimated cost: $0.000000" if command == "prepare" else "Estimated cost: unavailable"
+            "Estimated cost: $0.000000" if free else "Estimated cost: unavailable"
         ) in result.output
-        if command not in {"prepare", "run"}:
+        if not free:
             assert "$0" not in result.output
         assert "checkpoints written" in result.output
     if command == "run":
-        output = " ".join(result.output.replace("│", " ").split())
-        for stage in COMMANDS[2:-1]:
-            assert f"{stage}: not implemented" in output
+        assert "Analysis gateway unavailable" in " ".join(result.output.replace("│", " ").split())
 
 
 @pytest.mark.parametrize("command", COMMANDS)

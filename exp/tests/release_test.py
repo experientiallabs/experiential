@@ -2668,13 +2668,11 @@ def _installed_release_driver() -> None:
             result = run_cli(
                 "build", stage, "support-agent", "--root", str(root), "--dry-run", expected=1
             )
+            missing = "requires --traces" if stage in ("prepare", "run") else "requires --input"
+            assert missing in result.stdout
+            free = stage in ("prepare", "run", "sample", "export")
             assert (
-                {"prepare": "requires --traces", "analyze": "requires --input"}.get(
-                    stage, "not implemented"
-                )
-            ) in result.stdout
-            assert (
-                "Estimated cost: $0.000000" if stage == "prepare" else "Estimated cost: unavailable"
+                "Estimated cost: $0.000000" if free else "Estimated cost: unavailable"
             ) in result.stdout
             assert not root.exists()
         prepare_root = execution_root / "prepare-stage"
@@ -3205,7 +3203,9 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
         assert f"exp build {stage} PROJECT" in usage
     assert "Preparation is deterministic and provider-free" in usage
-    assert "three downstream stages remain" in usage
+    assert "--input ANALYZE_CHECKPOINT" in usage
+    assert "--input GROUND_CHECKPOINT" in usage
+    assert "--input SAMPLE_CHECKPOINT" in usage
     assert "--input PREPARE_CHECKPOINT" in usage
     assert "--traces FILE --source FORMAT" in usage
     assert "exp config gateway" in usage

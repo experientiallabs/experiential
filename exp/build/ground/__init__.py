@@ -1,9 +1,1 @@
-"""Declare the ground stage and its required input."""
-
-from exp.build.base.contracts import BuildStage
-from exp.build.unavailable import UnavailableStage
-
-STAGE = UnavailableStage(
-    BuildStage.GROUND,
-    "Build grounded environment rules, memory and context",
-)
+"""Build LLM simulators from verified family evidence and review their fidelity."""

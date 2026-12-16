@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Literal
 
 from pydantic import Field
 
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint
+from exp.build.base.publication import write_private_bundle
 from exp.build.prepare.contracts import PreparedCorpus, PrepareReport
 from exp.build.prepare.evidence_records import PreparedEvidence
 from exp.build.prepare.service import (
@@ -29,7 +28,6 @@ from exp.common.core.artifacts import (
     canonical_json_bytes,
     envelope_matches_manifest,
 )
-from exp.common.core.files import fsync_directory_best_effort
 from exp.common.project import ProjectConfig, ProjectStore, artifact_input
 from exp.common.project.manifests import ArtifactManifest, file_digest
 from exp.common.traces.sqlite import SQLiteTraceStore, TraceImportEvidence
@@ -150,29 +148,6 @@ def prepare_snapshot(store: ProjectStore, reference: ArtifactInput) -> PrepareBu
             output.import_id
         ),
     )
-
-
-def write_private_bundle(path: Path, payload: bytes) -> None:
-    """Publish private bundle bytes atomically without replacing a different file."""
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
-            staging = Path(temporary.name)
-            try:
-                temporary.write(payload)
-                temporary.flush()
-                os.fsync(temporary.fileno())
-                temporary.close()
-                try:
-                    os.link(staging, path)
-                except FileExistsError:
-                    if path.is_symlink() or not path.is_file() or path.read_bytes() != payload:
-                        raise ValueError("bundle destination exists, choose a new file") from None
-            finally:
-                staging.unlink(missing_ok=True)
-        fsync_directory_best_effort(path.parent)
-    except OSError as exc:
-        raise ValueError("cannot write private bundle, check permissions and disk space") from exc
 
 
 def _read(path: Path, expected: ArtifactInput | None) -> PrepareBundle:

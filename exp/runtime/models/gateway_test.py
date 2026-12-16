@@ -124,6 +124,25 @@ def test_preflight_needs_no_key_or_dispatch(
             GatewayModel.model_validate(model.model_dump(exclude={field}))
 
 
+def test_seeded_chat_freezes_sampling_only_when_requested(
+    project: ProjectStore, settings: GatewaySettings, tmp_path: Path
+) -> None:
+    """A replay probe pins temperature and seed without changing ordinary requests."""
+    transport = ScriptedJsonTransport([_chat(), _chat()])
+    with GatewaySession(
+        settings,
+        ledger=tmp_path / "spend.db",
+        max_usd=1,
+        artifacts=project.artifacts,
+        transport=transport,
+    ) as session:
+        session.chat("general", "Respond", {}, seed=0)
+        session.chat("general", "Respond", {})
+    seeded, ordinary = transport.requests
+    assert seeded.payload == {**ordinary.payload, "seed": 0, "temperature": 0}
+    assert "seed" not in ordinary.payload and "temperature" not in ordinary.payload
+
+
 def test_metered_calls_preserve_wire_and_recover_spend(
     project: ProjectStore,
     settings: GatewaySettings,

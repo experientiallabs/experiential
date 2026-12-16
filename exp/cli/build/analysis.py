@@ -88,21 +88,23 @@ def _settings(
         ) from None
 
 
-def _reference(store: ProjectStore, value: str) -> ArtifactInput:
+def checkpoint_reference(store: ProjectStore, value: str, owner: str) -> ArtifactInput:
     """Use only a supplied checkpoint, optionally checking an independent manifest pin."""
     name, sep, digest = value.partition("@")
     validate_artifact_id(name)
     if not store.artifacts.exists(name):
         raise ValueError(
-            "Prepare checkpoint missing. Use the ID printed by prepare in this project."
+            f"{owner.capitalize()} checkpoint missing. Use the saved ID in this project."
         )
     ref = artifact_input(store.artifacts.read(name).manifest)
     if sep and digest != ref.sha256:
-        raise ValueError("Prepare checkpoint digest changed. Verify the input before spending.")
+        raise ValueError(
+            f"{owner.capitalize()} checkpoint digest changed. Verify the input before spending."
+        )
     return ref
 
 
-def _preview(plan: AnalyzePlan, *, verbose: bool) -> None:
+def render_analysis_preview(plan: AnalyzePlan, *, verbose: bool) -> None:
     """Show the remaining allowance separately from projected maximum work."""
     preview = plan.preview
     _console.print(Text(f"Input: {preview.upstream.artifact_id} sha256:{preview.upstream.sha256}"))
@@ -247,7 +249,7 @@ def dispatch_analysis(
                 options = _settings(
                     config, bank, mode, decision_model, llm_model, seed, max_usd, rerun_from
                 )
-                upstream = _reference(store, checkpoint)
+                upstream = checkpoint_reference(store, checkpoint, "prepare")
                 plan = plan_build(
                     project,
                     root=root,
@@ -259,7 +261,7 @@ def dispatch_analysis(
                     raise ValueError(
                         "Cannot analyze this preparation. Check the input and model settings."
                     )
-                _preview(plan, verbose=verbose)
+                render_analysis_preview(plan, verbose=verbose)
                 if dry_run:
                     _console.print("Dry run: no model calls or checkpoints written.")
                     return

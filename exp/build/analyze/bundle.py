@@ -19,20 +19,20 @@ from exp.build.analyze.verify import verify_analysis
 from exp.build.analyze.views import evidence_views
 from exp.build.base.checkpoints import CHECKPOINT_PATH, CHECKPOINT_TYPE, load_checkpoint
 from exp.build.base.contracts import BuildStage, StageCheckpoint
+from exp.build.base.publication import write_private_bundle
 from exp.build.prepare.bundle import (
     PrepareBundle,
     preflight_manifests,
     prepare_snapshot,
     restore_prepare_snapshot,
     verify_manifest,
-    write_private_bundle,
 )
 from exp.common.core.artifacts import ArtifactInput, ContractModel, canonical_json_bytes, stable_id
 from exp.common.project import ProjectStore, artifact_input
 from exp.common.project.manifests import ArtifactManifest
 
 
-class _AnalysisBundle(ContractModel):
+class AnalysisBundle(ContractModel):
     """A single closed dependency chain without workspace settings or operation state.
 
     Attributes:
@@ -97,9 +97,14 @@ def write_analyze_bundle(store: ProjectStore, reference: ArtifactInput, path: Pa
     Raises:
         ValueError: Evidence is inconsistent or the destination cannot be published.
     """
+    write_private_bundle(path, canonical_json_bytes(analysis_snapshot(store, reference)))
+
+
+def analysis_snapshot(store: ProjectStore, reference: ArtifactInput) -> AnalysisBundle:
+    """Collect the exact analysis subtree for private transfer."""
     output = load_analyzed_corpus(store, reference)
     checkpoint = load_checkpoint(store.artifacts, reference, stage=BuildStage.ANALYZE)
-    data = _AnalysisBundle(
+    data = AnalysisBundle(
         schema_version=1,
         reference=reference,
         marker=store.artifacts.read(reference.artifact_id).manifest,
@@ -109,13 +114,13 @@ def write_analyze_bundle(store: ProjectStore, reference: ArtifactInput, path: Pa
         prepared=prepare_snapshot(store, output.binding.upstream),
     )
     data.verify()
-    write_private_bundle(path, canonical_json_bytes(data))
+    return data
 
 
-def _read(path: Path, expected: ArtifactInput | None) -> _AnalysisBundle:
+def _read(path: Path, expected: ArtifactInput | None) -> AnalysisBundle:
     """Check an independent reference when available and redact malformed bundle errors."""
     try:
-        data = _AnalysisBundle.model_validate_json(path.read_bytes())
+        data = AnalysisBundle.model_validate_json(path.read_bytes())
         if expected is not None and expected != data.reference:
             raise ValueError("Unexpected checkpoint reference.")
         data.verify()
@@ -150,7 +155,12 @@ def restore_analyze_bundle(
     Raises:
         ValueError: A digest, lineage check or immutable destination conflicts.
     """
-    data = _read(path, expected)
+    return restore_analysis_snapshot(store, _read(path, expected))
+
+
+def restore_analysis_snapshot(store: ProjectStore, data: AnalysisBundle) -> ArtifactInput:
+    """Restore one exact analysis snapshot after verifying all dependencies."""
+    data.verify()
     preflight_manifests(store, data.manifest, data.marker)
     restore_prepare_snapshot(store, data.prepared)
     for manifest, envelope, files in (
