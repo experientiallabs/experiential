@@ -14,6 +14,8 @@ from exp.runtime.gateway.decisions_contracts import MAX_DECISION_QUESTIONS
 
 _QUESTION_FRAMING = 64
 _PROJECTED_TEXT = 32
+ANALYSIS_QUESTION_LIMIT = min(16, MAX_DECISION_QUESTIONS)
+_CONTEXT_PERCENT = 95
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,8 @@ def question_layout(
     """
     batches: list[dict[str, str]] = []
     size = largest = text = 0
-    room = context_tokens - 512
+    # The offline tokenizer can count fewer tokens than the decision provider.
+    room = context_tokens * _CONTEXT_PERCENT // 100 - 512
     for question in questions:
         length = estimate_tokens({question.id: question.text})
         text += length
@@ -51,7 +54,7 @@ def question_layout(
         if width >= room:
             raise ValueError("A decision question is too large. Shorten it or raise the context.")
         # Leave at least half the input for evidence unless one question exceeds that share.
-        if not batches or len(batches[-1]) == MAX_DECISION_QUESTIONS or size + width > room // 2:
+        if not batches or len(batches[-1]) == ANALYSIS_QUESTION_LIMIT or size + width > room // 2:
             batches.append({})
             size = 0
         batches[-1][question.id] = question.text
@@ -63,11 +66,11 @@ def question_layout(
         width = _PROJECTED_TEXT + _QUESTION_FRAMING
         text += projected * _PROJECTED_TEXT
         if batches:
-            free = min(MAX_DECISION_QUESTIONS - len(batches[-1]), (room // 2 - size) // width)
+            free = min(ANALYSIS_QUESTION_LIMIT - len(batches[-1]), (room // 2 - size) // width)
             filled = min(projected, max(0, free))
             largest = max(largest, size + filled * width)
             projected -= filled
-        capacity = max(1, min(MAX_DECISION_QUESTIONS, room // 2 // width))
+        capacity = max(1, min(ANALYSIS_QUESTION_LIMIT, room // 2 // width))
         calls += (projected + capacity - 1) // capacity
         largest = max(largest, min(projected, capacity) * width)
     return QuestionLayout(tuple(batches), calls, room - largest, text)

@@ -15,11 +15,10 @@ from exp.build.analyze.tagging.authoring import (
 )
 from exp.build.analyze.tagging.contracts import Purpose, Question, TaggingConfig
 from exp.build.analyze.tagging.sampling import discovery_samples, pilot_views
-from exp.build.analyze.tagging.scoring import question_batches
+from exp.build.analyze.tagging.scoring import ANALYSIS_QUESTION_LIMIT, question_batches
 from exp.build.analyze.views import compact_view
 from exp.build.base.costs import TokenForecast
 from exp.runtime.gateway.decisions_contracts import (
-    MAX_DECISION_QUESTIONS,
     DecisionRequest,
     NoulQuestion,
 )
@@ -99,7 +98,7 @@ def batch_sizes(views: Views, config: TaggingConfig, models: AnalysisModels) -> 
         "errors.pilot": max(shared_pilot, family_pilot),
         "errors.score": max(shared, family),
     }
-    return {k: min(n, MAX_DECISION_QUESTIONS) for k, n in limits.items() if n}
+    return {k: min(n, ANALYSIS_QUESTION_LIMIT) for k, n in limits.items() if n}
 
 
 def fixed_input_bytes(
@@ -169,7 +168,7 @@ def _unknown(views: Views, candidates: int, role: str, models: AnalysisModels | 
     width = 1
     if models:
         room = (models.context_tokens(role) - 512) // 2
-        width = max(1, min(MAX_DECISION_QUESTIONS, room // (MAX_AUTHORED_BYTES + 128)))
+        width = max(1, min(ANALYSIS_QUESTION_LIMIT, room // (MAX_AUTHORED_BYTES + 128)))
     return sum(sorted(levels, reverse=True)[:candidates]) + ((candidates - 1) // width) * max(
         levels
     )

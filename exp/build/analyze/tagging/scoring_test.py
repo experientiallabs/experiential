@@ -87,6 +87,17 @@ def test_compaction_and_batch_bounds() -> None:
         score_views((view,), [question, question], model, role="tagging.environment")
 
 
+def test_large_decision_batch_keeps_provider_context_headroom() -> None:
+    """Split proposed questions before a large state reaches the provider's input limit."""
+    questions = [
+        Question(id=f"q-{i}", purpose="environment", level="request", text=f"Can it read {i}?")
+        for i in range(32)
+    ]
+    batches, room = question_batches(questions, 131072)
+    assert [len(batch) for batch in batches] == [16, 16]
+    assert room < 124000
+
+
 def test_scoring_preserves_a_large_but_token_efficient_state() -> None:
     """Send the exact evidence when it fits after reserving the question and framing."""
     model = GoldModels(context=4096)

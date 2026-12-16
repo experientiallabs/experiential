@@ -178,7 +178,7 @@ def test_fixed_bank_does_not_require_discovery() -> None:
     assert tuple(question for _, _, batch in model.decisions for question in batch) == tuple(
         q.id for q in bank.questions
     )
-    assert model.calls == {"tagging.environment": 2}
+    assert model.calls == {"tagging.environment": 3}
     shared = tag_errors(views, config, model)
     assert not shared.active_count
     assert not tag_errors(views, config, model, family_id="family-1", shared=shared).active_count

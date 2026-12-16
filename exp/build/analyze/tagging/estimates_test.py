@@ -35,10 +35,10 @@ def test_fixed_preflight_uses_exact_level_and_batch_width() -> None:
     views = request_views(5)
     models = GoldModels()
     estimate = estimate_tagging(views, config, max_families=5, models=models)
-    assert estimate == {"tagging.environment": 5, "errors.score": 10}
+    assert estimate == {"tagging.environment": 5, "errors.score": 15}
     assert batch_sizes(views, config, models) == {
         "tagging.environment": 1,
-        "errors.score": 32,
+        "errors.score": 16,
     }
     assert not models.calls
     gateway = GatewaySettings(
@@ -76,7 +76,7 @@ def test_discovery_upper_bound_with_family_additions(context: int) -> None:
     plan = estimate_tagging(views, policy, max_families=2, models=model)
     widths = batch_sizes(views, policy, model)
     assert widths == {
-        "discovery.pilot": 32,
+        "discovery.pilot": 16,
         "tagging.environment": 10,
         "errors.pilot": 8,
         "errors.score": 2,

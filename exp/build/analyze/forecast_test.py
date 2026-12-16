@@ -36,17 +36,17 @@ def test_decisions_use_each_state_per_question_and_partial_batches() -> None:
     ]
     batches, room = question_batches(questions, 65536)
     layout = question_layout(questions, 65536)
-    assert tuple(map(len, batches)) == (32, 1) and layout.calls == 2
+    assert tuple(map(len, batches)) == (16, 16, 1) and layout.calls == 3
     assert room == layout.room
     text = layout.text_tokens
     assert text == sum(estimate_tokens({q.id: q.text}) for q in questions)
     work = TokenForecast()
     _decisions(work, views, questions, 0, "environment", 65536, _Sizes(), 0)
-    assert work.calls == 6
+    assert work.calls == 9
     assert work.input_tokens == 33 * sum(estimate_tokens(v.state) for v in views) + 3 * text
     assert work.output_tokens == 99
-    assert question_layout(questions, 65536, projected=31).calls == 2
-    assert question_layout(questions, 65536, projected=32).calls == 3
+    assert question_layout(questions, 65536, projected=31).calls == 4
+    assert question_layout(questions, 65536, projected=32).calls == 5
 
 
 def test_projected_levels_count_only_their_share_of_the_bank() -> None:
