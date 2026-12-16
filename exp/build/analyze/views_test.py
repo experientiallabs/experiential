@@ -181,6 +181,42 @@ def test_large_structured_duplicate_observation_preserves_schema_and_counts() ->
         compact_view(view, 20)
 
 
+def test_long_request_records_one_explicit_call_range_omission() -> None:
+    """A very long attempt keeps tool schemas and sampled transitions within context."""
+    calls: list[JsonObject] = [
+        {
+            "call_id": f"call-{index}",
+            "actions": [
+                {
+                    "name": "lookup",
+                    "failed": index % 2 == 0,
+                    "result": "package status " * 180,
+                }
+            ],
+        }
+        for index in range(491)
+    ]
+    view = EvidenceView(
+        level="request",
+        unit_id="long",
+        request_id="long",
+        conversation_id="long",
+        group_id="long",
+        state={"tools": [{"name": "lookup"}], "calls": calls},
+    )
+    reduced = compact_view(view, 10000)
+    selected = reduced.state["calls"]
+    assert isinstance(selected, list) and len(selected) < len(calls)
+    paths = reduced.state["omissions"]
+    assert isinstance(paths, list)
+    assert any(
+        isinstance(path, str) and path.startswith("$.calls[") and ":" in path for path in paths
+    )
+    assert reduced.state["tools"] == view.state["tools"]
+    assert estimate_tokens(reduced.state) <= 10000
+    assert view.state["calls"] == calls
+
+
 def test_request_includes_inline_changed_policy_and_compaction() -> None:
     """Retain independent model history even when earlier tool outputs were summarized."""
     trace = _normalize(conversation())

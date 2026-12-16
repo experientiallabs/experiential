@@ -351,6 +351,36 @@ def _shorten(
                 )
         return result
     if isinstance(data, list):
+        if path == "$.calls" and len(data) > 128:
+            keep = min(64, max(16, limit // 64))
+            middle = data[keep : len(data) - keep]
+            tools: set[str] = set()
+            actions = failures = 0
+            for call in middle:
+                if not isinstance(call, dict) or not isinstance(call.get("actions"), list):
+                    continue
+                for action in call["actions"]:
+                    if isinstance(action, dict):
+                        actions += 1
+                        failures += action.get("failed") is True
+                        if isinstance(action.get("name"), str):
+                            tools.add(action["name"])
+            omitted.append(f"$.calls[{keep}:{len(data) - keep}]")
+            before = [
+                _shorten(item, limit, f"{path}[{index}]", omitted, seen)
+                for index, item in enumerate(data[:keep])
+            ]
+            after = [
+                _shorten(item, limit, f"{path}[{index}]", omitted, seen)
+                for index, item in enumerate(data[-keep:], start=len(data) - keep)
+            ]
+            summary: JsonObject = {
+                "omitted_calls": len(middle),
+                "observed_actions": actions,
+                "failed_actions": failures,
+                "observed_tools": sorted(tools),
+            }
+            return [*before, summary, *after]
         items = data
         if observation and len(data) > max(1, limit // 128):
             omitted.append(path)
