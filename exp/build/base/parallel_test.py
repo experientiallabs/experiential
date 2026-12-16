@@ -5,6 +5,7 @@ from threading import Barrier, Lock
 import pytest
 
 from exp.build.base.parallel import MAX_MODEL_WORKERS, ordered_map
+from exp.runtime.models.gateway import GatewayCallError, GatewayOutcomeUnknown
 
 
 def test_independent_calls_overlap_and_results_keep_input_order() -> None:
@@ -41,3 +42,28 @@ def test_failure_reaches_the_caller() -> None:
 
     with pytest.raises(ValueError, match="failed request"):
         tuple(ordered_map(range(3), fail))
+
+
+def test_known_refusal_retries_without_repeating_an_unknown_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retry a 503 after its known failure and preserve an ambiguous stop."""
+    monkeypatch.setattr("exp.build.base.parallel.sleep", lambda _seconds: None)
+    attempts = []
+
+    def transient(value: int) -> int:
+        """Refuse the first two calls before one completed response."""
+        attempts.append(value)
+        if len(attempts) < 3:
+            raise GatewayCallError("Gateway refused the request (HTTP 503).")
+        return value
+
+    assert tuple(ordered_map((7,), transient)) == (7,)
+    assert attempts == [7, 7, 7]
+
+    def unknown(_value: int) -> int:
+        """Keep an ambiguous dispatched result for reconciliation."""
+        raise GatewayOutcomeUnknown("Outcome unknown.")
+
+    with pytest.raises(GatewayOutcomeUnknown):
+        tuple(ordered_map((7,), unknown))

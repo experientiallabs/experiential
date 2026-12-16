@@ -280,7 +280,7 @@ def _execute(
             candidate, attempt = item
             return attempt.key, replay_once(candidate, attempt, work.records, key, session)
 
-        receipts_by_key = dict(ordered_map(jobs, run_replay))
+        receipts_by_key = dict(ordered_map(jobs, run_replay, max_workers=8))
         for candidate, attempts in work.items:
             receipts = tuple(receipts_by_key[a.key] for a in attempts)
             family_spend[candidate.family.family_id] = math.fsum(

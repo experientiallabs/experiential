@@ -140,12 +140,12 @@ def test_advisory_preserves_warnings_but_blocking_refuses(
 def test_resume_only_unpaid_probe_and_block_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Preserve prior receipts and the original budget after a transient rejection."""
+    """Preserve prior receipts and the original budget after a known unbilled refusal."""
     store, ref = analyzed_project(tmp_path)
     monkeypatch.setenv(KEY_ENV, "fixture")
     options = GroundInput(review_mode="advisory", gateway=settings())
     preview = plan_ground(store, ref, options)
-    refused = JsonHttpResponse(status_code=429, body={}, known_unbilled=True)
+    refused = JsonHttpResponse(status_code=400, body={}, known_unbilled=True)
     http = ScriptedJsonTransport([_response(), refused])
     with pytest.raises(GatewayCallError):
         execute_ground(store, ref, options, preview, transport=http)

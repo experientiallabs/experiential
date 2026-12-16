@@ -42,7 +42,7 @@ class _Interruption(FixtureGateway):
         if len(self.history) == 1:
             if self.unknown:
                 raise ProviderTransportError("uncertain request")
-            return JsonHttpResponse(status_code=429, body={}, known_unbilled=True)
+            return JsonHttpResponse(status_code=400, body={}, known_unbilled=True)
         return super().post(url, headers=headers, payload=payload, timeout_seconds=timeout_seconds)
 
 

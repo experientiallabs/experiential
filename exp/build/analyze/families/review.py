@@ -270,7 +270,7 @@ def _combine(models: AnalysisModels, cluster_id: str, partials: list[Description
                 Description,
             )
 
-        partials = list(ordered_map(groups, combine))
+        partials = list(ordered_map(groups, combine, max_workers=8))
     return partials[0]
 
 
@@ -283,7 +283,9 @@ def _draft(models: AnalysisModels, cluster_id: str, sample: Views) -> ClusterDra
         payload, refs = item
         return DraftBatch(views=refs, proposal=_ask(models, _DRAFT, payload, Description))
 
-    batches = tuple(ordered_map(_pack_views(models, sample, _DRAFT, header, len(sample)), draft))
+    batches = tuple(
+        ordered_map(_pack_views(models, sample, _DRAFT, header, len(sample)), draft, max_workers=8)
+    )
     proposal = _combine(models, cluster_id, [b.proposal for b in batches])
     return ClusterDraft(cluster_id=cluster_id, batches=batches, proposal=proposal)
 
@@ -314,7 +316,9 @@ def _batches(
         reply.check((ref.request_id for ref in refs), len(proposals))
         return ReviewBatch(cluster_ids=clusters, views=refs, verdicts=reply.verdicts)
 
-    yield from ordered_map(_pack_views(models, views, _REVIEW, header, capacity), review)
+    yield from ordered_map(
+        _pack_views(models, views, _REVIEW, header, capacity), review, max_workers=8
+    )
 
 
 def _reconcile(

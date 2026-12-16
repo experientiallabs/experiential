@@ -298,7 +298,9 @@ def propose_questions(
             role, batch.instructions, batch.payload, Proposals, max_tokens=batch.max_tokens
         )
 
-    for proposals in ordered_map(batches, author):
+    # Large authoring prompts consume most of a model's context. Keep their
+    # simultaneous requests below the gateway's observed service capacity.
+    for proposals in ordered_map(batches, author, max_workers=4):
         for proposed in proposals.questions:
             key = (proposed.level, " ".join(proposed.text.casefold().split()))
             if key in known:
