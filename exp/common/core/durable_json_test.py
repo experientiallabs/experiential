@@ -2,6 +2,7 @@
 
 import json
 
+import pydantic_core
 import pytest
 
 from exp.common.core.artifacts import JsonObject
@@ -38,3 +39,23 @@ def test_normalization_cannot_merge_colliding_tool_argument_keys() -> None:
 def test_unstorable_count_covers_keys_values_and_nested_tool_arguments() -> None:
     """Batch validation and request projection use one Unicode contract."""
     assert count_unstorable_text({"x\x00": ["\ud800", {"v": "\ud83d\ude00"}]}) == 2
+
+
+def test_valid_surrogate_pairs_are_utf8_storable_in_values_and_keys() -> None:
+    """Folded surrogate pairs survive normalization and UTF-8 JSON serialization."""
+    saved, count = normalize_durable_object({"content": "\ud83d\ude00"})
+    assert count == 0
+    assert saved == {"content": "\U0001f600"}
+    assert pydantic_core.to_json(saved) == b'{"content":"\xf0\x9f\x98\x80"}'
+
+    key_saved, key_count = normalize_durable_object({"\ud83d\ude00": "a\x00b"})
+    assert key_count == 1
+    assert key_saved == {"\U0001f600": "a\ufffdb"}
+    pydantic_core.to_json(key_saved)
+
+    colliding, col_count = normalize_durable_object(
+        {"\U0001f600": "scalar", "\ud83d\ude00": "pair"}
+    )
+    assert col_count == 1
+    assert colliding == {"\U0001f600": "scalar", "\U0001f600~2": "pair"}
+    pydantic_core.to_json(colliding)

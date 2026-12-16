@@ -68,7 +68,7 @@ def storable_capture_context(document: JsonObject) -> JsonObject:
         return document
     cleaned, replacements = normalize_durable_object(document)
     if not replacements:
-        return document
+        return cleaned
     # JSONB cannot represent NUL or lone surrogates. Keep a queryable
     # projection and the exact escaped JSON, rather than destroy evidence.
     cleaned["source_json"] = json.dumps(document, ensure_ascii=True, separators=(",", ":"))
