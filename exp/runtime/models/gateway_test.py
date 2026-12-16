@@ -330,6 +330,59 @@ def test_certified_unbilled_refusal_can_resume(
         assert session.chat("general", "Answer", {}) == '{"result":"ok"}'
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "status", "marker", "body", "certified"),
+    [
+        ("https://api.experientiallabs.ai/v1", 429, "true", b"{}", True),
+        ("https://api.experientiallabs.ai:443/v1", 429, "true", b"", True),
+        ("https://api.experientiallabs.ai/v1", 429, None, b"{}", False),
+        ("https://api.experientiallabs.ai/v1", 429, "false", b"{}", False),
+        ("https://api.experientiallabs.ai/v1", 503, "true", b"{}", False),
+        ("https://api.experientiallabs.ai:444/v1", 429, "true", b"{}", False),
+        ("https://api.experientiallabs.ai.example.org/v1", 429, "true", b"{}", False),
+        ("http://127.0.0.1:8000/v1", 429, "true", b"", False),
+    ],
+)
+def test_gateway_admission_receipts_on_the_http_wire(
+    project: ProjectStore,
+    settings: GatewaySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    status: int,
+    marker: str | None,
+    body: bytes,
+    certified: bool,
+) -> None:
+    """Only an authenticated official 429 receipt releases the durable reservation."""
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        """Intercept the HTTP call below origin, receipt and ledger handling."""
+        requests.append(request)
+        assert request.headers["Authorization"] == "Bearer virtual-key-for-this-test"
+        headers = {"x-gateway-admission-refused": marker} if marker else {}
+        return httpx.Response(status, content=body, headers=headers)
+
+    monkeypatch.setattr(
+        httpx.HTTPTransport, "handle_request", httpx.MockTransport(respond).handle_request
+    )
+    gateway = settings.model_copy(update={"base_url": endpoint})
+    ledger = tmp_path / "spend.db"
+    with GatewaySession(gateway, ledger=ledger, max_usd=1, artifacts=project.artifacts) as session:
+        with pytest.raises(GatewayCallError) as error:
+            session.chat("general", "Answer", {})
+    assert len(requests) == 1
+    summary = read_gateway_spend(ledger)
+    assert summary is not None and summary.settled_usd == 0
+    if certified:
+        assert not isinstance(error.value, GatewayOutcomeUnknown)
+        assert "429" in str(error.value) and summary.accounted_usd == 0
+    else:
+        assert isinstance(error.value, GatewayOutcomeUnknown)
+        assert summary.unknown_usd == summary.accounted_usd > 0
+
+
 def test_credential_is_checked_only_when_executing(
     project: ProjectStore,
     settings: GatewaySettings,

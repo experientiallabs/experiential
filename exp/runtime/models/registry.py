@@ -86,6 +86,20 @@ class ModelConnectionError(ValueError):
     """Local catalog metadata could not construct a focused approved runtime client."""
 
 
+def gateway_admission_origin(base_url: str) -> str | None:
+    """Trust pre-dispatch receipts only for the official HTTPS gateway origin."""
+    endpoint = urlsplit(base_url)
+    if (
+        endpoint.scheme == "https"
+        and endpoint.hostname == "api.experientiallabs.ai"
+        and endpoint.port in (None, 443)
+        and endpoint.username is None
+        and endpoint.password is None
+    ):
+        return "https://api.experientiallabs.ai"
+    return None
+
+
 class _HttpClientFactory(Protocol):
     """Constructs one HTTP-backed provider client from explicit connection metadata."""
 
@@ -608,20 +622,14 @@ class RuntimeModelCatalog:
             raise ModelConnectionError(
                 f"OpenAI-compatible alias {alias!r} needs connection.base_url"
             )
-        transport = self._bound_transport(provider, alias)
-        endpoint = urlsplit(base_url)
         if (
             self._transport_factory is HttpxAsyncJsonTransport
             and provider == "openai-compatible"
-            and endpoint.scheme == "https"
-            and endpoint.hostname == "api.experientiallabs.ai"
-            and endpoint.port in (None, 443)
-            and endpoint.username is None
-            and endpoint.password is None
+            and (origin := gateway_admission_origin(base_url)) is not None
         ):
-            transport = HttpxAsyncJsonTransport(
-                trusted_admission_origin="https://api.experientiallabs.ai"
-            )
+            transport = HttpxAsyncJsonTransport(trusted_admission_origin=origin)
+        else:
+            transport = self._bound_transport(provider, alias)
         http_kwargs: dict[str, object] = {
             "model": snapshot,
             "api_key": api_key,

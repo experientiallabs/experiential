@@ -41,6 +41,7 @@ from exp.runtime.gateway.decisions_contracts import (
 from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.backpressure import HostProviderAdmission
+from exp.runtime.models.registry import gateway_admission_origin
 from exp.runtime.models.spend_ceiling import (
     AliasTariff,
     OperationSpendCeiling,
@@ -271,9 +272,20 @@ class _VerifiedResponses(JsonHttpTransport):
         timeout_seconds: float,
     ) -> JsonHttpResponse:
         """Require authenticated response identity and usage before charging."""
-        response = self._inner.post(
-            url, headers=headers, payload=payload, timeout_seconds=timeout_seconds
-        )
+        try:
+            response = self._inner.post(
+                url, headers=headers, payload=payload, timeout_seconds=timeout_seconds
+            )
+        except ProviderTransportError as exc:
+            # The authenticated receipt survives an empty or undecodable error body.
+            if not exc.known_unbilled or exc.status_code != 429:
+                raise
+            return JsonHttpResponse(
+                status_code=429,
+                body={},
+                known_unbilled=True,
+                retry_after_seconds=exc.retry_after_seconds,
+            )
         if response.status_code != 200:
             if response.known_unbilled or response.status_code in (400, 401, 403, 404, 422):
                 return response
@@ -337,7 +349,10 @@ class GatewaySession:
                 verify=provider_ssl_context(),
                 event_hooks={"response": [self._verify_pin]},
             )
-            transport = HttpxJsonTransport(self._client)
+            transport = HttpxJsonTransport(
+                self._client,
+                trusted_admission_origin=gateway_admission_origin(self._settings.base_url),
+            )
         self._transport = _VerifiedResponses(transport)
         self._closed = False
 
