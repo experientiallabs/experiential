@@ -8,7 +8,7 @@ metadata:
 
 # Excel workbooks
 
-1. Check the library: `python3 -c "import openpyxl"`. If it fails, run `pip install openpyxl`.
+1. Check the library: `python3 -c "import openpyxl"`. If it fails, run `pip install openpyxl`. If `python3` itself is missing, tell the user to install Python 3 (python.org or their package manager) and stop. If pip refuses with `externally-managed-environment`, use a virtual environment instead: `python3 -m venv "${TMPDIR:-/tmp}/exp-code-venv"`, then its `bin/pip install ...` and `bin/python`.
 2. Write a Python script in the working directory and run it. Keep the script.
 3. Layout:
    - One sheet per topic, with a clear sheet title (`ws.title = "Revenue"`).

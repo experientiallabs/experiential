@@ -8,7 +8,7 @@ metadata:
 
 # Word documents
 
-1. Check the library: `python3 -c "import docx"`. If it fails, run `pip install python-docx`.
+1. Check the library: `python3 -c "import docx"`. If it fails, run `pip install python-docx`. If `python3` itself is missing, tell the user to install Python 3 (python.org or their package manager) and stop. If pip refuses with `externally-managed-environment`, use a virtual environment instead: `python3 -m venv "${TMPDIR:-/tmp}/exp-code-venv"`, then its `bin/pip install ...` and `bin/python`.
 2. Write a Python script in the working directory (for example `make_report.py`) and run it. Keep the script so the document can be regenerated.
 3. Structure:
    - `doc.add_heading(text, level=0)` for the title, levels 1 and 2 for sections. Use real headings, never bold paragraphs, so the navigation pane and table of contents work.
