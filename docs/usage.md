@@ -401,7 +401,9 @@ Provide `EXPLABS_API_KEY` in the job environment. The sandbox needs access to
 the Experiential endpoint. The actor receives visible messages and tool schemas.
 Each tool observation comes from the simulator. The same private conversation
 grades the final submission. For an answer-only task, leave the actor variable
-unset to grade an agent-written `/app/answer.txt`. A valid grade writes a scalar
+unset to grade an agent-written `/app/answer.txt`. Submit a regular UTF-8 file
+owned by the workspace user, at most 8 MiB, with no symbolic or hard links.
+An unsafe file fails before model dispatch and produces no reward. A valid grade writes a scalar
 to `/logs/verifier/reward.txt`. Unavailable grading fails the verifier without
 a numeric reward. Packaging runs no trial. Test the chosen runtime and models
 before treating a particular task as verified.

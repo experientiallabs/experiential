@@ -1,6 +1,9 @@
 """Check isolated actor, simulator and verifier transcripts with a scripted gateway."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -165,3 +168,105 @@ def test_gateway_does_not_reuse_host_credentials_for_a_scoped_job(
     monkeypatch.setenv("EXPLABS_BASE_URL", "http://remote.invalid/v1")
     with pytest.raises(ValueError, match="trusted"):
         Gateway()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="The packaged Harbor verifier runs on Linux")
+@pytest.mark.parametrize(
+    "kind",
+    ["regular", "oversize", "symlink", "hardlink", "directory", "linked_parent", "invalid_utf8"],
+)
+def test_answer_only_verifier_validates_submission_before_inference(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    """Invalid submissions are unscored and never reach a simulator."""
+    task = _task()
+    task["tools"] = []
+    binding = tmp_path / "task.json"
+    binding.write_text(json.dumps(task))
+    work = tmp_path / "app"
+    work.mkdir()
+    answer = work / "answer.txt"
+    other = tmp_path / "other"
+    other.write_text("unrelated")
+    if kind == "symlink":
+        answer.symlink_to(other)
+    elif kind == "hardlink":
+        answer.hardlink_to(other)
+    elif kind == "directory":
+        answer.mkdir()
+    elif kind == "invalid_utf8":
+        answer.write_bytes(b"\xff")
+    elif kind == "oversize":
+        with answer.open("wb") as stream:
+            stream.truncate(driver._MAX_BYTES + 1)
+    else:
+        answer.write_text("Test answer.\n", encoding="utf-8")
+        if kind == "linked_parent":
+            work.rename(tmp_path / "moved")
+            work.symlink_to(tmp_path / "moved", target_is_directory=True)
+
+    def local_path(value: str) -> Path:
+        """Keep the task, answer and reward locations in an isolated fake workspace."""
+        return tmp_path / value.lstrip("/")
+
+    calls: list[str] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Record only the supplied final response and return a scored answer."""
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        event = json.loads(str(messages[-1]["content"]))
+        calls.append(event["final_answer"])
+        return _message('{"results":{"name":true,"lookup":true,"length":true}}')
+
+    for key in (
+        "EXPLABS_HARBOR_ROLE",
+        "EXPLABS_HARBOR_SUBMISSION",
+        "EXPLABS_HARBOR_MODEL",
+        "EXPLABS_ACTOR_MODEL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(driver, "Path", local_path)
+    monkeypatch.setattr(driver.sys, "argv", ["driver", binding.name])
+    monkeypatch.setattr(driver, "Gateway", lambda: complete)
+    reward = tmp_path / "logs/verifier/reward.txt"
+    reward.parent.mkdir(parents=True)
+    reward.write_text("0.5")
+    status = driver.main()
+    if kind == "regular":
+        assert status == 0 and calls == ["Test answer.\n"]
+        assert float(reward.read_text()) == 1.0
+    else:
+        assert status == 125 and not calls and not reward.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Requires a named pipe")
+def test_answer_reader_rejects_fifo_without_waiting_for_a_writer(tmp_path: Path) -> None:
+    """A stalled submission must not hang the verifier or the test suite."""
+    path = tmp_path / "answer.txt"
+    os.mkfifo(path)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+import runpy,sys
+from pathlib import Path
+reader=runpy.run_path(sys.argv[1])["_read_submission"]
+try:
+    reader(Path(sys.argv[2]))
+except (ValueError, OSError):
+    sys.exit(0)
+sys.exit(1)
+""",
+            driver.__file__,
+            str(path),
+        ],
+        timeout=5,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

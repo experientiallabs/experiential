@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import stat
 import sys
 from collections.abc import Mapping
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
@@ -321,6 +322,51 @@ class Episode:
         return score_checks(roles, results, overall=overall)
 
 
+def _read_submission(path: Path) -> str:
+    """Read a bounded, single-owner answer from the fixed Linux task directory.
+
+    Args:
+        path: Submission location under the actor-owned workspace.
+
+    Returns:
+        The submitted UTF-8 text, including its final newline if present.
+
+    Raises:
+        OSError: The directory or file could not be opened without following links.
+        ValueError: The file is unsafe, malformed, oversized or changed during the read.
+    """
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        owner = os.fstat(directory).st_uid
+        descriptor = os.open(
+            path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=directory
+        )
+    finally:
+        os.close(directory)
+    try:
+        before = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_uid != owner
+            or before.st_nlink != 1
+            or before.st_size > _MAX_BYTES
+        ):
+            raise ValueError("Submit a regular UTF-8 file of at most 8 MiB without links.")
+        with open(descriptor, "rb", closefd=False) as stream:
+            data = stream.read(_MAX_BYTES + 1)
+        after = os.fstat(descriptor)
+        if (
+            len(data) != before.st_size
+            or before.st_size != after.st_size
+            or before.st_ctime_ns != after.st_ctime_ns
+            or before.st_mtime_ns != after.st_mtime_ns
+        ):
+            raise ValueError("Answer changed while being read. Finish writing before submission.")
+        return data.decode("utf-8")
+    finally:
+        os.close(descriptor)
+
+
 def _attempt(task: Record) -> float | None:
     """Run a job-selected actor, a supplied answer or an explicit empty calibration."""
     role = os.getenv("EXPLABS_HARBOR_ROLE")
@@ -334,7 +380,7 @@ def _attempt(task: Record) -> float | None:
     if task["tools"]:
         raise ValueError("Interactive tasks require a job-selected actor.")
     if submitted is None:
-        submitted = Path("/app/answer.txt").read_text(encoding="utf-8")
+        submitted = _read_submission(Path("/app/answer.txt"))
     return episode.run(submission=submitted)
 
 

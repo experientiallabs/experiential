@@ -75,7 +75,10 @@ def _instruction(task: ResolvedTask) -> bytes:
     if actor.tools:
         channel = "Use the interactive actor integration to submit tool calls and a final answer."
     else:
-        channel = "Write your final answer to /app/answer.txt."
+        channel = (
+            "Write your final answer to /app/answer.txt as a regular UTF-8 file "
+            "of at most 8 MiB. Do not use links."
+        )
     visible: JsonObject = {"messages": list(actor.messages), "tools": list(actor.tools)}
     return (
         (
