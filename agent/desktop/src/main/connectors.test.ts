@@ -323,7 +323,7 @@ async function openDesktop(connectors: DesktopConnectors, gateway: FakeGateway, 
 it("connects both accounts and takes real runner read and write calls through MCP and human review", async () => {
   const { connectors, calls } = await fixture();
   await Promise.all([connectors.connect("github"), connectors.connect("slack")]);
-  expect((await connectors.statuses()).map(row => row.label)).toEqual(["@octo", "Studio · test"]);
+  expect((await connectors.statuses()).flatMap(row => row.label ? [row.label] : [])).toEqual(["@octo", "Studio · test"]);
   expect(await readFile(join(root, "first", "slack.enc"), "utf8")).not.toContain("fixture-slack-token");
   gateway = await startFakeGateway();
   service = await openDesktop(connectors, gateway);

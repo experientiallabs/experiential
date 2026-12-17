@@ -3,7 +3,7 @@ import type { ToolDecision, ToolRequest } from "../shared.js";
 import { ToolApprovals } from "./tool-approvals.js";
 
 const chat = { id: "1", title: "First chat" };
-const request = { provider: "local", account: "/workspace", tool: "read", arguments: { path: "first" } } satisfies ToolRequest;
+const request = { provider: "local" as const, account: "/workspace", tool: "read", arguments: { path: "first" } } satisfies ToolRequest;
 const signal = new AbortController().signal;
 
 it.each([true, false])("uses one decision (%s) for concurrent first calls, separate from other tools and chats", async approved => {

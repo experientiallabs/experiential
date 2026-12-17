@@ -65,7 +65,7 @@ export function ChatComposer({
   const content = (
     <>
       {above}
-      <div className={clsx("border border-line-strong bg-surface focus-within:border-line-focus", compact ? "rounded-[18px]" : "rounded-[22px]")}>
+      <div className={clsx("border border-line-strong bg-surface focus-within:border-line-focus", compact ? "rounded-[16px]" : "rounded-[16px]")}>
         {attachments}
         <textarea
           aria-label={ariaLabel}

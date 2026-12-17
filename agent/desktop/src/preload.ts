@@ -4,6 +4,7 @@ import type { DesktopApi, DesktopEvent } from "./shared.js";
 const api: DesktopApi = {
   connectors: () => ipcRenderer.invoke("desktop:connectors"),
   connect: (id, clientId) => ipcRenderer.invoke("desktop:connector-connect", id, clientId),
+  addConnector: (name, url) => ipcRenderer.invoke("desktop:connector-add", name, url),
   cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
   disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
   toolReview: () => ipcRenderer.invoke("desktop:tool-review"),
@@ -15,6 +16,8 @@ const api: DesktopApi = {
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
   openBrowserExtension: () => ipcRenderer.invoke("desktop:open-browser-extension"),
   openCredits: () => ipcRenderer.invoke("desktop:open-credits"),
+  about: () => ipcRenderer.invoke("desktop:about"),
+  openNotices: () => ipcRenderer.invoke("desktop:open-notices"),
   login: () => ipcRenderer.invoke("desktop:login"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),

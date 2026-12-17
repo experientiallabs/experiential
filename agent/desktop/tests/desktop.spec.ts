@@ -69,7 +69,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
     await expect(review.locator("code")).toHaveText("Write");
     await expect(review.locator("code")).toHaveAttribute("title", "write");
-    await expect(review).not.toContainText("notes.md");
+    await expect(review.locator(".tool-review-target")).toHaveText("notes.md");
     await expect(input).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await input.fill("A draft for later");

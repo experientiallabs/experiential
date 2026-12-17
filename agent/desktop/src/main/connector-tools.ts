@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
 import { githubWriteActions } from "../connector-writes.js";
 import { SlackIdentityError, slackPrivateSearchScopes } from "./connector-auth.js";
-import type { ConnectorId } from "../shared.js";
+import type { BuiltinConnectorId } from "../shared.js";
 import type { ConfirmTool } from "./tool-approvals.js";
 
 const providers = {
@@ -23,7 +23,7 @@ export interface ConnectorSession {
   call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
   close(): Promise<void>;
 }
-export async function openConnectorSession(id: ConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
+export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
   const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
@@ -60,7 +60,7 @@ export async function openConnectorSession(id: ConnectorId, grant: { label: stri
       const fileWrite = id === "github" && (tool.wireName === "push_files" || tool.wireName === "create_or_update_file");
       const requestLimit = fileWrite ? 512 * 1024 : 12_000;
       if (Buffer.byteLength(JSON.stringify(args), "utf8") > requestLimit) throw new Error("This connector request is too long. Split it into smaller requests.");
-      const approved = await confirm({ provider: id, account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId }, approval);
+      const approved = await confirm({ provider: id, providerName: id === "github" ? "GitHub" : "Slack", account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId }, approval);
       approval.throwIfAborted();
       if (!approved) throw new Error("The user declined this tool request.");
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {

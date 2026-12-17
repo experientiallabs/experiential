@@ -1,19 +1,24 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { toolDisplayName, toolRequestAction } from "../../connector-writes.js";
-import { connectorIds, type ToolApproval, type ToolDecision, type ConnectorStatus } from "../../shared.js";
+import type { ToolApproval, ToolDecision, ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
+import { connectorLogos } from "../assets/connectors/index.js";
 import { BrandMark } from "./BrandMark.js";
 
-const providers = {
-  github: { name: "GitHub", icon: githubMark, description: "Work on issues, commit code to branches, and open and review pull requests." },
-  slack: { name: "Slack", icon: slackMark, description: "Read channels and DMs you authorize. Send messages as yourself." },
-};
-const defaults: ConnectorStatus[] = connectorIds.map(id => ({ id, configured: false }));
+const marks: Record<string, string> = { ...connectorLogos, github: githubMark, slack: slackMark };
+
+/** A connector's bundled logo. Custom connectors, which have none, get a neutral monogram tile. */
+export function ConnectorMark({ id, name, className = "" }: { id: string; name: string; className?: string }) {
+  const icon = marks[id];
+  if (icon) return <span className={"connector-mark " + className}><img className={id} src={icon} alt="" /></span>;
+  const letters = name.replace(/[^\p{L}\p{N} ]/gu, "").split(" ").filter(Boolean).slice(0, 2).map(word => word[0]!.toUpperCase()).join("") || "?";
+  return <span className={"connector-mark monogram " + className} aria-hidden="true">{letters}</span>;
+}
 
 export function useConnectors() {
-  const [rows, setRows] = useState<ConnectorStatus[]>(defaults);
+  const [rows, setRows] = useState<ConnectorStatus[]>([]);
   const [problem, setProblem] = useState("");
   const [review, setReview] = useState<ToolApproval | null>(null);
   useEffect(() => {
@@ -21,7 +26,7 @@ export function useConnectors() {
     function readStatus() {
       const v = ++statusVersion;
       void window.desktop.connectors().then(result => { if (v === statusVersion) { setRows(result); setProblem(""); } },
-        (error: Error) => { if (v === statusVersion) { setRows(defaults); setProblem(error.message); } });
+        (error: Error) => { if (v === statusVersion) { setRows([]); setProblem(error.message); } });
     }
     function readReview() {
       const v = ++reviewVersion;
@@ -36,55 +41,6 @@ export function useConnectors() {
     return () => { statusVersion++; reviewVersion++; stop(); };
   }, []);
   return { rows, problem, review };
-}
-
-function ConnectorRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean }) {
-  const [setup, setSetup] = useState(false);
-  const [clientId, setClientId] = useState("");
-  const [problem, setProblem] = useState("");
-  const [working, setWorking] = useState(false);
-  const { name, icon, description } = providers[row.id];
-  async function act(action: () => Promise<void>) {
-    setWorking(true); setProblem("");
-    try { await action(); setSetup(false); }
-    catch (error) { setProblem((error as Error).message); }
-    finally { setWorking(false); }
-  }
-  function connect() {
-    if (!row.configured && !setup) { setSetup(true); return; }
-    void act(() => window.desktop.connect(row.id, setup ? clientId.trim() : undefined));
-  }
-  return <li>
-    <div className="connector-row">
-      <span className="connector-logo"><img src={icon} alt="" /></span>
-      <div className="connector-copy"><strong>{name}</strong><p>{description}</p>
-        {row.label && <small><Check size={12} />{row.label}</small>}
-        {row.id === "slack" && row.configured && !row.label && !row.pending && signedIn && !setup &&
-          <details className="connector-options"><summary>Advanced</summary>
-            <button type="button" disabled={working} onClick={() => { setProblem(""); setSetup(true); }}>Use a different Slack client ID</button>
-          </details>}
-      </div>
-      {row.pending ? <button type="button" className="button" onClick={() => void window.desktop.cancelConnect(row.id).catch((e: Error) => setProblem(e.message))}>Cancel</button> :
-        row.label || row.problem ? <details className="connector-manage"><summary className="button">Manage</summary>
-          <button type="button" disabled={working || !signedIn} onClick={connect}>Reconnect</button>
-          <button type="button" disabled={working} onClick={() => void act(() => window.desktop.disconnect(row.id))}>Disconnect</button></details> :
-        <button className="button" type="button" disabled={!signedIn || working || setup} aria-label={"Connect " + name} onClick={connect}>Connect</button>}
-    </div>
-    {row.pending && <div className="connector-note" role="status">{row.pending.code ? <>Enter <strong className="connector-code">{row.pending.code}</strong> on GitHub.</> : "Finish connecting in your browser."}</div>}
-    {setup && !row.pending && !row.label && <form className="connector-setup" onSubmit={event => { event.preventDefault(); connect(); }}>
-      <label>{name} app client ID<input autoFocus required value={clientId} onChange={event => setClientId(event.target.value)} autoComplete="off" spellCheck={false} /></label>
-      <div><button className="button" type="button" onClick={() => { setClientId(""); setSetup(false); }}>Cancel</button><button className="button" type="submit" disabled={!signedIn || !clientId.trim() || working}>Continue in browser</button></div>
-    </form>}
-    {(problem || row.problem) && <p role="alert" className="connector-note">{problem || row.problem}</p>}
-  </li>;
-}
-
-export function ConnectorSettings({ rows, signedIn, problem }: { rows: ConnectorStatus[]; signedIn: boolean; problem: string }) {
-  return <section className="connector-panel" aria-label="Available connectors">
-    <p>{signedIn ? "New chats use your connected accounts automatically. To add a connection to an existing chat, choose Refresh connectors from its sidebar menu." : "Sign in to exp-code to connect your accounts."}</p>
-    {problem && <p role="alert">{problem}</p>}
-    <ul aria-label="Connectors" tabIndex={0}>{rows.map(row => <ConnectorRow key={row.id} row={row} signedIn={signedIn} />)}</ul>
-  </section>;
 }
 
 function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (decision: ToolDecision) => void }) {
@@ -136,11 +92,21 @@ function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (dec
   </div>;
 }
 
+/** The one argument a person needs to judge a local request: the command, file, address or query. */
+export function requestTarget(args: Record<string, unknown> | undefined): string | null {
+  for (const key of ["command", "path", "file_path", "url", "query", "pattern"]) {
+    const value = args?.[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 export function ToolReview({ review, focusComposer }: { review: ToolApproval; focusComposer: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
-  const provider = review.provider === "local" ? null : providers[review.provider];
+  const providerName = review.provider === "local" ? null : review.providerName ?? review.provider;
+  const target = review.provider === "local" ? requestTarget(review.arguments) : null;
   async function decide(decision: ToolDecision) {
     if (deciding) return;
     setDeciding(true);
@@ -153,11 +119,11 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void decide("deny"); } }}>
     <div className="tool-review-bar">
       <div className="tool-review-heading">
-        <span className="tool-review-mark">{provider
-          ? <img className={review.provider} src={provider.icon} alt={provider.name} /> : <BrandMark />}</span>
+        {providerName ? <span className="tool-review-mark" role="img" aria-label={providerName}><ConnectorMark id={review.provider} name={providerName} /></span>
+          : <span className="tool-review-mark"><BrandMark /></span>}
         <div>
           <h2>{toolRequestAction(review)}</h2>
-          <p id="tool-scope">Allow this chat to use the <code title={review.tool}>{toolDisplayName(review.tool)}</code> tool again.</p>
+          <p id="tool-scope">exp-code wants to use <code title={review.tool}>{toolDisplayName(review.tool)}</code>. Allow it once or for the rest of this chat.</p>
         </div>
       </div>
       <div className="tool-review-actions">
@@ -168,9 +134,10 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
         <AllowToolButton disabled={deciding} decide={decide} />
       </div>
     </div>
+    {target && <div className="tool-review-target" title={target}>{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</div>}
     <div id="tool-request-arguments" hidden={!expanded}>
       {expanded && <>
-        <p>{provider?.name ?? "exp-code"} · {review.account} · <code>{review.tool}</code></p>
+        <p>{providerName ?? "exp-code"} · {review.account} · <code>{review.tool}</code></p>
         {review.provider === "local" && review.tool === "bash" && <p>Shell commands run with your user permissions.</p>}
         <pre>{JSON.stringify(review.arguments, null, 2)}</pre>
       </>}

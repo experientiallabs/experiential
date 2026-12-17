@@ -32,7 +32,7 @@ const main = await build({ entryPoints: [join(root, "src/main/index.ts")], outfi
   } }],
 });
 await build({ entryPoints: [join(root, "src/preload.ts")], outfile: join(dist, "preload.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"] });
-const renderer = await build({ entryPoints: [join(root, "src/renderer/index.tsx")], outfile: join(dist, "renderer/app.js"), bundle: true, platform: "browser", target: "chrome140", format: "esm", jsx: "automatic", minify: true, legalComments: "eof", metafile: true, loader: { ".svg": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' } });
+const renderer = await build({ entryPoints: [join(root, "src/renderer/index.tsx")], outfile: join(dist, "renderer/app.js"), bundle: true, platform: "browser", target: "chrome140", format: "esm", jsx: "automatic", minify: true, legalComments: "eof", metafile: true, loader: { ".svg": "dataurl", ".png": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' } });
 execFileSync(process.execPath, [join(root, "node_modules/@tailwindcss/cli/dist/index.mjs"), "-i", join(root, "src/renderer/style.css"), "-o", join(dist, "renderer/app.css"), "--minify"], { cwd: root, stdio: "inherit" });
 await cp(join(root, "src/renderer/index.html"), join(dist, "renderer/index.html"));
 await cp(join(root, "../dist/runner.mjs"), join(dist, "runtime/runner.mjs"));

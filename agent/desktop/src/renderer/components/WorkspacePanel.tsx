@@ -1,15 +1,23 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { FileText } from "lucide-react";
 import type { SkillRef } from "../../shared.js";
 import { SkillsPanel } from "./SkillsPanel.js";
 
 const tabs = ["skills", "files"] as const;
 
-export function WorkspacePanel({ id, files, openFile, canRun, launch }: {
-  id: string | null; files: { path: string }[]; openFile: (path: string) => void;
+export function WorkspacePanel({ id, files, changed, live, openFile, canRun, launch }: {
+  id: string | null; files: { path: string }[]; changed: ReadonlySet<string>; live: boolean; openFile: (path: string) => void;
   canRun: boolean; launch: (skill: SkillRef) => void;
 }) {
   const [tab, setTab] = useState<typeof tabs[number]>("skills");
+  // Bring Files forward when a running agent changes a file in the open conversation, not when history loads.
+  const seen = useRef<{ id: string | null; changed: number }>({ id, changed: changed.size });
+  useEffect(() => {
+    const previous = seen.current;
+    seen.current = { id, changed: changed.size };
+    if (live && previous.id === id && changed.size > previous.changed) setTab("files");
+  }, [id, changed.size, live]);
+  const ordered = [...files].sort((a, b) => Number(changed.has(b.path)) - Number(changed.has(a.path)));
   const [managing, setManaging] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
@@ -23,7 +31,7 @@ export function WorkspacePanel({ id, files, openFile, canRun, launch }: {
     <div className="workspace-tabbar">
       <div role="tablist" aria-label="Workspace tools" ref={bar} className="workspace-tabs">
         {tabs.map((value) => <button role="tab" key={value} id={`workspace-tab-${value}`} aria-selected={tab === value} aria-controls={`workspace-${value}`} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)} onKeyDown={navigate}>
-          {value === "skills" ? "Skills" : "Files"}
+          {value === "skills" ? "Skills" : "Files"}{value === "files" && changed.size > 0 && <span className="tab-count" aria-hidden>{changed.size}</span>}
         </button>)}
       </div>
       {tab === "skills" && <button className="skill-manage" aria-haspopup="dialog" aria-label="Manage skills" onClick={() => setManaging(true)}>Manage</button>}
@@ -32,8 +40,8 @@ export function WorkspacePanel({ id, files, openFile, canRun, launch }: {
       {tab === "skills" && <SkillsPanel key={id ?? "new"} id={id} canRun={canRun} launch={launch} managing={managing} closeManager={() => setManaging(false)} />}
     </div>
     <div hidden={tab !== "files"} role="tabpanel" tabIndex={0} id="workspace-files" aria-labelledby="workspace-tab-files" className="workspace-pane">
-      <div className="files-heading"><h2>Files</h2><span className="text-xs text-muted">{files.length}</span></div>
-      {files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>) : <p className="mt-1 text-xs leading-5 text-muted">Files appear here after the agent starts working.</p>}
+      {files.length > 0 && <p className="files-summary">{files.length} {files.length === 1 ? "file" : "files"} in this folder{changed.size > 0 && <> · {changed.size} changed here</>}</p>}
+      {files.length ? ordered.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span>{changed.has(file.path) && <span className="file-changed" aria-hidden>Changed</span>}</button>) : <p className="mt-1 text-xs leading-5 text-muted">Files appear here after the agent starts working.</p>}
     </div>
   </>;
 }

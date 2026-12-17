@@ -4,7 +4,7 @@ import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn 
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
-import { ModelPicker } from "./components/ModelPicker.js";
+import { ModelPicker, modelLabel } from "./components/ModelPicker.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
@@ -16,8 +16,29 @@ import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
 import { useConnectors, ToolReview } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 import { WorkspacePanel } from "./components/WorkspacePanel.js";
+import { useBackdropClose } from "./components/dialog-backdrop.js";
+import { SettingsHost } from "./components/SettingsDialog.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
+const CHAT_STARTERS = ["Write a script that renames files in a folder", "Analyze a CSV and chart what stands out", "Turn my notes into a slide deck", "Explain a piece of code I paste"];
+const WRITING_TOOLS = new Set(["write", "edit"]);
+
+/** Paths the agent wrote or edited successfully in this conversation's current folder, relative to it. */
+function changedPaths(turns: Turn[], firstTurn: number, workspace: string | undefined): ReadonlySet<string> {
+  const started = new Map<string, string>();
+  const changed = new Set<string>();
+  for (const turn of turns) {
+    if (turn.index < firstTurn) continue;
+    for (const event of turn.events) {
+      if (event.type === "tool_start" && WRITING_TOOLS.has(event.name) && typeof event.args.path === "string") started.set(event.id, event.args.path);
+      if (event.type === "tool_end" && !event.isError && started.has(event.id)) {
+        const path = started.get(event.id)!;
+        changed.add(workspace && path.startsWith(`${workspace}/`) ? path.slice(workspace.length + 1) : path.replace(/^\.\//, ""));
+      }
+    }
+  }
+  return changed;
+}
 const empty: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 
 export function App() {
@@ -48,6 +69,7 @@ export function App() {
   const refreshRequest = useRef(0);
   const threadRevision = useRef(0);
   const previewDialog = useRef<HTMLDialogElement>(null);
+  const previewBackdrop = useBackdropClose(() => previewDialog.current?.close());
   const selected = state.conversations.find((item) => item.id === selectedId);
   const title = selected?.title ?? (draft ? "New conversation" : null);
   const inProject = selected ? !selected.temporary : !!draft?.project;
@@ -58,6 +80,7 @@ export function App() {
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
+  const changedFiles = changedPaths(turns, firstWorkspaceTurn, selected?.workspace);
   const showChat = state.connected || state.conversations.length > 0 || !!draft;
   const canSend = state.connected && !!model && !state.active && !busy && !signingIn;
 
@@ -216,6 +239,10 @@ export function App() {
     try { const file = await window.desktop.preview(selectedId, path); if (request === previewRequest.current) setPreview(file); }
     catch (failure) { if (request === previewRequest.current) setPreviewError((failure as Error).message); }
   }
+  const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || !!state.active || busy,
+    onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
+    onRefresh: () => void refresh(true).catch((failure: Error) => setError(failure.message)),
+    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser.")) };
   const sidebarContent = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span></div>
     <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
@@ -223,10 +250,7 @@ export function App() {
     {!signingIn && (state.connected || state.account) &&
       <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
         onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
-    <AccountMenu account={state.account} connected={state.connected} signingIn={signingIn} switchDisabled={checking || !!state.active || busy}
-      connectors={connectors.rows} connectorProblem={connectors.problem}
-      conversations={state.conversations} onLogin={() => void signIn()} onCancel={() => void window.desktop.cancelLogin()}
-      onRefresh={() => void refresh(true).catch((failure: Error) => setError(failure.message))} onAction={changeConversation} />
+    <AccountMenu {...accountProps} />
   </>;
   const heading = <>
     <span className="shrink-0 text-[13px] text-muted">exp-code</span>
@@ -237,22 +261,22 @@ export function App() {
       <span role="status" className="text-muted">Browser shared with this chat</span>
       <button className="button" onClick={() => void window.desktop.takeBrowserControl(selectedId).catch((failure: Error) => setError(failure.message))}>Take control</button>
     </div>}
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-xl border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
-  const workspacePanel = <WorkspacePanel id={selectedId} files={files}
+  const workspacePanel = <WorkspacePanel id={selectedId} files={files} changed={changedFiles} live={running}
     openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />;
   return <>
     <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
       {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
-            <div className="mx-auto max-w-[760px] space-y-10 py-8">
-              {!turns.length ? <div className="mx-auto max-w-[610px] pb-8 pt-[12vh]">
+            <div className={turns.length ? "mx-auto max-w-[760px] space-y-10 py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-center py-8"}>
+              {!turns.length ? <div className="mx-auto w-full max-w-[610px] pb-8">
                 <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
                 <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "exp-code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
-                {(selected || draft) && <ChatStarters starters={STARTERS} onPick={updatePrompt} />}
-                {(selected || draft) && <p className="mt-5 text-xs leading-5 text-muted">Local commands run with your user permissions. Commands can access files outside the working directory. Model requests use the remote Experiential gateway.</p>}
-              </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} answer={updatePrompt} />)}
+                {state.connected && <ChatStarters starters={inProject ? STARTERS : CHAT_STARTERS} onPick={updatePrompt} />}
+              </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} awaitingApproval={!!chatReview && state.active?.runId === turn.id} answer={updatePrompt}
+                modelName={(id) => { const known = state.models.find((entry) => entry.id === id); return known ? modelLabel(known) : id; }} />)}
               <div ref={bottom} />
             </div>
           </div>
@@ -266,11 +290,11 @@ export function App() {
               above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
               tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
               status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : running ? "Working locally" : ""} />
-            <p className="mt-2.5 text-center text-[10px] text-muted">Conversations are saved on this computer. Review changes before using them.</p>
           </div>
       </>}
     </DesktopLayout>
-    {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
+    <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={state.conversations} onAction={changeConversation} />
+    {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" {...previewBackdrop} onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>
     </dialog>}

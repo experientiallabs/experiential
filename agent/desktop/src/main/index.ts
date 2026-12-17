@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -13,7 +13,7 @@ import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 
 const ORIGIN = "exp-code://app";
-declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<ConnectorId, string>>;
+declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 // Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
@@ -107,6 +107,10 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (loginController) throw new Error("Finish signing in to exp-code first.");
     return connectors.connect(id, client);
   });
+  handle("desktop:connector-add", (name: unknown, url: unknown) => {
+    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    return connectors.addCustom(name, url);
+  });
   handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
   handle("desktop:connector-disconnect", (id: ConnectorId) => {
     if (loginController) throw new Error("Finish signing in to exp-code first.");
@@ -155,6 +159,11 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:open-browser-extension", () => shell.openExternal(PLAYWRIGHT_EXTENSION_URL));
   handle("desktop:open-credits", () => shell.openExternal(PLATFORM_CREDITS_URL));
+  handle("desktop:about", () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: `${process.platform} ${process.arch}` }));
+  handle("desktop:open-notices", async () => {
+    const problem = await shell.openPath(join(__dirname, "THIRD_PARTY_NOTICES.txt"));
+    if (problem) throw new Error("Could not open the open-source notices.");
+  });
   handle("desktop:history", (id: string) => service.store.history(id));
   handle("desktop:skills", (id: string | null) => service.skills.list(id));
   handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
@@ -219,8 +228,9 @@ if (ownsLock) void app.whenReady().then(async () => {
       if (code !== 0) throw new Error(error);
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
   });
+  const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === "darwin" ? [{ label: "exp-code", submenu: [{ role: "about" as const, label: "About exp-code" }, { role: "quit" as const, label: "Quit exp-code" }] }] : []),
+    ...(process.platform === "darwin" ? [{ label: "exp-code", submenu: [{ role: "about" as const, label: "About exp-code" }, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const, label: "Quit exp-code" }] }] : [{ label: "File", submenu: [settingsItem, { type: "separator" as const }, { role: "quit" as const }] }]),
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
