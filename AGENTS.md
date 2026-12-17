@@ -103,8 +103,8 @@ enforce this direction and check for cycles between the four layers.
 
 - `exp/cli/` owns command composition, arguments and presentation. `exp/build/` owns
   staged application orchestration.
-- `exp/eval/` owns Python comparisons over prepared tasks, run persistence, and report evidence.
-  The caller supplies an `EvaluationRuntime` for trials and grading. Keep environment
+- `exp/eval/` owns Harbor comparisons, recorded-rollout judgments, persistence and reports.
+  Python comparisons over prepared tasks accept an `EvaluationRuntime`. Keep environment
   construction, scenario mining and rubric authoring in the build domain.
 - `exp/runtime/` owns execution. Provider clients live in `exp/runtime/models/providers/`
   and share HTTP transport contracts in `exp/runtime/transport/`.
@@ -137,7 +137,7 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
 ## CLI package ownership
 
 - `exp/cli/app.py` owns root command composition only. Command implementations live in the
-  `build/`, `capture/`, `code/`, `config/`, and `gateway/` packages.
+  `build/`, `capture/`, `code/`, `config/`, `eval/`, and `gateway/` packages.
   Gateway serving and the default home screen live under `gateway/`. The existing
   `exp/cli/auth.py` module owns `exp login`.
 - `exp/cli/providers/` owns provider discovery, model selection, and catalog setup shared by
@@ -225,7 +225,9 @@ transport interfaces used by the sibling HTTPX and scripted implementations.
 - Online selection and provider execution belong to `exp/runtime/router/` and the gateway.
   The gateway verifies pinned evidence before it loads a frozen policy. Router fitting and
   managed model training are unsupported.
-- The root CLI is locked to `build`, `capture`, `code`, `config`, `login`, and `run`. `code`
+- The root CLI is locked to `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`.
+  `eval` is limited to `run` for Harbor and `judge` for saved attempts. Offline judging
+  never starts an actor, simulator or network client. `code`
   passes every argument to the pinned exp-code release and owns no options of its own. Capture runs
   in the foreground with no management subcommands. The config group is locked to `budget`,
   `gateway`, `providers`, and `telemetry`. Widening any of those command sets, whether
@@ -419,6 +421,7 @@ Rules 1 through 4 are in [Engineering standards](#engineering-standards).
     | Environment analysis | `exp/build/analyze/service.py`, `engine.py`, `artifacts.py`, `tagging/`, `families/` | Keep feature probabilities and actor errors separate. Verify the entire preparation and analysis chain before reuse. Preserve progress and spend on resume. |
     | Simulator, task and package handoffs | `exp/build/analyze/artifacts.py`, `exp/build/ground/service.py`, `exp/build/sample/service.py`, `exp/build/export/service.py` | Consume approved evidence through `load_analysis`, `load_grounding`, `load_suite` and `load_export`. Use `exp/build/base/publication.py` for single-record publication and `exp/build/bundle.py` for private downstream transfer. |
     | Interactive trial and rubric scoring | `exp/runtime/simulation/driver.py` | Keep the exported verifier standalone and standard-library only. Use the same scalar reward mapping in the Python rubric. Separate unscored failures from numeric zero. |
+    | Harbor comparisons and offline grading | `exp/eval/harbor.py`, `exp/eval/evidence.py`, `exp/eval/judge.py`, `exp/runtime/harbor/` | Validate exact snapshots and bound each attempt. Keep task execution isolated and preserve the original verdict when rejudging. |
     | Analysis model access | `exp/runtime/models/gateway.py`, `exp/runtime/models/gateway_local.py` | Resolve alias pins and prices before spend consent. Route every call through Experiential and account for each physical dispatch. |
     | Staged build planning and checkpoint handoffs | `exp/build/pipeline.py`, `exp/build/base/contracts.py`, `exp/build/base/checkpoints.py`, `exp/build/base/errors.py` | `plan_stages` previews the selected handlers. `execute_stages` checks every blocker before starting, then verifies each exact input and planned output identity. `StageCheckpoint` and `load_checkpoint` verify canonical inputs, distinct domain outputs, exact manifests and predecessor lineage. |
     | Deterministic build preparation | `exp/build/prepare/service.py`, `exp/build/prepare/contracts.py`, `exp/common/traces/ingest/preparation.py` | Explicit file-source inventory and canonical streaming ingestion; exact declared-record cleanup; sanitized immutable imports plus report/mapping artifacts; `load_prepared_corpus` verifies the canonical import behind the checkpoint. Content, policy and producer govern reuse, never paths. Do not implicitly select the latest checkpoint or change the project configuration. |

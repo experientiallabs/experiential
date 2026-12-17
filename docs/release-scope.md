@@ -4,7 +4,7 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
 
 ## Supported and verified
 
-- Root CLI commands are exactly `build`, `capture`, `code`, `config`, `login`, and `run`; an invocation with no subcommand
+- Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`. An invocation with no subcommand
   opens the default gateway home screen.
 - `exp build` exposes `prepare`, `analyze`, `ground`, `sample`, `export`, and `run`.
   `prepare PROJECT --traces FILE --source FORMAT` deterministically normalizes and redacts
@@ -97,7 +97,12 @@ The supported surfaces are the CLI, Python package, exp-code and the native gate
   when present, catalog snapshots, stdout, stderr, logs, usage responses, and HTTP error bodies.
 - Python callers can prepare traces through `exp.build.service` and load gateway selectors
   with `exp.load_project_router` and `exp.load_router`.
-- The Python package `exp.eval` compares models on supplied tasks. The caller provides
+- `exp eval run` runs single-step Linux Harbor tasks using a separate Harbor 0.25.0
+  executable and local Docker. It retains original rewards and available actor
+  evidence. Model quality and external task behavior require separate verification.
+  `exp eval judge` grades saved JSON or JSONL with local rules or an explicitly
+  selected gateway judge. Scalar receipts alone cannot support fresh text judgments.
+- The Python package `exp.eval` also compares models on supplied tasks. The caller provides
   a versioned trial runtime and grader with per-operation cost bounds. Runs retain completed
   trials and grades for replay and export JSON evidence and JSONL rollouts. Comparisons
   use only task and repeat pairs with a score and a known candidate cost for every model.

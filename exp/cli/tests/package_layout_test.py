@@ -23,6 +23,7 @@ CLI_PACKAGES = frozenset(
         "capture",
         "code",
         "config",
+        "eval",
         "gateway",
         "providers",
         "shared",

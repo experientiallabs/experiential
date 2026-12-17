@@ -22,6 +22,8 @@ The root surface is deliberately small:
 | `exp config providers [--provider NAME ...]` | Collect secret-free provider connections and model aliases. `experiential-cloud` points at the hosted Platform gateway and reuses the credential from `exp login`; login already performs its provider/model synchronization. Setup also persists, replaces, or removes user-local provider keys. | Local `.exp/models.toml` plus optional records in the user-data credential file. |
 | `exp config budget [USD] --root ROOT` | Read or set the budget warning threshold for one paid command (default `$50.00`). | Local `.exp/settings.toml`. |
 | `exp config telemetry status\|enable\|disable` | Read or update aggregate product telemetry preference. | Local `.exp/settings.toml`. |
+| `exp eval run DATASET --models ALIASES` | Execute Harbor tasks and compare rewards. | Private plan, report and recorded rollouts. |
+| `exp eval judge --rubric FILE --rollout FILE` | Assess recorded attempts, offline by default. | Independent JSONL judgments. |
 
 
 ## Staged environment build
@@ -516,6 +518,134 @@ recorded replies but never its own target. Store the suite privately and verify
 `suite.revision` when restoring it. Recorded replies can be wrong. The caller
 supplies judgments against the policy, and `reward` averages the deciding checks.
 An unavailable deciding judgment yields `None`.
+
+## Evaluate Harbor tasks
+
+Use an exported directory, a ZIP, a collection with one directory per task,
+or one task directory. The built-in runner uses local Docker on Linux.
+Install Harbor separately to keep its dependencies isolated. Only execute
+tasks whose images and code you trust. A dry run reads local files without
+launching containers or contacting any model.
+
+```bash
+uv tool install harbor==0.25.0
+exp eval run ./environments --models alpha,beta --repeats 3 --dry-run
+exp eval run ./environments --models alpha,beta --repeats 3 --out ./comparison
+```
+
+Use `--concurrency` to bound active trials, `--max-turns` to limit actor calls,
+and `--timeout-seconds` for the trial deadline. The default runner accepts
+single-step tasks with a Dockerfile, instructions and a shell verifier.
+Task-defined host variables, Compose overrides, symlinks, extra mounts and
+multi-step jobs are refused. A snapshot allows up to 4,096 entries, 16 MiB
+per file and 128 MiB total. Treat private exports and their results as sensitive.
+
+An Experiential task runs its own actor through the portable verifier. Its
+simulator grades the same conversation. The runner uses a private socket to
+limit requests to the selected actor and simulator. The gateway key stays on
+the host. External tasks use Harbor's Terminus 2 agent with the chosen alias.
+For external tasks, `--models nop` runs only verification and `--models oracle`
+uses the task's reference solution. The model allowance covers gateway calls.
+Docker resources and third-party services have separate costs.
+
+The output contains `plan.json`, `rollouts.jsonl`, `report.json` and receipt
+state. Reuse the same directory with identical inputs to resume. A fresh
+directory starts a new operation. Without `--out`, the command uses a
+content-addressed directory under `ROOT/eval/`. Keep the entire directory
+private. A missing or interrupted dispatch receipt requires reconciliation
+before further spending. Only task and repeat pairs scored for all models
+contribute to mean reward and pass rate. Partial credit and a full pass are
+different metrics. Missing grades have no numeric score.
+
+## Judge recorded attempts
+
+The judge does not execute Harbor tasks, tools, actors or simulators. Supply
+one JSON object, a JSON array or newline-delimited records in a `.jsonl` file.
+Each record needs a unique `rollout_id`. Include the ordered visible messages,
+observed tools and final response when available. A simple `attempt.json` can
+contain just the final answer.
+
+```json
+{"rollout_id":"attempt-1","final_answer":"The order was cancelled."}
+```
+
+For a deterministic offline check, save this as `rubric.json`.
+
+```json
+{
+  "checks": [{
+    "check_id": "resolution",
+    "label": "Resolution",
+    "question": "Does the answer mention cancellation?",
+    "rule": {"kind": "contains", "value": "cancelled"}
+  }]
+}
+```
+
+```bash
+exp eval judge --rubric rubric.json --rollout attempt.json --offline
+exp eval judge --rubric rubric.json --rollout ./comparison/rollouts.jsonl --out ./grades
+```
+
+Rules support case-sensitive `equals` and `contains` on final text and
+`tool_called` on a recorded function name. A check can require extra evidence
+with `"requires": ["messages", "tools", "state", "answer"]`. Specify only
+what the check needs. Mark incomplete or withheld fields with `unavailable`
+on the rollout. A receipt may have a reward without an inspectable trajectory.
+The Python `export_report` file `rollouts.jsonl` also works here. It can
+provide completed text answers, but lacks the full conversation and tool
+history. Missing deciding evidence leaves a new judgment unscored. Saved evidence
+cannot prove arbitrary facts about a sandbox's final filesystem.
+
+For different tasks supply `{"rubrics": [...]}` with one rubric per
+`task_id`, optionally bound to `task_revision`. Otherwise a single rubric
+applies throughout. Each check has a unique ID. The reward is the fraction
+of deciding checks met. Supporting checks are diagnostic. A supporting-only
+rubric requires an overall verdict. Findings and their reasons appear in
+`judgments.jsonl`. Changing grading policy creates an independent assessment.
+
+Free-text questions without rules require matching recorded findings or a
+grader. Python callers can provide a trusted offline `Grader` to
+`exp.eval.judge.judge_rollout`. To opt into paid grading instead, specify
+`--judge-model ALIAS`. The gateway receives the rubric, reference and
+recorded evidence. Never include credentials in the input files.
+
+```bash
+exp eval judge --judge-model reviewer --rubric policy.json \
+  --rollout ./comparison/rollouts.jsonl --dry-run
+```
+
+### Pricing and execution
+
+Both commands use pinned local gateway aliases under `--root` (default
+`.exp`) or a JSON or TOML `--gateway FILE` matching `GatewaySettings`.
+Include every selected actor, simulator and grader with its exact revision,
+capacity and upper-bound token prices. Supply the key through the named
+environment variable. For example, replace these illustrative rates,
+revision and endpoint with the values for your own gateway.
+
+```toml
+base_url = "https://api.experientiallabs.ai/v1"
+key_env = "EXPLABS_API_KEY"
+
+[models.reviewer]
+kind = "chat"
+identity = "your-revision"
+context_tokens = 65536
+max_output_tokens = 4096
+input_usd_per_million = 1.0
+output_usd_per_million = 3.0
+```
+
+Review the model cost bound before starting. Use `--max-usd` to restrict
+cumulative model spend, including earlier work. Each new request or trial
+must fit its full reservation. `--yes` accepts the displayed allowance,
+including budget warnings. Missing price pins block built-in paid execution.
+
+Python callers can use `plan_harbor`, `execute_harbor` and `read_comparison`
+from `exp.eval.harbor`, or `plan_judging`, `execute_judging` and
+`read_judgments` from `exp.eval.judge`. An existing scheduler can use
+`execute_trial` with its own authorized `TrialExecutor` for a single receipt.
 
 ## Direct provider capture on macOS
 

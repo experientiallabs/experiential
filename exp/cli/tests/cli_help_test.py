@@ -13,6 +13,9 @@ from exp.cli.app import app
     [
         ["--help"],
         ["build", "--help"],
+        ["eval", "--help"],
+        ["eval", "run", "--help"],
+        ["eval", "judge", "--help"],
         ["run", "--help"],
         ["login", "--help"],
         ["config", "telemetry", "--help"],
@@ -22,6 +25,9 @@ from exp.cli.app import app
     ids=[
         "root",
         "build",
+        "eval",
+        "eval-run",
+        "eval-judge",
         "run",
         "login",
         "telemetry",

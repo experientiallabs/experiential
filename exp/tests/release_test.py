@@ -82,6 +82,13 @@ REQUIRED_WHEEL_MODULES = frozenset(
         "exp/build/prepare/contracts.py",
         "exp/eval/__init__.py",
         "exp/eval/runs.py",
+        "exp/cli/eval/app.py",
+        "exp/cli/eval/execute.py",
+        "exp/eval/evidence.py",
+        "exp/eval/judge.py",
+        "exp/eval/harbor.py",
+        "exp/runtime/harbor/runner.py",
+        "exp/runtime/harbor/bridge.py",
         "exp/eval/report.py",
         "exp/eval/export.py",
         "exp/cli/gateway/app.py",
@@ -2664,6 +2671,33 @@ def _installed_release_driver() -> None:
     ]
     try:
         assert not root.exists()
+        run_cli("eval", "run", "--help")
+        policy_path = execution_root / "policy.json"
+        attempt_path = execution_root / "attempt.json"
+        grade_dir = execution_root / "judged"
+        policy_path.write_text(
+            '{"checks":[{"check_id":"status","label":"Status","question":"Complete?",'
+            '"rule":{"kind":"equals","value":"done"}}]}',
+            encoding="utf-8",
+        )
+        attempt_path.write_text('{"rollout_id":"trial","final_answer":"done"}', encoding="utf-8")
+        judge_args = (
+            "eval",
+            "judge",
+            "--offline",
+            "--rubric",
+            str(policy_path),
+            "--rollout",
+            str(attempt_path),
+            "--out",
+            str(grade_dir),
+        )
+        run_cli(*judge_args, "--dry-run")
+        assert not grade_dir.exists()
+        run_cli(*judge_args)
+        grade = json.loads((grade_dir / "judgments.jsonl").read_bytes())
+        assert grade["reward"] == 1 and grade["cost_usd"] == 0
+        assert not root.exists()
         for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
             result = run_cli(
                 "build", stage, "support-agent", "--root", str(root), "--dry-run", expected=1
@@ -3199,7 +3233,9 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     assert not [path for path in indexed_paths if not (docs / path).is_file()]
 
     usage = (docs / "usage.md").read_text(encoding="utf-8")
-    assert all(command not in usage for command in ("exp optimize", "exp eval", "exp config judge"))
+    assert all(command not in usage for command in ("exp optimize", "exp config judge"))
+    assert "exp eval run DATASET" in usage
+    assert "exp eval judge --rubric" in usage
     for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
         assert f"exp build {stage} PROJECT" in usage
     assert "Preparation is deterministic and provider-free" in usage

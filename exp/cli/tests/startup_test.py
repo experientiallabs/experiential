@@ -112,6 +112,21 @@ assert "exp.eval" not in sys.modules
     )
 
 
+def test_eval_help_does_not_load_execution() -> None:
+    """No evaluation help path needs the Harbor runner or a provider client."""
+    _run(
+        """
+import sys
+from typer.testing import CliRunner
+from exp.cli.app import app
+for command in ([], ["run"], ["judge"]):
+    assert CliRunner().invoke(app, ["eval", *command, "--help"]).exit_code == 0
+for name in ("exp.cli.eval.execute", "exp.eval", "exp.build", "exp.runtime.harbor", "harbor"):
+    assert name not in sys.modules, name
+"""
+    )
+
+
 def test_router_selection_imports_resolve_lazily() -> None:
     """Expose selection activation without restoring a router HTTP server."""
     _run(
