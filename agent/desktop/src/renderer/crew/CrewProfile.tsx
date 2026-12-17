@@ -4,6 +4,7 @@ import type { ConnectorId, ConnectorStatus, Conversation, CrewBot, CrewTeam, Ski
 import { ConnectorMark } from "../components/Connectors.js";
 import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, TeamAvatar } from "./Avatar.js";
+import { useModelName } from "../components/ModelPicker.js";
 
 function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
   const [managing, setManaging] = useState(false);
@@ -47,12 +48,13 @@ export function BotProfile({ bot, conversation, connectors, files, canRun, launc
   canRun: boolean; launch: (skill: SkillRef) => void; openFile: (path: string) => void;
   edit: () => void; remove: () => void; changed: (problem?: string) => void;
 }) {
+  const modelName = useModelName();
   return <div className="workspace-pane crew-profile" aria-label={`${bot.name}'s profile`}>
     <div className="flex flex-col items-center gap-2 pt-2 text-center">
       <BotAvatar bot={bot} size={64} />
       <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{bot.name}</h2>
       {bot.role && <p className="-mt-1.5 text-xs text-muted">{bot.role}</p>}
-      <p className="font-mono text-[11px] text-muted">{bot.model}</p>
+      <p className="text-[11px] text-muted" title={bot.model}>{modelName(bot.model)}</p>
       <div className="mt-1 flex gap-2">
         <button className="button" onClick={edit}><Pencil size={13} />Edit</button>
         <button className="button" aria-label={`Remove ${bot.name}`} onClick={remove}><Trash2 size={13} /></button>
@@ -69,6 +71,7 @@ export function TeamProfile({ team, bots, files, canRun, launch, openFile, edit,
   team: CrewTeam; bots: CrewBot[]; files: { path: string }[]; canRun: boolean;
   launch: (skill: SkillRef) => void; openFile: (path: string) => void; edit: () => void; remove: () => void;
 }) {
+  const modelName = useModelName();
   const lead = bots.find((bot) => bot.id === team.leadId);
   const members = team.memberIds.flatMap((id) => bots.filter((bot) => bot.id === id));
   return <div className="workspace-pane crew-profile" aria-label={`${team.name} profile`}>
@@ -85,7 +88,7 @@ export function TeamProfile({ team, bots, files, canRun, launch, openFile, edit,
       <h3>Members</h3>
       {[...(lead ? [lead] : []), ...members].map((bot) => <div key={bot.id} className="flex items-center gap-2.5 py-1.5">
         <BotAvatar bot={bot} size={28} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}</span><span className="block truncate text-[11px] text-muted">{bot.role || bot.model}</span></span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}</span><span className="block truncate text-[11px] text-muted">{bot.role || modelName(bot.model)}</span></span>
         {bot.id === team.leadId && <span className="text-[11px] font-medium text-muted">Lead</span>}
       </div>)}
       <p className="mt-2 text-[11px] leading-5 text-muted">{lead?.name ?? "The lead"} answers here and hands work to teammates, who run at the same time on their own models with this chat's tools and connectors.</p>

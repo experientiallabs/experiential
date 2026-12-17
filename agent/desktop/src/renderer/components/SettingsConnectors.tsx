@@ -97,7 +97,7 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
   const active = rows.filter(row => row.label || row.pending || row.problem);
   const available = rows.filter(row => !active.includes(row) && matches(row) && (category === "all" || categoryOf(row) === category));
   return <section className="connector-panel" aria-label="Available connectors">
-    <p className="settings-lede">{signedIn ? "Connect apps so exp-code can use their tools. New chats use your connected accounts automatically, and each chat asks before using a tool for the first time. To add a connection to an existing chat, choose Refresh connectors from its sidebar menu." : "Sign in to exp-code to connect your accounts."}</p>
+    <p className="settings-lede">{signedIn ? "New chats can use connected apps. Each chat asks before a tool's first use." : "Sign in to exp-code to connect your accounts."}</p>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {active.length > 0 && <section className="connector-group" aria-labelledby="connectors-connected">
       <h4 id="connectors-connected">Connected</h4>

@@ -17,6 +17,7 @@ import { CrewTurn } from "./CrewThread.js";
 import { BotProfile, TeamProfile } from "./CrewProfile.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
+import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 
 const emptyState: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 const emptyRoster: CrewRoster = { bots: [], teams: [] };
@@ -152,7 +153,7 @@ export function CrewApp() {
       edit={() => setEditing({ kind: "team", team })} remove={() => void remove(() => window.desktop.crew.removeTeam(team.id))} />
     : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">Choose a bot or a team to see its profile, skills and files.</p></div>;
   const signedOut = !state.connected && roster.bots.length === 0;
-  return <>
+  return <ModelNames.Provider value={modelNamer(state.models)}>
     <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile}>
       {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
         : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
@@ -163,7 +164,7 @@ export function CrewApp() {
               {!turns.length && <div className="mx-auto max-w-[560px] pt-[10vh] text-center">
                 <div className="mb-5 flex justify-center">{bot ? <BotAvatar bot={bot} size={72} /> : <TeamAvatar size={72} />}</div>
                 <h1 className="text-[26px] font-medium tracking-[-0.035em]">{bot ? `Say hi to ${bot.name}` : `${team?.name ?? "Team"} is ready`}</h1>
-                <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${bot.model}.` : `${speaker?.name ?? "The lead"} reads your message and hands parts of the work to teammates, who work at the same time on their own models.`}</p>
+                <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : `${speaker?.name ?? "The lead"} reads your message and hands parts of the work to teammates, who work at the same time on their own models.`}</p>
               </div>}
               {turns.map((turn) => <CrewTurn key={turn.id} turn={turn} speaker={speaker} bots={roster.bots} running={state.active?.runId === turn.id} answer={setPrompt} />)}
               <div ref={bottom} />
@@ -176,7 +177,7 @@ export function CrewApp() {
             <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure) => setError(message(failure)))}
               sendDisabled={!prompt.trim() || !canSend} placeholder={bot ? `Message ${bot.name}...` : `Message ${team?.name ?? "the team"}...`}
               above={review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
-              tools={<span className="truncate px-1 font-mono text-[11px] text-muted" title="Model">{team ? `Lead: ${speaker?.name ?? "none"} · ${speaker?.model ?? ""}` : bot?.model}</span>}
+              tools={<span className="truncate px-1 text-[11px] text-muted" title="Model">{team ? `Lead: ${speaker?.name ?? "none"} · ${speaker ? modelNamer(state.models)(speaker.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>}
               status={review ? <span className="sr-only">Approval requested for {review.tool}</span> : busy ? "Starting..." : running ? `${speaker?.name ?? "The bot"} is working` : ""} />
           </div>
         </>}
@@ -186,5 +187,5 @@ export function CrewApp() {
       close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
     {editing?.kind === "team" && <TeamEditor team={editing.team} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "team", id: next.id })} />}
     {preview.dialog}
-  </>;
+  </ModelNames.Provider>;
 }

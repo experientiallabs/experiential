@@ -4,7 +4,7 @@ import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn 
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
-import { ModelPicker, modelLabel } from "./components/ModelPicker.js";
+import { ModelPicker, modelNamer } from "./components/ModelPicker.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
@@ -276,7 +276,7 @@ export function App() {
                 <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "exp-code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
                 {state.connected && <ChatStarters starters={inProject ? STARTERS : CHAT_STARTERS} onPick={updatePrompt} />}
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} awaitingApproval={!!chatReview && state.active?.runId === turn.id} answer={updatePrompt}
-                modelName={(id) => { const known = state.models.find((entry) => entry.id === id); return known ? modelLabel(known) : id; }} />)}
+                modelName={modelNamer(state.models)} />)}
               <div ref={bottom} />
             </div>
           </div>

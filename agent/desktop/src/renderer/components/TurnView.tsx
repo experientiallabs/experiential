@@ -6,7 +6,7 @@ import { BrandMark } from "./BrandMark.js";
 import { requestTarget } from "./Connectors.js";
 
 /** 1 credit = 1 cent, the unit the platform shows customers. */
-function creditsLabel(costUsd: number) {
+export function creditsLabel(costUsd: number) {
   const credits = costUsd * 100;
   if (credits < 0.01) return "<0.01 credits";
   return `${credits.toLocaleString("en-US", { maximumFractionDigits: credits < 10 ? 2 : 1 })} credits`;

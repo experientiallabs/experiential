@@ -4,6 +4,8 @@ import { turnView } from "../events.js";
 import { Markdown } from "../components/Markdown.js";
 import { BotAvatar } from "./Avatar.js";
 import { delegations, type Delegation } from "./crew-events.js";
+import { useModelName } from "../components/ModelPicker.js";
+import { creditsLabel } from "../components/TurnView.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -30,6 +32,7 @@ function Handoff({ item, teammate, running }: { item: Delegation; teammate: Crew
 export function CrewTurn({ turn, speaker, bots, running, answer }: {
   turn: Turn; speaker: CrewBot | undefined; bots: CrewBot[]; running: boolean; answer: (value: string) => void;
 }) {
+  const modelName = useModelName();
   const view = turnView(turn.events);
   const handoffs = delegations(turn.events);
   const tools = view.tools.filter(([, tool]) => tool.name !== "subagent");
@@ -44,7 +47,7 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         <div className="crew-message-head">
           <strong>{speaker?.name ?? "Bot"}</strong>
           {startedAt && <span>{time.format(startedAt)}</span>}
-          {view.model && <span>{view.model}</span>}
+          {view.model && <span title={view.model}>{modelName(view.model)}</span>}
           {running && <LoaderCircle size={12} className="animate-spin text-muted" aria-label="Working" />}
         </div>
         {view.todos.length > 0 && <div className="crew-activity p-3 text-sm">{view.todos.map((todo, index) => <div className="flex items-center gap-2 py-0.5" key={index}>
@@ -65,7 +68,7 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {view.question && <div className="crew-activity p-3"><p className="text-sm">{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
         {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
         {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}
-        {!running && view.cost > 0 && <p className="mt-1 text-[11px] text-muted">${view.cost.toFixed(4)}</p>}
+        {!running && view.cost > 0 && <p className="mt-1 text-[11px] text-muted" title={`$${view.cost.toFixed(4)}`}>Used {creditsLabel(view.cost)}</p>}
       </div>
     </div>
   </article>;

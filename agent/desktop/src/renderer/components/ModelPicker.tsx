@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Layers, Search, Tag } from "lucide-react";
 import { NANO_PER_USD, type TokenPrices } from "../../../../src/gateway/token-prices.js";
 import type { DesktopModel, PromotionStatus } from "../../shared.js";
@@ -51,6 +51,13 @@ export function modelLabel(model: DesktopModel): string {
 function aliasNote(model: DesktopModel): string | undefined {
   if (!model.resolvesTo && !DEFAULT_ROLES[model.id]) return undefined;
   return DEFAULT_ROLES[model.id] ?? model.id;
+}
+
+/** Resolves a model id to its display label wherever the picker's catalog is not at hand. */
+export const ModelNames = createContext<(id: string) => string>((id) => id);
+export function useModelName(): (id: string) => string { return useContext(ModelNames); }
+export function modelNamer(models: readonly DesktopModel[]): (id: string) => string {
+  return (id) => { const known = models.find((entry) => entry.id === id); return known ? modelLabel(known) : id; };
 }
 
 const emptyPromotions: Record<PromotionStatus, string> = {

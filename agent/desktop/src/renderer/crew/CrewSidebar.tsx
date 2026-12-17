@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import type { CrewBot, CrewChat, CrewRoster } from "../../shared.js";
 import { BotAvatar, TeamAvatar } from "./Avatar.js";
+import { useModelName } from "../components/ModelPicker.js";
 
 export function chatConversation(roster: CrewRoster, chat: CrewChat | null): string | null {
   if (!chat) return null;
@@ -19,6 +20,7 @@ export function CrewSidebar({ roster, selected, runningConversation, unread, sel
   roster: CrewRoster; selected: CrewChat | null; runningConversation: string | null; unread: ReadonlySet<string>;
   select: (chat: CrewChat) => void; newBot: () => void; newTeam: () => void;
 }) {
+  const modelName = useModelName();
   const name = (id: string) => roster.bots.find((bot) => bot.id === id)?.name ?? "";
   const isSelected = (kind: CrewChat["kind"], id: string) => selected?.kind === kind && selected.id === id;
   const row = (kind: CrewChat["kind"], id: string, conversationId: string, title: string, subtitle: string, avatar: (working: boolean) => React.ReactNode) => {
@@ -30,7 +32,7 @@ export function CrewSidebar({ roster, selected, runningConversation, unread, sel
       {unread.has(conversationId) && !isSelected(kind, id) && <span className="crew-unread" aria-hidden="true" />}
     </button>;
   };
-  const botRow = (bot: CrewBot) => row("bot", bot.id, bot.conversationId, bot.name, bot.role || bot.model, (working) => <BotAvatar bot={bot} size={30} state={working ? "working" : undefined} />);
+  const botRow = (bot: CrewBot) => row("bot", bot.id, bot.conversationId, bot.name, bot.role || modelName(bot.model), (working) => <BotAvatar bot={bot} size={30} state={working ? "working" : undefined} />);
   return <nav className="sidebar-navigation min-h-0 overflow-y-auto" aria-label="Crew">
     <Section title="Bots" add={newBot} addLabel="New bot">
       {roster.bots.length ? roster.bots.map(botRow) : <p className="px-2 py-1 text-xs text-muted">No bots yet.</p>}
