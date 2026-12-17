@@ -129,6 +129,52 @@ export type DesktopEvent =
   | { type: "connection-changed" }
   | { type: "state"; active: DesktopState["active"] }
   | { type: "error"; message: string };
+/** Which renderer the app opens: the classic chat app or Crew, a team of bots in a chat app. */
+export type DesktopVariant = "classic" | "crew";
+export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate"] as const;
+export type CrewColor = typeof crewColors[number];
+/** A persistent named agent: its own personality, model, skills, connectors and conversation. */
+export interface CrewBot {
+  id: string;
+  name: string;
+  /** One line, such as "Researcher"; the lead reads it to choose whom to delegate to. */
+  role: string;
+  /** Standing instructions: who the bot is and how it works. */
+  personality: string;
+  model: string;
+  color: CrewColor;
+  /** The bot's direct-message conversation; its chat skills are the bot's skills. */
+  conversationId: string;
+  createdAt: number;
+}
+/** A group chat whose lead bot delegates to the other members as subagents. */
+export interface CrewTeam {
+  id: string;
+  name: string;
+  leadId: string;
+  memberIds: string[];
+  conversationId: string;
+  createdAt: number;
+}
+export interface CrewRoster { bots: CrewBot[]; teams: CrewTeam[] }
+export type CrewBotDraft = Pick<CrewBot, "name" | "role" | "personality" | "model" | "color">;
+export type CrewTeamDraft = Pick<CrewTeam, "name" | "leadId" | "memberIds">;
+export type CrewChat = { kind: "bot" | "team"; id: string };
+/** The name a bot goes by when its lead delegates to it: lowercase words joined by hyphens. */
+export function crewAgentName(bot: Pick<CrewBot, "name">): string {
+  const slug = bot.name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug || "bot";
+}
+/** Crew actions; available only when the app runs the Crew variant. */
+export interface CrewApi {
+  roster(): Promise<CrewRoster>;
+  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
+  removeBot(id: string): Promise<boolean>;
+  saveTeam(id: string | null, draft: CrewTeamDraft): Promise<CrewTeam>;
+  removeTeam(id: string): Promise<boolean>;
+  setConnectors(botId: string, connectors: ConnectorId[]): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+}
 export interface FilePreview {
   path: string;
   text?: string;
@@ -174,6 +220,7 @@ export interface DesktopApi {
   reveal(id: string, path: string): Promise<void>;
   copyText(text: string): Promise<void>;
   onEvent(callback: (event: DesktopEvent) => void): () => void;
+  crew: CrewApi;
 }
 declare global {
   interface Window { desktop: DesktopApi }

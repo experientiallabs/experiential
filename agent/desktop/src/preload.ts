@@ -37,6 +37,15 @@ const api: DesktopApi = {
   preview: (id, path) => ipcRenderer.invoke("desktop:preview", id, path),
   reveal: (id, path) => ipcRenderer.invoke("desktop:reveal", id, path),
   copyText: (text) => ipcRenderer.invoke("desktop:copy-text", text),
+  crew: {
+    roster: () => ipcRenderer.invoke("desktop:crew-roster"),
+    saveBot: (id, draft) => ipcRenderer.invoke("desktop:crew-save-bot", id, draft),
+    removeBot: (id) => ipcRenderer.invoke("desktop:crew-remove-bot", id),
+    saveTeam: (id, draft) => ipcRenderer.invoke("desktop:crew-save-team", id, draft),
+    removeTeam: (id) => ipcRenderer.invoke("desktop:crew-remove-team", id),
+    setConnectors: (botId, connectors) => ipcRenderer.invoke("desktop:crew-set-connectors", botId, connectors),
+    send: (chat, prompt, skill) => ipcRenderer.invoke("desktop:crew-send", chat, prompt, skill),
+  },
   onEvent: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: DesktopEvent) => callback(value);
     ipcRenderer.on("desktop:event", listener);

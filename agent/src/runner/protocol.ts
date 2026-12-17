@@ -56,6 +56,23 @@ export interface RunSpec {
    * section). The host sends them with every run of the conversation.
    */
   instructions?: string | null;
+  /**
+   * Named agents the run may delegate to with the subagent tool (`agent: "<name>"`), each with its
+   * own instructions and model, or null or absent for none. A desktop host sends its teammates
+   * here; the runner never reads agent definition files.
+   */
+  agents?: RunAgent[] | null;
+}
+
+/** One agent a run may delegate to. */
+export interface RunAgent {
+  name: string;
+  /** One line the delegating model reads to choose the agent. */
+  description: string;
+  /** The gateway model the agent runs on; the default subagent model when absent. */
+  model?: string;
+  /** The agent's own instructions, added to its system prompt. */
+  systemPrompt: string;
 }
 
 export type TodoStatus = "pending" | "in_progress" | "completed";

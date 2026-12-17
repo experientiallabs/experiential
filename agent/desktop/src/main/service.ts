@@ -6,7 +6,7 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
-import type { RunEvent } from "../../../src/runner/protocol.js";
+import type { RunAgent, RunEvent } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
 import type { Conversation, ConversationTarget, DesktopEvent, DesktopState, SkillRef } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
@@ -29,6 +29,9 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
   }
   return result;
 }
+const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chrome tab group. List and select shared tabs, or open a background tab in the group. If a relevant tab is missing, the user can drag it into this chat's group. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.";
+/** What a host adds to one run: standing instructions ahead of the app's own, and agents it may delegate to. */
+export interface RunAdditions { instructions?: string; agents?: RunAgent[] }
 interface ActiveRun {
   toolsAbort: AbortController;
   conversationId: string;
@@ -161,7 +164,7 @@ export class DesktopService {
     state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
-  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef): Promise<Conversation> {
+  async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef, additions?: RunAdditions): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
     if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
     let started!: () => void;
@@ -208,7 +211,8 @@ export class DesktopService {
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
-        instructions: "Use only the host_browser tool for this chat's Chrome tab group. List and select shared tabs, or open a background tab in the group. If a relevant tab is missing, the user can drag it into this chat's group. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.",
+        instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
+        ...(additions?.agents?.length ? { agents: additions.agents } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;

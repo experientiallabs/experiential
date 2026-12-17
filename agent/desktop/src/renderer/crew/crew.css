@@ -1,0 +1,72 @@
+/* Crew: a team of bots in a chat app. Built from the app's own tokens; colors only tell bots apart. */
+.crew-avatar {
+  --avatar: light-dark(#168a49, #b6f7c8);
+  --avatar-ink: light-dark(#ffffff, #0a0a0a);
+  position: relative; display: grid; place-items: center; flex: none; border-radius: 999px;
+  background: var(--avatar); color: var(--avatar-ink); font-weight: 650; letter-spacing: -.02em; user-select: none;
+}
+.crew-avatar[data-color="blue"] { --avatar: light-dark(#2563c9, #a9c8ff); }
+.crew-avatar[data-color="violet"] { --avatar: light-dark(#6d4bc4, #cbb8ff); }
+.crew-avatar[data-color="amber"] { --avatar: light-dark(#a35d00, #ffd28a); }
+.crew-avatar[data-color="rose"] { --avatar: light-dark(#be3455, #ffb3c4); }
+.crew-avatar[data-color="slate"] { --avatar: light-dark(#4b5563, #cfd5dd); }
+.crew-avatar[data-team] { border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
+.crew-avatar-status { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--color-background); background: var(--color-accent); }
+.crew-avatar-status[data-state="working"] { animation: crew-pulse 1.4s ease-in-out infinite; }
+@keyframes crew-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .crew-avatar-status[data-state="working"] { animation: none; } }
+
+.crew-section + .crew-section { margin-top: 20px; }
+.crew-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 8px; border-radius: 6px; text-align: left; color: var(--color-ink-soft); }
+.crew-row:hover { background: var(--color-hover); }
+.crew-row[aria-current="page"] { background: var(--color-accent-soft); color: var(--color-ink); }
+.crew-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.crew-row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.crew-row-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--color-muted); }
+.crew-unread { width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--color-accent); }
+
+.crew-message { display: flex; gap: 12px; align-items: flex-start; }
+.crew-message-body { min-width: 0; flex: 1; }
+.crew-message-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.crew-message-head strong { font-weight: 650; }
+.crew-message-head span { font-size: 11px; color: var(--color-muted); }
+.crew-user-bubble { width: fit-content; max-width: 80%; margin-left: auto; white-space: pre-wrap; border-radius: 10px; background: var(--color-accent-soft); padding: 10px 16px; font-size: 14px; line-height: 1.55; }
+.crew-activity { margin: 8px 0; border-radius: 10px; background: var(--color-surface-subtle); }
+.crew-activity > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
+.crew-activity-list { border-top: 1px solid var(--color-line); padding: 4px 12px; }
+.crew-activity-list > details { border-bottom: 1px solid var(--color-line); padding: 7px 0; }
+.crew-activity-list > details:last-child { border-bottom: 0; }
+.crew-handoff { margin: 8px 0; border-radius: 10px; background: var(--color-surface-subtle); padding: 12px 16px; }
+.crew-handoff-task { margin: 4px 0 8px; font-size: 12px; color: var(--color-muted); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+.crew-profile { display: flex; flex-direction: column; gap: 18px; }
+.crew-profile h3 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.crew-profile-personality { white-space: pre-wrap; font-size: 12px; line-height: 1.6; color: var(--color-ink-soft); }
+.crew-connector { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 12px; }
+.crew-connector .connector-logo { width: 28px; height: 28px; border-radius: 6px; }
+.crew-connector .connector-logo img { width: 16px; height: 16px; }
+
+.crew-dialog { margin: auto; width: min(520px, calc(100% - 48px)); max-height: calc(100% - 64px); overflow: auto; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 20px 72px rgb(0 0 0 / .16); }
+.crew-dialog::backdrop { background: rgb(20 22 20 / .22); }
+.crew-dialog form > header, .crew-dialog form > footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; }
+.crew-dialog form > header { border-bottom: 1px solid var(--color-line); }
+.crew-dialog form > header h2 { font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
+.crew-dialog form > footer { justify-content: flex-end; border-top: 1px solid var(--color-line); }
+.crew-fields { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.crew-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; }
+.crew-field input, .crew-field textarea, .crew-field select { border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 8px 12px; font: inherit; font-weight: 400; font-size: 13px; color: var(--color-ink); }
+.crew-field textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+.crew-field :is(input, textarea, select):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-field-hint { font-weight: 400; color: var(--color-muted); }
+.crew-colors { display: flex; gap: 8px; }
+.crew-colors label { cursor: pointer; }
+.crew-colors input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.crew-colors input:checked + .crew-avatar { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+.crew-colors input:focus-visible + .crew-avatar { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.crew-members { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.crew-members label { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-radius: 6px; font-weight: 400; }
+.crew-members label:hover { background: var(--color-hover); }
+.crew-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; }
+.crew-starter { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 16px; text-align: left; }
+.crew-starter strong { font-size: 13px; }
+.crew-starter > span, .crew-starter-role { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
