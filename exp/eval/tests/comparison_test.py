@@ -36,6 +36,7 @@ from exp.eval import (
     prepare_run,
     save_run,
 )
+from exp.eval.evidence import read_rollouts
 from exp.runtime.models.budget import SpendLimitReached
 
 
@@ -174,7 +175,12 @@ def test_resume_and_export_comparable_evidence(tmp_path: Path) -> None:
     assert runtime.calls == before
     report, _ = export_report(reopened, saved)
     assert ReportEvidence.model_validate_json(report.read_bytes()) == evidence
-    assert len(report.with_name("rollouts.jsonl").read_text().splitlines()) == 8
+    attempts = read_rollouts(report.with_name("rollouts.jsonl"))
+    assert [a.rollout_id for a in attempts] == [a.rollout_id for a in evidence.rollouts]
+    assert sum(a.answer == "Done" for a in attempts) == 7
+    assert all("tools" in a.unavailable for a in attempts)
+    (incomplete,) = [a for a in attempts if a.status == "unscored"]
+    assert incomplete.answer is None and incomplete.stop_reason == "maximum_steps"
 
 
 def test_failed_rollouts_never_become_scores(tmp_path: Path) -> None:
