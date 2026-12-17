@@ -451,6 +451,48 @@ class GatewaySession:
             )
         return response.body
 
+    def complete_chat(self, alias: str, request: JsonObject) -> JsonObject:
+        """Send one bounded non-streaming actor or simulator turn to a pinned chat alias.
+
+        Args:
+            alias: Approved chat deployment.
+            request: Conversation, tools and sampling settings from the trial.
+
+        Returns:
+            The authenticated gateway response including usage and tool calls.
+
+        Raises:
+            ValueError: The payload exceeds the approved scope or dispatch fails.
+        """
+        model = self._settings.require(alias, "chat")
+        if (
+            request.get("model") != alias
+            or request.get("stream")
+            or request.get("n", 1) != 1
+            or not isinstance(request.get("messages"), list)
+        ):
+            raise GatewayCallError("Use one non-streaming chat completion on the approved model.")
+        limit = request.get(
+            "max_completion_tokens", request.get("max_tokens", model.max_output_tokens)
+        )
+        if type(limit) is not int or not 0 < limit <= model.max_output_tokens:
+            raise GatewayCallError("Choose an output limit within the approved model capacity.")
+        allowed = {
+            "messages",
+            "tools",
+            "tool_choice",
+            "response_format",
+            "temperature",
+            "seed",
+            "reasoning_effort",
+            "top_p",
+            "stop",
+            "parallel_tool_calls",
+        }
+        body: JsonObject = {key: value for key, value in request.items() if key in allowed}
+        body.update({"model": alias, "max_completion_tokens": limit})
+        return self._post(alias, "chat/completions", body)
+
     def chat(
         self,
         alias: str,
