@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import signal
 import subprocess
@@ -38,7 +39,7 @@ def _environment(directory: Path) -> dict[str, str]:
     }
 
 
-def _bridge(root: Path, folder: Path) -> tuple[Path, Path]:
+def _bridge(root: Path, folder: Path, trial_name: str) -> tuple[Path, Path]:
     """Mount only one private socket and its loopback bridge into the isolated verifier."""
     grant = root / "channel"
     grant.mkdir(mode=0o700)
@@ -69,7 +70,7 @@ def _bridge(root: Path, folder: Path) -> tuple[Path, Path]:
         json.dumps(
             {
                 "task": {"path": str(folder)},
-                "trial_name": root.name,
+                "trial_name": trial_name,
                 "environment": {"extra_docker_compose": [str(overlay)]},
             }
         )
@@ -98,7 +99,9 @@ def _result(path: Path) -> TrialResult:
     return TrialResult(status="scored", reward=score, passed=score == 1.0)
 
 
-def _launch(args: list[str], env: dict[str, str], root: Path, timeout: int) -> TrialResult:
+def _launch(
+    args: list[str], env: dict[str, str], root: Path, trial_name: str, timeout: int
+) -> TrialResult:
     """Give Harbor time to tear down the sandbox before enforcing a hard process stop."""
     with subprocess.Popen(
         args,
@@ -119,14 +122,14 @@ def _launch(args: list[str], env: dict[str, str], root: Path, timeout: int) -> T
                 os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
                 raise ValueError(
-                    f"Harbor cleanup timed out. Inspect Docker project {root.name}__env."
+                    f"Harbor cleanup timed out. Inspect Docker project {trial_name}__env."
                 ) from None
             if isinstance(exc, KeyboardInterrupt):
                 raise
             return TrialResult(status="error", error_code="trial_timeout")
         if code:
             raise ValueError("Harbor trial failed to launch. Check Docker and the task.")
-    return _result(root / "trials" / root.name / "result.json")
+    return _result(root / "trials" / trial_name / "result.json")
 
 
 def _attach(result: TrialResult, relay: TrialRelay | None, elapsed: float) -> TrialResult:
@@ -212,6 +215,9 @@ class HarborExecutor:
         relay = None
         with tempfile.TemporaryDirectory(prefix="exp-trial-") as tmp:
             root = Path(tmp)
+            # Compose builds <trial_name>__env-main. Tempfile underscores can form
+            # invalid image separators at either end of the random suffix.
+            trial_name = f"exp-trial-{secrets.token_hex(12)}"
             source = root / "source"
             source.mkdir()
             folder = task.materialize(source)
@@ -225,7 +231,7 @@ class HarborExecutor:
                 "--trials-dir",
                 str(root / "trials"),
                 "--trial-name",
-                root.name,
+                trial_name,
                 "--env",
                 "docker",
                 "--delete",
@@ -238,7 +244,7 @@ class HarborExecutor:
                         raise ValueError("Supply a pinned, authorized gateway for the trial.")
                     relay = TrialRelay(trial, self.session, self.settings)
                     if trial.agent == "portable":
-                        config, socket_path = _bridge(root, folder)
+                        config, socket_path = _bridge(root, folder, trial_name)
                         args += ["--config", str(config)]
                         url = stack.enter_context(serve_trial(relay, socket_path))
                         env["EXP_TRIAL_TOKEN"] = relay.token
@@ -269,5 +275,5 @@ class HarborExecutor:
                             "--agent-kwarg",
                             f"max_turns={trial.max_turns}",
                         ]
-                receipt = _launch(args, env, root, trial.timeout_seconds)
+                receipt = _launch(args, env, root, trial_name, trial.timeout_seconds)
             return _attach(receipt, relay, time.monotonic() - started)
