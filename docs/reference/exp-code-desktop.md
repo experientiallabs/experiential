@@ -193,6 +193,27 @@ You can type, click, navigate, or sign in directly on those same pages. The sele
 Use **Take control** in the chat to disconnect and keep your tabs open. Turning off **Browser access** disconnects every chat.
 Each new chat or app restart requires fresh approval. Browser access starts off.
 
+### Crew: a team of bots
+
+Crew is a second view of the same app: a roster of bots in a chat app. Start it with
+`EXP_CODE_DESKTOP_VARIANT=crew` (unset or `classic` opens the usual app). Crew keeps its own profile,
+`EXP Code Crew` next to the usual one, so both can run at once; `EXP_CODE_DESKTOP_DATA` still chooses
+another folder. Sign-in, credentials, connectors, skills, tool approvals and the runner are the app's own.
+
+- **Bots.** Each bot is a named exp-code agent with a role, a personality (standing instructions it reads
+  before every message), a model from your catalog, a color, and its own conversation and temporary
+  folder. Message a bot like a contact. Its profile shows its personality, the connected GitHub and Slack
+  accounts it may use, its skills (the skills of its conversation), and the files it wrote.
+- **Teams.** A team chat has a lead bot and up to seven teammates. The lead answers in the group chat and
+  hands work to teammates with the subagent tool. Each teammate runs at the same time on its own model with
+  its own instructions, in the team chat's folder, with the chat's tools and the accounts of every member.
+  The chat shows each hand-off as it runs, with the teammate's answer, and the lead's combined reply.
+  Delegating asks for approval like any other tool the first time in a chat.
+- **Storage.** Bots and teams are kept in `crew/roster.json` in the app's data folder; their conversations
+  are ordinary conversations of the app, with the bot's or team's name as the title.
+
+Only one bot or team works at a time; the composer says which one is working.
+
 ## GitHub and Slack connectors
 
 Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize the EXP Code integration in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
@@ -264,6 +285,8 @@ npm --prefix agent/desktop ci
 node agent/desktop/node_modules/electron/install.js
 npm --prefix agent/desktop run dev
 ```
+
+Add `EXP_CODE_DESKTOP_VARIANT=crew` before the last command to open Crew.
 
 ## Build an application
 

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConversationTarget, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type ConnectorId, type ConversationTarget, type CrewChat, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -11,13 +11,21 @@ import { HostBrowserAccess } from "./host-browser-access.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
+import { CrewRosterStore } from "./crew.js";
+import { desktopVariant, variantProfileName } from "./variant.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<ConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 // Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
+// An invalid variant falls back to the classic app; the error is shown once the app is ready.
+let variantProblem: Error | null = null;
+const variant = (() => { try { return desktopVariant(process.env); } catch (error) { variantProblem = error as Error; return "classic"; } })();
+const variantProfile = variantProfileName(variant);
 if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
+else if (variantProfile) app.setPath("userData", join(app.getPath("appData"), variantProfile));
+const appTitle = variant === "crew" ? "exp-code Crew" : "exp-code";
 const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
@@ -49,7 +57,7 @@ async function openWindow(): Promise<void> {
   isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   isolated.setPermissionCheckHandler(() => false);
   const assets: Record<string, [string, string]> = {
-    "/index.html": ["index.html", "text/html"], "/app.js": ["app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
+    "/index.html": ["index.html", "text/html"], "/app.js": [variant === "crew" ? "crew.js" : "app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
     "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
   };
   isolated.protocol.handle("exp-code", async (request) => {
@@ -62,7 +70,7 @@ async function openWindow(): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: "exp-code", show: false, icon: join(__dirname, "branding", "experiential.png"),
+  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -76,11 +84,12 @@ async function openWindow(): Promise<void> {
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 if (ownsLock) void app.whenReady().then(async () => {
+  if (variantProblem) throw variantProblem;
   if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("exp-code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
   if (!["darwin", "linux"].includes(process.platform)) throw new Error("exp-code desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
-  app.setAboutPanelOptions({ applicationName: "exp-code", iconPath: icon });
+  app.setAboutPanelOptions({ applicationName: appTitle, iconPath: icon });
   const encryption: CredentialEncryption = {
     // Use the verified OS provider in pinned Electron 45. Recheck this adapter before
     // upgrading Electron: its replacement async API does not expose Linux's backend.
@@ -130,6 +139,26 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   await service.initialize();
+  if (variant === "crew") {
+    const crew = new CrewRosterStore(join(app.getPath("userData"), "crew"), {
+      store: service.store,
+      send: (target, prompt, model, skill, additions) => {
+        if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+        return service.send(target, prompt, model, skill, additions);
+      },
+      deleteConversation: (id) => service.changeConversation(id, "delete"),
+      connectedAccounts: () => connectors.connectedAccounts(),
+      confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
+    });
+    await crew.load();
+    handle("desktop:crew-roster", () => crew.roster());
+    handle("desktop:crew-save-bot", (id: string | null, draft: unknown) => crew.saveBot(id, draft));
+    handle("desktop:crew-remove-bot", (id: string) => crew.removeBot(id));
+    handle("desktop:crew-save-team", (id: string | null, draft: unknown) => crew.saveTeam(id, draft));
+    handle("desktop:crew-remove-team", (id: string) => crew.removeTeam(id));
+    handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
+    handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
+  }
   const appearancePath = join(app.getPath("userData"), "appearance.json");
   try {
     const saved: unknown = JSON.parse(await readFile(appearancePath, "utf8"));
@@ -220,7 +249,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === "darwin" ? [{ label: "exp-code", submenu: [{ role: "about" as const, label: "About exp-code" }, { role: "quit" as const, label: "Quit exp-code" }] }] : []),
+    ...(process.platform === "darwin" ? [{ label: appTitle, submenu: [{ role: "about" as const, label: `About ${appTitle}` }, { role: "quit" as const, label: `Quit ${appTitle}` }] }] : []),
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));

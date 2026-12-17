@@ -10,6 +10,8 @@ const providers = {
   github: { name: "GitHub", icon: githubMark, description: "Work on issues, commit code to branches, and open and review pull requests." },
   slack: { name: "Slack", icon: slackMark, description: "Read channels and DMs you authorize. Send messages as yourself." },
 };
+/** Each connector's name, logo and description, for every view that shows connectors. */
+export const connectorProviders: Readonly<typeof providers> = providers;
 const defaults: ConnectorStatus[] = connectorIds.map(id => ({ id, configured: false }));
 
 export function useConnectors() {
