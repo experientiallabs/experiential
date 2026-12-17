@@ -9,6 +9,8 @@ const panels = {
 const MIN_SIDEBAR = 180;
 const MIN_CHAT = 360;
 const COLLAPSE_AT = 48;
+// Below these window widths a panel starts hidden so the conversation keeps its room.
+const AUTO_HIDE_BELOW = { left: 900, right: 1180 };
 
 function subscribeToResize(notify: () => void) {
   window.addEventListener("resize", notify);
@@ -76,11 +78,15 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement; children: ReactNode;
 }) {
   const [open, setOpen] = useState({ left: true, right: true });
-  const [widths, setWidths] = useState({ left: 230, right: 305 });
+  // A panel the person reopens in a narrow window stays open until they hide it again.
+  const [pinned, setPinned] = useState({ left: false, right: false });
+  const [widths, setWidths] = useState({ left: 240, right: 280 });
   const viewport = useSyncExternalStore(subscribeToResize, viewportWidth);
   const budget = Math.max(0, viewport - Math.min(MIN_CHAT, Math.floor(viewport / 2)));
-  const left = open.left ? widths.left : 0;
-  const right = open.right ? widths.right : 0;
+  const shown = (side: Side) => open[side] && (viewport >= AUTO_HIDE_BELOW[side] || pinned[side]);
+  const visible = { left: shown("left"), right: shown("right") };
+  const left = visible.left ? widths.left : 0;
+  const right = visible.right ? widths.right : 0;
   // When both panels outgrow the window, share the space each can actually use.
   const leftWidth = Math.min(left, budget - Math.min(right, Math.floor(budget / 2)));
   const rightWidth = Math.min(right, budget - leftWidth);
@@ -89,37 +95,40 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
     setWidths((current) => {
       if (current[side] === width) return current;
       return side === "left"
-        ? { left: width, right: open.right ? rightWidth : current.right }
-        : { left: open.left ? leftWidth : current.left, right: width };
+        ? { left: width, right: visible.right ? rightWidth : current.right }
+        : { left: visible.left ? leftWidth : current.left, right: width };
     });
   }
   function collapse(side: Side, restoreWidth: number) {
     resize(side, restoreWidth);
     setOpen((current) => ({ ...current, [side]: false }));
+    setPinned((current) => ({ ...current, [side]: false }));
     document.getElementById(`${panels[side].id}-toggle`)?.focus();
   }
   function toggle(side: Side) {
-    setOpen((current) => ({ ...current, [side]: !current[side] }));
+    const next = !visible[side];
+    setOpen((current) => ({ ...current, [side]: next }));
+    setPinned((current) => ({ ...current, [side]: next && viewport < AUTO_HIDE_BELOW[side] }));
   }
 
   return <div className="app-layout">
-    <aside id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!open.left} style={{ width: leftWidth }}>
+    <aside id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
       {navigation}
     </aside>
-    {open.left && <SidebarDivider side="left" width={leftWidth} max={budget - rightWidth}
+    {visible.left && <SidebarDivider side="left" width={leftWidth} max={budget - rightWidth}
       resize={(next) => resize("left", next)} collapse={(original) => collapse("left", original)} />}
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
-        <SidebarToggle side="left" open={open.left} toggle={() => toggle("left")} />
+        <SidebarToggle side="left" open={visible.left} toggle={() => toggle("left")} />
         {heading}
-        <SidebarToggle side="right" open={open.right} toggle={() => toggle("right")} />
+        <SidebarToggle side="right" open={visible.right} toggle={() => toggle("right")} />
       </header>
       {notices}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-        {open.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
+        {visible.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
           resize={(next) => resize("right", next)} collapse={(original) => collapse("right", original)} />}
-        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!open.right}
+        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!visible.right}
           style={{ "--workspace-width": `${rightWidth}px` } as CSSProperties}>
           {workspace}
         </aside>

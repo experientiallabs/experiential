@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
 import { sidebarOrder } from "../conversation-order.js";
-import { connectorIds, type ConnectorSelection, type Conversation, type DropEdge, type FilePreview, type OpenedProject, type Turn } from "../shared.js";
+import { CONNECTOR_ID, MAX_CHAT_CONNECTORS, type ConnectorSelection, type Conversation, type DropEdge, type FilePreview, type OpenedProject, type Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
@@ -194,8 +194,8 @@ export class ConversationStore {
         checkedText(item.title, TITLE_LIMIT, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
-        if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > connectorIds.length ||
-          item.connectors.some(choice => !choice || !connectorIds.includes(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
+        if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > MAX_CHAT_CONNECTORS ||
+          item.connectors.some(choice => !choice || typeof choice.id !== "string" || !CONNECTOR_ID.test(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
           new Set(item.connectors.map(choice => choice.id)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
         if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
         if (item.forkedFrom !== undefined) {

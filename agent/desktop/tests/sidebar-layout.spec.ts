@@ -54,8 +54,8 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     await draft.press("Enter");
     await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Created notes.md in your project.", { exact: true })).toBeVisible();
-    await expect(workspacePanel.getByRole("tab", { name: "Skills" })).toHaveAttribute("aria-selected", "true");
-    await workspacePanel.getByRole("tab", { name: "Files" }).click();
+    // A file the agent changed brings the Files tab forward.
+    await expect(workspacePanel.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
     const note = workspacePanel.getByRole("button", { name: "notes.md" });
     await expect(note).toBeVisible();
     await draft.fill("Summarize my field notes");
@@ -93,6 +93,13 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
 
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(780, 620));
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(780);
+    // Both panels step aside in a narrow window; reopening one keeps it open there.
+    await expect(navigation).toBeHidden();
+    await expect(workspacePanel).toBeHidden();
+    await page.getByRole("button", { name: "Show conversations" }).click();
+    await page.getByRole("button", { name: "Show workspace" }).click();
+    await expect(navigation).toBeVisible();
+    await expect(workspacePanel).toBeVisible();
     const panelWidth = (panel: Locator) => panel.evaluate((element) => element.getBoundingClientRect().width);
     const chatWidth = async () => 780 - await panelWidth(navigation) - await panelWidth(workspacePanel);
     await expect.poll(chatWidth).toBeGreaterThanOrEqual(360);

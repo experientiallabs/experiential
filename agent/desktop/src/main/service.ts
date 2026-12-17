@@ -184,8 +184,12 @@ export class DesktopService {
       const connectors = typeof target === "string" ? this.store.get(target).connectors ?? [] : await this.connectors?.connectedAccounts() ?? [];
       if (this.connectors) {
         const unavailable: string[] = [];
-        sessions = await this.connectors.sessions(connectors, toolsAbort.signal, id => unavailable.push(id === "github" ? "GitHub" : "Slack"));
-        if (unavailable.length) this.emit({ type: "error", message: `Continuing without ${unavailable.sort().join(" and ")} for this turn. Check Settings → Connectors.` });
+        sessions = await this.connectors.sessions(connectors, toolsAbort.signal, name => unavailable.push(name));
+        if (unavailable.length) {
+          const names = unavailable.sort();
+          const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+          this.emit({ type: "error", message: `Continuing without ${list} for this turn. Check Settings → Connectors.` });
+        }
       }
       if (this.closed) throw new Error("The app is closing.");
       let conversation: Conversation;

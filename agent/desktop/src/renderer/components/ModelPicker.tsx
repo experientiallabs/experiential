@@ -39,6 +39,20 @@ function ModelDetails({ model, id }: { model: DesktopModel; id: string }) {
   </span>;
 }
 
+const DEFAULT_ROLES: Record<string, string> = { "experiential-small": "Small default", "experiential-medium": "Medium default", "experiential-large": "Large default" };
+
+/** The name a person recognizes: an alias shows the model it serves now, never only its internal name. */
+export function modelLabel(model: DesktopModel): string {
+  if (model.resolvesTo) return model.resolvesTo.name ?? model.resolvesTo.id;
+  return model.name ?? model.id;
+}
+
+/** A short note that the row is an alias, e.g. "Large default" for experiential-large. */
+function aliasNote(model: DesktopModel): string | undefined {
+  if (!model.resolvesTo && !DEFAULT_ROLES[model.id]) return undefined;
+  return DEFAULT_ROLES[model.id] ?? model.id;
+}
+
 const emptyPromotions: Record<PromotionStatus, string> = {
   loading: "Loading promotions…", partial: "Some promotion details are unavailable.", ready: "No matching promotional models"
 };
@@ -70,13 +84,14 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = rows.filter((model) => {
     if (promotionalOnly && !model.promotion) return false;
-    const text = `${model.id} ${model.promotion ? "promotional " + model.promotion : ""}`.toLowerCase();
+    const text = `${model.id} ${modelLabel(model)} ${model.resolvesTo?.id ?? ""} ${model.promotion ? "promotional " + model.promotion : ""}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
   const promoted = matches.filter((model) => model.promotion);
   const other = matches.filter((model) => !model.promotion);
   const groups = [{ label: "Promotional", rows: promoted, start: 0 }, { label: "Models", rows: other, start: promoted.length }];
   const ordered = [...promoted, ...other];
+  const selected = models.find((model) => model.id === value);
   const index = ordered.length ? Math.max(0, ordered.findIndex((row) => row.id === highlightedId)) : -1;
   function close() { setOpen(false); trigger.current?.focus(); }
   function choose(id: string) { onChange(id); close(); }
@@ -96,14 +111,14 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
   return <div ref={container} className="model-picker" onBlur={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={(event) => { if (event.key === "Escape" && visible) { event.preventDefault(); close(); } }}>
-    <button ref={trigger} className="model-trigger" type="button" aria-label={`Choose model, ${value || "no models available"}`}
+    <button ref={trigger} className="model-trigger" type="button" aria-label={`Choose model, ${selected ? modelLabel(selected) : value || "no models available"}`}
       aria-haspopup="dialog" aria-expanded={visible} disabled={disabled || !models.length} onClick={() => {
         if (visible) { close(); return; }
         setQuery(""); setPromotionalOnly(false);
         setHighlightedId((models.find((entry) => entry.promotion) ?? models[0])?.id ?? null);
         setOpen(true);
       }}>
-      <Layers size={14} /><span>{value || "No models available"}</span><ChevronDown size={12} />
+      <Layers size={14} /><span title={selected?.resolvesTo ? `${modelLabel(selected)} (${selected.id})` : value}>{selected ? modelLabel(selected) : value || "No models available"}</span><ChevronDown size={12} />
     </button>
     {visible && <div role="dialog" aria-label="Choose a model" className="model-popover">
       <div className="model-toolbar">
@@ -121,10 +136,11 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
           {group.rows.map((model, offset) => {
             const position = group.start + offset;
             const id = `${resultsId}-${position}`;
-            return <button key={model.id} id={id} type="button" role="option" aria-label={model.id} aria-selected={model.id === value}
+            const note = aliasNote(model);
+            return <button key={model.id} id={id} type="button" role="option" aria-label={note ? `${modelLabel(model)}, ${model.id}` : model.id} aria-selected={model.id === value}
               aria-describedby={`${id}-details`} tabIndex={-1} className={`model-option ${index === position ? "active" : ""}`}
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(model.id)}>
-              <span className="model-name">{model.id}{model.promotion && <small>{model.promotion}</small>}
+              <span className="model-name">{modelLabel(model)}{note && <span className="model-alias" title={model.id}>{note}</span>}{model.promotion && <small>{model.promotion}</small>}
                 {model.id === value && <Check aria-hidden size={14} className="ml-auto shrink-0 text-accent" />}</span>
               <ModelDetails model={model} id={`${id}-details`} />
             </button>;

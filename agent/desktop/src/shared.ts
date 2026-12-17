@@ -5,19 +5,35 @@ export type { RunEvent };
 export const PLAYWRIGHT_EXTENSION_URL = "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
-export const connectorIds = ["github", "slack"] as const;
-export type ConnectorId = typeof connectorIds[number];
+/** Connectors with their own sign-in and a fixed tool set. Every other connector is a remote MCP server. */
+export const builtinConnectorIds = ["github", "slack"] as const;
+export type BuiltinConnectorId = typeof builtinConnectorIds[number];
+/** A built-in id, a directory id (see connector-directory.ts), or a custom connector id. */
+export type ConnectorId = string;
+export const CONNECTOR_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** Upper bound on the connectors one chat can carry. */
+export const MAX_CHAT_CONNECTORS = 100;
 export interface ConnectorSelection { id: ConnectorId; connectionId: string }
 export interface ConnectorStatus {
   id: ConnectorId;
+  name: string;
+  kind: BuiltinConnectorId | "remote";
+  description: string;
+  /** The MCP server URL of a remote connector. */
+  url?: string;
+  category?: string;
+  custom?: true;
   label?: string;
   connectionId?: string;
   configured: boolean;
   pending?: { code?: string };
   problem?: string;
 }
+export interface AboutInfo { version: string; electron: string; chrome: string; node: string; platform: string }
 export interface ToolRequest {
   provider: ConnectorId | "local";
+  /** The connector's display name, such as Linear. Absent for local tools. */
+  providerName?: string;
   account: string;
   tool: string;
   arguments: Record<string, unknown>;
@@ -70,6 +86,10 @@ export interface Turn {
 }
 export interface DesktopModel {
   id: string;
+  /** The catalog's display name, when it differs from the id. */
+  name?: string;
+  /** For an alias such as experiential-large: the model it serves right now. */
+  resolvesTo?: { id: string; name?: string };
   contextWindow?: number;
   prices?: TokenPrices;
   /** Effective catalog discount applied to the gateway's published token rates. */
@@ -102,6 +122,7 @@ export interface DesktopState {
 }
 export type DesktopEvent =
   | { type: "connectors-changed" }
+  | { type: "open-settings" }
   | { type: "tool-review" }
   | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
@@ -118,6 +139,8 @@ export interface FilePreview {
 export interface DesktopApi {
   connectors(): Promise<ConnectorStatus[]>;
   connect(id: ConnectorId, clientId?: string): Promise<void>;
+  /** Adds a remote MCP server by name and URL and signs in to it. */
+  addConnector(name: string, url: string): Promise<void>;
   cancelConnect(id: ConnectorId): Promise<void>;
   disconnect(id: ConnectorId): Promise<void>;
   toolReview(): Promise<ToolApproval | null>;
@@ -129,6 +152,8 @@ export interface DesktopApi {
   accountUsage(): Promise<AccountUsage>;
   openBrowserExtension(): Promise<void>;
   openCredits(): Promise<void>;
+  about(): Promise<AboutInfo>;
+  openNotices(): Promise<void>;
   login(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;

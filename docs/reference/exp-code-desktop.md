@@ -47,8 +47,13 @@ bundle to the Trash. Both use the same conversations and settings.
 
 ## Sign in and start working
 
-Open **Settings** from your account menu, or use the settings icon when signed out.
-Under **Appearance**, choose **System**, **Light**, or **Dark**. System follows your
+Open **Settings** from your account menu, with the settings icon when signed out, or with
+**Cmd+,** (**Ctrl+,** on Linux). Settings lists its sections on the left: **General**
+(appearance and browser access), **Account** (who is signed in, the gateway connection,
+your credit balance, and **Switch account**), **Connectors**, **Skills**, **Archived
+conversations**, and **About** (version and open-source notices). Press Esc, choose the
+close button, or click outside the sheet to close it.
+Under **General → Appearance**, choose **System**, **Light**, or **Dark**. System follows your
 computer's appearance. The app remembers your choice after a restart.
 
 1. Open **exp-code** from Applications on macOS or your application launcher on Linux.
@@ -181,7 +186,7 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
 
 ### Use a browser from chat
 
-Open the account menu in exp-code, turn on **Settings → Browser access**, and choose **Get the Chrome extension**.
+Open the account menu in exp-code, turn on **Settings → General → Browser access**, and choose **Get the Chrome extension**.
 Install Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
 in the Chrome profile you want to share. If you use several profiles, use that profile most recently before connecting.
 
@@ -193,9 +198,13 @@ You can type, click, navigate, or sign in directly on those same pages. The sele
 Use **Take control** in the chat to disconnect and keep your tabs open. Turning off **Browser access** disconnects every chat.
 Each new chat or app restart requires fresh approval. Browser access starts off.
 
-## GitHub and Slack connectors
+## Connectors
 
-Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize the EXP Code integration in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
+Open your account menu and choose **Settings → Connectors**. The directory lists GitHub, Slack, and the hosted MCP servers of services such as Linear, Notion, Sentry, Atlassian, Stripe, Supabase, Cloudflare, and GitLab. Search by name or filter by category, then choose **Connect** and authorize exp-code in your browser. GitHub shows a short device code in Settings. When you return, the connector moves to **Connected** and shows your GitHub login, your Slack workspace and user, or the server it signed in to. A few documentation servers, such as DeepWiki and Microsoft Learn, need no sign-in and connect at once.
+
+To use a server that is not listed, choose **Add custom connector** and enter a name and its remote MCP server URL (Streamable HTTP, `https://`, or `http://localhost` for a server on this computer). If the server asks for a sign-in, exp-code registers itself with the server's authorization service (MCP OAuth with dynamic client registration and PKCE) and opens your browser. Servers that admit only approved clients or need an OAuth app you create first cannot be added this way. A custom connector is saved only after the connection works; **Manage → Remove** deletes it.
+
+Every tool of a remote MCP connector goes through the same per-chat approval as GitHub and Slack, and the approval strip names the connector. Tools marked read-only by the server are offered as reads; exp-code still asks before the first use of each one.
 
 New chats and forks automatically use the accounts connected in Settings. Adding a connector keeps existing chats’ tool lists stable for prompt caching. To add it to an existing chat, open the **…** beside its name in the sidebar and choose **Refresh connectors**. Disconnecting an account removes access immediately. If a service is unavailable, the chat continues with the other tools and retries the connection on the next turn.
 
@@ -211,7 +220,7 @@ Each chat asks before its first use of each tool, including reads. For example, 
 - To approve just the displayed call, open the arrow next to **Allow for this chat** and choose **Allow once**. The next call to that tool asks again, even if it is already waiting.
 - **Deny** skips the pending calls to that tool in this chat. A later request can ask again.
 
-Each new or forked chat asks again, including when you start a new project. Restarting exp-code also starts a fresh approval session, even when you reopen a saved chat. Switching your exp-code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
+Each new or forked chat asks again, including when you start a new project. Restarting exp-code also starts a fresh approval session, even when you reopen a saved chat. Switching your exp-code account clears approvals. Reconnecting a connector requires fresh approval for that connection.
 
 The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
 

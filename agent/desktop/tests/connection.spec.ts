@@ -101,6 +101,7 @@ test("keeps a successful refresh when an older connection check fails later", as
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.getByRole("button", { name: "Sample workspace" }).click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect.poll(() => requests).toBe(3);

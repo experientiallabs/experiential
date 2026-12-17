@@ -37,14 +37,18 @@ export function AppearancePicker() {
     }
   }
 
-  return <fieldset disabled={preference === null && !problem}>
-    <legend className="mb-3 text-[13px] font-semibold">Appearance</legend>
+  return <fieldset className="settings-appearance" disabled={preference === null && !problem}>
+    <legend className="sr-only">Appearance</legend>
+    <div className="settings-row-copy" aria-hidden="true">
+      <div className="settings-row-title">Appearance</div>
+      <p>Follow your system, or always use light or dark.</p>
+    </div>
     <div className="appearance-options">
       {choices.map(({ value, label, Icon }) => <label key={value} className="appearance-choice">
         <input type="radio" name="appearance" value={value} checked={preference === value} onChange={() => void choose(value)} />
         <span><Icon aria-hidden="true" size={13} />{label}</span>
       </label>)}
     </div>
-    {problem && <p role="alert" className="mt-2 text-xs text-danger">{problem}</p>}
+    {problem && <p role="alert" className="settings-appearance-problem text-xs text-danger">{problem}</p>}
   </fieldset>;
 }

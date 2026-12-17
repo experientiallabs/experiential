@@ -39,6 +39,7 @@ it("loads before opening the picker, restores prices before the network, then pu
   const requests: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     requests.push(path);
     const ids = restart ? ["stay", "published"] : ["stay", "retired"];
     if (path === "/v1/models") { if (restart) await network.pending; return models(ids); }
@@ -75,6 +76,7 @@ it("isolates logins with the same public prefix and ignores a previous account's
     const first = new Headers(init?.headers).get("authorization") === "Bearer " + gateway.apiKey;
     const ids = [first ? "private-one" : "private-two"];
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/v1/models") {
       if (first) { arrived.release(); await late.pending; }
       return models(ids);
@@ -95,6 +97,7 @@ it("updates fresh listing fields using saved discounts while the catalog is unav
   let offline = false;
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/api/v1/credits") return credits();
     if (path === "/api/models") {
       if (offline) return new Response("", { status: 503 });
@@ -128,6 +131,7 @@ it("keeps a saved catalog across a temporary failure and drops it when the gatew
   let status = 200; let optionalStatus = 200;
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/v1/models") return status === 200 ? models(["stable"]) : new Response("", { status });
     if (optionalStatus !== 200) return new Response("", { status: optionalStatus });
     return path === "/api/models" ? catalog(["stable"], 60) : credits();
@@ -159,6 +163,7 @@ it("lets a manual retry publish promotions before a stalled startup request fini
   let listings = 0;
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/api/models") return catalog(["current"], 100);
     if (path === "/api/v1/credits") return credits();
     if (++listings !== 1) return models(["current"]);
@@ -184,6 +189,7 @@ it("revalidates an open app on the five-minute interval without another picker a
   let listingCalls = 0;
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/v1/models") { listingCalls++; return models(ids); }
     return path === "/api/models" ? catalog(ids, 60) : credits();
   }));
@@ -205,6 +211,7 @@ it("repairs a saved empty promotion list, keeps the price bound on restart, and 
   let details = gate();
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/v1/models") return models(["stable"]);
     if (path === "/api/v1/credits") return Response.json({ data: { plan } });
     await details.pending;
@@ -237,6 +244,7 @@ it("retries a failed credits read immediately when the user refreshes the connec
   let creditsReads = 0;
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/v1/models") return models(["chat"]);
     if (path === "/api/models") return catalog(["chat"], 100);
     if (path !== "/api/v1/credits") throw new Error("Unexpected request");

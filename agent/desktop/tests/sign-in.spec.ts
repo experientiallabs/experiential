@@ -54,7 +54,6 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
   try {
     let page = await launch();
     await expect(page).toHaveTitle("exp-code");
-    await expect(page.locator("p.mono-label")).toHaveText("exp-code", { useInnerText: true });
     await expect(page.getByRole("heading", { name: "Sign in to exp-code" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Account usage" })).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);

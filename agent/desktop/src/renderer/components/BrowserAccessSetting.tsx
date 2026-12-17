@@ -30,7 +30,7 @@ export function BrowserAccessSetting() {
 
   return <>
     <label className="flex cursor-pointer items-center justify-between gap-4">
-      <span className="text-[13px] font-semibold">Browser access</span>
+      <span className="settings-row-title">Browser access</span>
       <input type="checkbox" role="switch" aria-describedby="browser-access-description"
         className="browser-access-switch" checked={enabled === true} disabled={enabled === null || saving}
         onChange={(event) => void change(event.target.checked)} />

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { ChevronRight } from "lucide-react";
 import { skillCategories, type SkillRef, type SkillSummary } from "../../shared.js";
 import { SkillEditor } from "./SkillEditor.js";
+import { useBackdropClose } from "./dialog-backdrop.js";
 
 const builtins: Record<string, { title: string; description: string }> = {
   charts: { title: "Charts", description: "Turn data into a chart you can save as an image." },
@@ -15,7 +16,7 @@ const builtins: Record<string, { title: string; description: string }> = {
 const scopeLabels = { chat: "This chat", app: "All chats", builtin: "Built-in" };
 type Item = SkillSummary & { title: string };
 
-function catalog(skills: SkillSummary[]) {
+export function catalog(skills: SkillSummary[]) {
   const namesByTitle = new Map<string, Set<string>>();
   const copies = new Set<string>();
   const first = new Map<string, Item>();
@@ -39,6 +40,13 @@ function catalog(skills: SkillSummary[]) {
     key, title, skills: tiles.filter((item) => (item.category ?? "uncategorized") === key),
   })).filter((category) => category.skills.length > 0);
   return { categories, all: all.sort(byTitle), copies };
+}
+
+/** Every copy of every skill, under the same categories the Skills tab uses. */
+function groups(items: Item[]) {
+  return Object.entries({ ...skillCategories, uncategorized: "Uncategorized" }).map(([key, title]) => ({
+    key, title, skills: items.filter((item) => (item.category ?? "uncategorized") === key),
+  })).filter((group) => group.skills.length > 0);
 }
 
 function SkillCategory({ category, title, children }: { category: string; title: string; children: ReactNode }) {
@@ -66,12 +74,13 @@ function SkillCategory({ category, title, children }: { category: string; title:
   </section>;
 }
 
-function SkillManager({ id, items, copies, changed, close }: {
+export function SkillManager({ id, items, copies, changed, close }: {
   id: string | null; items: Item[]; copies: Set<string>; changed: () => void; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [edit, setEdit] = useState<Item | "new" | null>(null);
   const lastControl = useRef("new");
+  const backdrop = useBackdropClose(() => dialog.current?.close());
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -84,11 +93,23 @@ function SkillManager({ id, items, copies, changed, close }: {
   }
   if (edit) return <SkillEditor id={id} existing={edit === "new" ? undefined : edit} close={() => setEdit(null)} changed={changed} />;
   return (
-    <dialog ref={dialog} className="skill-dialog skill-manager" aria-labelledby="skill-manager-heading" onClose={close}>
+    <dialog ref={dialog} className="skill-dialog skill-manager" aria-labelledby="skill-manager-heading" onClose={close} {...backdrop}>
       <header className="skill-dialog-header"><h2 id="skill-manager-heading">Manage skills</h2><button data-skill="new" className="button ml-auto" onClick={() => openEditor("new")}>Add skill</button></header>
-      <ul className="skill-manage-list">{items.map((skill) => <li key={`${skill.scope}/${skill.name}`}>
-        <button data-skill={`${skill.scope}/${skill.name}`} onClick={() => openEditor(skill)}><span>{skill.title}</span>{copies.has(skill.name) && <small>{scopeLabels[skill.scope]}</small>}</button>
-      </li>)}</ul>
+      <div className="skill-manage-groups">{groups(items).map(({ key, title, skills }) => <section key={key} aria-label={title}>
+        <h3>{title}</h3>
+        <ul className="skill-manage-list">{skills.map((skill) => {
+          const ref = `skill-${skill.scope}-${skill.name}`;
+          const copy = copies.has(skill.name);
+          // The name stays the title (plus scope when copies share it); the description is read as a description.
+          return <li key={`${skill.scope}/${skill.name}`}>
+            <button data-skill={`${skill.scope}/${skill.name}`} onClick={() => openEditor(skill)}
+              aria-labelledby={copy ? `${ref}-title ${ref}-scope` : `${ref}-title`} aria-describedby={skill.description ? `${ref}-description` : undefined}>
+              <span className="skill-manage-copy"><span id={`${ref}-title`}>{skill.title}</span>{skill.description && <span id={`${ref}-description`} className="skill-manage-description">{skill.description}</span>}</span>
+              {(skill.scope !== "builtin" || copy) && <small id={`${ref}-scope`}>{scopeLabels[skill.scope]}</small>}
+            </button>
+          </li>;
+        })}</ul>
+      </section>)}</div>
       <footer className="skill-dialog-footer"><button className="button" onClick={() => dialog.current?.close()}>Done</button></footer>
     </dialog>
   );
