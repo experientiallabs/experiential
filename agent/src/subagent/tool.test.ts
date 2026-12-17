@@ -84,6 +84,17 @@ describe("subagent", () => {
     expect(updates.length).toBeGreaterThan(0);
   });
 
+  it("runs a host-supplied agent with its instructions and model, without reading agent files", async () => {
+    gateway.script([{ text: "Ada here: the plan is ready." }]);
+    const hostAgents = [{ name: "ada", description: "Plans the work", model: "argon", systemPrompt: "You are Ada, a careful planner." }];
+    const description = tool({ hostAgents, userAgentsDir: undefined, projectAgents: false }).description;
+    expect(description).toContain("ada (host, model argon): Plans the work");
+    const outcome = await run({ tasks: [{ task: "Plan the launch", agent: "Ada" }] }, { extra: { hostAgents, userAgentsDir: undefined, projectAgents: false } });
+    expect(outcome.details.results[0]).toMatchObject({ label: "ada", agent: "ada", model: "gemini-4-argon", modelSource: "agent", status: "done", output: "Ada here: the plan is ready." });
+    const system = (gateway.completions()[0] as { messages: { role: string; content: unknown }[] }).messages[0]!;
+    expect(JSON.stringify(system.content)).toContain("You are Ada, a careful planner.");
+  });
+
   it("runs a subagent's tool calls in its working directory", async () => {
     writeFileSync(join(cwd, "notes.txt"), "the secret word is plum");
     gateway.script([{ calls: [{ name: "read", arguments: { path: "notes.txt" } }] }, { text: "plum" }]);

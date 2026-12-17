@@ -34,8 +34,37 @@ export interface AgentDefinition {
   tools?: string[];
   /** The agent's own instructions, appended to the system prompt. */
   systemPrompt: string;
-  source: "user" | "project";
+  /** `host`: supplied by the program running the session (a desktop teammate), not read from a file. */
+  source: "user" | "project" | "host";
   filePath: string;
+}
+
+/** An agent definition a host hands a session directly, such as a desktop app's teammates. */
+export interface HostAgent {
+  name: string;
+  description: string;
+  model?: string;
+  tools?: string[];
+  systemPrompt: string;
+}
+
+/** Host definitions as session definitions; a later entry with the same name replaces an earlier one. */
+export function hostAgentDefinitions(agents: readonly HostAgent[]): AgentDefinition[] {
+  const byName = new Map<string, AgentDefinition>();
+  for (const agent of agents) {
+    const name = agent.name.trim();
+    if (name === "") continue;
+    byName.set(name, {
+      name,
+      description: agent.description.trim(),
+      model: agent.model?.trim() || undefined,
+      tools: agent.tools,
+      systemPrompt: agent.systemPrompt.trim(),
+      source: "host",
+      filePath: "(host)"
+    });
+  }
+  return [...byName.values()];
 }
 
 /** Frontmatter values are whatever YAML parsed; a type alias so it satisfies `Record<string, unknown>`. */

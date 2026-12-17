@@ -353,9 +353,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           platformTools: options.platformTools === true,
           mediaFiles: options.account ? sandboxMediaFileOperations(options.account) : undefined,
           mediaCwd: options.workDir,
-          // Subagents run in this process with the run's key and tools. Agent definitions are not
-          // read: the working directory is the model's to write, and the runner has no user home.
-          subagents: { host: { cwd: options.workDir, agentDir, childExtensions: [runnerToolsExtension], maxTurns }, cacheDir: agentDir, projectAgents: false },
+          // Subagents run in this process with the run's key and tools. Agent definition files are not
+          // read (the working directory is the model's to write, and the runner has no user home);
+          // the host's own agents arrive in the run spec.
+          subagents: { host: { cwd: options.workDir, agentDir, childExtensions: [runnerToolsExtension], maxTurns }, cacheDir: agentDir, projectAgents: false, hostAgents: spec.agents ?? undefined },
           provider: {
             fetch: options.fetch,
             wire: "openai-completions",

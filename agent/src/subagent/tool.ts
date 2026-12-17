@@ -14,7 +14,7 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { GATEWAY_PROVIDER_ID } from "../gateway/config.js";
 import { fetchGatewayModels, type ListedModel } from "../gateway/models.js";
-import { type AgentDefinition, describeAgents, discoverAgents } from "./agents.js";
+import { type AgentDefinition, describeAgents, discoverAgents, type HostAgent, hostAgentDefinitions } from "./agents.js";
 import { chooseModelName, type ModelSource, resolutionProblem, resolveModelName, SUBAGENT_MODEL_ENV } from "./models.js";
 import { emptyUsage, runSubagent, SUBAGENT_EXCLUDED_TOOLS, type SubagentHost, type SubagentProgress, type SubagentSpec } from "./run.js";
 import { readSubagentModelSetting } from "./settings.js";
@@ -37,6 +37,8 @@ export interface SubagentToolOptions {
   userAgentsDir?: string;
   /** Read project agent definitions (`.exp-code/agents`); off in the runner, whose working directory the model writes. */
   projectAgents?: boolean;
+  /** Definitions the host supplies directly (a desktop app's teammates); they win over files of the same name. */
+  hostAgents?: readonly HostAgent[];
   env?: NodeJS.ProcessEnv;
   /** The gateway's models; defaults to its listing. Injectable for tests. */
   listModels?: () => Promise<ListedModel[]>;
@@ -170,7 +172,12 @@ function parentModel(ctx: ExtensionContext | undefined): string | undefined {
 export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "getThinkingLevel">, options: SubagentToolOptions) {
   const env = options.env ?? process.env;
   const listModels = options.listModels ?? (() => fetchGatewayModels(options.host.gateway, { fetch: options.host.fetch, cacheDir: options.cacheDir }));
-  const discover = (cwd: string) => (options.projectAgents === false && options.userAgentsDir === undefined ? { agents: [] } : discoverAgentsFor(cwd, options));
+  const hosted = hostAgentDefinitions(options.hostAgents ?? []);
+  const discover = (cwd: string) => {
+    const found = options.projectAgents === false && options.userAgentsDir === undefined ? [] : discoverAgentsFor(cwd, options).agents;
+    const names = new Set(hosted.map((agent) => agent.name));
+    return { agents: [...found.filter((agent) => !names.has(agent.name)), ...hosted] };
+  };
   return defineTool({
     name: "subagent",
     label: "Subagent",
