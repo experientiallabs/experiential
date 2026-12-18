@@ -1,0 +1,29 @@
+import { useSyncExternalStore } from "react";
+import { openSettings } from "../../../components/SettingsDialog.js";
+import type { ExportTarget } from "../../../../main/crew-features/share.js";
+
+/** The sharing screen on top of the window: one at a time, opened from menus, the sidebar and Settings. */
+export type ShareScreen =
+  | { kind: "export"; target: ExportTarget }
+  | { kind: "gallery" }
+  | { kind: "import" }
+  | { kind: "review"; token: string; from: "gallery" | "import" | "chat" }
+  | { kind: "apps"; connector?: string };
+
+let current: ShareScreen | null = null;
+const listeners = new Set<() => void>();
+
+export function openShare(screen: ShareScreen | null): void {
+  current = screen;
+  for (const listener of listeners) listener();
+}
+
+export function useShareScreen(): ShareScreen | null {
+  return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => current);
+}
+
+/** Closes the sharing screen and opens Settings at Connectors. */
+export function openConnectorSettings(): void {
+  openShare(null);
+  openSettings("connectors");
+}

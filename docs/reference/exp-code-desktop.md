@@ -227,6 +227,30 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
+- **Sharing and templates.** A bot, a channel or the whole team travels as one *Crew file*: Markdown
+  with YAML frontmatter (`format: exp-crew`, `version: 1`, `kind: bot | channel | team`) holding names,
+  roles, personalities, colors, models, skills, the connector ids each bot uses, and channel structure
+  (lead, members, who answers, instructions). Ids, conversations, memory, files, pictures, project
+  folders, feature data, accounts and keys are never written, and credential-shaped text is replaced
+  and counted. Export from a bot's or channel's menu, its profile's **Sharing** tab, or Settings →
+  Sharing (**Export everything**). **Import** (the sidebar's Library **+**) reads a file, a folder of
+  Crew files, or a public GitHub link (a file, a folder or a repository), then shows a review of what
+  will be added. An import always adds new bots and channels (renamed on a clash), gives them no
+  connector access, uses the account's default model when a file's model is unavailable, and keeps
+  their skills off until you turn them on in the bot's **Sharing** tab. **Templates** lists ready-made
+  teams and bots bundled with the app and the ones you saved with **Save as template**; choosing one
+  goes through the same review. **Apps** shows each connected app and which bots may use it.
+  **Export conversation** saves a chat as Markdown.
+- **Scripts and MCP clients.** While Crew is open it listens on a Unix socket readable only by you
+  (its path and a random token are in `crew/share/` of the app's data folder). `exp-code crew` drives it
+  from a terminal or CI: `list`, `status`, `models`, `messages`, `send [--wait]`, `wait`, `run`
+  (send, wait and optionally save the transcript with `--out`), `stop`, `export`, `transcript` and
+  `apply` (update the bots and channels a Crew file names and add the rest; `--dry-run`, and `--check`
+  exits 6 when anything would change). Exit codes: 0 done, 1 the run failed or stopped, 2 usage,
+  3 waits for your input, 4 timed out, 5 app not running, 6 busy. `exp-code crew mcp` is a stdio MCP
+  server for other agents with a bounded tool set (health, list bots, channels and models, read
+  messages, send with an optional wait, wait, interrupt, read-only export); Settings → Sharing shows
+  the client configuration. `--data-dir` (or `EXP_CODE_DESKTOP_DATA`) picks the app's profile.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

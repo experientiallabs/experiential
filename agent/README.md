@@ -467,6 +467,22 @@ Set `EXP_CODE_PLATFORM_TOOLS=0` in the environment that launches either app to t
 A headless host can enable them with `--platform-tools` when using a hosted gateway.
 Local `exp` gateways do not expose the platform API.
 
+## Drive the Crew desktop app
+
+`exp-code crew` talks to a running Crew desktop app (`EXP_CODE_DESKTOP_VARIANT=crew`) over a socket only
+you can open, so scripts and CI can use your bots:
+
+```bash
+exp-code crew list
+exp-code crew send Nova "Summarize today's PRs" --wait --timeout 10m
+exp-code crew apply team.crew.md --check    # exit 6 when the app differs from the file
+exp-code crew run "Launch team" "Plan the release" --out release.md
+```
+
+`exp-code crew mcp` serves the same bounded control plane to MCP clients over stdio. `exp-code crew help`
+lists every verb, flag and exit code; the Crew section of `docs/reference/exp-code-desktop.md` covers the
+Crew file format.
+
 ## Headless runner
 
 `npm run bundle` writes `dist/runner.mjs`, one self-contained file (the skills are embedded) to

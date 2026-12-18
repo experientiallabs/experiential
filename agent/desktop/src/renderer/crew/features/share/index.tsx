@@ -1,0 +1,68 @@
+import { LayoutGrid, Plug } from "lucide-react";
+import type { ReactNode } from "react";
+import type { CrewBot, CrewChannel } from "../../../../shared.js";
+import { Section } from "../../CrewSidebar.js";
+import { chatMenuItems } from "../../slots/chat-menu.js";
+import { overlays } from "../../slots/overlays.js";
+import { profileTabs } from "../../slots/profile-tabs.js";
+import { settingsSections } from "../../slots/settings.js";
+import { sidebarSections } from "../../slots/sidebar.js";
+import type { CrewView } from "../../slots/types.js";
+import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import type { ShareApi } from "../../../../main/crew-features/share.js";
+import { AppsDialog } from "./AppsDialog.js";
+import { ExportDialog } from "./ExportDialog.js";
+import { ImportDialog } from "./ImportDialog.js";
+import { ReviewDialog } from "./ReviewDialog.js";
+import { messageOf } from "./ShareDialog.js";
+import { SharingSettings } from "./SharingSettings.js";
+import { SharingTab } from "./SharingTab.js";
+import { openShare, useShareScreen } from "./store.js";
+import { TemplateGallery } from "./TemplateGallery.js";
+
+const api = crewFeature<ShareApi>("share");
+const isChannel = (record: CrewBot | CrewChannel): record is CrewChannel => "leadId" in record;
+const targetOf = (record: CrewBot | CrewChannel) => isChannel(record) ? { kind: "channel" as const, id: record.id } : { kind: "bot" as const, id: record.id };
+
+function LibraryRow({ icon, label, open }: { icon: ReactNode; label: string; open: () => void }) {
+  return <button className="crew-row share-library-row" onClick={open}>
+    <span className="share-library-icon" aria-hidden="true">{icon}</span>
+    <span className="crew-row-copy"><strong>{label}</strong></span>
+  </button>;
+}
+
+sidebarSections.register({ id: "share-library", order: 50, render: () => <Section title="Library" add={() => openShare({ kind: "import" })} addLabel="Import a Crew file">
+  <LibraryRow icon={<LayoutGrid size={15} />} label="Templates" open={() => openShare({ kind: "gallery" })} />
+  <LibraryRow icon={<Plug size={15} />} label="Apps" open={() => openShare({ kind: "apps" })} />
+</Section> });
+
+chatMenuItems.register({ id: "share-export", order: 50, label: "Export…", appliesTo: ["bot", "channel"], run: (record) => openShare({ kind: "export", target: targetOf(record) }) });
+chatMenuItems.register({ id: "share-template", order: 51, label: "Save as template", appliesTo: ["bot", "channel"],
+  run: async (record) => { await api.saveTemplate(targetOf(record)); openShare({ kind: "gallery" }); } });
+chatMenuItems.register({ id: "share-transcript", order: 52, label: "Export conversation…", appliesTo: ["bot", "channel"],
+  run: async (record) => { await api.exportConversation(targetOf(record)); } });
+
+profileTabs.register({ id: "share", order: 90, label: "Sharing", appliesTo: ["bot", "channel"], render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });
+
+settingsSections.register({ id: "share", order: 50, label: "Sharing", render: (view) => <SharingSettings view={view} /> });
+
+/** The open sharing screen, plus the host's events: a bot opened a review, or the roster changed from the CLI. */
+function ShareOverlay({ view }: { view: CrewView }) {
+  const screen = useShareScreen();
+  useCrewFeatureEvent("share", "review", (payload) => {
+    const token = (payload as { token?: unknown })?.token;
+    if (typeof token === "string") openShare({ kind: "review", token, from: "chat" });
+  });
+  useCrewFeatureEvent("share", "roster-changed", () => { void view.refresh().catch((error) => view.report(messageOf(error))); });
+  const close = () => openShare(null);
+  switch (screen?.kind) {
+    case "export": return <ExportDialog key={JSON.stringify(screen.target)} target={screen.target} close={close} />;
+    case "gallery": return <TemplateGallery key="gallery" close={close} />;
+    case "import": return <ImportDialog key="import" close={close} />;
+    case "review": return <ReviewDialog key={screen.token} token={screen.token} from={screen.from} view={view} close={close} />;
+    case "apps": return <AppsDialog key="apps" view={view} focus={screen.connector} close={close} />;
+    default: return null;
+  }
+}
+overlays.register({ id: "share", render: (view) => <ShareOverlay view={view} /> });
+
