@@ -154,6 +154,10 @@ export interface DesktopModel {
   discountPercent?: number;
   priceIsUpperBound?: boolean;
   promotion?: string;
+  /** Whether the model takes pictures as input (Crew's computer use needs it), when the catalog says. */
+  vision?: boolean;
+  /** Whether the model calls tools, when the catalog says. */
+  tools?: boolean;
 }
 export interface DailyModelAllowance {
   used: number;

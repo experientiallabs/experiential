@@ -20,7 +20,10 @@ function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot
   const t = useT();
   const view = useCrewView();
   const tabs = profileTabs.entries().filter((tab) => tab.appliesTo.includes(chat.kind));
-  const [open, setOpen] = useState("about");
+  // The last tab opened for this bot or channel comes back with it.
+  const remembered = `crew-tab:${chat.kind}:${chat.id}`;
+  const [open, setOpenState] = useState(() => { try { return localStorage.getItem(remembered) ?? "about"; } catch { return "about"; } });
+  const setOpen = (id: string) => { setOpenState(id); try { localStorage.setItem(remembered, id); } catch { /* Not remembered. */ } };
   useEffect(() => onOpenProfileTab((id) => {
     if (id === "about" || tabs.some((tab) => tab.id === id)) setOpen(id);
   }), [tabs]);

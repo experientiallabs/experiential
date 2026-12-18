@@ -31,6 +31,7 @@ import { crewBotIdFor, crewHeadless, quitOnSignals } from "./crew/headless.js";
 import { applyStagedRestore } from "./crew/backup-restore.js";
 import { localAppSchemePrivileges, serveLocalAppFrames } from "./crew/local-apps-electron.js";
 import { configureChatApps } from "./crew/local-apps-mcp.js";
+import { transcribe } from "./transcription.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
@@ -453,6 +454,14 @@ if (ownsLock) void app.whenReady().then(async () => {
       deleteConversation: (id) => service.changeConversation(id, "delete"),
       stop: (id) => service.stop(id),
       working: (id) => service.isWorking(id),
+      models: () => service.knownModels(),
+      localApps: (conversationId) => service.localApps(conversationId),
+      stopLocalApp: (conversationId, group) => service.stopLocalApp(conversationId, group),
+      transcribe: async (audio, mimeType) => {
+        const gateway = desktopGateway(process.env, await credentials.read());
+        if (!gateway) throw new Error("Sign in with Experiential to transcribe narration.");
+        return transcribe(gateway, audio, mimeType);
+      },
       // The signed-in gateway with its trace headers, or null before sign-in (features that need one say so).
       gateway: () => service.gatewayConfig().catch(() => null),
       connectorSessions: async (id, signal) => {

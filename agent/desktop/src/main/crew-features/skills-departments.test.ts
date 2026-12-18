@@ -13,6 +13,7 @@ import { testServices } from "./services.js";
 import { excludedWithGrants, GRANTS_FILE } from "./skills-departments.js";
 import { skills, type SkillsApi } from "./skills.js";
 import type { CrewFeatureContext, CrewRunPlan } from "./types.js";
+import { textOf } from "./context.fixture.js";
 
 let root: string, store: ConversationStore, library: DesktopSkills, ctx: CrewFeatureContext, roster: CrewRoster;
 let history: Record<string, Turn[]> = {};
@@ -87,7 +88,7 @@ it("shares a bot's learned skill with its department on enable: ask offers it, a
   await saveDepartments([department(randomUUID(), "Research", [nova!.id, orin!.id])]);
   history[orin!.conversationId] = [{ id: "r1", index: 0, events: [] }];
   const propose = skills.tools!(plan(nova!), ctx).find((entry) => entry.name === "skill_propose")!;
-  const stage = async () => /proposal ([0-9a-f-]{36})/.exec(await propose.run({ ...draft }, { plan: plan(nova!), signal: new AbortController().signal }))![1]!;
+  const stage = async () => /proposal ([0-9a-f-]{36})/.exec(textOf(await propose.run({ ...draft }, { plan: plan(nova!), signal: new AbortController().signal })))![1]!;
 
   await api.setSettings({ shareLearned: "ask" });
   const asked = await api.decide(await stage(), true);

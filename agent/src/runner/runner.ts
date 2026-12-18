@@ -105,6 +105,11 @@ export interface RunnerOptions {
   confirmLocalTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
   /** Advertise the approval-gated browser tool when launched by its desktop host. */
   hostBrowser?: boolean;
+  /**
+   * A file the shell tool appends each command's process group to (a line `<pgid> <unix seconds>`),
+   * so the desktop host can list and stop the servers a chat started (local apps).
+   */
+  processLog?: string;
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -179,6 +184,14 @@ export function mediaOf(result: unknown, isError: boolean): { media?: ToolMedia[
 function writeAtomic(path: string, value: unknown): void {
   writeFileSync(`${path}.tmp`, JSON.stringify(value));
   renameSync(`${path}.tmp`, path);
+}
+
+/**
+ * A shell line run before each command: records the command's process group (the shell is a group
+ * leader) in the desktop host's registry. Quiet, and harmless when the file cannot be written.
+ */
+export function processLogPrefix(path: string): string {
+  return `printf '%s %s\n' "$$" "$(date +%s)" >> '${path.replaceAll("'", "'\\''")}' 2>/dev/null || true`;
 }
 
 /** The runner's own tool set: built-ins on sandbox operations plus the exp-code tools. */
@@ -349,6 +362,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
+    else if (options.processLog) pi.registerTool(createBashToolDefinition(options.workDir, { commandPrefix: processLogPrefix(options.processLog) }) as ToolDefinition);
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);
@@ -643,6 +657,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }, HEARTBEAT_MS);
   const inbox = setInterval(pollInbox, INBOX_POLL_MS);
+  // The desktop host nudges after writing a command, so a stop lands before any tool answer it sends next.
+  const onNudge = (message: unknown) => {
+    if (message && typeof message === "object" && (message as { kind?: unknown }).kind === "inbox-nudge") pollInbox();
+  };
+  process.on("message", onNudge);
   const deadline = deadlineAt === undefined ? undefined : setTimeout(() => stop("limit"), Math.max(1_000, deadlineAt - now()));
   const onSignal = () => stop("interrupted");
   process.once("SIGTERM", onSignal);
@@ -675,6 +694,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } finally {
     clearInterval(heartbeat);
     clearInterval(inbox);
+    process.removeListener("message", onNudge);
     clearTimeout(deadline);
     process.removeListener("SIGTERM", onSignal);
     process.removeListener("SIGINT", onSignal);

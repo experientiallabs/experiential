@@ -817,6 +817,7 @@ export class CrewRosterStore {
       reasoningEffort: plan.speaker.settings.reasoningEffort,
       fallbackModels: plan.speaker.settings.fallbackModels.filter((model) => model !== plan.speaker.model),
       ...(options.warm ? { warm: true } : {}),
+      ...(extra.gate ? { gate: extra.gate } : {}),
     };
     // The message's own model choice wins, then a feature's (voice, images), then the bot's.
     const conversation = await this.host.send(plan.conversationId, plan.prompt, options.model ?? extra.model ?? plan.speaker.model, skill, additions);

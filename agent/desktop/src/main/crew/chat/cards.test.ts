@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CARD_RESULTS, cardOutcome, profileChangeId, type ApprovalSettings, type PendingCard, type ProfileChange } from "../../../crew-chat-cards-types.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../../crew-features/types.js";
 import { cardsPart, connectorName, writeSecret, type CardDeps } from "./cards.js";
+import { textOf } from "../../crew-features/context.fixture.js";
 
 let folder: string;
 let events: { name: string; payload: unknown }[];
@@ -58,7 +59,7 @@ it("saves a secret to a private file and never returns its value", async () => {
   const text = await result;
   expect(text).not.toContain("sk_live_supersecret");
   expect(text).toContain(".secrets/STRIPE_KEY");
-  expect(cardOutcome(text, false)).toBe("saved");
+  expect(cardOutcome(textOf(text), false)).toBe("saved");
   expect(await readFile(join(folder, ".secrets", "STRIPE_KEY"), "utf8")).toBe("sk_live_supersecret");
   expect((await stat(join(folder, ".secrets", "STRIPE_KEY"))).mode & 0o777).toBe(0o600);
   expect((await stat(join(folder, ".secrets"))).mode & 0o777).toBe(0o700);
@@ -76,7 +77,7 @@ it("reports a declined secret, refuses a bad name and a non-https link", async (
   await until(async () => (await pending()).length === 1);
   await call("declineCard", (await pending())[0]!.id);
   const text = await result;
-  expect(cardOutcome(text, false)).toBe("declined");
+  expect(cardOutcome(textOf(text), false)).toBe("declined");
   await expect(stat(join(folder, ".secrets", "TOKEN"))).rejects.toThrow();
 });
 
@@ -92,7 +93,7 @@ it("stops waiting when the run stops, and expires after 15 minutes", async () =>
   vi.useFakeTimers();
   const late = tools.get("request_sign_in")!.run({ site: "Example", why: "y" }, { plan, signal: new AbortController().signal });
   await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
-  expect(cardOutcome(await late, false)).toBe("expired");
+  expect(cardOutcome(textOf(await late), false)).toBe("expired");
 });
 
 it("returns the user's note when they finish signing in", async () => {
@@ -154,10 +155,10 @@ it("lets a bot change its own profile with approval, and undoes it after a resta
   await expect(tool.run({}, { plan, signal })).rejects.toThrow(/new role/);
   await expect(tool.run({ role: "x".repeat(81) }, { plan, signal })).rejects.toThrow(/at most 80/);
   const text = await tool.run({ role: " Editor ", personality: "Short sentences." }, { plan, signal });
-  expect(cardOutcome(text, false)).toBe("updated");
+  expect(cardOutcome(textOf(text), false)).toBe("updated");
   expect(text).toContain("Your role changed.");
   expect(deps.updateBot).toHaveBeenCalledWith("bot-1", { role: "Editor", personality: "Short sentences." });
-  const id = profileChangeId(text)!;
+  const id = profileChangeId(textOf(text))!;
   expect(await tool.run({ role: "Editor" }, { plan, signal })).toBe("Unchanged. Your profile already says that.");
 
   // A fresh part (the app restarted) still knows the change and undoes it once.

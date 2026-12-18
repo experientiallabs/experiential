@@ -3,6 +3,7 @@ import type { Conversation, CrewBot, CrewChat, CrewRoster, DesktopModel } from "
 import { SWARM_PART_CHARS, swarmPrompt, threads } from "./threads.js";
 import { testServices, type CrewAppServices } from "./services.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
+import { textOf } from "./context.fixture.js";
 
 const bot = (extra: Partial<CrewBot> = {}): CrewBot => ({
   id: "b1", name: "Nova", role: "", personality: "", model: "alias-large", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
@@ -71,7 +72,7 @@ describe("threads feature", () => {
     expect(send).toHaveBeenCalledWith({ kind: "bot", id: "b1", thread: "new-1" }, swarmPrompt("Check sites", "Report uptime.", "a.com", 0, 2));
     expect(merged).toContain("## 1. a.com\n\nanswer of new-1");
     expect(merged).toContain("## 2. b.com\n\n(Ended: error)");
-    expect(merged.split("## 2.")[1]!.length).toBeLessThan(SWARM_PART_CHARS + 20);
+    expect(textOf(merged).split("## 2.")[1]!.length).toBeLessThan(SWARM_PART_CHARS + 20);
   });
 
   it("refuses a swarm of the wrong size and gives swarm threads no swarm of their own", async () => {
@@ -102,7 +103,7 @@ describe("threads feature", () => {
     const { run } = setup({ models });
     expect(await run("list_models", { search: "big" })).toBe("alias-large, now Big 2 (current)");
     expect(await run("list_models", { search: "small one" })).toBe("small-1: Small One");
-    const all = (await run("list_models")).split("\n");
+    const all = textOf(await run("list_models")).split("\n");
     expect(all).toHaveLength(31);
     expect(all.at(-1)).toBe("12 more match; narrow the search.");
     expect(await run("list_models", { search: "nothing" })).toBe("No model matches.");

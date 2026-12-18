@@ -86,6 +86,7 @@ export async function main(): Promise<void> {
   const status = await runOnce({
     sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken,
     account, skillsRoot, skillPaths: parsed.skillPaths, platformTools: parsed.platformTools, hostBrowser, ...desktop,
+    ...(parsed.desktopHost && process.env.EXP_CODE_PROCESS_LOG ? { processLog: process.env.EXP_CODE_PROCESS_LOG } : {}),
   });
   process.exit(status === "error" ? 1 : 0);
 }

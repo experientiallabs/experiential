@@ -5,6 +5,7 @@ import { RUN_HEADER, type WorkflowDraft } from "../crew/workflows/types.js";
 import type { CrewFeatureContext, CrewRunPlan } from "./types.js";
 import { workflowInstructions, workflows } from "./workflows.js";
 import { unusedContext } from "./context.fixture.js";
+import { textOf } from "./context.fixture.js";
 
 const bot = { id: "b1", name: "Ada", role: "Lead", conversationId: "c1", extensions: {} } as unknown as CrewBot;
 function context() {
@@ -46,14 +47,14 @@ describe("workflows feature", () => {
     const [run, edit] = workflows.tools!(plan, ctx);
     const signal = new AbortController().signal;
     const first = await run!.run({ name: "/build-and-publish" }, { plan, signal });
-    const token = RUN_HEADER.exec(first)![1]!;
+    const token = RUN_HEADER.exec(textOf(first))![1]!;
     expect(first).toContain("npm run build");
     expect(await run!.run({ resume: token, response: '{"steps":[{"id":"s1","ok":true},{"id":"s2","ok":true}]}' }, { plan, signal })).toContain("finished");
     expect(events).toContain("run");
     expect((await handlers.runs!(ctx, "build-and-publish") as unknown[]).length).toBe(1);
 
     const changed = await edit!.run({ name: "build-and-publish", action: "add_steps", steps: [{ kind: "shell", command: "npm test", label: "Test" }] }, { plan, signal });
-    const undo = /Undo token: (wu-[a-f0-9]+)/.exec(changed)![1]!;
+    const undo = /Undo token: (wu-[a-f0-9]+)/.exec(textOf(changed))![1]!;
     expect(await edit!.run({ name: "build-and-publish", action: "undo", undo }, { plan, signal })).toContain("Removed the added steps.");
 
     const removal = await handlers.remove!(ctx, "build-and-publish", saved.sha) as { undo: string };

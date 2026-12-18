@@ -30,3 +30,6 @@ import "./meetings/index.js";
 import "./files/index.js";
 import "./data/index.js";
 import "./knowledge-slots/index.js";
+import "./computer.js";
+import "./bot-browser.js";
+import "./sandbox-desktop.js";

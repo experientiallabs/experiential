@@ -49,11 +49,16 @@ sandboxed page in the chat at `exp-code://frame/<feature id>/<uuid>`, served fro
 `ctx.app` reaches shared app services (`services.ts`): skills, connectors, models, run state,
 dialogs (`pickFiles`, `pickSaveTarget`, `confirm`, `reveal`, `openPath`), the gateway and, when the
 host has one, `search`. `instructions` may return a promise.
+`model(id)` (a catalog model's capabilities, such as `vision`), `localApps(conversationId)` and
+`stopLocalApp(conversationId, group)` (servers a chat's commands left listening), `transcribe(audio,
+mimeType)` (speech to text through the gateway). A feature's `holdTools(plan, ctx)` holds the run's
+tool calls until it resolves (the user took the screen from the bot).
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
 (`first-use`, the default, asks once per chat like a connector; `never` for tools that only touch
-Crew's own data) and `run(args, { plan, signal })` returning text. `plan` (`CrewRunPlan`) names
+Crew's own data) and `run(args, { plan, signal })` returning text, or `{ text, images }` with up to four PNG or JPEG
+pictures (base64) the model sees after the text. `plan` (`CrewRunPlan`) names
 the chat, the conversation, the answering bot (`speaker`), the channel and the teammates.
 
 Runs are concurrent: one run per conversation, each bot up to its parallel thread limit, and up to
@@ -68,6 +73,35 @@ rules, keeps one banner per bot, adds the notice to the feed and opens the chat 
 
 Text a person sees comes from `renderer/crew/locales/` (`useT()` in components, `t()` elsewhere; add
 keys to `en.ts` and every other pack). A unit test fails on hard-coded English under `renderer/crew/`.
+
+## Native helper (macOS)
+
+`main/crew/native/` wraps one small helper process the build compiles from our own Swift source
+(`src/native/macos/crew-helper.swift`, Apple frameworks only, built by `scripts/build.mjs` with the
+system `swiftc`; a build without it still works and reports the helper as missing). Features share
+it through `nativeHelper()`; it starts on first use.
+
+```ts
+import { nativeHelper, onModifierHold, onModifierTaps } from "../crew/native/index.js";
+
+const helper = nativeHelper();
+// Held keys from any app: down after holdMs (default 300 ms, exactly these keys), up on release.
+const off = onModifierHold(helper, ["control", "option"], { down: () => start(), up: () => finish() }, { holdMs: 250 });
+onModifierTaps(helper, "control", 3, () => toggleRecording());   // triple-tap one key
+helper.status;               // { status: "running" | "starting" | "restarting" | "stopped" | "unavailable", restarts, problem }
+helper.onState((state) => {}); helper.onFlags((held) => {});
+await helper.permissions();  // { accessibility, screen } as macOS reports them for this app
+await helper.pointer();      // { x, y } in screen points
+await helper.element(x, y);  // { app, role, name, value } of the accessibility element there (needs Accessibility)
+await helper.press(x, y);    // presses the control there without moving the pointer; false when nothing pressable
+await helper.input({ kind: "click", x, y, button: "left", count: 1 }); // also move, drag, scroll, key, type
+```
+
+Reading held keys needs no permission; `input` needs Accessibility and fails with a message when
+it is missing. A watchdog pings the helper every 5 s and restarts it with backoff when it exits or
+stops answering, at most 5 times a minute. Linux has no helper (`status` is `unavailable`).
+`EXP_CODE_DESKTOP_NATIVE_HELPER=off` turns it off. Tests construct `new NativeHelper({ path, spawn })`
+with a fake process (see `native/helper.test.ts`).
 
 ## Renderer side
 

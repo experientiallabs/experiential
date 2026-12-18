@@ -199,3 +199,19 @@ it("describes and prices a default alias as the model it serves right now", asyn
   expect(byId.get("real-model")).toMatchObject({ name: "Real Model 2" });
   expect(byId.get("real-model")?.resolvesTo).toBeUndefined();
 });
+
+it("carries whether a model sees pictures and calls tools, from the catalog or else the listing", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return Response.json({ data: [{ id: "sees" }, { id: "blind" }, { id: "listed", supports_image_input: true }] });
+    if (path === "/api/models") return Response.json({ models: [
+      { ...row("sees"), model: { slug: "sees", input_modalities: ["text", "image"], supported_params: { tools: true } } },
+      { ...row("blind"), model: { slug: "blind", input_modalities: ["text"], supported_params: { tools: false } } },
+    ], total: 2 });
+    return new Response("", { status: 503 });
+  }));
+  const byId = new Map((await fetchPickerModels(gateway)).models.map((model) => [model.id, model]));
+  expect(byId.get("sees")).toMatchObject({ vision: true, tools: true });
+  expect(byId.get("blind")).toMatchObject({ vision: false, tools: false });
+  expect(byId.get("listed")?.vision).toBe(true);
+});

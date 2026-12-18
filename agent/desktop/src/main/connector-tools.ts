@@ -1,6 +1,6 @@
 import { McpClient, McpHttpError, StreamableHttpTransport, toLlmContent } from "@earendil-works/pi-mcp";
 import type { ChildProcess } from "node:child_process";
-import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
+import type { HostRequest, HostTool, HostToolResult } from "../../../src/runner/host-tools.js";
 import { githubWriteActions } from "../connector-writes.js";
 import { SlackIdentityError, slackPrivateSearchScopes } from "./connector-auth.js";
 import type { BuiltinConnectorId } from "../shared.js";
@@ -26,6 +26,7 @@ export interface ToolOutput { text: string; images?: { data: string; mimeType: s
 export interface CallContext { spillDir?: string }
 export interface ConnectorSession {
   tools: HostTool[];
+  /** Text, or text with pictures (a connector's image, a Crew feature's screenshot). */
   call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool, context?: CallContext): Promise<string | ToolOutput>;
   close(): Promise<void>;
   /** An MCP server whose tools may be reached through search when it offers many (see connector-menu.ts). */
@@ -36,7 +37,7 @@ export interface ConnectorSession {
   readResource?(uri: string, signal: AbortSignal): Promise<string>;
 }
 /** How a run serves its tools: where long results go, and whether the bot chose its tools by name. */
-export interface ServeOptions { spillDir?: string; explicitToolSelection?: boolean }
+export interface ServeOptions { spillDir?: string; explicitToolSelection?: boolean; gate?: ToolGate }
 export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[]; slot?: string; configHash?: string }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
@@ -102,6 +103,8 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
 }
 
 /** The run owns this pipe. The host supplies the chat, workspace and connector identity for every review. */
+/** Holds a tool call before it runs (a Crew bot whose screen the user took); resolves when it may proceed. */
+export type ToolGate = (tool: string, signal: AbortSignal) => Promise<void>;
 export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal, options: ServeOptions = {}): void {
   const registered = new Map(sessions.flatMap(s => s.tools.map(t => [t.name, s] as const)));
   const menu = toolMenu(sessions, { explicitSelection: options.explicitToolSelection });
@@ -121,6 +124,7 @@ export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSessio
     pending.set(message.id, controller);
     try {
       const active = AbortSignal.any([signal, controller.signal]);
+      if (options.gate && typeof message.name === "string") { await options.gate(message.name, active); active.throwIfAborted(); }
       if (message.kind === "local-tool-review") {
         if (typeof message.name !== "string" || !/^[\w.-]{1,128}$/.test(message.name) || registered.has(message.name) ||
             !message.args || typeof message.args !== "object" || Array.isArray(message.args)) throw new Error("Invalid local tool request.");
