@@ -1,3 +1,4 @@
+import { t } from "../locales/use-locale.js";
 import type { Conversation, CrewChat, CrewInboxItem, CrewInboxKind, CrewRoster, ToolApproval } from "../../../shared.js";
 
 /** How long an opened item stays on screen, with the window focused, before it counts as read. */
@@ -11,11 +12,11 @@ export function needsYou(kind: CrewInboxKind): boolean { return kind !== "finish
 /** The word a row leads with. */
 export function reasonWord(kind: CrewInboxKind): string {
   switch (kind) {
-    case "asked": return "Asked you";
-    case "approval": return "Needs your OK";
-    case "messaged": return "Messaged you";
-    case "failed": return "Needs a look";
-    case "finished": return "Finished";
+    case "asked": return t("shellui.inbox.reason.asked");
+    case "approval": return t("shellui.inbox.reason.approval");
+    case "messaged": return t("shellui.inbox.reason.messaged");
+    case "failed": return t("shellui.inbox.reason.failed");
+    case "finished": return t("shellui.inbox.reason.finished");
   }
 }
 
@@ -26,10 +27,9 @@ export const countLabel = (count: number) => count > 9 ? "9+" : String(count);
 
 /** The panel's headline and its one-line hint. */
 export function headlineCopy(waiting: number, unread: number): { title: string; hint: string } {
-  if (waiting === 1) return { title: "1 thing needs you", hint: "Open one to answer it in that bot's chat." };
-  if (waiting > 1) return { title: `${waiting} things need you`, hint: "Open one to answer it in that bot's chat." };
-  if (unread > 0) return { title: `${unread} unread`, hint: "Nothing needs an answer." };
-  return { title: "All clear", hint: "Nothing is waiting for you right now." };
+  if (waiting > 0) return { title: t("shellui.inbox.headline.waiting", { count: waiting }), hint: t("shellui.inbox.headline.waitingHint") };
+  if (unread > 0) return { title: t("shellui.inbox.headline.unread", { count: unread }), hint: t("shellui.inbox.headline.unreadHint") };
+  return { title: t("shellui.inbox.headline.clear"), hint: t("shellui.inbox.headline.clearHint") };
 }
 
 /** The bot or channel a conversation belongs to. */
@@ -115,7 +115,7 @@ export function conversationRows(roster: CrewRoster, conversations: readonly Con
       const conversation = byId.get(id);
       if (conversation?.archived) continue;
       const chat: CrewChat = id === bot.conversationId ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: id };
-      const title = id === bot.conversationId ? bot.name : conversation?.title || "New conversation";
+      const title = id === bot.conversationId ? bot.name : conversation?.title || t("shellui.inbox.newConversation");
       rows.push({ chat, conversationId: id, owner: `bot:${bot.id}`, ownerName: bot.name, title, status: statusOf(chat), pinned: bot.pinned, updatedAt: conversation?.updatedAt ?? bot.createdAt });
     }
   }

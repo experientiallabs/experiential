@@ -1,14 +1,15 @@
+import { t } from "../locales/use-locale.js";
 import type { Conversation, CrewBot, CrewChat, CrewQueueItem } from "../../../shared.js";
 
 /** Why a waiting message has not started, in plain words. */
 export function queueReasonText(item: Pick<CrewQueueItem, "reason" | "problem">, botName: string, limit: number | null, archived = false): string {
   switch (item.reason) {
-    case "paused": return `Waiting: ${botName} is ${archived ? "archived" : "paused"}`;
-    case "cap": return `Waiting: ${botName} reached its spend cap`;
-    case "stopped": return "Waiting for you: send a message or choose Send next";
-    case "busy": return "Waiting for the current reply";
-    case "limit": return limit ? `Waiting for a free slot (${limit} ${limit === 1 ? "thread" : "threads"} at once)` : "Waiting for a free slot";
-    case "failed": return `Could not start: ${item.problem?.trim() || "something went wrong"}`;
+    case "paused": return t(archived ? "shellui.queue.archived" : "shellui.queue.paused", { name: botName });
+    case "cap": return t("shellui.queue.cap", { name: botName });
+    case "stopped": return t("shellui.queue.stopped");
+    case "busy": return t("shellui.queue.busy");
+    case "limit": return limit ? t("shellui.queue.limit", { count: limit }) : t("shellui.queue.limitAny");
+    case "failed": return t("shellui.queue.failed", { problem: item.problem?.trim() || t("shellui.queue.somethingWrong") });
   }
 }
 
@@ -35,7 +36,7 @@ export function botThreads(bot: Pick<CrewBot, "id" | "conversationId" | "threads
   const byId = new Map(conversations.map((entry) => [entry.id, entry]));
   const row = (id: string): ThreadRow => {
     const conversation = byId.get(id), main = id === bot.conversationId;
-    return { conversationId: id, chat: threadChat(bot, id), title: main ? "Main" : conversation?.title?.trim() || "New thread",
+    return { conversationId: id, chat: threadChat(bot, id), title: main ? t("shellui.threads.main") : conversation?.title?.trim() || t("shellui.threads.new"),
       updatedAt: conversation?.updatedAt ?? 0, main, archived: !main && conversation?.archived === true };
   };
   const newest = (a: ThreadRow, b: ThreadRow) => b.updatedAt - a.updatedAt;
@@ -64,8 +65,8 @@ export function threadLimitOf(bot: Pick<CrewBot, "settings"> | undefined, fallba
 
 /** Why a thread cannot be picked for a bulk action, or null when it can. */
 export function unselectableReason(row: Pick<ThreadRow, "main">, running: boolean): string | null {
-  if (row.main) return "The main thread cannot be archived or deleted";
-  if (running) return "Running threads cannot be selected";
+  if (row.main) return t("shellui.threads.mainLocked");
+  if (running) return t("shellui.threads.runningLocked");
   return null;
 }
 

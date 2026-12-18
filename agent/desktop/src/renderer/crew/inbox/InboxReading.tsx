@@ -6,6 +6,7 @@ import { useCrewView } from "../view.js";
 import { READ_AFTER_MS, answerText } from "./model.js";
 import { InboxCaption, decide, message, openInChat } from "./parts.js";
 import { inboxActions } from "./store.js";
+import { useT } from "../locales/use-locale.js";
 
 /** Marks an opened item read once it has been on screen this long with the window focused (N-258). */
 function useReadAfter(item: CrewInboxItem, marked: () => void): void {
@@ -30,6 +31,7 @@ function useReadAfter(item: CrewInboxItem, marked: () => void): void {
 
 /** The answer box of a question: options as radio cards (keys 1-9), a note and Send (N-256). */
 function QuestionAnswer({ item, settled }: { item: CrewInboxItem; settled: () => void }) {
+  const t = useT();
   const [choice, setChoice] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
@@ -52,7 +54,7 @@ function QuestionAnswer({ item, settled }: { item: CrewInboxItem; settled: () =>
     if (Number.isInteger(index) && index >= 0 && index < options.length) { event.preventDefault(); setChoice(options[index] ?? null); }
   }
   return <div className="crew-inbox-answer" onKeyDown={pick}>
-    {options.length > 0 && <div role="radiogroup" aria-label="Choices" className="crew-inbox-options">
+    {options.length > 0 && <div role="radiogroup" aria-label={t("shellui.inbox.choices")} className="crew-inbox-options">
       {options.map((option, index) => <label key={option} className="crew-inbox-option" data-checked={choice === option ? "" : undefined}>
         <input type="radio" name={`inbox-${item.id}`} checked={choice === option} onChange={() => setChoice(option)} />
         <span className="crew-inbox-key" aria-hidden="true">{index + 1}</span>
@@ -60,10 +62,10 @@ function QuestionAnswer({ item, settled }: { item: CrewInboxItem; settled: () =>
       </label>)}
     </div>}
     <div className="crew-inbox-note">
-      <textarea aria-label={options.length ? "Add a note" : "Write your answer"} placeholder={options.length ? "Add a note" : "Write your answer"} rows={options.length ? 2 : 4}
+      <textarea aria-label={options.length ? t("shellui.inbox.addNote") : t("shellui.inbox.writeAnswer")} placeholder={options.length ? t("shellui.inbox.addNote") : t("shellui.inbox.writeAnswer")} rows={options.length ? 2 : 4}
         value={note} onChange={(event) => setNote(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
-      <button type="button" className="crew-inbox-send" aria-label="Send" disabled={!text || sending} onClick={() => void send()}><ArrowUp size={15} /></button>
+      <button type="button" className="crew-inbox-send" aria-label={t("shellui.inbox.send")} disabled={!text || sending} onClick={() => void send()}><ArrowUp size={15} /></button>
     </div>
     {problem && <p role="alert" className="crew-inbox-problem">{problem}</p>}
   </div>;
@@ -73,6 +75,7 @@ function QuestionAnswer({ item, settled }: { item: CrewInboxItem; settled: () =>
 export function InboxReading({ item, index, total, back, go, settled }: {
   item: CrewInboxItem; index: number; total: number; back: () => void; go: (by: -1 | 1) => void; settled: () => void;
 }) {
+  const t = useT();
   const view = useCrewView();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [marked, setMarked] = useState(false);
@@ -83,17 +86,17 @@ export function InboxReading({ item, index, total, back, go, settled }: {
   const finish = () => { inboxActions.done(item.id); settled(); };
   return <div className="crew-inbox-reading">
     <div className="crew-inbox-readbar">
-      <button type="button" className="crew-inbox-back" onClick={back}><ChevronLeft size={15} />Inbox</button>
-      <span className="crew-inbox-position">{index + 1} of {total}</span>
-      <button type="button" className="icon-button" aria-label="Previous" disabled={index <= 0} onClick={() => go(-1)}><ChevronUp size={15} /></button>
-      <button type="button" className="icon-button" aria-label="Next" disabled={index >= total - 1} onClick={() => go(1)}><ChevronDown size={15} /></button>
-      <button type="button" className="icon-button" aria-label="More" aria-haspopup="menu" onClick={(event) => {
+      <button type="button" className="crew-inbox-back" onClick={back}><ChevronLeft size={15} />{t("shellui.inbox.title")}</button>
+      <span className="crew-inbox-position">{t("shellui.inbox.position", { index: index + 1, total })}</span>
+      <button type="button" className="icon-button" aria-label={t("shellui.inbox.previous")} disabled={index <= 0} onClick={() => go(-1)}><ChevronUp size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("shellui.inbox.next")} disabled={index >= total - 1} onClick={() => go(1)}><ChevronDown size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("shellui.profile.more")} aria-haspopup="menu" onClick={(event) => {
         const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 180, y: box.bottom + 4 });
       }}><MoreHorizontal size={15} /></button>
     </div>
-    {menu && <ChatMenu label="Item actions" at={menu} close={() => setMenu(null)} actions={[
-      { id: "open", label: "Open in chat", run: () => openInChat(view, item) },
-      ...(item.kind === "approval" || item.done ? [] : [{ id: "done", label: "Done", run: finish }]),
+    {menu && <ChatMenu label={t("shellui.inbox.itemActions")} at={menu} close={() => setMenu(null)} actions={[
+      { id: "open", label: t("shellui.inbox.openInChat"), run: () => openInChat(view, item) },
+      ...(item.kind === "approval" || item.done ? [] : [{ id: "done", label: t("shellui.common.done"), run: finish }]),
     ]} />}
     <div className="crew-inbox-readbody">
       <InboxCaption item={item} />
@@ -103,16 +106,16 @@ export function InboxReading({ item, index, total, back, go, settled }: {
         : <p className="crew-inbox-text">{item.text}</p>)}
       {item.kind === "asked" && !item.done && <QuestionAnswer key={item.id} item={item} settled={settled} />}
       {item.kind === "approval" && <div className="crew-inbox-buttons">
-        <button type="button" className="button primary" onClick={() => { decide(view, item, "allow-once"); settled(); }}>Approve</button>
-        <button type="button" className="button" onClick={() => { decide(view, item, "deny"); settled(); }}>Decline</button>
+        <button type="button" className="button primary" onClick={() => { decide(view, item, "allow-once"); settled(); }}>{t("shellui.inbox.approve")}</button>
+        <button type="button" className="button" onClick={() => { decide(view, item, "deny"); settled(); }}>{t("shellui.inbox.decline")}</button>
       </div>}
       {item.kind !== "asked" && item.kind !== "approval" && <div className="crew-inbox-buttons">
-        <button type="button" className="button" onClick={() => openInChat(view, item)}>Open in chat</button>
-        {!item.done && <button type="button" className="button" onClick={finish}>Done</button>}
+        <button type="button" className="button" onClick={() => openInChat(view, item)}>{t("shellui.inbox.openInChat")}</button>
+        {!item.done && <button type="button" className="button" onClick={finish}>{t("shellui.common.done")}</button>}
       </div>}
     </div>
     {marked && <div className="crew-inbox-footer" role="status">
-      Marked as read · <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.read(item.id, false); setMarked(false); }}>Undo</button>
+      {t("shellui.inbox.markedRead")} · <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.read(item.id, false); setMarked(false); }}>{t("shellui.toast.undo")}</button>
     </div>}
   </div>;
 }
