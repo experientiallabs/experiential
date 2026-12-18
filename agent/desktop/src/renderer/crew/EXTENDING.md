@@ -21,12 +21,13 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
-| `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
+| `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
 
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
-(to the renderer) and `send(chat, prompt)` (starts a run as if the user typed it).
+(to the renderer), `send(chat, prompt)` (starts a run as if the user typed it), `stop(conversationId)`,
+`working(conversationId)` and `connectorSessions(conversationId, signal)` (the chat's connectors, opened; close them).
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
