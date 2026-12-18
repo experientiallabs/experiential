@@ -2,6 +2,7 @@ import type { CrewRoster } from "../../shared.js";
 import { ControlError, CONTROL_PROTOCOL, type ControlAuth, type ControlHandler } from "./control.js";
 import { adminMethods } from "./control-admin.js";
 import { fleetMethods } from "./control-fleet.js";
+import { resultsMethods } from "./control-results.js";
 import { isPaused } from "./control-holds.js";
 import { SendLedger } from "./control-send-ids.js";
 import {
@@ -105,7 +106,7 @@ function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
     } },
     apply: { access: "control", async run(params) {
       if (typeof params.markdown !== "string" || !params.markdown.trim()) throw new ControlError("invalid", "Send the Crew file's text.");
-      return deps.applyFile(params.markdown, { dryRun: flag(params.dryRun, "dryRun"), enableSkills: flag(params.enableSkills, "enableSkills") });
+      return deps.applyFile(params.markdown, { dryRun: flag(params.dryRun, "dryRun"), enableSkills: flag(params.enableSkills, "enableSkills"), prune: flag(params.prune, "prune") });
     } },
     transcript: { access: "read", async run(params) {
       return deps.transcript(chatOf(resolveTarget(ctx.roster(), params.target, params.kind)));
@@ -119,7 +120,7 @@ function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
  */
 export function controlApi(deps: ControlDeps): { auth: ControlAuth; handle: ControlHandler } {
   const sends = new SendLedger(deps.ctx);
-  const methods: ControlMethods = { ...coreMethods(deps, sends), ...fleetMethods(deps), ...adminMethods(deps) };
+  const methods: ControlMethods = { ...coreMethods(deps, sends), ...fleetMethods(deps), ...adminMethods(deps), ...resultsMethods(deps) };
   return {
     auth: { access: (method) => Object.hasOwn(methods, method) ? methods[method]!.access : undefined, verify: (token) => deps.tokens.verify(token) },
     handle: async (method, params, signal, caller) => {

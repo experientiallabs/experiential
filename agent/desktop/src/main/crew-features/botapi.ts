@@ -14,9 +14,15 @@ export interface BotApiApi {
 }
 
 const services = new WeakMap<CrewFeatureContext, BotApiService>();
+let active: BotApiService | null = null;
+
+/** Closes the Bot API listener; the app calls it on quit. */
+export async function closeBotApi(): Promise<void> {
+  await active?.close();
+}
 const serviceFor = (ctx: CrewFeatureContext) => {
   let service = services.get(ctx);
-  if (!service) services.set(ctx, service = new BotApiService(ctx));
+  if (!service) services.set(ctx, service = active = new BotApiService(ctx));
   return service;
 };
 const id = (value: unknown, label = "bot") => {

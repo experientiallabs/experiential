@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { crewAgentName, type CrewBot, type CrewChat, type CrewColor, type SkillDraft } from "../../shared.js";
 import type { CrewFeatureContext } from "../crew-features/types.js";
 import { ControlError } from "./control.js";
-import { applyImport, buildCrewFile, planImport, type ExportTarget, type ImportPlan, type ImportResult } from "./share-build.js";
+import { applyImport, buildCrewFile, planImport, pruneList, type ExportTarget, type ImportPlan, type ImportResult } from "./share-build.js";
 import { crewFileName, isCrewFileError, parseCrewFile, renderCrewFile, type CrewFile, type CrewFileKind } from "./share-format.js";
 import { readPrivateGitHubCrewFiles } from "./share-github.js";
 import { readCrewFileText, readCrewFolder, readGitHubCrewFiles, type FoundCrewFile } from "./share-sources.js";
@@ -225,15 +225,23 @@ export class ShareService {
   }
 
   /** The CLI's `apply`: update bots and channels by name and add the rest. A dry run changes nothing. */
-  async applyText(markdown: string, options: { dryRun: boolean; enableSkills: boolean }): Promise<{ plan: ImportPlan; result?: InstallOutcome["result"] }> {
+  async applyText(markdown: string, options: { dryRun: boolean; enableSkills: boolean; prune?: boolean }): Promise<{ plan: ImportPlan; result?: InstallOutcome["result"] & { removed: string[] } }> {
     let file: CrewFile;
     try { file = parseCrewFile(markdown); }
     catch (error) { throw isCrewFileError(error) ? new ControlError("invalid", error.message) : error; }
     const plan = await this.plan(file, "apply");
+    if (options.prune) plan.removals = pruneList(plan, this.ctx.roster());
     if (options.dryRun) return { plan };
     const result = await applyImport(plan, file, this.app, () => this.ctx.roster(), this.pending, options.enableSkills);
+    // Removals go last, after everything else applied, because a removed chat cannot come back.
+    const removed: string[] = [];
+    for (const entry of plan.removals ?? []) {
+      if (entry.kind === "channel") await this.app.roster.removeChannel(entry.id, true);
+      else await this.app.roster.removeBot(entry.id, true);
+      removed.push(entry.name);
+    }
     this.ctx.emit("roster-changed");
-    return { plan, result: { ...result, bots: result.bots.map((bot) => bot.name), channels: result.channels.map((channel) => channel.name) } };
+    return { plan, result: { ...result, bots: result.bots.map((bot) => bot.name), channels: result.channels.map((channel) => channel.name), removed } };
   }
 
   async pendingSkills(botId: unknown): Promise<SkillDraft[]> {

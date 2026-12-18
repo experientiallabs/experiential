@@ -314,15 +314,15 @@ export interface CrewMessages {
 export interface CrewPlannedItem {
   source: string;
   name: string;
-  action: "add" | "rename" | "update" | "unchanged";
+  action: "add" | "rename" | "update" | "unchanged" | "remove";
   model?: string;
   modelNote?: string;
 }
 
 /** What `apply` answers (agent/desktop/src/main/crew/share-build.ts, `ImportPlan`). */
 export interface CrewApplyResult {
-  plan: { kind: string; name: string; mode: string; bots: CrewPlannedItem[]; channels: CrewPlannedItem[]; removedSecrets: number };
-  result?: { bots: string[]; channels: string[]; updated: number; pendingSkills: number; enabledSkills: number };
+  plan: { kind: string; name: string; mode: string; bots: CrewPlannedItem[]; channels: CrewPlannedItem[]; removedSecrets: number; removals?: { kind: string; id: string; name: string }[] };
+  result?: { bots: string[]; channels: string[]; updated: number; pendingSkills: number; enabledSkills: number; removed?: string[] };
 }
 
 /** What waits for the user when a wait ended on `needs_input`, in one sentence. */

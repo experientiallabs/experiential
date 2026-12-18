@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { FileText, Pencil, Trash2 } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, CrewChat, SkillRef } from "../../shared.js";
+import { openSettings } from "../components/SettingsDialog.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
 import { SkillsPanel } from "../components/SkillsPanel.js";
@@ -63,7 +64,7 @@ function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conver
           <ConnectorMark id={row.id} name={row.name} />
           <span className="flex-1">{row.name}{one && <span className="block text-[11px] text-muted">{one.label}</span>}</span>
           {one ? <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={chosen.has(`${row.id}/${one.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${one.connectionId}`], event.target.checked)} aria-label={`Let ${bot.name} use ${row.name}`} />Use</label>
-            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? "Off in Settings" : row.accounts?.length ? "Signed out" : "Connect in Settings"}</span>}
+            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? "Off in Settings" : row.accounts?.length ? "Signed out" : <button type="button" className="underline" onClick={() => openSettings("connectors")}>Connect in Settings</button>}</span>}
         </div>
         {accounts.length > 1 && accounts.map((account) => <label key={account.connectionId} className="crew-connector-account">
           <span className="min-w-0 flex-1 truncate">{account.label}</span>

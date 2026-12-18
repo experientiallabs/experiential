@@ -1,5 +1,6 @@
 import type { CrewFeature } from "./types.js";
 import { share } from "./share.js";
+import { connect } from "./connect.js";
 import { botapi } from "./botapi.js";
 import { tools } from "./tools.js";
 import { assignments } from "./assignments.js";
@@ -14,6 +15,7 @@ import { localapps } from "./localapps.js";
  */
 export const crewFeatures: readonly CrewFeature[] = [
   share,
+  connect,
   botapi,
   tools,
   assignments,

@@ -35,6 +35,8 @@ export interface CrewAppServices {
   /** The account's gateway models; empty when signed out. */
   models(): Promise<DesktopModel[]>;
   history(conversationId: string): Promise<Turn[]>;
+  /** The folder a conversation's runs work in (a bot's private folder, or a channel's folder). */
+  workingDirectory(conversationId: string): Promise<string>;
   activeRuns(): ActiveRun[];
   /** Tool requests of this conversation that wait for the user. */
   approvals(conversationId: string): ToolApproval[];

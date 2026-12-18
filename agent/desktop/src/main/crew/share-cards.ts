@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
+import { directoryConnector } from "../../connector-directory.js";
 import { crewAgentName } from "../../shared.js";
+
+const builtinNames: Record<string, string> = { github: "GitHub", slack: "Slack" };
+/** A connector id as people know it. */
+const connectorName = (id: string) => builtinNames[id] ?? directoryConnector(id)?.name ?? id;
 import type { CrewFeatureContext } from "../crew-features/types.js";
 import type { ExportTarget } from "./share-build.js";
 import { checkedPublish, publishToGitHub, uploadPageUrl, type PublishRequest, type PublishResult } from "./share-github.js";
@@ -66,7 +71,7 @@ export class ExportCards {
     const { file, removed } = await this.service.build(card.target);
     return {
       ...card, removedSecrets: removed, status: card.published ? "published" : card.savedPath || card.templateId ? "saved" : "draft",
-      bots: file.bots.map((bot) => ({ name: bot.name, role: bot.role, personality: bot.personality, skills: bot.skills.map((skill) => skill.name), connectors: bot.connectors })),
+      bots: file.bots.map((bot) => ({ name: bot.name, role: bot.role, personality: bot.personality, skills: bot.skills.map((skill) => skill.name), connectors: bot.connectors.map(connectorName) })),
       channels: file.channels.map(({ name, lead, members }) => ({ name, lead, members })),
     };
   }

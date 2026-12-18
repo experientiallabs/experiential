@@ -1,5 +1,4 @@
 /* Plugins and imports from other AI apps. One surface level; rows are separated by hairlines. */
-.plugins-library { margin-top: -16px; display: flex; flex-direction: column; }
 .plugins-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; text-align: left; }
 .plugins-row:hover, .plugins-row:focus-visible { background: var(--color-hover); outline: none; }
 .plugins-version { font-weight: 400; color: var(--color-muted); }

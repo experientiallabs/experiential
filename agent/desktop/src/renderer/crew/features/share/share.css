@@ -23,7 +23,7 @@
 .share-link input { flex: 1; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 7px 12px; font-size: 13px; color: var(--color-ink); }
 .share-link input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .share-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.share-card { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 132px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 14px; text-align: left; transition: border-color .12s, background-color .12s; }
+.share-card { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 132px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 14px; text-align: left; transition: border-color .12s; }
 .share-card:hover { border-color: var(--color-line-focus); }
 .share-card:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .share-card strong { font-size: 13px; font-weight: 600; }

@@ -22,6 +22,7 @@ async function launchCrew(root: string, gateway: FakeGateway, ready: (page: Page
   });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
+  apps.set(page, app);
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
   await ready(page);
   return { app, page };
@@ -36,13 +37,23 @@ async function stubDialogs(app: ElectronApplication, paths: { save?: string; ope
   }, paths);
 }
 
-/** Light and dark screenshots of the open screen. */
+/** Light and dark screenshots of the open screen, at the default size and at the 780px minimum width. */
 async function shots(page: Page, testInfo: TestInfo, name: string) {
+  const resize = (width: number, height: number) => apps.get(page)!.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setSize(w!, h!), [width, height]);
   await page.screenshot({ path: testInfo.outputPath(`${name}-light.png`) });
   await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(250);
   await page.screenshot({ path: testInfo.outputPath(`${name}-dark.png`) });
+  await resize(780, 700);
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: testInfo.outputPath(`${name}-dark-780.png`) });
   await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: testInfo.outputPath(`${name}-light-780.png`) });
+  await resize(1220, 840);
+  await page.waitForTimeout(150);
 }
+const apps = new WeakMap<Page, ElectronApplication>();
 
 function cli(root: string, args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
@@ -297,6 +308,94 @@ test("Crew sharing: turning an app off for one bot removes its tools from that b
       expect(names.some((tool) => tool.includes("search_issues")), `${name} has the tracker's tools`).toBe(expected);
       expect(names).toContain("read");
     }
+  } finally {
+    await app?.close(); await gateway.close(); await tools.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew sharing: a bot asks for an app in chat, exports itself as a card, and the CLI copies its results", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-more-"));
+  const gateway = await startFakeGateway([], MODELS);
+  const tools = await startToolServer();
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, (page) => expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible());
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await starterCrew(page);
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+
+    // A new bot from a starting role gets that role's profile.
+    await page.getByRole("button", { name: "New bot" }).click();
+    const editor = page.getByRole("dialog", { name: "New bot" });
+    await editor.getByLabel("Starting role").selectOption({ label: "Analyst (Quinn)" });
+    await expect(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Quinn");
+    await shots(page, testInfo, "share-starting-role");
+    await editor.getByRole("button", { name: "Create bot" }).click();
+    await expect(sidebar.getByRole("button", { name: "Quinn", exact: true })).toBeVisible();
+    expect((await page.evaluate(() => window.desktop.crew.roster())).bots.find((bot) => bot.name === "Quinn")!.personality).toContain("You answer questions with numbers.");
+
+    // The bot asks for an app; the card connects nothing new here, gives Nova access, and continues.
+    await page.evaluate((url) => window.desktop.addConnector("Tracker", url), tools.url);
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    gateway.script([
+      { calls: [{ name: "request_connector", arguments: { app: "Tracker", reason: "I need the tracker to file the bug." } }] },
+      { text: "Connect it and I will continue." },
+      { text: "Filed it." },
+    ]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("File a bug about the login page");
+    await input.press("Enter");
+    const card = page.getByRole("region", { name: "Connect Tracker" });
+    await expect(card).toContainText("I need the tracker to file the bug.", { timeout: 30_000 });
+    await expect(page.getByText("Connect it and I will continue.")).toBeVisible({ timeout: 30_000 });
+    await shots(page, testInfo, "share-connect-card");
+    await card.getByRole("button", { name: "Let Nova use it" }).click();
+    await card.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByText("Filed it.")).toBeVisible({ timeout: 30_000 });
+    const resumed = gateway.completions().at(-1)!;
+    expect(JSON.stringify(resumed.messages)).toContain("I connected Tracker and gave Nova access. Continue.");
+    expect(JSON.stringify(resumed.tools)).toContain("search_issues");
+
+    // The bot exports itself: a card with the file's details and its actions.
+    gateway.script([{ calls: [{ name: "crew_share", arguments: { action: "export", what: "me" } }] }, { text: "Here is my Crew file." }]);
+    await input.fill("Export yourself");
+    await input.press("Enter");
+    const exported = page.getByRole("region", { name: "Crew file Nova" });
+    await expect(exported).toContainText("Not saved yet", { timeout: 30_000 });
+    // A custom server is this computer's own setup, so it never travels in a Crew file.
+    await expect(exported).not.toContainText("custom-");
+    await exported.getByRole("button", { name: "Save as template" }).click();
+    await expect(exported).toContainText("Saved");
+    await shots(page, testInfo, "share-chat-card");
+    await exported.getByRole("button", { name: "Publish to GitHub…" }).click();
+    const publish = page.getByRole("dialog", { name: "Publish to your GitHub repository" });
+    await expect(publish).toContainText("GitHub is not connected");
+    await shots(page, testInfo, "share-publish");
+    await page.keyboard.press("Escape");
+
+    // The CLI copies the transcript and the bot's files; apply --prune asks before removing anything.
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "report/summary.md", content: "# Summary\n" } }] }, { text: "Wrote the summary." }]);
+    await input.fill("Write a summary file");
+    await input.press("Enter");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    await expect(page.getByText("Wrote the summary.")).toBeVisible({ timeout: 30_000 });
+    await stubDialogs(app, {});
+    expect(await cli(root, ["login", "--name", "e2e"])).toMatchObject({ code: 0 });
+    const out = join(root, "results");
+    expect(await cli(root, ["results", "Nova", "--out", out])).toMatchObject({ code: 0 });
+    expect(await readFile(join(out, "files", "report", "summary.md"), "utf8")).toBe("# Summary\n");
+    expect(await readFile(join(out, "transcript.md"), "utf8")).toContain("Wrote the summary.");
+    expect((await cli(root, ["results", "Nova", "--out", out])).code).toBe(2);
+    const novaOnly = (await cli(root, ["export", "Nova"])).stdout;
+    const pruned = await cli(root, ["apply", "-", "--prune"], novaOnly);
+    expect(pruned.code).toBe(2);
+    expect(pruned.stderr).toContain("--prune would remove channel Launch team");
+    expect(await cli(root, ["apply", "-", "--prune", "--dry-run"], novaOnly)).toMatchObject({ code: 0 });
+    expect((await page.evaluate(() => window.desktop.crew.roster())).bots.length).toBe(4);
+    expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await tools.close(); await rm(root, { recursive: true, force: true });
   }

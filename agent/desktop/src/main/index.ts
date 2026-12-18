@@ -16,6 +16,7 @@ import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { closeShareControl } from "./crew-features/share.js";
+import { closeBotApi } from "./crew-features/botapi.js";
 import { crewBotIdFor, crewHeadless, quitOnSignals } from "./crew/headless.js";
 import { applyStagedRestore } from "./crew/backup-restore.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
@@ -233,6 +234,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         },
         connectors: () => connectors.statuses(), models: async () => (await service.state()).models,
         history: (id) => service.store.history(id), activeRuns: () => service.activeState(),
+        workingDirectory: (id) => service.store.workingDirectory(id),
         approvals: (id) => service.approvals.list().filter((entry) => entry.conversationId === id),
         stop: (id) => service.stop(id), listen: (listener) => service.listen(listener),
         accountUsage: () => service.accountUsage(), encryption,
@@ -401,5 +403,5 @@ app.on("before-quit", (event) => {
   quitting = true;
   loginController?.abort();
   stopConnectorHealth();
-  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance, closeShareControl()]).then(() => app.quit());
+  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance, closeShareControl(), closeBotApi()]).then(() => app.quit());
 });

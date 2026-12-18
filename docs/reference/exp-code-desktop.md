@@ -241,6 +241,18 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   teams and bots bundled with the app and the ones you saved with **Save as template**; choosing one
   goes through the same review. **Apps** shows each connected app and which bots may use it.
   **Export conversation** saves a chat as Markdown.
+- **Publishing and chat exports.** A bot asked to export itself, its channel or the team answers with a
+  card holding the file's details and its actions: save the file, keep it as a template, update or
+  delete what was saved, and publish to your own GitHub repository through your GitHub connector (on a
+  new branch with a pull request, or straight to a branch; a file that had credential-like text is
+  refused until the source is fixed; "Upload by hand" opens GitHub's upload page instead). Importing a
+  GitHub link from a private repository reads it through the same connector. A new bot can start from
+  a **Starting role** (the bundled and saved bot templates); an import that fails part way removes
+  everything it created and restores what it changed. The starter crew on the empty screen is the
+  bundled "Launch team" template.
+- **Asking for an app.** A bot that needs an app it does not have calls `request_connector`; the chat
+  shows a card that connects the app with its usual flow, gives that bot access, and continues the
+  conversation. The bot never sees a sign-in or a key.
 - **Scripts and MCP clients.** Crew listens on a Unix socket readable only by you (its path is in
   `crew/share/control.json` of the app's data folder). Every program has its own key: `exp-code crew
   login` asks the app, which shows an Allow/Deny question naming the program (its process and the

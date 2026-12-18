@@ -1,3 +1,4 @@
+import { openSettings } from "../../../components/SettingsDialog.js";
 import { ChevronRight } from "lucide-react";
 import type { ToolsConnector } from "../../../../main/crew-features/tools.js";
 import { connectorPrefix, type AppAccess, type ToolSettings } from "../../../../crew-tools.js";
@@ -59,7 +60,7 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
           </details>
         </div>;
       })}
-      {!apps.length && <p className="tools-status py-2">No apps yet. Connect one in Settings, Connectors.</p>}
+      {!apps.length && <p className="tools-status py-2">No apps yet. <button type="button" className="underline" onClick={() => openSettings("connectors")}>Connect an app…</button></p>}
     </div>
   </section>;
 }

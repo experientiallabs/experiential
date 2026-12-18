@@ -4,6 +4,7 @@
  * See `../EXTENDING.md`.
  */
 import "./share/index.js";
+import "./connect/index.js";
 import "./botapi/index.js";
 import "./assignments/index.js";
 import "./tools/index.js";

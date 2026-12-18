@@ -25,7 +25,7 @@ export interface ControlDeps {
   /** Ends a headless host. Absent with a window: the user quits the app. */
   quit?(): void;
   exportFile(target: ExportTarget): Promise<{ markdown: string; fileName: string; removedSecrets: number }>;
-  applyFile(markdown: string, options: { dryRun: boolean; enableSkills: boolean }): Promise<{ plan: ImportPlan; result?: InstallOutcome["result"] }>;
+  applyFile(markdown: string, options: { dryRun: boolean; enableSkills: boolean; prune?: boolean }): Promise<{ plan: ImportPlan; result?: InstallOutcome["result"] & { removed?: string[] } }>;
   transcript(chat: CrewChat): Promise<{ markdown: string; fileName: string }>;
 }
 

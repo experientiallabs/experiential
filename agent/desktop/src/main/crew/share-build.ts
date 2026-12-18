@@ -1,4 +1,5 @@
 import { crewAgentName, type ConnectorStatus, type CrewBot, type CrewChannel, type CrewRoster, type DesktopModel, type SkillDraft } from "../../shared.js";
+import { CUSTOM_CONNECTOR_ID } from "../../connector-directory.js";
 import type { CrewAppServices } from "../crew-features/services.js";
 import { defaultNotes, scrubFile, type CrewFile, type CrewFileBot, type CrewFileKind } from "./share-format.js";
 
@@ -15,7 +16,8 @@ async function fileBot(bot: CrewBot, app: CrewAppServices): Promise<CrewFileBot>
   const skills: SkillDraft[] = [];
   for (const skill of own) skills.push(await app.skills.read(bot.conversationId, skill));
   return { name: bot.name, role: bot.role, personality: bot.personality, color: bot.color, model: bot.model,
-    connectors: [...new Set((conversation.connectors ?? []).map((account) => account.id))], skills };
+    // Only connectors anyone can connect travel: a custom server's id names this computer's own setup.
+    connectors: [...new Set((conversation.connectors ?? []).map((account) => account.id).filter((id) => !CUSTOM_CONNECTOR_ID.test(id)))], skills };
 }
 
 /** Builds a Crew file from the roster, scrubbed of credentials. `removed` counts what was taken out. */
@@ -91,6 +93,18 @@ export interface ImportPlan {
   channels: PlannedChannel[];
   /** Credentials the import removed from the file's text. */
   removedSecrets: number;
+  /** Apply with prune: bots and channels this roster has that the file does not name; removed last. */
+  removals?: { kind: "bot" | "channel"; id: string; name: string }[];
+}
+
+/** The bots and channels a file does not name, for `apply --prune`. A removal cannot be undone. */
+export function pruneList(plan: ImportPlan, roster: CrewRoster): NonNullable<ImportPlan["removals"]> {
+  const bots = new Set(plan.bots.flatMap((bot) => bot.existingId ? [bot.existingId] : []));
+  const channels = new Set(plan.channels.flatMap((channel) => channel.existingId ? [channel.existingId] : []));
+  return [
+    ...roster.channels.filter((channel) => !channels.has(channel.id)).map((channel) => ({ kind: "channel" as const, id: channel.id, name: channel.name })),
+    ...roster.bots.filter((bot) => !bots.has(bot.id)).map((bot) => ({ kind: "bot" as const, id: bot.id, name: bot.name })),
+  ];
 }
 
 function freeName(base: string, taken: Set<string>, limit: number): string {

@@ -20,23 +20,34 @@ import { ReviewDialog } from "./ReviewDialog.js";
 import { messageOf } from "./ShareDialog.js";
 import { SharingSettings } from "./SharingSettings.js";
 import { SharingTab } from "./SharingTab.js";
-import { openShare, useShareScreen } from "./store.js";
+import { libraryRows, openShare, useShareScreen } from "./store.js";
+import { useConnectors } from "../../../components/Connectors.js";
+import { Fragment } from "react";
 import { TemplateGallery } from "./TemplateGallery.js";
 
 const api = crewFeature<ShareApi>("share");
 const isChannel = (record: CrewBot | CrewChannel): record is CrewChannel => "leadId" in record;
 const targetOf = (record: CrewBot | CrewChannel) => isChannel(record) ? { kind: "channel" as const, id: record.id } : { kind: "bot" as const, id: record.id };
 
-function LibraryRow({ icon, label, open }: { icon: ReactNode; label: string; open: () => void }) {
-  return <button className="crew-row share-library-row" onClick={open}>
+/** A row of the sidebar's Library section: an icon plate, a label and an optional line. Other features add rows through `libraryRows`. */
+export function LibraryRow({ icon, label, line, open }: { icon: ReactNode; label: string; line?: string; open: () => void }) {
+  return <button className="crew-row share-library-row" aria-label={label} title={line} onClick={open}>
     <span className="share-library-icon" aria-hidden="true">{icon}</span>
-    <span className="crew-row-copy"><strong>{label}</strong></span>
+    <span className="crew-row-copy"><strong>{label}</strong>{line && <span>{line}</span>}</span>
   </button>;
+}
+
+/** Apps, with a nudge to connect one while none is connected. */
+function AppsRow() {
+  const { rows } = useConnectors();
+  const connected = rows.filter((row) => row.connectionId).length;
+  return <LibraryRow icon={<Plug size={15} />} label="Apps" line={connected ? undefined : "Connect apps"} open={() => openShare({ kind: "apps" })} />;
 }
 
 sidebarSections.register({ id: "share-library", order: 50, render: () => <Section title="Library" add={() => openShare({ kind: "import" })} addLabel="Import a Crew file">
   <LibraryRow icon={<LayoutGrid size={15} />} label="Templates" open={() => openShare({ kind: "gallery" })} />
-  <LibraryRow icon={<Plug size={15} />} label="Apps" open={() => openShare({ kind: "apps" })} />
+  <AppsRow />
+  {libraryRows.entries().map((row) => <Fragment key={row.id}>{row.render()}</Fragment>)}
 </Section> });
 
 chatMenuItems.register({ id: "share-export", order: 50, label: "Export…", appliesTo: ["bot", "channel"], run: (record) => openShare({ kind: "export", target: targetOf(record) }) });

@@ -79,7 +79,7 @@ beforeEach(async () => {
     },
     connectors: async () => [{ id: "github", name: "GitHub", kind: "github", description: "", configured: true, connectionId: github.connectionId }],
     models: async () => [{ id: "experiential-large" }, { id: "experiential-small" }] as never,
-    history: async (id) => histories.get(id) ?? [], activeRuns: () => active, approvals: () => [],
+    history: async (id) => histories.get(id) ?? [], activeRuns: () => active, approvals: () => [], workingDirectory: async () => root,
     stop: async (id) => { active = active.filter((run) => run.conversationId !== id); },
     listen: (listener) => { listeners.push(listener); },
     dialogs: { open: async () => null, save: async () => saveTo },

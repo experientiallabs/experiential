@@ -11,7 +11,7 @@
 import { resolve } from "node:path";
 import { accessVerbs } from "./crew-access.js";
 import { CREW_EXIT, crewHelp, exitForError, parseCrewArgs, UsageError, VERBS, type ParsedArgs } from "./crew-args.js";
-import { type CrewApplyResult, CrewControlError, type CrewList, type CrewMessages, type CrewModels, type CrewTurnSummary, type CrewWaitOutcome, resolveCrewDataDir } from "./crew-client.js";
+import { type CrewApplyResult, CrewControlError, type CrewPlannedItem, type CrewList, type CrewMessages, type CrewModels, type CrewTurnSummary, type CrewWaitOutcome, resolveCrewDataDir } from "./crew-client.js";
 import {
   call,
   type Context,
@@ -35,6 +35,7 @@ import {
 import { fleetVerbs } from "./crew-fleet.js";
 import { runCrewMcpServer } from "./crew-mcp.js";
 import { serveVerbs } from "./crew-serve.js";
+import { exportResults, resultsVerbs } from "./crew-results.js";
 
 export type { CrewIo };
 const MAX_APPLY_BYTES = 1024 * 1024;
@@ -160,6 +161,11 @@ const TALK_VERBS: Record<string, VerbAction> = {
       await writeOut(ctx, path, transcript.markdown);
       if (!ctx.quiet && !ctx.json) ctx.io.stderr.write(`exp-code crew: wrote ${path}\n`);
     }
+    const exportDir = ctx.parsed.values.get("--export");
+    if (exportDir !== undefined) {
+      const list = await exportResults(ctx, { target: outcome.target.id, kind: outcome.target.kind }, resolve(ctx.cwd, exportDir));
+      if (!ctx.quiet && !ctx.json) ctx.io.stderr.write(`exp-code crew: wrote the transcript and ${plural(list.files.length, "file")} to ${resolve(ctx.cwd, exportDir)}\n`);
+    }
     return code;
   },
 
@@ -193,8 +199,19 @@ const TALK_VERBS: Record<string, VerbAction> = {
     const markdown = source === "-" ? await readLimited(ctx.io.stdin, MAX_APPLY_BYTES, "The Crew file") : await readFileLimited(resolve(ctx.cwd, source), MAX_APPLY_BYTES, "The Crew file");
     const check = ctx.parsed.bools.has("--check");
     const dryRun = check || ctx.parsed.bools.has("--dry-run");
-    const answer = (await call(ctx, "apply", { markdown, dryRun, enableSkills: ctx.parsed.bools.has("--enable-skills") })) as CrewApplyResult;
-    const items = [...answer.plan.bots.map((item) => ({ kind: "bot", item })), ...answer.plan.channels.map((item) => ({ kind: "channel", item }))];
+    const prune = ctx.parsed.bools.has("--prune");
+    // A removal cannot be undone: without --yes, prune shows what it would remove and changes nothing.
+    if (prune && !dryRun && !ctx.parsed.bools.has("--yes")) {
+      const preview = (await call(ctx, "apply", { markdown, dryRun: true, prune: true })) as CrewApplyResult;
+      const removals = preview.plan.removals ?? [];
+      if (removals.length) {
+        ctx.io.stderr.write(`exp-code crew: --prune would remove ${removals.map((entry) => `${entry.kind} ${entry.name}`).join(", ")} with its conversation. Add --yes to apply.\n`);
+        return CREW_EXIT.usage;
+      }
+    }
+    const answer = (await call(ctx, "apply", { markdown, dryRun, enableSkills: ctx.parsed.bools.has("--enable-skills"), ...(prune ? { prune: true } : {}) })) as CrewApplyResult;
+    const items = [...answer.plan.bots.map((item) => ({ kind: "bot", item })), ...answer.plan.channels.map((item) => ({ kind: "channel", item })),
+      ...(answer.plan.removals ?? []).map((entry) => ({ kind: entry.kind, item: { action: "remove", name: entry.name, source: entry.name } as CrewPlannedItem }))];
     const changes = items.filter(({ item }) => item.action !== "unchanged").length;
     if (ctx.json) printJson(ctx, answer);
     else if (!ctx.quiet || !check) {
@@ -224,7 +241,7 @@ const TALK_VERBS: Record<string, VerbAction> = {
 };
 
 /** Every verb's action. */
-const VERB_ACTIONS: Record<string, VerbAction> = { ...TALK_VERBS, ...fleetVerbs, ...accessVerbs, ...serveVerbs };
+const VERB_ACTIONS: Record<string, VerbAction> = { ...TALK_VERBS, ...fleetVerbs, ...accessVerbs, ...serveVerbs, ...resultsVerbs };
 
 /** Run `exp-code crew ARGS` and return its exit code. */
 export async function runCrewCommand(argv: string[], env: NodeJS.ProcessEnv = process.env, io?: CrewIo): Promise<number> {

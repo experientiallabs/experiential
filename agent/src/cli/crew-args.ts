@@ -107,13 +107,22 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 1
   },
   run: {
-    usage: "run TARGET TEXT [--timeout DUR] [--out FILE] [--force]",
-    summary: "Send a message, wait for the whole job (the lead and its teammates) and print the reply. --out also saves the conversation as Markdown.",
-    details: `${MESSAGE_FLAGS}  --out FILE          Write the conversation transcript after the run ends.\n  --force             Overwrite FILE.\n${WAIT_FLAGS}`,
+    usage: "run TARGET TEXT [--timeout DUR] [--out FILE] [--export DIR] [--force]",
+    summary: "Send a message, wait for the whole job (the lead and its teammates) and print the reply. --out saves the conversation; --export DIR also copies its files.",
+    details: `${MESSAGE_FLAGS}  --out FILE          Write the conversation transcript after the run ends.\n  --export DIR        Copy the transcript and the working folder's files into DIR (see results).\n  --max-files N       With --export: at most N files (default 200).\n  --max-bytes SIZE    With --export: at most SIZE in all (default 500MB).\n  --force             Overwrite FILE, write into an existing DIR.\n${WAIT_FLAGS}`,
     bools: ["--force", "--strict"],
-    values: ["--message-file", "--timeout", "--on-input", "--on-timeout", "--out", "--send-id"],
+    values: ["--message-file", "--timeout", "--on-input", "--on-timeout", "--out", "--export", "--max-files", "--max-bytes", "--send-id"],
     minArgs: 1,
     maxArgs: 2
+  },
+  results: {
+    usage: "results TARGET --out DIR [--max-files N] [--max-bytes SIZE] [--force]",
+    summary: "Copy a bot's or channel's transcript and the files in its working folder into DIR (for CI artifacts).",
+    details: "  --out DIR           Where to write: DIR/transcript.md and DIR/files/.\n  --max-files N       At most N files (default 200, up to 5000).\n  --max-bytes SIZE    At most SIZE in all, like 64KB, 500MB or 2GB (default 500MB).\n  --force             Write into an existing DIR, replacing DIR/files.\n",
+    bools: ["--force"],
+    values: ["--out", "--max-files", "--max-bytes"],
+    minArgs: 1,
+    maxArgs: 1
   },
   stop: { usage: "stop TARGET", summary: "Stop what a bot or channel is doing. Pauses nothing.", minArgs: 1, maxArgs: 1 },
   interrupt: {
@@ -155,12 +164,14 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 1
   },
   apply: {
-    usage: "apply FILE|- [--dry-run] [--check] [--enable-skills]",
+    usage: "apply FILE|- [--dry-run] [--check] [--enable-skills] [--prune --yes]",
     summary: "Apply a Crew file: update the bots and channels it names and add the rest.",
     details:
       "  --dry-run           Show the plan and change nothing.\n  --check             Like --dry-run, but exit 6 when anything would change (for CI drift checks).\n" +
-      "  --enable-skills     Turn on the skills the file brings (otherwise they wait for you in the app).\n",
-    bools: ["--dry-run", "--check", "--enable-skills"],
+      "  --enable-skills     Turn on the skills the file brings (otherwise they wait for you in the app).\n" +
+      "  --prune             Also remove the bots and channels the file does not name, with their conversations (needs --yes).\n" +
+      "  --yes               Confirm --prune.\n",
+    bools: ["--dry-run", "--check", "--enable-skills", "--prune", "--yes", "-y"],
     minArgs: 1,
     maxArgs: 1
   },

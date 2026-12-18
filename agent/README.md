@@ -481,6 +481,8 @@ exp-code crew list
 exp-code crew send Nova "Summarize today's PRs" --wait --timeout 10m
 exp-code crew apply team.crew.md --check    # exit 6 when the app differs from the file
 exp-code crew run "Launch team" "Plan the release" --out release.md
+exp-code crew results Nova --out artifacts/    # transcript plus the files Nova wrote
+exp-code crew apply team.crew.md --prune --yes  # also remove bots and channels the file does not name
 ```
 
 Inside a bot's run (`EXP_CODE_CREW_BOT_ID` is set) the command never uses a saved key; it works only

@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { Check, ChevronDown, LoaderCircle, Wrench, X } from "lucide-react";
 import { crewAgentName, type CrewBot, type Turn } from "../../shared.js";
+import { scrubSecrets } from "../../secret-scrub.js";
 import { turnView } from "../events.js";
 import { Markdown } from "../components/Markdown.js";
 import { BotAvatar } from "./Avatar.js";
@@ -71,9 +72,9 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {tools.length > 0 && <details className="crew-activity" open={running}>
           <summary><Wrench size={13} />{running ? "Working" : "Work completed"}<span className="ml-auto">{tools.length} {tools.length === 1 ? "step" : "steps"}</span><ChevronDown size={13} /></summary>
           <div className="crew-activity-list">{tools.map(([id, tool]) => <details key={id}>
-            <summary className="flex cursor-pointer items-center gap-2 text-xs">{tool.error ? <X size={13} className="text-danger" /> : tool.done ? <Check size={13} /> : <LoaderCircle size={13} className={running ? "animate-spin" : ""} />}<span>{tool.name}</span></summary>
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{JSON.stringify(tool.args, null, 2)}</pre>
-            {tool.output && <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all text-[11px] text-muted">{tool.output}</pre>}
+            <summary className="flex cursor-pointer items-center gap-2 text-xs">{tool.error ? <X size={13} className="text-danger" /> : tool.done ? <Check size={13} /> : <LoaderCircle size={13} className={running ? "animate-spin" : ""} />}<span>{tool.name === "call_tool" && typeof tool.args.name === "string" ? `call_tool: ${tool.args.name}` : tool.name}</span></summary>
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{scrubSecrets(JSON.stringify(tool.args, null, 2)).text}</pre>
+            {tool.output && <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all text-[11px] text-muted">{scrubSecrets(tool.output).text}</pre>}
           </details>)}</div>
         </details>}
         {cards}
