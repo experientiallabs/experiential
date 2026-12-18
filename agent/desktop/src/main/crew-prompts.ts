@@ -106,14 +106,24 @@ export function everyBotRules(rules: string, bot: CrewBot): string {
   ].join("\n");
 }
 
-/** The Chief of Staff's standing instructions in its own chat: it coordinates the user's other bots. */
-export function chiefInstructions(chief: CrewBot, team: readonly CrewBot[]): string {
+/**
+ * The Chief of Staff's standing instructions in its own chat: it coordinates the user's other bots.
+ * With departments (`roles`), it coordinates across them through their chiefs, who give the work out.
+ */
+export function chiefInstructions(chief: CrewBot, team: readonly CrewBot[], roles?: { departments: Record<string, { name: string; chief: boolean }> }): string {
+  const describe = (bot: CrewBot) => {
+    const role = roles?.departments[bot.id];
+    const where = !role ? "" : role.chief ? `, chief of the ${role.name} department` : `, in the ${role.name} department`;
+    return `- ${agentName(bot)}: ${bot.name}${bot.role.trim() ? `, ${bot.role.trim()}` : ""} (model ${bot.model})${where}`;
+  };
   return [
     botInstructions(chief),
     "",
-    "You are the user's Chief of Staff: you coordinate their other bots. When a request fits a bot's role, hand it to that bot with the subagent tool (one complete, self-contained task per bot, with \"agent\" set to its name below); they work at the same time. Combine their results into one answer.",
+    roles
+      ? "You are the user's Chief of Staff: you coordinate their bots across departments through each department's chief. Hand a request to the chief of the department it fits with the subagent tool (one complete, self-contained task per chief, with \"agent\" set to its name below); the chief gives the work out inside its department. Bots listed without a chief role take work from you directly. They work at the same time. Combine their results into one answer."
+      : "You are the user's Chief of Staff: you coordinate their other bots. When a request fits a bot's role, hand it to that bot with the subagent tool (one complete, self-contained task per bot, with \"agent\" set to its name below); they work at the same time. Combine their results into one answer.",
     "",
-    "The user's bots:",
-    ...team.map((bot) => `- ${agentName(bot)}: ${bot.name}${bot.role.trim() ? `, ${bot.role.trim()}` : ""} (model ${bot.model})`),
+    roles ? "The bots you hand work to:" : "The user's bots:",
+    ...team.map(describe),
   ].join("\n");
 }

@@ -5,7 +5,7 @@ import { crewColors, type CrewColor } from "../../shared.js";
 import { byteLength, pausedBotIds, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 import { handOffTool, readCoordination, readHandOffs, settleHandOff, writeCoordination } from "./departments-coordination.js";
-import { openGroup, syncGroups } from "./departments-groups.js";
+import { chiefTeamOf, openGroup, syncGroups } from "./departments-groups.js";
 import { loadAllMemory, memoryHandlers, memoryInstructions, memoryTool } from "./departments-memory.js";
 
 const FILE = "departments.json";
@@ -134,7 +134,7 @@ export const departments = defineCrewFeature<DepartmentsApi>({
     }).then(() => of(ctx).read()),
     release: (ctx, ids) => of(ctx).change((list) => ({ list: without(list, checkedBots(ctx, ids)), result: null })).then(() => of(ctx).read()),
     setChief: (ctx, id, botId) => update(ctx, id, (entry) => {
-      if (botId !== null && (typeof botId !== "string" || !entry.botIds.includes(botId))) throw new Error("The Chief of Staff must be one of the department's bots.");
+      if (botId !== null && (typeof botId !== "string" || !entry.botIds.includes(botId))) throw new Error("The department chief must be one of the department's bots.");
       return { ...entry, chiefId: botId as string | null };
     }),
     setInstructions: (ctx, id, text) => update(ctx, id, (entry) => {
@@ -198,11 +198,14 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       return targets.length;
     },
   },
+  // With departments, the crew's Chief of Staff reaches each one through its chief (else its first
+  // bot), plus the bots of its own department and the bots in none (N-910).
+  chiefTeam: (chief, bots, ctx) => chiefTeamOf(chief, bots, cached.get(ctx) ?? []),
   instructions: (plan, ctx) => {
     const entry = cached.get(ctx)?.find((item) => item.botIds.includes(plan.speaker.id));
     if (!entry) return undefined;
     return [
-      entry.chiefId === plan.speaker.id ? `You are the Chief of Staff of the ${entry.name} department: you coordinate its bots and combine their work into one answer.` : `You belong to the ${entry.name} department.`,
+      entry.chiefId === plan.speaker.id ? `You are the chief of the ${entry.name} department: you coordinate its bots and combine their work into one answer.` : `You belong to the ${entry.name} department.`,
       ...(entry.instructions ? ["", `Shared instructions for the ${entry.name} department:`, entry.instructions] : []),
       ...[memoryInstructions(entry)].filter((text): text is string => !!text).flatMap((text) => ["", text]),
     ].join("\n");

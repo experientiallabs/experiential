@@ -20,6 +20,11 @@ export interface CrewRunPlan {
   channel?: CrewChannel;
   /** The bots the speaker may delegate to. */
   teammates: CrewBot[];
+  /**
+   * For the crew's Chief of Staff when departments exist: each teammate's department by bot id, and
+   * which teammates are that department's chief. Absent otherwise.
+   */
+  chiefTeam?: ChiefTeamRoles;
   /** The skill the message runs, when the person chose one. */
   skill?: SkillRef;
   /** Who started the run: a person in the app, or a feature (a trigger or schedule). */
@@ -120,6 +125,11 @@ export interface CrewSoulHooks {
 }
 
 /** What Crew features add around the roster; set once by the feature host. */
+/** How the crew's Chief of Staff reaches the crew when it is organized in departments. */
+export interface ChiefTeamRoles { departments: Record<string, { name: string; chief: boolean }> }
+/** A feature's answer for who the Chief of Staff hands work to: the teammates, and their departments. */
+export interface ChiefTeam extends ChiefTeamRoles { teammates: CrewBot[] }
+
 export interface CrewHooks {
   /** Instructions, recalled context, teammate instructions (by bot id) and tools features add to one run. */
   extend(plan: CrewRunPlan): Promise<RunAdditions & { teammateInstructions?: Record<string, string> }>;
@@ -130,6 +140,8 @@ export interface CrewHooks {
   dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean>;
   /** The bot or channel a conversation the roster does not list belongs to (a channel's thread). */
   owner?(conversationId: string): CrewChat | null;
+  /** Who the crew's Chief of Staff hands work to (department chiefs, when departments exist); null keeps every bot. */
+  chiefTeam?(chief: CrewBot, bots: readonly CrewBot[]): ChiefTeam | null;
 }
 
 const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
@@ -694,9 +706,14 @@ export class CrewRosterStore {
   plan(chat: CrewChat, prompt: string): CrewRunPlan {
     if (chat?.kind === "bot") {
       const { bot, conversationId } = this.thread(chat);
-      // The chief of staff can hand work to every other bot that is not paused or archived.
-      const teammates = this.shared.chiefId === bot.id ? this.bots.filter((other) => other.id !== bot.id && other.archivedAt === null && !other.paused) : [];
-      return { chat: { kind: "bot", id: bot.id, ...(conversationId === bot.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt, speaker: bot, teammates };
+      const own: CrewChat = { kind: "bot", id: bot.id, ...(conversationId === bot.conversationId ? {} : { thread: conversationId }) };
+      if (this.shared.chiefId !== bot.id) return { chat: own, conversationId, prompt, speaker: bot, teammates: [] };
+      // The Chief of Staff hands work to every other bot that is not paused or archived, or, when the
+      // crew has departments, to each department's chief (the departments feature decides).
+      const others = this.bots.filter((other) => other.id !== bot.id && other.archivedAt === null && !other.paused);
+      const team = this.hooks?.chiefTeam?.(bot, others) ?? null;
+      return team ? { chat: own, conversationId, prompt, speaker: bot, teammates: team.teammates, chiefTeam: { departments: team.departments } }
+        : { chat: own, conversationId, prompt, speaker: bot, teammates: others };
     }
     if (chat?.kind !== "channel") throw new Error("Choose a bot or a channel.");
     const channel = this.channel(checkedId(chat.id));
@@ -761,7 +778,7 @@ export class CrewRosterStore {
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates, plan.speaker) }
       : plan.teammates.length
-        ? { instructions: chiefInstructions(plan.speaker, plan.teammates), agents: channelAgents(null, plan.teammates, plan.speaker) }
+        ? { instructions: chiefInstructions(plan.speaker, plan.teammates, plan.chiefTeam), agents: channelAgents(null, plan.teammates, plan.speaker) }
         : { instructions: botInstructions(plan.speaker) };
     const replay = plan.channel ? this.holding?.replay(plan.channel.id, plan.speaker.id) : null;
     base.instructions = [base.instructions, everyBotRules(this.shared.rules, plan.speaker), replay].filter(Boolean).join("\n\n");

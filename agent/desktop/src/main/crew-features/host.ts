@@ -6,7 +6,7 @@ import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import { checkedToolPolicy, mergeToolPolicies, type ToolPolicy } from "../../../../src/runner/tool-policy.js";
 import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef, type Turn } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
-import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
+import type { ChiefTeam, CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
 import { missingServices, type CrewAppServices } from "./services.js";
@@ -179,6 +179,13 @@ export class CrewFeatureHost implements CrewHooks {
       if (feature.dispatch && await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}), ...(thread ? { thread } : {}) }, this.context(feature))) return true;
     }
     return false;
+  }
+  chiefTeam(chief: CrewBot, bots: readonly CrewBot[]): ChiefTeam | null {
+    for (const feature of this.features) {
+      const team = feature.chiefTeam?.(chief, bots, this.context(feature));
+      if (team) return team;
+    }
+    return null;
   }
   owner(conversationId: string): CrewChat | null {
     for (const feature of this.features) {

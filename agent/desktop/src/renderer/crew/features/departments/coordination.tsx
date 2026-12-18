@@ -6,7 +6,7 @@ import { api } from "./store.js";
 
 export const COORDINATION_LABELS: Record<Coordination["mode"], { label: string; hint: string }> = {
   none: { label: "Not at all", hint: "Each department works on its own." },
-  chiefs: { label: "Only through Chiefs of Staff", hint: "Bots work inside their department; Chiefs hand work to other departments." },
+  chiefs: { label: "Only through department chiefs", hint: "Bots work inside their department; Chiefs hand work to other departments." },
   all: { label: "All bots", hint: "Any bot can hand work to a bot in another department." },
   "chief-coordinates": { label: "Chief coordinates", hint: "Bots hand work only to their Chief, who gives it out and checks it." },
 };

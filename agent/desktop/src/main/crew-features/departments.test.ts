@@ -78,7 +78,7 @@ it("adds shared instructions and the chief's role to a member's run, and drops a
   await call("setInstructions", design.id, "Ship on Fridays.");
   await expect(call("setInstructions", design.id, "x".repeat(24_001))).rejects.toThrow(/24,000 bytes/);
   const lead = await app.extend(plan(roster.bot(nova.id)));
-  expect(lead.instructions).toContain("Chief of Staff of the Design department");
+  expect(lead.instructions).toContain("chief of the Design department");
   expect(lead.instructions).toContain("Shared instructions for the Design department:\nShip on Fridays.");
   expect((await app.extend(plan(roster.bot(orin.id)))).instructions).toContain("You belong to the Design department.");
   await roster.removeBot(nova.id);

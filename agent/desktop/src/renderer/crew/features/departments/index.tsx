@@ -29,7 +29,7 @@ sidebarSections.register({ id: "departments", order: 20, render: (view) => <Depa
 overlays.register({ id: "departments", render: (view) => <DepartmentsOverlay key="departments" view={view} /> });
 chatMenuItems.register({ id: "department-move", label: "Move to department…", run: (record) => openDialog({ kind: "move-bot", botId: record.id }) });
 chatMenuItems.register({
-  id: "department-chief", label: "Make Chief of Staff",
+  id: "department-chief", label: "Make department chief",
   hidden: (record) => { const department = departmentOf(current().list, record.id); return !department || department.chiefId === record.id; },
   run: (record, view) => {
     const department = departmentOf(current().list, record.id);
@@ -37,7 +37,7 @@ chatMenuItems.register({
   },
 });
 chatMenuItems.register({
-  id: "department-unchief", label: "Remove as Chief of Staff",
+  id: "department-unchief", label: "Remove as department chief",
   hidden: (record) => departmentOf(current().list, record.id)?.chiefId !== record.id,
   run: (record, view) => {
     const department = departmentOf(current().list, record.id);
