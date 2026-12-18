@@ -6,6 +6,7 @@ import { useCrewPlace } from "./context.js";
 import { isMissing, matchingPlaces, placeLabel, placeStatus, shownPlaces } from "./model.js";
 import { PlaceMenu, Sheet, type SheetAnchor } from "./PlaceMenu.js";
 import { PlaceMark, usePlaceActivity } from "./PlaceMark.js";
+import { useT } from "../locales/use-locale.js";
 
 /** Where a sheet for a rail control opens: to its right, level with it. */
 export function besideOf(element: Element): SheetAnchor {
@@ -24,12 +25,13 @@ export function menuOpener(open: (at: SheetAnchor) => void) {
 }
 
 function MorePlaces({ at, close, open }: { at: SheetAnchor; close: () => void; open: (place: CrewPlace) => void }) {
+  const t = useT();
   const { places, place: current } = useCrewPlace();
   const activity = usePlaceActivity();
   const [query, setQuery] = useState("");
   const found = matchingPlaces(places.places, query);
-  return <Sheet label="All places" at={at} close={close}>
-    <input className="crew-place-find" type="search" aria-label="Find a place" placeholder="Find a place" value={query}
+  return <Sheet label={t("shellui.places.all")} at={at} close={close}>
+    <input className="crew-place-find" type="search" aria-label={t("shellui.places.find")} placeholder={t("shellui.places.find")} value={query}
       onChange={(event) => setQuery(event.target.value)}
       onKeyDown={(event) => { if (event.key === "Enter" && found[0]) { event.preventDefault(); open(found[0]); } }} />
     <div className="crew-place-list">
@@ -40,7 +42,7 @@ function MorePlaces({ at, close, open }: { at: SheetAnchor; close: () => void; o
           <span className="min-w-0 flex-1 truncate">{place.name}</span>
           <span className="crew-place-note">{placeStatus(place, state.working, state.attention)}</span>
         </button>;
-      }) : <p className="crew-place-empty">Nothing matches.</p>}
+      }) : <p className="crew-place-empty">{t("shellui.places.noMatch")}</p>}
     </div>
   </Sheet>;
 }
@@ -50,6 +52,7 @@ function MorePlaces({ at, close, open }: { at: SheetAnchor; close: () => void; o
  * the sidebar (the open tile again shows every place); right click or the menu key opens its menu.
  */
 export function PlacesRail() {
+  const t = useT();
   const { places, place: open, setPlace, railShown } = useCrewPlace();
   const activity = usePlaceActivity();
   const [menu, setMenu] = useState<{ place: CrewPlace; at: SheetAnchor } | null>(null);
@@ -62,7 +65,7 @@ export function PlacesRail() {
   const choose = (place: CrewPlace) => setPlace(place.id === open ? "all" : place.id);
   const live = menu && places.places.find((place) => place.id === menu.place.id);
 
-  return <nav aria-label="Places" className="crew-places-rail">
+  return <nav aria-label={t("shellui.places.label")} className="crew-places-rail">
     {shown.map((place) => {
       const state = activity(place);
       const missing = isMissing(place);
@@ -75,9 +78,9 @@ export function PlacesRail() {
         </button>
       </div>;
     })}
-    {hasMore && <button type="button" className="crew-place-tile crew-place-ghost" aria-label={`Show all ${places.places.length}`} title={`Show all ${places.places.length}`}
+    {hasMore && <button type="button" className="crew-place-tile crew-place-ghost" aria-label={t("shellui.places.showAll", { count: places.places.length })} title={t("shellui.places.showAll", { count: places.places.length })}
       onClick={(event) => setMore(besideOf(event.currentTarget))}><Ellipsis size={16} /></button>}
-    <button type="button" className="crew-place-tile crew-place-ghost" aria-label="Add a place for your bots" title="Add a place for your bots"
+    <button type="button" className="crew-place-tile crew-place-ghost" aria-label={t("shellui.places.add")} title={t("shellui.places.add")}
       onClick={() => setAdding(true)}><Plus size={16} /></button>
     {live && menu && <PlaceMenu place={live} at={menu.at} close={closeMenu} />}
     {more && <MorePlaces at={more} close={closeMore} open={(place) => { setPlace(place.id); setMore(null); }} />}
@@ -87,8 +90,9 @@ export function PlacesRail() {
 
 /** Shows or hides the rail; for the sidebar's top row. */
 export function PlacesToggle() {
+  const t = useT();
   const { railShown, setRailShown } = useCrewPlace();
-  const label = railShown ? "Hide your places" : "Show your places";
+  const label = railShown ? t("shellui.places.hideRail") : t("shellui.places.showRail");
   return <button type="button" className="icon-button" aria-label={label} title={label} aria-pressed={railShown} onClick={() => setRailShown(!railShown)}>
     {railShown ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
   </button>;

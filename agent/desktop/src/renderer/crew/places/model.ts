@@ -1,3 +1,4 @@
+import { t } from "../locales/use-locale.js";
 import type { CrewBot, CrewChannel, CrewFolder, CrewPlace, CrewPlaces, CrewRoster } from "../../../shared.js";
 
 /** "all": no place is open and the sidebar lists every bot. */
@@ -5,7 +6,6 @@ export type PlaceChoice = string | "all";
 export const PRIVATE_PLACE = "private";
 /** Tiles the rail shows before "⋯". */
 export const RAIL_SHOWN = 8;
-export const NAME_CLASH = "Another place here has that name. Choose another.";
 
 /** The host marks a place whose folder is gone (`missing`); older hosts leave it out. */
 export const isMissing = (place: CrewPlace) => (place as CrewPlace & { missing?: boolean }).missing === true;
@@ -25,7 +25,7 @@ export function placeOfWorkspace(workspace: string | undefined, places: CrewPlac
   const path = workspace ? trimPath(workspace) : null;
   return places.places.find((place) => place.path !== null && path !== null && trimPath(place.path) === path)
     ?? places.places.find((place) => place.kind === "private")
-    ?? { id: PRIVATE_PLACE, kind: "private", path: null, name: "Private", color: null };
+    ?? { id: PRIVATE_PLACE, kind: "private", path: null, name: t("shellui.places.private"), color: null };
 }
 
 /** The folder a new thread in a place works in. */
@@ -87,9 +87,9 @@ export function matchingPlaces(places: readonly CrewPlace[], query: string): Cre
 
 /** What a place is doing, for its tile's title and the "all places" list; null when quiet. */
 export function placeStatus(place: CrewPlace, working: number, attention: boolean): string | null {
-  if (isMissing(place)) return "Folder not found";
-  if (attention) return "needs you";
-  if (working) return `${working} ${working === 1 ? "bot" : "bots"} working`;
+  if (isMissing(place)) return t("shellui.places.missing");
+  if (attention) return t("shellui.places.needsYou");
+  if (working) return t("shellui.places.working", { count: working });
   return null;
 }
 
@@ -102,7 +102,7 @@ export function placeLabel(place: CrewPlace, working: number, attention: boolean
 /** The clash error for a name another place already has (any case), else null. */
 export function nameClash(places: readonly CrewPlace[], name: string, except?: string): string | null {
   const wanted = name.trim().toLowerCase();
-  return places.some((place) => place.id !== except && place.name.toLowerCase() === wanted) ? NAME_CLASH : null;
+  return places.some((place) => place.id !== except && place.name.toLowerCase() === wanted) ? t("shellui.places.nameClash") : null;
 }
 
 /** Strips Electron's IPC wrapper from an error message. */

@@ -1,4 +1,5 @@
 import type { CrewBot, CrewSnooze, CrewThreadFolder, CrewThreadMeta } from "../../../shared.js";
+import { t } from "../locales/use-locale.js";
 
 /** The bot fields folders read. */
 export type FolderedBot = Pick<CrewBot, "folders" | "threadMeta">;
@@ -39,7 +40,9 @@ export function nextWake(metas: readonly (CrewThreadMeta | undefined)[], now: nu
 }
 
 export type SnoozeChoice = "activity" | "evening" | "morning";
-export const snoozeLabels: Record<SnoozeChoice, string> = { activity: "Until new activity", evening: "Until 6 PM", morning: "Until 9 AM tomorrow" };
+export const snoozeChoices: readonly SnoozeChoice[] = ["activity", "evening", "morning"];
+/** A snooze choice in the window's language. */
+export const snoozeLabel = (choice: SnoozeChoice) => t(`shellui.snooze.${choice}`);
 
 /** The snooze a choice makes: 6 PM today (tomorrow once it is past), or 9 AM tomorrow, in local time. */
 export function snoozeFor(choice: SnoozeChoice, now: number): CrewSnooze {

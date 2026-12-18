@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewChannel, CrewFolder, CrewPlace, CrewPlaces, CrewRoster } from "../../../shared.js";
-import { botsInPlace, chatsInPlace, folderOf, groupByPlace, groupsShown, matchingPlaces, nameClash, NAME_CLASH, placeIdOf, placeInitials, placeLabel, placeOfWorkspace, shownPlaces, sidebarPlace } from "./model.js";
+import { botsInPlace, chatsInPlace, folderOf, groupByPlace, groupsShown, matchingPlaces, nameClash, placeIdOf, placeInitials, placeLabel, placeOfWorkspace, shownPlaces, sidebarPlace } from "./model.js";
 
 const priv: CrewPlace = { id: "private", kind: "private", path: null, name: "Private", color: null };
 const app: CrewPlace = { id: "a", kind: "project", path: "/work/app", name: "App", color: "blue" };
@@ -67,7 +67,7 @@ describe("places model", () => {
     expect(placeLabel(app, 0, true)).toBe("App: needs you");
     expect(placeLabel({ ...app, missing: true } as CrewPlace, 1, false)).toBe("App: Folder not found");
     expect(placeLabel(app, 0, false)).toBe("App");
-    expect(nameClash(places.places, " app ")).toBe(NAME_CLASH);
+    expect(nameClash(places.places, " app ")).toBe("Another place here has that name. Choose another.");
     expect(nameClash(places.places, "app", "a")).toBeNull();
   });
 });

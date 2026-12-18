@@ -1,24 +1,25 @@
 import type { Conversation, CrewBot, CrewChannel, CrewChatKind, CrewMove, CrewRoster } from "../../../shared.js";
 import type { CrewChatStatus } from "../shell.js";
+import { t } from "../locales/use-locale.js";
 
 /** The second line of a row: what needs the person first, then what the bot is doing, then who it is. */
 export function rowLine(status: CrewChatStatus, fallback: string): string {
-  if (status.awaitingApproval) return "Waiting for approval";
-  if (status.working) return status.step || "Working";
-  if (status.queued) return "Queued";
-  if (status.waiting > 0) return `${status.waiting} waiting`;
-  if (status.paused) return "Paused";
-  if (status.failed) return "Failed";
+  if (status.awaitingApproval) return t("crew.sidebar.lineApproval");
+  if (status.working) return status.step || t("shellui.status.working");
+  if (status.queued) return t("crew.sidebar.lineQueued");
+  if (status.waiting > 0) return t("shellui.app.waiting", { count: status.waiting });
+  if (status.paused) return t("shellui.app.paused");
+  if (status.failed) return t("shellui.row.failed");
   return fallback;
 }
 
 /** The words a row's accessible name adds to the record's name ("Nova, working"). */
 export function rowLabelSuffix(status: CrewChatStatus): string {
-  if (status.awaitingApproval) return ", waiting for your approval";
-  if (status.working) return ", working";
-  if (status.queued || status.waiting > 0) return ", queued";
-  if (status.paused) return ", paused";
-  return status.unread ? ", new reply" : "";
+  if (status.awaitingApproval) return t("crew.sidebar.labelApproval");
+  if (status.working) return t("crew.sidebar.labelWorking");
+  if (status.queued || status.waiting > 0) return t("crew.sidebar.labelQueued");
+  if (status.paused) return t("shellui.row.labelPaused");
+  return status.unread ? t("crew.sidebar.labelNewReply") : "";
 }
 
 /** One of a bot's conversations as the sidebar lists it. */
@@ -28,8 +29,8 @@ export interface ThreadEntry { id: string; title: string; main: boolean; updated
 export function threadsOf(bot: CrewBot, conversations: readonly Conversation[]): ThreadEntry[] {
   const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
   const rest = bot.threads.filter((id) => id !== bot.conversationId && !byId.get(id)?.archived)
-    .map((id) => ({ id, title: byId.get(id)?.title.trim() || "New thread", main: false, updatedAt: byId.get(id)?.updatedAt ?? 0 }));
-  return [{ id: bot.conversationId, title: "Main", main: true, updatedAt: byId.get(bot.conversationId)?.updatedAt ?? 0 }, ...rest];
+    .map((id) => ({ id, title: byId.get(id)?.title.trim() || t("shellui.threads.new"), main: false, updatedAt: byId.get(id)?.updatedAt ?? 0 }));
+  return [{ id: bot.conversationId, title: t("shellui.threads.main"), main: true, updatedAt: byId.get(bot.conversationId)?.updatedAt ?? 0 }, ...rest];
 }
 
 /** What a search leaves: matching bots and channels, and for each bot the threads whose titles match. */

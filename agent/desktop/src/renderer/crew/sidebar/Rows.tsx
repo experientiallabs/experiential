@@ -2,6 +2,7 @@ import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent,
 import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { shortTime, type CrewChatStatus } from "../shell.js";
 import { rowLabelSuffix, rowLine } from "./model.js";
+import { t, useT } from "../locales/use-locale.js";
 
 /** A name edited in place: Enter or leaving the field saves, Escape cancels. */
 export function RenameField({ value, label, save, cancel }: { value: string; label: string; save(name: string): void; cancel(): void }) {
@@ -61,6 +62,7 @@ export function menuAt(event: MouseEvent | KeyboardEvent, anchor: HTMLElement): 
 
 /** A bot or channel row: avatar, name, one status line, time and unread mark. It never moves for activity. */
 export function ChatRow(props: RowProps) {
+  const t = useT();
   const { title, status, selected, renaming, threads } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const line = rowLine(status, props.fallback);
@@ -77,16 +79,16 @@ export function ChatRow(props: RowProps) {
       aria-label={`${title}${rowLabelSuffix(status)}`} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
       {props.avatar}
       <span className="crew-row-copy">
-        {renaming ? <RenameField value={title} label={`Rename ${title}`} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
-        <span data-tone={status.awaitingApproval ? "approval" : status.failed && line === "Failed" ? "failed" : undefined}>{line}</span>
+        {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
+        <span data-tone={status.awaitingApproval ? "approval" : status.failed && line === t("shellui.row.failed") ? "failed" : undefined}>{line}</span>
       </span>
       <span className="crew-sb-meta" aria-hidden="true">
-        <span className="crew-sb-time">{status.paused && line !== "Paused" ? "Paused" : shortTime(status.updatedAt)}</span>
+        <span className="crew-sb-time">{status.paused && line !== t("shellui.app.paused") ? t("shellui.app.paused") : shortTime(status.updatedAt)}</span>
         {status.unread && !selected && <span className="crew-unread" />}
       </span>
     </button>
-    <button className="crew-row-more icon-button" aria-label={`${title} actions`} aria-haspopup="menu" onClick={openMenu}><MoreHorizontal size={14} /></button>
-    {threads && <button className="crew-sb-chevron" aria-label={`${threads.expanded ? "Hide" : "Show"} threads of ${title}`} aria-expanded={threads.expanded}
+    <button className="crew-row-more icon-button" aria-label={t("crew.sidebar.actions", { name: title })} aria-haspopup="menu" onClick={openMenu}><MoreHorizontal size={14} /></button>
+    {threads && <button className="crew-sb-chevron" aria-label={t(threads.expanded ? "shellui.row.hideThreads" : "shellui.row.showThreads", { name: title })} aria-expanded={threads.expanded}
       onClick={threads.toggle}><ChevronRight size={13} /></button>}
   </div>;
 }
@@ -98,18 +100,19 @@ export function ThreadRow({ title, main, status, selected, renaming, rename, can
   /** Dragging files the thread in a folder. */
   drag?: { start(event: DragEvent): void; end(): void };
 }) {
+  const t = useT();
   const wrap = useRef<HTMLDivElement>(null);
   const openMenu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); menu(menuAt(event, wrap.current!)); };
-  const mark = status.awaitingApproval ? "Approval" : status.working ? "Working" : status.waiting ? `${status.waiting} waiting` : shortTime(status.updatedAt);
+  const mark = status.awaitingApproval ? t("shellui.row.approval") : status.working ? t("shellui.status.working") : status.waiting ? t("shellui.app.waiting", { count: status.waiting }) : shortTime(status.updatedAt);
   return <div ref={wrap} className="crew-row-wrap crew-sb-thread relative" onContextMenu={openMenu}
     draggable={!!drag && !renaming} onDragStart={drag?.start} onDragEnd={drag?.end}>
-    <button className="crew-sb-thread-button" aria-current={selected ? "page" : undefined} aria-label={main ? `Main thread${rowLabelSuffix(status)}` : `${title}${rowLabelSuffix(status)}`}
+    <button className="crew-sb-thread-button" aria-current={selected ? "page" : undefined} aria-label={`${main ? t("shellui.row.mainThread") : title}${rowLabelSuffix(status)}`}
       onClick={() => { if (!renaming) open(); }}
       onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event); }}>
-      {renaming ? <RenameField value={title} label={`Rename ${title}`} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{title}</span>}
+      {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{title}</span>}
       <span className="crew-sb-time" data-tone={status.awaitingApproval ? "approval" : undefined}>{mark}</span>
       {status.unread && !selected && <span className="crew-unread" aria-hidden="true" />}
     </button>
-    <button className="crew-row-more icon-button" aria-label={`${main ? "Main thread" : title} actions`} aria-haspopup="menu" tabIndex={-1} onClick={openMenu}><MoreHorizontal size={13} /></button>
+    <button className="crew-row-more icon-button" aria-label={t("crew.sidebar.actions", { name: main ? t("shellui.row.mainThread") : title })} aria-haspopup="menu" tabIndex={-1} onClick={openMenu}><MoreHorizontal size={13} /></button>
   </div>;
 }
