@@ -9,6 +9,7 @@ import { crewFeature } from "../../view.js";
 import { chatKey, FilesPage } from "./FilesPage.js";
 import { Library } from "./Library.js";
 import { filesPage, useFilesPage } from "./state.js";
+import { addCommentChip } from "../knowledge-slots/chips.js";
 
 /**
  * Files: a sidebar entry opening the Files page (team files, each bot's and channel's folder,
@@ -39,7 +40,7 @@ function FilesOverlay({ view }: { view: CrewView }) {
       return;
     }
     filesPage.queue(null);
-    view.insert(pending.text);
+    addCommentChip({ chatKey: pending.chatKey, commentId: pending.commentId, label: pending.label, text: pending.text });
     void api.setComment(pending.commentId, "inserted").catch((error: Error) => view.report(error.message));
   }, [pending, view]);
   useEffect(() => { if (pending && open) filesPage.close(); }, [pending, open]);

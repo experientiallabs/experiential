@@ -126,7 +126,9 @@ export class ProblemDesk {
   readonly store: JsonStore<ProblemsFile>;
   /** Conversations running a report turn: their failures never raise a problem (no loops). */
   private readonly reportRuns = new Set<string>();
-  constructor(private readonly ctx: CrewFeatureContext, private readonly settings: SettingsStore, private readonly now: () => number = Date.now) {
+  constructor(private readonly ctx: CrewFeatureContext, private readonly settings: SettingsStore, private readonly now: () => number = Date.now,
+    /** Tells the person of a new or repeated problem (`board-incidents.ts`); failures there never block the row. */
+    private readonly notify: ((problem: Problem) => Promise<void>) | null = null) {
     this.store = new JsonStore(ctx, "problems.json", readProblems, "problems", (file) => ({ problems: file.problems }));
   }
 
@@ -159,6 +161,7 @@ export class ProblemDesk {
       }
       return target;
     });
+    if (this.notify) await this.notify(problem).catch(() => {});
     const { reportTo } = await this.settings.read();
     if (reportTo && !problem.muted && reportTo !== problem.botId) await this.report(problem.id, reportTo);
     return problem;

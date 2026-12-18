@@ -8,6 +8,7 @@ import { EMPTY_INDEX, MeetingStore, titleFromFile, type EndReason, type MeetingE
 import { insideFolder, meetingTools, planStorage, type MeetingToolDeps } from "./meetings-tools.js";
 import { transcribeAudio, type AudioPiece, type Transcription } from "./meetings-transcribe.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
+import { calendarHandlers, calendarPoller, type MeetingsCalendarApi } from "./meetings-feed.js";
 
 /**
  * Meeting notes: record this Mac's microphone or import a recording, transcribe it through the
@@ -36,7 +37,7 @@ export interface MeetingsSnapshot {
 /** A recording, as the renderer hands it over when it stops. */
 export interface RecordingInput { pieces: { bytes: Uint8Array; offsetMs: number; mimeType: string }[]; endReason: EndReason; startedAt: number }
 
-export interface MeetingsApi {
+export interface MeetingsApi extends MeetingsCalendarApi {
   snapshot(): Promise<MeetingsSnapshot>;
   read(id: string): Promise<{ entry: MeetingEntry; text: string; notes: string; transcript: string }>;
   importFiles(): Promise<string[]>;
@@ -135,6 +136,7 @@ export const meetings = defineCrewFeature<MeetingsApi>({
   id: "meetings",
   title: "Meeting notes",
   handlers: {
+    ...calendarHandlers,
     snapshot: async (ctx) => ({
       notes: await storeOf(ctx).list(),
       pending: [...state.pending.values()],
@@ -224,6 +226,7 @@ export const meetings = defineCrewFeature<MeetingsApi>({
     "You cannot join video calls. When the user shares a meeting link or asks you to sit in on a call, say so and point them to Meeting notes > Record (tell everyone in the call that it is being recorded), then offer to write the notes from the transcript.",
   ].join("\n"),
   tools: (plan, ctx) => meetingTools(plan, ctx, deps),
+  onReady: (ctx) => { calendarPoller(ctx).start(); },
   onRunStart: (run) => {
     for (const entry of state.summarizing.values()) if (entry.conversationId === run.conversationId && !entry.runId) entry.runId = run.runId;
   },

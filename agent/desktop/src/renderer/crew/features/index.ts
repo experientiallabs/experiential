@@ -29,3 +29,4 @@ import "./memory/index.js";
 import "./meetings/index.js";
 import "./files/index.js";
 import "./data/index.js";
+import "./knowledge-slots/index.js";

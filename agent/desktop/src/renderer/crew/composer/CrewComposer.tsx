@@ -10,7 +10,8 @@ import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Tr
 import { AttachmentTray, QueueList, SuggestList, type Suggestion } from "./pieces.js";
 import { builtinCommands, type CommandContext } from "./commands.js";
 import { chatPreferences } from "../chat/preferences.js";
-import { t } from "../locales/use-locale.js";
+import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
+import { t, useT } from "../locales/use-locale.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -53,11 +54,19 @@ export interface CrewComposerProps {
   dismissSuggestion?(): void;
   accessories?: ReactNode;
   status?: ReactNode;
+  /** Features' chips beside the model chip (`composerChips`); their text goes before the message. */
+  chips?: readonly ComposerChipItem[];
+  /** Features' "/" commands (`slashCommands`), listed after the built-in ones and before the skills. */
+  extraCommands?: readonly SlashCommandItem[];
 }
 
 
 export function CrewComposer(props: CrewComposerProps) {
   const { draftKey, conversationId, working, running, blocked, queue } = props;
+  const t = useT();
+  const chips = props.chips ?? [];
+  const extraCommands = props.extraCommands ?? [];
+  const chipText = chips.flatMap((chip) => chip.text?.trim() ? [chip.text.trim()] : []);
   const [draft, setDraftState] = useState<Draft>(() => readDraft(draftKey));
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [index, setIndex] = useState(0);
@@ -114,11 +123,22 @@ export function CrewComposer(props: CrewComposerProps) {
   async function submit(mode: SendMode = "auto") {
     const text = draft.text.trim();
     if (blocked || attaching || !props.connected) return;
-    if (!text && !draft.attachments.length) {
+    if (!text && !draft.attachments.length && !chipText.length) {
       // The send key again right after queueing a message sends it into the running turn.
       const recent = lastQueued.current;
       if (recent && Date.now() - recent.at < 1500 && running) { lastQueued.current = null; void chatApi.steerQueued(conversationId!, recent.id).catch((error) => setProblem(problemText(error))); }
       return;
+    }
+    if (text.startsWith("/")) {
+      const [name, ...rest] = text.slice(1).split(/\s+/);
+      const extra = extraCommands.find((entry) => entry.name === name && entry.run);
+      if (extra?.run) {
+        if (draft.attachments.length && extra.refusesAttachments) { setProblem(extra.refusesAttachments); return; }
+        const kept = draft;
+        setDraft(() => emptyDraft()); setTrigger(null);
+        try { await extra.run(rest.join(" ")); } catch (error) { setProblem(problemText(error)); setDraft(() => kept); }
+        return;
+      }
     }
     if (text.startsWith("/") && !draft.attachments.length) {
       const [name, ...rest] = text.slice(1).split(/\s+/);
@@ -135,7 +155,9 @@ export function CrewComposer(props: CrewComposerProps) {
   }
   async function dispatch(text: string, mode: SendMode, skill?: { scope: SkillSummary["scope"]; name: string }) {
     const sent: Draft = draft;
-    const body = sent.reply ? `${sent.reply.trim().split("\n").slice(0, 6).map((line) => `> ${line}`).join("\n")}\n\n${text}` : text;
+    const sentChips = chips.filter((chip) => chip.text?.trim());
+    const withChips = [...chipText, text].filter(Boolean).join("\n\n");
+    const body = sent.reply ? `${sent.reply.trim().split("\n").slice(0, 6).map((line) => `> ${line}`).join("\n")}\n\n${withChips}` : withChips;
     if (sent.goal && props.startGoal) {
       // A goal a feature runs starts from the text alone; attached files go in a message first.
       if (sent.attachments.length) { setProblem(t("autoChat.goalNoAttachments")); return; }
@@ -147,6 +169,7 @@ export function CrewComposer(props: CrewComposerProps) {
     setDraft(() => emptyDraft()); setTrigger(null); setProblem(null);
     try {
       await props.send(goal, { mode, attachments: sent.attachments, ...(chosenModel ? { model: chosenModel } : {}), ...(skill ? { skill } : {}) });
+      for (const chip of sentChips) chip.sent?.();
     } catch (error) {
       const message = problemText(error);
       if (message === "Stopped before it started.") return;
@@ -182,8 +205,13 @@ export function CrewComposer(props: CrewComposerProps) {
       run: () => { if (entry.takesText) { const edit = applyTrigger(draft.text, trigger, field.current?.selectionStart ?? draft.text.length, `/${entry.name}`); setText(edit.value, edit.caret); setTrigger(null); }
         else { setText(""); setTrigger(null); void entry.run("").catch((error) => setProblem(problemText(error))); } },
     })) : [];
+    const extras = trigger.atStart ? extraCommands.map((entry): Suggestion => ({
+      id: `extra-${entry.name}`, label: `/${entry.name}`, hint: entry.hint ? `${entry.description} · ${entry.hint}` : entry.description, icon: entry.icon, tag: entry.tag,
+      run: () => { if (entry.takesText || !entry.run) { const edit = applyTrigger(draft.text, trigger, field.current?.selectionStart ?? draft.text.length, `/${entry.name}`); setText(edit.value, edit.caret); setTrigger(null); }
+        else { setText(""); setTrigger(null); void Promise.resolve(entry.run("")).catch((error) => setProblem(problemText(error))); } },
+    })) : [];
     const skills = [...props.skills].sort((a, b) => a.name.localeCompare(b.name)).map((skill): Suggestion => ({ id: `skill-${skill.scope}-${skill.name}`, label: `/${skill.name}`, hint: skill.description, tag: "skill", run: insert(`/${skill.name}`) }));
-    return [...commands, ...skills].filter((row) => row.label.slice(1).toLowerCase().startsWith(query) || (query.length > 1 && row.label.toLowerCase().includes(query)));
+    return [...commands, ...extras, ...skills].filter((row) => row.label.slice(1).toLowerCase().startsWith(query) || (query.length > 1 && row.label.toLowerCase().includes(query)));
   })();
   useEffect(() => setIndex(0), [trigger?.kind, trigger?.query]);
 
@@ -255,7 +283,7 @@ export function CrewComposer(props: CrewComposerProps) {
     try { if (id) localStorage.setItem(`crew-model:${draftKey}`, id); else localStorage.removeItem(`crew-model:${draftKey}`); } catch { /* Kept for this session. */ }
   }
   const context = props.context;
-  const sendable = !!(draft.text.trim() || draft.attachments.length) && !blocked && !attaching && props.connected;
+  const sendable = !!(draft.text.trim() || draft.attachments.length || chipText.length) && !blocked && !attaching && props.connected;
 
   return <div className="crew-composer-wrap" onDragEnter={(event: DragEvent) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
     onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -311,6 +339,8 @@ export function CrewComposer(props: CrewComposerProps) {
           <button type="button" aria-label="Turn off Work until done" onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
         <button type="button" className="crew-chip" title={chosenModel ? "This chat's own model" : `Uses ${props.name}'s model`} aria-label="Model" aria-expanded={!!models.anchor}
           onClick={(event) => models.toggle(event.currentTarget)}><span className="truncate">{props.modelName(chosenModel ?? props.botModel)}</span><ChevronDown size={12} aria-hidden="true" /></button>
+        {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>
+          <button type="button" aria-label={t("slots.chip.remove", { label: chip.label })} onClick={chip.remove}><X size={12} /></button></span>)}
         {props.accessories}
         <div className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" role="status">{problem ? <span className="text-danger">{problem}</span> : props.status}</div>
         {context.percent !== null && <button type="button" className="crew-chip" aria-label={`Context ${context.percent}%`} title={`Context ${context.percent}% used`} data-tone={context.percent >= 80 ? "warn" : undefined}

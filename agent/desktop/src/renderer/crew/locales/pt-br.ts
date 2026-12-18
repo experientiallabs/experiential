@@ -1,8 +1,11 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+
 export const ptBr: Messages = {
   ...autoChatPacks["pt-br"],
+  ...chatSlotsPacks["pt-br"],
   "common.back": "Voltar",
   "common.cancel": "Cancelar",
   "common.continue": "Continuar",

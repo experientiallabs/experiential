@@ -1,8 +1,11 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+
 export const ja: Messages = {
   ...autoChatPacks["ja"],
+  ...chatSlotsPacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",

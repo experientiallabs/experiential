@@ -294,6 +294,18 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   sidebar's **Departments** section and the bot menu. The team map (the map button in that section)
   shows departments as tiles you drag and zoom; drag a bot to another department to move it, and use the
   composer at the bottom to message tagged bots, each in its own chat.
+- **Departments in skills and files.** The Skill Finder's sidebar lists each department with how many
+  library skills it grants; open one to see its bots. Drop a skill on a department to grant it (a bot's
+  own skill moves into the library first), or drop a bot on it to move the bot there (on the
+  **Departments** heading, out of every department); a closed department opens when a drag rests on it.
+  A library skill's **Departments** picker in the Finder's preview does the same. A granted skill is
+  scoped to its departments: their bots get it even if it was taken off their list, no other bot or
+  channel does, and a bot's own "off" still wins. Grants live in `crew/skills/department-skills.json`;
+  an unreadable file grants nothing. **Share learned skills with the department** (Settings, Skill
+  learning: Off, Ask or Automatic) moves a bot's learned skill into the library for its department when
+  you enable it; teammates whose conversations are under way keep their skill list (and prompt cache)
+  and are told about the skill once instead. The Files page's **Files scope** shows all team files or
+  one department's folder, `departments/<name>` in the team files.
 - **Working at the same time.** Bots and channels run concurrently, one run per chat, up to six at once
   (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message past the limit waits in a queue and starts when
   a run ends; **Stop** withdraws it. The sidebar shows which chats are working, queued, waiting for a

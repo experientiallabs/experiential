@@ -41,9 +41,17 @@ export interface SkillsState {
   learnDaily: { day: string; count: number };
   /** Uses per skill name: launches and reads of its file. */
   usage: Record<string, Usage>;
+  /** A bot's learned skill, once enabled: kept to the bot, offered to its department, or shared at once. */
+  shareLearned: "off" | "ask" | "auto";
+  /**
+   * Per conversation: shared skills left out of its skill list, so a running conversation keeps its
+   * prompt (and cache); `shareNotes` are the ones it is told about once instead.
+   */
+  deferred: Record<string, string[]>;
+  shareNotes: Record<string, string[]>;
 }
 export const EMPTY_STATE: SkillsState = { version: 1, off: {}, unassigned: {}, meta: {}, links: [], proposalsAllowed: true,
-  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {} };
+  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {}, shareLearned: "off", deferred: {}, shareNotes: {} };
 
 export interface Stored { draft: SkillDraft; on: boolean }
 type Writable = Extract<Place, { kind: "library" | "chat" }>;
@@ -195,7 +203,7 @@ export class SkillsStore {
   excludedFor(conversationId: string): Set<string> {
     return new Set([...this.state.off[conversationId] ?? [], ...this.state.unassigned[conversationId] ?? []]);
   }
-  setListed(map: "off" | "unassigned", conversationId: string, name: string, present: boolean): void {
+  setListed(map: "off" | "unassigned" | "deferred" | "shareNotes", conversationId: string, name: string, present: boolean): void {
     const names = new Set(this.state[map][conversationId] ?? []);
     if (present) names.add(name); else names.delete(name);
     this.state[map] = { ...this.state[map], [conversationId]: [...names].sort() };
@@ -212,7 +220,7 @@ export class SkillsStore {
   async forget(conversationId: string): Promise<void> {
     await this.load();
     await rm(join(this.ctx.dataDir, "off", conversationId), { recursive: true, force: true });
-    for (const map of ["off", "unassigned", "meta", "learn"] as const) { const copy = { ...this.state[map] }; delete copy[conversationId]; this.state[map] = copy as never; }
+    for (const map of ["off", "unassigned", "meta", "learn", "deferred", "shareNotes"] as const) { const copy = { ...this.state[map] }; delete copy[conversationId]; this.state[map] = copy as never; }
     await this.saveState();
   }
 }

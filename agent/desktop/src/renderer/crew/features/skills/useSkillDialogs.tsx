@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { problemText, proposalWords, skillsApi, type SkillItem } from "./api.js";
 import { ConfirmDialog, NewSkillDialog, PluginDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
 import type { ImportOutcome } from "../../../../main/crew-features/skills-importer.js";
+import type { ChangeResult } from "../../../../main/crew-features/skills-service.js";
+import { t } from "../../locales/use-locale.js";
 
 /**
  * The dialogs a skills view opens, as one hook: view or review a skill, review a bot's proposal,
@@ -16,6 +18,17 @@ export function useSkillDialogs(notice: (text: string) => void) {
       const staged = outcome.staged;
       setTimeout(() => setDialog(<PluginDialog key={staged.id} review={staged} close={close} add={async (names) => notice((await skillsApi.commitPlugin(staged.id, names)).notice)} />));
     } else if (outcome.notice) notice(outcome.notice);
+  }
+
+  /** A learned skill was enabled: report it, and when the setting asks first, offer to share it with the bot's department. */
+  function enabled(result: ChangeResult) {
+    notice(result.notice);
+    const offer = result.shareOffer;
+    if (!offer) return;
+    const name = offer.key.slice(offer.key.lastIndexOf("/") + 1);
+    setTimeout(() => setDialog(<ConfirmDialog key={`share-${offer.key}`} title={t("depts.share.offerTitle", { skill: name, department: offer.departmentName })}
+      detail={t("depts.share.offerDetail", { department: offer.departmentName })} action={t("depts.share.offerAction")}
+      run={async () => notice((await skillsApi.shareWithDepartment(offer.key)).notice)} close={close} />));
   }
 
   return {
@@ -36,7 +49,7 @@ export function useSkillDialogs(notice: (text: string) => void) {
         const by = found.by === "bot" ? `Proposed by ${found.botName}` : `Drafted from a conversation with ${found.botName}`;
         const words = proposalWords(found);
         setDialog(<ReviewDialog key={id} name={found.name} title={words.title} action={words.action} source={`${by}${found.reason ? `: ${found.reason}` : ""}`} warnings={found.warnings} text={found.text}
-          enable={async () => notice((await skillsApi.decide(id, true)).notice)} discard={async () => notice((await skillsApi.decide(id, false)).notice)} close={close} />);
+          enable={async () => enabled(await skillsApi.decide(id, true))} discard={async () => notice((await skillsApi.decide(id, false)).notice)} close={close} />);
       } catch (error) { report(error); }
     },
     paste(location: string) {

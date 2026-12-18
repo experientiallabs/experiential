@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { useCallback, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Upload } from "lucide-react";
 import type { FilesApi, FilesEntry, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
@@ -57,8 +57,12 @@ export function GroupedList({ groups, selected, open, empty }: { groups: ListGro
 }
 
 /** The team folder: one level at a time, with Upload (button or drop), New folder, Rename, Delete and Save a copy. */
-export function TeamList({ files, folders, folder, selected, goFolder, open, report, changed }: {
+export function TeamList({ files, folders, folder, selected, goFolder, open, report, changed, scope, emptyText }: {
   files: FilesEntry[]; folders: string[]; folder: string; selected: string | null;
+  /** The Files scope selector, at the start of the toolbar. */
+  scope?: ReactNode;
+  /** What an empty folder says instead of the usual line (a department's folder). */
+  emptyText?: string;
   goFolder: (folder: string) => void; open: (path: string) => void; report: (problem: string) => void; changed: () => void;
 }) {
   const [menu, setMenu] = useState<{ path: string; folder: boolean; at: { x: number; y: number } } | null>(null);
@@ -101,6 +105,7 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
     onDragLeave={(event) => { if (!list.current?.contains(event.relatedTarget as Node | null)) setDropping(false); }}
     onDrop={(event) => { if (!isFiles(event)) return; event.preventDefault(); setDropping(false); void upload([...event.dataTransfer.files]); }}>
     <div className="files-toolbar">
+      {scope}
       <nav aria-label="Folder path" className="files-crumbs">
         <button type="button" onClick={() => goFolder("")} aria-current={folder ? undefined : "page"}>Team files</button>
         {crumbs.map((part, index) => <span key={index} className="contents"><ChevronRight size={12} aria-hidden="true" />
@@ -124,7 +129,7 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
       {here.map((file) => renaming === file.path
         ? <NameField key={file.path} initial={baseName(file.path)} label="New name" cancel={() => setRenaming(null)} save={async (name) => { await api.rename(file.path, name); setRenaming(null); changed(); }} />
         : <Row key={file.path} file={file} label={baseName(file.path)} selected={selected === file.path} open={() => open(file.path)} menu={menuFor(file.path, false)} />)}
-      {!here.length && !subfolders.length && !making && <p className="files-empty">{folder ? "This folder is empty. Drop files here to upload them." : "Nothing here yet. Upload files or drop them here; every bot can read them."}</p>}
+      {!here.length && !subfolders.length && !making && <p className="files-empty">{emptyText ?? (folder ? "This folder is empty. Drop files here to upload them." : "Nothing here yet. Upload files or drop them here; every bot can read them.")}</p>}
     </div>
     {menu && <ChatMenu label={`${baseName(menu.path)} actions`} at={menu.at} actions={actions(menu.path, menu.folder)} close={closeMenu} />}
   </div>;

@@ -130,3 +130,97 @@ export interface ChatMenuItem {
 export interface MainView { id: string; order?: number; applies(view: CrewView): boolean; render(view: CrewView): ReactNode }
 /** Anything drawn over the whole window: a dialog, a panel, a toast. */
 export interface Overlay { id: string; order?: number; render(view: CrewView): ReactNode }
+
+/** What a message menu item reads: the message (its side and words), its turn, the chat and the view. */
+export interface MessageMenuProps {
+  side: "bot" | "user";
+  turn: Turn;
+  /** The message as written: the reply's text, or what the person typed. */
+  text: string;
+  /** The bot that answered (bot messages; a user message in a bot's chat names that bot too). */
+  speaker?: CrewBot;
+  chat: CrewChat;
+  conversationId: string;
+  running: boolean;
+  view: CrewView;
+}
+/** An entry of a message's "..." and right-click menu. `appliesTo` defaults to both sides. */
+export interface MessageMenuItem {
+  id: string;
+  order?: number;
+  appliesTo?: readonly ("bot" | "user")[];
+  /** Translated at render time, so the label follows the window's language. */
+  label(props: MessageMenuProps): string;
+  hint?(props: MessageMenuProps): string | undefined;
+  icon?: ReactNode;
+  danger?: boolean;
+  /** Leave the item out for this message (an empty reply, a chat without a team). */
+  hidden?(props: MessageMenuProps): boolean;
+  run(props: MessageMenuProps): void | Promise<void>;
+}
+/** One chip in the message box's row: something that goes with the next message. */
+export interface ComposerChipItem {
+  key: string;
+  label: string;
+  title?: string;
+  icon?: ReactNode;
+  /** Added before the message when it is sent; a chip with text makes an empty box sendable. */
+  text?: string;
+  /** The person took the chip out (its x). */
+  remove(): void;
+  /** The message went out with this chip in it. */
+  sent?(): void;
+}
+/**
+ * Chips beside the model chip for the open chat. `use` is a React hook (called once per render of
+ * the message box, in registration order), so it can read the feature's own store.
+ */
+export interface ComposerChipSource { id: string; order?: number; use(props: { chat: CrewChat; view: CrewView }): readonly ComposerChipItem[] }
+/** Under (or instead of) an empty chat's own line, per bot or channel. `appliesTo` defaults to both. */
+export interface EmptyState {
+  id: string;
+  order?: number;
+  appliesTo?: readonly CrewChatKind[];
+  /** True: the first entry that renders something takes the place of the chat's own empty line. */
+  replace?: boolean;
+  render(props: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; view: CrewView }): ReactNode;
+}
+/** What a pane beside the chat column reads; `payload` is what `openSidePane` was given. */
+export interface SidePaneProps { chat: CrewChat; conversationId: string; payload: unknown; view: CrewView; close(): void }
+/** A pane beside the chat (a file, a picture): opened with `openSidePane`, one per conversation. */
+export interface SidePane {
+  id: string;
+  order?: number;
+  /** The pane's heading. */
+  title(props: SidePaneProps): string;
+  /** The close button's label (default "Close panel"). */
+  closeLabel?(props: SidePaneProps): string;
+  /** Header controls beside the close button. */
+  actions?(props: SidePaneProps): ReactNode;
+  render(props: SidePaneProps): ReactNode;
+}
+/** One "/" command a feature adds to the message box's menu, after the built-in ones and before skills. */
+export interface SlashCommandItem {
+  /** What follows the slash: lowercase letters, digits and hyphens. */
+  name: string;
+  description: string;
+  /** Shown after the description: the inputs it takes, for example. */
+  hint?: string;
+  /** A short word drawn at the row's end ("workflow"). */
+  tag?: string;
+  icon?: ReactNode;
+  /** Picking it leaves "/name " in the field for the text that follows. */
+  takesText?: boolean;
+  /** Refuses a message that has attachments, with this text. */
+  refusesAttachments?: string;
+  /**
+   * Runs instead of sending when the message is "/name ..." (`text` is the rest). Without `run`,
+   * the message is sent as written and the host reads it (a saved workflow).
+   */
+  run?(text: string): void | Promise<void>;
+}
+/**
+ * The commands a feature adds for the open chat. `use` is a React hook (called on each render of the
+ * chat, in registration order), so the list can follow the feature's own store.
+ */
+export interface SlashCommandSource { id: string; order?: number; use(props: { chat: CrewChat; view: CrewView }): readonly SlashCommandItem[] }

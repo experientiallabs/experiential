@@ -46,6 +46,7 @@
 .crew-file-pane-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); }
 .crew-file-pane-status { padding: 8px 16px; font-size: 12px; color: var(--color-muted); border-bottom: 1px solid var(--color-line); overflow-wrap: anywhere; }
 .crew-file-pane-body { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.crew-side-pane-body { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }
 .crew-file-table { border-collapse: collapse; font-size: 12px; }
 .crew-file-table th, .crew-file-table td { padding: 4px 8px; border: 1px solid var(--color-line); text-align: start; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .crew-file-table th { position: sticky; top: -16px; background: var(--color-surface-subtle); font-weight: 600; }
@@ -80,3 +81,4 @@
 
 .crew-teammate-question { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-teammate-question .crew-card-meta { display: flex; align-items: center; gap: 4px; }
+.crew-side-pane { max-width: 50%; }

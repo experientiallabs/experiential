@@ -185,3 +185,12 @@ section[aria-label="Available to"] .skill-finder-tree-row { font-family: var(--f
 .skills-plugin-row input { margin-top: 3px; accent-color: var(--color-accent); }
 .skills-plugin-row strong { font-weight: 500; }
 .skills-plugin-warning { display: block; margin-top: 2px; font-size: 12px; color: var(--color-danger); }
+.skill-finder-group[data-over] { border-radius: 6px; background: var(--color-accent-soft); color: var(--color-ink); }
+.skill-finder-member { padding-left: 28px; }
+.skill-finder-member-empty { padding: 4px 8px 4px 28px; font-size: 12px; color: var(--color-muted); }
+.skill-finder-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.skill-finder-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border-radius: 6px; background: var(--color-hover); font-size: 12px; color: var(--color-ink); }
+.skill-finder-chip button { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 6px; color: var(--color-muted); }
+.skill-finder-chip button:hover { background: var(--color-line); color: var(--color-ink); }
+.skills-setting > .skill-finder-segment { flex: none; flex-direction: row; gap: 0; color: var(--color-muted); }
+.skill-finder-segment button[aria-checked="true"] { color: var(--color-ink); }

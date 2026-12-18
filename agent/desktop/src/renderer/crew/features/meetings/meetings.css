@@ -119,3 +119,5 @@
 .meetings-plan-history li { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 12px; color: var(--color-muted); }
 .meetings-plan-history li span { flex: 1; min-width: 0; }
 .meetings-plan-history strong { font-weight: 600; color: var(--color-ink); }
+.meetings-side-prompt { display: flex; flex-direction: column; gap: 8px; margin: 0 0 4px; padding: 8px; border-radius: 6px; background: var(--color-hover); font-size: 12px; color: var(--color-ink); }
+.meetings-side-prompt-actions { display: flex; gap: 8px; }

@@ -1,6 +1,8 @@
 import type { CrewChat, CrewRoster } from "../../shared.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewTool } from "./types.js";
 import { BoardStore, SettingsStore, type BoardSettings } from "./board-store.js";
+import { shellCapsReader } from "./board-caps.js";
+import { incidentNotifier } from "./board-incidents.js";
 import { BOARD_INSTRUCTIONS, boardTools } from "./board-tools.js";
 import { Dispatcher, settle } from "./board-dispatch.js";
 import { PROBLEM_LIMITS, ProblemDesk, isOpen, runFacts, type Problem } from "./board-problems.js";
@@ -39,9 +41,9 @@ export function deskOf(ctx: CrewFeatureContext, now: () => number = Date.now): D
   let desk = desks.get(ctx);
   if (!desk) {
     const board = new BoardStore(ctx), settings = new SettingsStore(ctx);
-    const problems = new ProblemDesk(ctx, settings, now);
+    const problems = new ProblemDesk(ctx, settings, now, incidentNotifier(ctx));
     const stalled = new Set<string>();
-    const dispatcher = new Dispatcher(ctx, board, settings, { tick: () => tick(ctx, problems, board, stalled, now) }, now);
+    const dispatcher = new Dispatcher(ctx, board, settings, { tick: () => tick(ctx, problems, board, stalled, now) }, now, shellCapsReader(ctx, now));
     desks.set(ctx, desk = { board, settings, problems, dispatcher, stalled, now });
   }
   return desk;

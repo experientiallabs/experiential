@@ -107,6 +107,8 @@ export interface FilesApi {
   /** Team folder: saves dropped bytes as `folder/name`. */
   uploadBytes(folder: string, name: string, bytes: Uint8Array): Promise<string>;
   makeFolder(parent: string, name: string): Promise<string>;
+  /** A department's folder of the team files (`departments/<name>`), made when missing. */
+  departmentFolder(departmentId: string): Promise<string>;
   rename(path: string, name: string): Promise<string>;
   remove(path: string): Promise<boolean>;
   /** Saves a copy anywhere the person picks; returns where, or null when cancelled. */

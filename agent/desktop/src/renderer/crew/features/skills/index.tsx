@@ -11,6 +11,7 @@ import { openFinder, problemText, skillsApi, useSkillsData } from "./api.js";
 import { SkillFinder } from "./Finder.js";
 import { ProposalCard } from "./ProposalCard.js";
 import { SkillsTab } from "./SkillsTab.js";
+import { ShareLearnedSetting } from "./ShareLearnedSetting.js";
 
 function SkillsSettings() {
   const { data, reload } = useSkillsData(() => skillsApi.settings(), []);
@@ -31,6 +32,7 @@ function SkillsSettings() {
         onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
         onBlur={() => { if (steps !== null) { save({ reviewSteps: Number(steps) }); setSteps(null); } }} />
     </label>
+    <ShareLearnedSetting value={data?.shareLearned ?? "off"} disabled={!data || data.proposalsAllowed === false} save={(shareLearned) => save({ shareLearned })} />
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </section>;
 }

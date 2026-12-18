@@ -92,6 +92,11 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `turnDecorations` (`turns.ts`) | `hidePrompt`, `text`, `above`, `below` (each gets `{ turn, running, view }`) | Around each turn of the transcript. |
 | `timelineSources` (`turns.ts`) | `rows(view)` returning `{ key, at, node }` | Rows of the transcript that belong to no turn, merged with the turns by time. |
 | `templateExporters` (`features/departments/templates.tsx`) | `label`, `export(template, { department, view })` | The formats of a department's "Save as template". The lowest `order` is the default: the sharing feature's Crew file (`features/share/department-exporters.ts`). |
+| `messageMenuItems` (`message-menu.ts`) | `label(props)`, `appliesTo` (`bot`, `user`; default both), `hint?`, `icon?`, `danger?`, `hidden?(props)`, `run(props)` | A message's "..." and right-click menu, before Copy message ID. `props` (`MessageMenuProps`): `side`, `turn`, `text` (the reply or what the person typed), `speaker`, `chat`, `conversationId`, `running`, `view`. Labels are functions so they follow the language. |
+| `composerChips` (`composer.ts`) | `use({ chat, view })`, a hook returning `{ key, label, title?, icon?, text?, remove(), sent?() }[]` | Chips beside the model chip. A chip's `text` goes before the message when it is sent (and makes an empty box sendable); `sent` runs after, `remove` on its x ("Take {label} out of the message"). |
+| `emptyStates` (`empty.ts`) | `render({ chat, bot, channel, view })`, `appliesTo` (default both), `replace?` | An empty chat: lines under the chat's own empty line, or (with `replace`) the first one that renders takes its place. |
+| `sidePanes` (`side-panes.ts`) | `title(props)`, `render(props)`, `actions?(props)`, `closeLabel?(props)` | A resizable pane beside the chat column ("Resize panel"), like the file pane. `openSidePane(conversationId, id, payload)` opens it (one per conversation, remembered when the person comes back), `closeSidePane(conversationId, id?)` closes it and gives focus back to what opened it. Opening it closes the file pane and the Activity panel, and they close it. `props`: `chat`, `conversationId`, `payload`, `view`, `close()`. |
+| `slashCommands` (`slash.ts`) | `use({ chat, view })`, a hook returning `{ name, description, hint?, tag?, icon?, takesText?, refusesAttachments?, run?(text) }[]` | The message box's "/" menu, after the built-in commands and before the skills. With `run`, "/name rest" runs it instead of sending (refused with `refusesAttachments` when the message has attachments); without, picking the row writes "/name " and the message is sent as written for the host to read (a saved workflow). |
 
 `view` (`CrewView`, also `useCrewView()`): the roster, the app state (`active`, `queued`, `limit`),
 the open chat, its turns, waiting tool reviews, `activity(chat)` (working, queued, awaiting
@@ -104,6 +109,8 @@ type, conversationId })` (find, close-find, reveal, toast, ...; a chat showing a
 ignores a request that names one), and `useFindState(conversationId)` says whether a chat of it is on
 screen and has its find bar open. A channel's feed makes its open thread the window's selection, so
 `view.conversationId` (and every header action) follows the thread panel.
+The `use` slots (`composerChips`, `slashCommands`) are hooks: the chat calls every entry once per
+render in registration order, so register them at the top level only.
 
 `renderer/crew/view.tsx` also has `crewFeature<Api>(id)` (a typed client: each call goes through
 the one generic `window.desktop.crew.invoke(feature, name, ...args)`), `useCrewFeatureEvent(id,

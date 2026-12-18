@@ -1,5 +1,5 @@
 import { defineSlot } from "./registry.js";
-import type { ComposerAccessory, ComposerAddon, ComposerBanner, ComposerGoal } from "./types.js";
+import type { ComposerAccessory, ComposerAddon, ComposerBanner, ComposerChipSource, ComposerGoal } from "./types.js";
 
 /** Crew's composer accessorys. A feature calls `composerAccessories.register(...)` from its own file. */
 export const composerAccessories = defineSlot<ComposerAccessory>("composer accessory");
@@ -12,3 +12,5 @@ export const composerBanners = defineSlot<ComposerBanner>("composer banner");
  * with none, the message box sends the goal as a message that asks the bot to keep going.
  */
 export const composerGoals = defineSlot<ComposerGoal>("composer goal");
+/** Chips beside the model chip: things that go with the next message (a comment on a file). */
+export const composerChips = defineSlot<ComposerChipSource>("composer chip");

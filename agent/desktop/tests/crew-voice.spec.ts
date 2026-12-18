@@ -158,6 +158,18 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     await viewer.getByRole("button", { name: "Download" }).click();
     await expect(viewer.getByText("Downloaded")).toBeVisible();
     expect((await stat(target)).size).toBeGreaterThan(100);
+    // Show beside the chat: the picture moves into a pane next to the conversation, zooms there, and goes back to the full view.
+    await viewer.getByRole("button", { name: "Show beside the chat" }).click();
+    await expect(viewer).toHaveCount(0);
+    const pane = page.getByRole("complementary").filter({ has: page.getByRole("button", { name: "Close preview" }) });
+    await expect(pane.locator("img")).toBeVisible();
+    await expect(pane.getByRole("separator", { name: "Resize panel" })).toBeVisible();
+    await pane.locator("img").dblclick();
+    await expect(pane.getByRole("button", { name: "Zoom 200%: back to fit" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("media-beside-light.png") });
+    await pane.getByRole("button", { name: "Full view" }).click();
+    await expect(viewer.locator("img")).toBeVisible();
+    await expect(pane).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(viewer).toHaveCount(0);
 
@@ -341,6 +353,10 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     const card = page.getByRole("figure", { name: /Generated clip/ });
     await expect(card).toContainText("about 20 credits");
     await expect(card).toContainText("Clips cost credits.");
+    // A clip is read only on request.
+    await expect(card.getByText("Plays on request")).toBeVisible();
+    await card.getByRole("button", { name: "Load video" }).click();
+    await expect(card.getByText("Plays on request")).toHaveCount(0);
     await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.invoke("voice", "clipSpend") as { usd: number }).usd)).toBeCloseTo(0.2);
     await page.screenshot({ path: testInfo.outputPath("clip-and-widget-light.png") });
 

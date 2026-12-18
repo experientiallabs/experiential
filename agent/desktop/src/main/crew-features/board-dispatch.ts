@@ -4,6 +4,7 @@ import type { CrewFeatureContext } from "./types.js";
 import type { BoardStore, SettingsStore } from "./board-store.js";
 import { BOARD_LIMITS, addComment, column, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
 import { shortId } from "./board-tools.js";
+import { pauseFor, type CapsReader } from "./board-caps.js";
 
 /**
  * Limits for a run nobody watches. The same numbers as the automations package's unattended runs
@@ -92,7 +93,7 @@ export class Dispatcher {
   private again = false;
   readonly launchedAt: number;
   constructor(private readonly ctx: CrewFeatureContext, private readonly board: BoardStore, private readonly settings: SettingsStore,
-    private readonly hooks: { tick(): Promise<void> }, private readonly now: () => number = Date.now) {
+    private readonly hooks: { tick(): Promise<void> }, private readonly now: () => number = Date.now, private readonly caps: CapsReader | null = null) {
     this.launchedAt = now();
   }
 
@@ -141,14 +142,30 @@ export class Dispatcher {
     // Leave one run slot for the person's own messages when the app runs more than one.
     let allowed = slots ? Math.min(room, Math.max(1, slots.limit - 1) - fresh.filter((card) => card.run?.auto).length) : 1;
     const claimed = new Set<string>();
+    let checked = false;
     for (const card of column(fresh, "todo")) {
       if (allowed <= 0) break;
       const bot = startable(card, roster.bots, this.launchedAt, now);
       if (!bot || claimed.has(bot.id) || this.busy(fresh, bot)) continue;
+      // Spending is checked once a pass, and only when a card would start, so an idle board never asks the gateway.
+      if (!checked) { checked = true; if (await this.paused(now)) return; }
       claimed.add(bot.id);
       allowed -= 1;
       await this.launch(card.id, bot, true);
     }
+  }
+
+  /**
+   * Whether the spend limit or an empty balance holds every automatic start now. The pause is kept
+   * in the settings (the board shows why) and lifts on the first pass after the limit resets or
+   * credits return.
+   */
+  private async paused(now: number): Promise<boolean> {
+    if (!this.caps) return false;
+    const { dispatchPause } = await this.settings.read();
+    const next = pauseFor(await this.caps(), now, dispatchPause);
+    if (JSON.stringify(next) !== JSON.stringify(dispatchPause)) await this.settings.change((settings) => { settings.dispatchPause = next; });
+    return next !== null;
   }
 
   /** Moves the card to Doing and sends it to its owner. A refused start backs off and tries again. */

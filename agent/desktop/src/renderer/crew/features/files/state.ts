@@ -7,7 +7,7 @@ import type { FilesRootKey } from "../../../../main/crew-features/files-types.js
  */
 
 export type FilesPlace = { root: FilesRootKey; folder: string; path: string | null } | { root: "activity"; folder: ""; path: null };
-export interface FilesPageState { open: boolean; place: FilesPlace; pending: { chatKey: string; text: string; commentId: string } | null }
+export interface FilesPageState { open: boolean; place: FilesPlace; pending: { chatKey: string; text: string; commentId: string; label: string } | null }
 
 let state: FilesPageState = { open: false, place: { root: "team", folder: "", path: null }, pending: null };
 const listeners = new Set<() => void>();

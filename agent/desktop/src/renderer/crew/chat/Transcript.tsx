@@ -14,6 +14,9 @@ import { requestChat } from "./commands-bus.js";
 import { timelineSources, turnDecorations } from "../slots/turns.js";
 import { promptRenderers } from "../slots/prompts.js";
 import { messageFooters } from "../slots/messages.js";
+import { emptyStates } from "../slots/empty.js";
+import { messageMenuEntries } from "../slots/message-menu.js";
+import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
@@ -180,6 +183,21 @@ export function Transcript(props: TranscriptProps) {
   let nextRow = 0;
   const rowsUntil = (at: number) => { const rows: ReactNode[] = []; while (nextRow < featureRows.length && featureRows[nextRow]!.at <= at) { const row = featureRows[nextRow++]!; rows.push(<Fragment key={`row-${row.key}`}>{row.node}</Fragment>); } return rows; };
   const marks = turnDecorations.entries();
+  // Features' entries in a message's menu, before the menu's last group (Copy message ID).
+  const featureEntries = (message: MessageMenuProps): MenuEntry[] => {
+    const entries = messageMenuEntries(message);
+    return entries.length ? [{ kind: "separator", id: "sep-features" }, ...entries.map((entry): MenuEntry => ({ id: `feature-${entry.id}`, label: entry.label(message),
+      hint: entry.hint?.(message), icon: entry.icon, danger: entry.danger, run: () => act(async () => { await entry.run(message); }) }))] : [];
+  };
+  const emptyNode = (() => {
+    if (onScreen.length) return null;
+    const here = { chat, bot: crew.bot, channel: crew.channel, view: crew };
+    const entries = emptyStates.entries().filter((entry) => (entry.appliesTo ?? ["bot", "channel"]).includes(chat.kind));
+    const rendered = entries.map((entry) => ({ entry, node: entry.render(here) })).filter(({ node }) => node !== null && node !== undefined && node !== false);
+    const replacing = rendered.find(({ entry }) => entry.replace);
+    if (replacing) return <Fragment key={`empty-${replacing.entry.id}`}>{replacing.node}</Fragment>;
+    return <>{props.empty}{rendered.map(({ entry, node }) => <Fragment key={`empty-${entry.id}`}>{node}</Fragment>)}</>;
+  })();
   return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
     onScroll={(event) => {
       const element = event.currentTarget;
@@ -194,7 +212,7 @@ export function Transcript(props: TranscriptProps) {
     </div>}
     <div className="crew-transcript-column">
       {hiddenCount > 0 && <div ref={top} className="crew-earlier"><button type="button" className="crew-quiet" onClick={() => setLimit((current) => current + WINDOW)}>Show earlier messages</button></div>}
-      {!onScreen.length && props.empty}
+      {emptyNode}
       {shown.map((turn, position) => {
         const runId = turn.id;
         const running = props.activeRunId === runId;
@@ -213,6 +231,7 @@ export function Transcript(props: TranscriptProps) {
           { id: "copy", label: "Copy message", icon: <Copy size={15} />, run: () => act(() => copy(prompt.text)) },
           ...(!busy && !props.limited && prompt.text.trim() ? [{ id: "edit", label: "Edit message", hint: "Creates a new version", icon: <SquarePen size={15} />, run: () => setEditing(runId) }] : []),
           pinEntry(userKey, runId, "user"),
+          ...featureEntries({ side: "user", turn, text: prompt.text, speaker: props.speakerOf(runId), chat, conversationId, running, view: crew }),
           { kind: "separator", id: "sep" },
           { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(userKey)) },
         ];
@@ -224,6 +243,7 @@ export function Transcript(props: TranscriptProps) {
           pinEntry(botKey, runId, "bot"),
           ...(props.limited ? [] : [{ id: "fork", label: "Fork conversation from here", icon: <GitFork size={15} />, disabled: busy,
             run: () => act(async () => props.openFork(await chatApi.fork(chat, runId))) }]),
+          ...featureEntries({ side: "bot", turn, text: reply, speaker: props.speakerOf(runId), chat, conversationId, running, view: crew }),
           { kind: "separator", id: "sep" },
           { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(botKey)) },
         ];

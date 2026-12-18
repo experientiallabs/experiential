@@ -5,6 +5,7 @@ import type { ActiveSkill } from "./Finder.js";
 import { Warnings } from "./SkillDialogs.js";
 import { SkillSwitch } from "./SkillsTab.js";
 import type { useSkillDialogs } from "./useSkillDialogs.js";
+import { DepartmentsPicker } from "./FinderDepartments.js";
 
 const WIDTH_KEY = "exp-code.skill-finder.inspector-width";
 const clampWidth = (value: number) => Math.min(640, Math.max(280, Math.round(value)));
@@ -95,6 +96,8 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
             onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") { event.preventDefault(); void save(); } if (event.key === "Escape") { event.stopPropagation(); setEditing(null); } }} />
           : <pre className="skills-pre" tabIndex={0}>{problem ?? text ?? "Loading..."}</pre>}
       </section>
+      {item.location === "library" && <DepartmentsPicker name={item.name} grants={snapshot.grants ?? {}}
+        setGrant={(departmentId, granted) => void run(skillsApi.setGrant(departmentId, item.name, granted).then(() => ({ notice: "" })))} />}
       <section aria-label="Available to">
         <h3>Available to</h3>
         {item.location === "library" && item.availability ? item.availability.map((entry) => <div key={entry.location} className="skill-finder-tree-row">

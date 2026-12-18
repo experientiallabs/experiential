@@ -12,6 +12,7 @@ import { sidebarSections } from "../../slots/sidebar.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { BoardPage } from "./BoardPage.js";
+import { DispatchPauseNote } from "./DispatchPause.js";
 import { ProblemsPage } from "./ProblemsPage.js";
 import { boardApi, cardByShortId, openBoard, openProblems, problemText, useBoardCards, useBoardPage, useBoardSettings, useProblems } from "./state.js";
 
@@ -20,13 +21,14 @@ function WorkSection({ view }: { view: CrewView }) {
   const cards = useBoardCards();
   const problems = (useProblems() ?? []).filter(isOpen);
   const page = useBoardPage();
+  const settings = useBoardSettings();
   useCrewFeatureEvent("board", "problem", (payload) => view.report((payload as { message: string }).message));
   const waiting = cards?.filter((card) => card.status === "waiting").length ?? 0;
   const open = cards?.filter((card) => card.status !== "done").length ?? 0;
   const line = waiting ? `${waiting} waiting on you` : open ? `${open} open ${open === 1 ? "card" : "cards"}` : "Track work across bots";
   return <Section title="Work">
     <button className="crew-row" aria-current={page.open === "board" ? "page" : undefined} onClick={() => openBoard()} aria-label={`Board${waiting ? `, ${waiting} waiting on you` : ""}`}>
-      <span className="crew-row-copy"><strong>Board</strong><span>{line}</span></span>
+      <span className="crew-row-copy"><strong>Board</strong>{settings?.dispatchPause ? <DispatchPauseNote compact /> : <span>{line}</span>}</span>
     </button>
     <button className="crew-row" aria-current={page.open === "problems" ? "page" : undefined} onClick={() => openProblems()}
       aria-label={`Problems to look at${problems.length ? `, ${problems.length} open` : ""}`}>
