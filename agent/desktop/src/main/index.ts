@@ -391,11 +391,14 @@ if (ownsLock) void app.whenReady().then(async () => {
       // The signed-in gateway with its trace headers, or null before sign-in (features that need one say so).
       gateway: () => service.gatewayConfig().catch(() => null),
       connectorSessions: async (id, signal) => {
-        const names = new Map((await connectors.statuses()).map((status) => [status.id, status.name]));
+        const statuses = await connectors.statuses();
+        const names = new Map(statuses.map((status) => [status.id, status.name]));
+        const labels = new Map(statuses.flatMap((status) => (status.accounts ?? []).map((entry) => [`${status.id}/${entry.connectionId}`, entry.label] as const)));
         const opened = await Promise.all((service.store.get(id).connectors ?? []).map(async (selection) => {
           try {
             const [session] = await connectors.sessions([selection], signal);
-            return session ? [{ id: selection.id, name: names.get(selection.id) ?? selection.id, session }] : [];
+            const label = labels.get(`${selection.id}/${selection.connectionId}`);
+            return session ? [{ id: selection.id, name: names.get(selection.id) ?? selection.id, session, ...(label !== undefined ? { account: { connectionId: selection.connectionId, label } } : {}) }] : [];
           } catch { return []; }
         }));
         return opened.flat();

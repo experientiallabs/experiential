@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { CrewChat } from "../../../shared.js";
 import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
-import { CrewShell, type HeldMessage, type ShellStatus } from "./core.js";
+import { CrewShell, type ChatHold, type HeldMessage, type ShellStatus } from "./core.js";
 import type { LogEntry } from "./diagnostics.js";
 import type { RunRecord } from "./ledger.js";
 import type { CrewNotice, FeedEntry } from "./notifications.js";
@@ -66,6 +66,14 @@ export function runningShell(): CrewShell | null { return instance; }
  */
 export function notifyCrew(notice: CrewNotice): FeedEntry | null {
   return instance?.notifier.notify(notice) ?? null;
+}
+
+/**
+ * Why a new message to this bot or channel would be held now (paused, or over a usage cap), or null.
+ * Other Crew features call this, as they call `notifyCrew`; null before the shell starts.
+ */
+export function crewHoldFor(chat: CrewChat): ChatHold | null {
+  return instance?.holdFor(chat) ?? null;
 }
 
 const chatOf = (value: unknown): CrewChat => {

@@ -219,11 +219,17 @@ export class AutomationStore {
       if (!input) throw new Error("Choose the connector and what to watch.");
       const args = input.args ?? {};
       if (typeof args !== "object" || Array.isArray(args) || JSON.stringify(args).length > 4000) throw new Error("The tool's arguments must be a small JSON object.");
-      const same = current?.app && current.app.connectorId === input.connectorId && current.app.tool === input.tool && JSON.stringify(current.app.args) === JSON.stringify(args);
+      // A-1082: the account to check; null goes back to automatic, absent keeps the saved choice.
+      const choice = draft.app && "connectionId" in draft.app ? draft.app.connectionId : current?.app?.connectionId;
+      const connectionId = typeof choice === "string" && choice ? text(choice, 200, "Account") : undefined;
+      const label = draft.app?.accountLabel ?? (connectionId === current?.app?.connectionId ? current?.app?.accountLabel : undefined);
+      const same = current?.app && current.app.connectorId === input.connectorId && current.app.tool === input.tool && JSON.stringify(current.app.args) === JSON.stringify(args)
+        && current.app.connectionId === connectionId;
       result.app = {
         connectorId: text(input.connectorId, 63, "Connector"), connectorName: ("connectorName" in input && typeof input.connectorName === "string" ? input.connectorName : current?.app?.connectorName) ?? input.connectorId,
         tool: text(input.tool, 64, "Tool"), args,
         everyMinutes: integer(input.everyMinutes ?? current?.app?.everyMinutes ?? 15, 15, 1440, "Minutes between checks"),
+        ...(connectionId ? { connectionId, ...(typeof label === "string" && label ? { accountLabel: label.slice(0, 120) } : {}) } : {}),
         ...(same && current?.app?.lastDigest ? { lastDigest: current.app.lastDigest, lastPolledAt: current.app.lastPolledAt } : {}),
       };
     }

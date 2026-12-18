@@ -71,6 +71,24 @@ it("pauses a bot at its cap, keeps its messages and sends them when the cap is r
   expect(shell.status().held.map((entry) => entry.prompt)).toEqual(["third"]);
 });
 
+it("tells other features why a chat would hold a message, with the cap behind it", async () => {
+  const { shell, plan } = await setup();
+  const chat = { kind: "bot" as const, id: BOT };
+  expect(shell.holdFor(chat)).toBeNull();
+  await shell.setBotCap(BOT, { credits: 5, period: "day" });
+  shell.runStarted(chat, CONVERSATION, "run-1");
+  shell.observe({ type: "events", conversationId: CONVERSATION, runId: "run-1", index: 0, events: [{ seq: 1, ts: 0, type: "turn", model: "m", inputTokens: 1, cachedInputTokens: 0, outputTokens: 1, costUsd: 0.06, durationMs: 1, stopReason: "stop" }] });
+  shell.runEnded(chat, CONVERSATION, "run-1", "complete");
+  const hold = shell.holdFor(chat);
+  expect(hold).toMatchObject({ reason: "cap", cap: { credits: 5, period: "day" } });
+  expect(hold?.cap?.resetsAt).toBeGreaterThan(Date.now());
+  // The same decision `hold` makes for a message.
+  expect(await shell.hold(plan("x"))).toBe(true);
+  await shell.setPaused(BOT, true);
+  expect(shell.holdFor(chat)).toEqual({ reason: "paused" });
+  expect(shell.holdFor({ kind: "bot", id: "missing" })).toBeNull();
+});
+
 it("pausing stops the bot's run, keeps new messages and resuming sends them", async () => {
   const { shell, working, stopped, sent, plan } = await setup();
   working.push(CONVERSATION);

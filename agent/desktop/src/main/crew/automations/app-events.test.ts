@@ -26,7 +26,7 @@ async function setup(answer: () => string) {
 describe("AppEventPoller", () => {
   it("lists read-only tools as sources", async () => {
     const { poller, close } = await setup(() => "");
-    expect(await poller.sources({ kind: "bot", id: nova.id })).toEqual([{ connectorId: "github", connectorName: "GitHub", tools: [{ name: "github_list_issues", description: "List issues" }] }]);
+    expect(await poller.sources({ kind: "bot", id: nova.id })).toEqual([{ connectorId: "github", connectorName: "GitHub", accounts: [], tools: [{ name: "github_list_issues", description: "List issues" }] }]);
     expect(close).toHaveBeenCalled();
   });
 

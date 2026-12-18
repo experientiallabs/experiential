@@ -47,6 +47,12 @@ export interface AppEventSettings {
   args: Record<string, unknown>;
   /** At least 15. */
   everyMinutes: number;
+  /**
+   * A-1082: the connector account to check when the bot holds several (its `connectionId`), with its
+   * label at save time so the editor can name it after it is gone. Absent: the bot's first account.
+   */
+  connectionId?: string;
+  accountLabel?: string;
   /** Hash of the last output, so the first poll only records a baseline. */
   lastDigest?: string;
   lastPolledAt?: number;
@@ -149,6 +155,29 @@ export interface AutomationRun {
   scriptOutput?: string;
   /** App events batched into this run. */
   events?: number;
+  /** For a webhook or app-event run: who sent it (the app's name), for the task bubble in the chat. */
+  source?: string;
+  /**
+   * C-080: the event that started a webhook or app-event run, shortened. Kept in the run file only:
+   * the snapshot leaves it out and sets `hasPayload`; `AutomationsApi.payload` reads it.
+   */
+  payload?: string;
+  hasPayload?: boolean;
+  /** How the run before it was cut off, so this retry says it picked the work up again (C-086). */
+  pickedUp?: "restart" | "lost";
+  /** Why an earlier run of the same automation ended without finishing: the next retry reads it. */
+  cutOff?: "restart" | "lost";
+  /** A-1124: set on a run skipped because its bot was paused or over a usage cap. */
+  hold?: RunHold;
+}
+
+/** Why the app would not let a bot work when a run came due (the Crew shell's pause and spend caps). */
+export interface RunHold {
+  reason: "all-paused" | "paused" | "cap" | "app-cap" | "channel-cap";
+  /** For a cap: its size in credits, its window, and when the window starts over (null: never). */
+  credits?: number;
+  period?: "day" | "month" | "total";
+  resetsAt?: number | null;
 }
 
 /** One change an app-event poll found (newest 50 per automation). */
@@ -173,6 +202,8 @@ export interface GoalRun {
   /** Set when an automation started it. */
   automationId?: string;
   runIds: string[];
+  /** The person hid its card from the chat's Goals panel (C-147); Restore shows it again. */
+  dismissed?: boolean;
 }
 
 export type ReclaimMode = "off" | "report" | "auto";
@@ -272,7 +303,8 @@ export interface AutomationDraft {
   schedule?: Schedule;
   timeZone?: string;
   webhook?: { eventTypes?: string[]; payloadFilter?: PayloadFilter | null; maxPending?: number };
-  app?: { connectorId: string; tool: string; args?: Record<string, unknown>; everyMinutes?: number };
+  /** `connectionId`: the account to check; null or absent picks the bot's first account. */
+  app?: { connectorId: string; tool: string; args?: Record<string, unknown>; everyMinutes?: number; connectionId?: string | null; accountLabel?: string };
   enabled?: boolean;
   overlap?: OverlapPolicy;
   continuity?: boolean;
@@ -286,7 +318,11 @@ export interface AutomationDraft {
 }
 
 /** A connector the bot may poll, with its read-only tools. */
-export interface AppEventSource { connectorId: string; connectorName: string; tools: { name: string; description: string }[] }
+export interface AppEventSource {
+  connectorId: string; connectorName: string; tools: { name: string; description: string }[];
+  /** The accounts of this connector the bot holds, in order; the first is the automatic choice. */
+  accounts: { connectionId: string; label: string }[];
+}
 
 /** Renderer-callable actions (`crewFeature<AutomationsApi>("automations")`). */
 export interface AutomationsApi {
@@ -317,6 +353,10 @@ export interface AutomationsApi {
   /** Starts a goal in a bot or channel: it works until done or the budget runs out. */
   startGoal(chat: CrewChat, goal: string, budget?: Partial<GoalBudget>): Promise<GoalRun>;
   stopGoal(id: string): Promise<void>;
+  /** Hides a goal's card in the chat's Goals panel, or shows it again. */
+  dismissGoal(id: string, dismissed: boolean): Promise<void>;
+  /** The event that started a webhook or app-event run, or null when none was kept. */
+  payload(runId: string): Promise<string | null>;
   /** Approves a script routine's current source so it may run. */
   approveScript(id: string): Promise<void>;
   /** Runs the script now without the model, and returns what it printed and decided. */

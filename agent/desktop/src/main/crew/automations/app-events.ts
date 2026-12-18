@@ -3,9 +3,20 @@ import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import type { CrewConnectorSession } from "../../crew-features/types.js";
 import { conversationOf, type AutomationEngine } from "./engine.js";
 import type { AutomationStore } from "./store.js";
-import type { AppEventSource, Automation } from "./types.js";
+import type { AppEventSettings, AppEventSource, Automation } from "./types.js";
 
 const EVENT_TEXT = 12_000;
+
+/** A-1082: the session of the chosen account, or the connector's first one when none was chosen. */
+export function chosenSession(sessions: readonly CrewConnectorSession[], app: Pick<AppEventSettings, "connectorId" | "connectionId">): CrewConnectorSession | undefined {
+  const own = sessions.filter((session) => session.id === app.connectorId);
+  return app.connectionId ? own.find((session) => session.account?.connectionId === app.connectionId) : own[0];
+}
+/** Tool names of an added account carry its slot (`name__slot`): the same tool, under either name. */
+const baseName = (name: string) => name.replace(/__[a-z0-9-]+$/, "");
+function toolFor(entry: CrewConnectorSession, name: string) {
+  return entry.session.tools.find((candidate) => candidate.name === name) ?? entry.session.tools.find((candidate) => baseName(candidate.name) === baseName(name));
+}
 
 /**
  * App events from connectors. No connector in the directory pushes events to an MCP client, so an
@@ -36,12 +47,23 @@ export class AppEventPoller {
     try { return await use(sessions); } finally { await Promise.allSettled(sessions.map((entry) => entry.session.close())); }
   }
 
-  /** The connectors this bot or channel may use, with the tools that only read. */
+  /**
+   * The connectors this bot or channel may use, with the tools that only read, one entry per
+   * connector: its tools are the first account's, and every account it holds is listed (A-1082).
+   */
   sources(chat: CrewChat): Promise<AppEventSource[]> {
-    return this.open(chat, async (sessions) => sessions.map((entry) => ({
-      connectorId: entry.id, connectorName: entry.name,
-      tools: entry.session.tools.filter((tool) => tool.readOnly).map((tool) => ({ name: tool.name, description: tool.description.slice(0, 200) })),
-    })).filter((source) => source.tools.length));
+    return this.open(chat, async (sessions) => {
+      const byConnector = new Map<string, AppEventSource>();
+      for (const entry of sessions) {
+        const known = byConnector.get(entry.id);
+        if (known) { if (entry.account) known.accounts.push(entry.account); continue; }
+        byConnector.set(entry.id, {
+          connectorId: entry.id, connectorName: entry.name, accounts: entry.account ? [entry.account] : [],
+          tools: entry.session.tools.filter((tool) => tool.readOnly).map((tool) => ({ name: tool.name, description: tool.description.slice(0, 200) })),
+        });
+      }
+      return [...byConnector.values()].filter((source) => source.tools.length);
+    });
   }
 
   async tick(): Promise<void> {
@@ -59,12 +81,16 @@ export class AppEventPoller {
     const app = automation.app!;
     try {
       const output = await this.open(automation.chat, async (sessions) => {
-        const entry = sessions.find((session) => session.id === app.connectorId);
-        if (!entry) throw new Error(`${app.connectorName} is not connected to this bot. Reconnect it in Settings, then turn this automation back on.`);
-        const tool = entry.session.tools.find((candidate) => candidate.name === app.tool);
+        const entry = chosenSession(sessions, app);
+        if (!entry) {
+          throw new Error(app.connectionId && sessions.some((session) => session.id === app.connectorId)
+            ? `The ${app.connectorName} account ${app.accountLabel ? `"${app.accountLabel}" ` : ""}this automation checks is not available to this bot. Reconnect it in Settings or choose another account.`
+            : `${app.connectorName} is not connected to this bot. Reconnect it in Settings, then turn this automation back on.`);
+        }
+        const tool = toolFor(entry, app.tool);
         if (!tool?.readOnly) throw new Error(`${app.connectorName} no longer offers ${app.tool} as a read-only tool.`);
         // Polling only reads, and the user chose this tool when setting the automation up.
-        const answer = await entry.session.call(app.tool, app.args, this.abort.signal, async () => true);
+        const answer = await entry.session.call(tool.name, app.args, this.abort.signal, async () => true);
         // A connector answer may carry pictures beside its text; the poll compares the text.
         return typeof answer === "string" ? answer : answer.text;
       });
