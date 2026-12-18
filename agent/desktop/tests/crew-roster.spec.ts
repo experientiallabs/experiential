@@ -332,7 +332,7 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await page.keyboard.press("ControlOrMeta+Shift+N");
         await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!.threads.length)).toBe(before + 1);
       },
-      "bot-settings": async () => { await row(page, "Nova").click(); await page.keyboard.press("ControlOrMeta+Shift+E"); await expect(page.getByLabel("Nova settings")).toBeVisible(); await page.getByRole("button", { name: "Back" }).click(); },
+      "bot-settings": async () => { await row(page, "Nova").click(); await page.keyboard.press("ControlOrMeta+Shift+E"); await expect(page.getByLabel("Nova settings")).toBeVisible(); await page.getByRole("button", { name: "Back", exact: true }).click(); },
       "pause-bot": async () => {
         await row(page, "Nova").click();
         await page.keyboard.press("ControlOrMeta+Shift+P"); await expect(row(page, "Nova, paused")).toBeVisible();
