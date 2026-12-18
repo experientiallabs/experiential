@@ -70,3 +70,14 @@ export function rectOf(element: Element): Rect {
   const { left, top, right, bottom } = element.getBoundingClientRect();
   return { left, top, right, bottom };
 }
+
+/**
+ * Where a floating surface mounts: the topmost open modal dialog when there is one (everything
+ * outside a modal dialog is inert, so a menu under it could be seen but never clicked), else the body.
+ */
+export function floatingHost(): HTMLElement {
+  const open = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].filter((dialog) => {
+    try { return dialog.matches(":modal"); } catch { return false; }
+  });
+  return open.at(-1) ?? document.body;
+}
