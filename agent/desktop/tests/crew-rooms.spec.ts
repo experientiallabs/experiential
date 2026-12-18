@@ -161,3 +161,52 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew channels: a short result is asked for once, a large context is flagged, and bots talk in a channel of their own", async () => {
+  test.setTimeout(180_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-rooms-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("combobox", { name: "Who responds" }).selectOption("mentioned");
+
+    // Orin works (a tool call) but ends with no reply: one re-ask with a short prompt.
+    const reask = await send(page, gateway, "@Orin check the plan", [
+      { calls: [{ name: "room_plan", arguments: { action: "list" } }] }, { text: "" }, { text: "Nothing in the plan yet." },
+    ]);
+    expect(reask).toHaveLength(3);
+    expect(lastUser(reask[2]!)).toContain("Reply now with one short message");
+    await expect(page.getByText("Orin finished without a summary. Asking for a short result.")).toBeVisible();
+    await expect(page.getByText("Nothing in the plan yet.")).toBeVisible();
+
+    // A turn with a very large prompt is flagged once.
+    await send(page, gateway, "@Wren summarize everything", [{ text: "Summary.", promptTokens: 150_000 }]);
+    await expect(page.getByText("Wren's context in this thread is 150k tokens.", { exact: false })).toBeVisible();
+
+    // Nova talks to Orin: a bot-to-bot channel appears and Orin answers there.
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    gateway.script([{ calls: [{ name: "talk_to_bot", arguments: { bot: "Orin", text: "Can you check the launch date?" } }] }, { text: "Asked Orin." }, { text: "The launch is on Friday." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Ask Orin about the launch date");
+    await input.press("Enter");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await expect(review).toBeVisible({ timeout: 30_000 });
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("Asked Orin.")).toBeVisible({ timeout: 30_000 });
+    await expect(sidebar.getByRole("button", { name: /^Nova and Orin(,.*)?$/ })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => gateway.completions().length, { timeout: 30_000 }).toBe(4 + 3);
+    const orin = gateway.completions().at(-1)!;
+    expect(orin.model).toBe("experiential-small");
+    expect(lastUser(orin)).toContain("Can you check the launch date?");
+    await sidebar.getByRole("button", { name: /^Nova and Orin(,.*)?$/ }).click();
+    await expect(page.getByText("The launch is on Friday.")).toBeVisible({ timeout: 30_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
