@@ -78,4 +78,15 @@ describe("menu helpers", () => {
     expect(typeAheadIndex(labels, "rem", 0)).toBe(1);
     expect(typeAheadIndex(labels, "z", 0)).toBeUndefined();
   });
+
+  it("mounts inside the open modal dialog that holds its opener, so it is not hidden behind the top layer", () => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    const opener = document.createElement("button");
+    dialog.append(opener);
+    document.body.append(dialog);
+    opener.focus();
+    mount(<Menu entries={[{ id: "a", label: "Alpha", run: () => {} }]} anchor={{ x: 10, y: 10 }} label="Pick" close={() => {}} />);
+    expect(document.querySelector(".ui-menu")?.parentElement).toBe(dialog);
+  });
 });
