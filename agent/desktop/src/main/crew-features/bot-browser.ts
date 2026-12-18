@@ -16,8 +16,10 @@ import { extensionOf, isProfileChoice, migrateExtension, ProfileStore } from "..
 import { uniquePath, type Launcher } from "../crew/browser/session.js";
 import { addressToUrl } from "../crew/browser/snapshot.js";
 import { groupCookies, parseSite, siteDomainPattern } from "../crew/browser/sites.js";
+import { fillLoginTool } from "../crew/browser/fill-login.js";
 import { browserTools, pictureViewer } from "../crew/browser/tools.js";
-import { isFrameId } from "../crew/computer/frames.js";
+import { isFrameId, type FrameRecord } from "../crew/computer/frames.js";
+import { runningShell } from "./shell/index.js";
 import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./types.js";
 
 export interface BotBrowserOptions {
@@ -151,13 +153,17 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
       const all = fleet;
       const store = evidence;
       const folder = all.folderOf(plan.speaker.id);
-      return [...browserTools(plan, {
+      const deps = {
         session: async () => { await mkdir(folder, { recursive: true, mode: 0o700 }); return all.acting(plan.speaker.id); },
         folder, evidence: store,
-        stepped: (record) => context?.emit("step", record),
+        stepped: (record: FrameRecord) => context?.emit("step", record),
         secretCooldown: () => { const key = all.keyOf(plan.speaker); return key ? all.inCooldown(key) : false; },
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
-      }), pictureViewer(plan, store.frames)];
+      };
+      // Saved logins live in the shell's vault; without the shell (another window) there is nothing to fill.
+      const logins = runningShell()?.logins;
+      return [...browserTools(plan, deps), pictureViewer(plan, store.frames),
+        ...(logins ? [fillLoginTool(plan, { ...deps, logins, secretTyped: () => { const key = all.keyOf(plan.speaker); if (key) all.secretTyped(key); } })] : [])];
     },
     onRunStart(run) { if (run.chat.kind === "bot") running.set(run.chat.id, (running.get(run.chat.id) ?? 0) + 1); },
     onRunEnd(run) { if (run.chat.kind === "bot") running.set(run.chat.id, Math.max(0, (running.get(run.chat.id) ?? 1) - 1)); },
