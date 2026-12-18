@@ -83,7 +83,7 @@
 .crew-shell-capline .crew-cap-bar { max-width: none; margin-top: 0; }
 .crew-shell-tab .crew-cap { align-items: stretch; }
 .crew-shell-tab .crew-cap-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
-.crew-shell-tab .crew-cap input, .crew-shell-tab .crew-shell-select { width: 100%; }
+.crew-shell-tab .crew-cap input, .crew-shell-tab .crew-shell-select { width: 100%; min-width: 0; }
 .crew-shell-tab .button { align-self: flex-start; }
 
 /* Under the message box when messages wait: the reason, then 24px text actions. */
