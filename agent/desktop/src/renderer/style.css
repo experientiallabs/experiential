@@ -11,9 +11,10 @@
 @import "./crew/features/backup/backup.css";
 @import "./crew/features/localapps/localapps.css";
 @import "./crew/features/knowledge.css";
+@import "./ui/ui.css";
 @font-face { font-family: Geist; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/geist.woff2") format("woff2"); }
 @font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-mono.woff2") format("woff2"); }
-@theme {
+@theme static {
   --font-sans: Geist, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono", monospace;
   --color-background: light-dark(#fafafa, #0f0f0f);
@@ -32,14 +33,65 @@
   --color-on-accent: light-dark(#ffffff, #0a0a0a);
   --color-accent-soft: light-dark(#eafaf0, rgb(182 247 200 / .16));
   --color-danger: light-dark(#dc3c3c, #f87171);
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  /* "Waiting for you" everywhere: approvals, held hand-offs, attention. Never accent, never danger. */
+  --color-warning: light-dark(#9a5b00, #f5c26b);
+  --color-warning-soft: light-dark(#fdf3e1, rgb(245 194 107 / .14));
+  /* A chosen row (sidebar, lists, settings nav). Hover sits under it; accent stays for focus and primary. */
+  --color-selected: light-dark(#ebebeb, rgb(255 255 255 / .1));
+  /* Modal backdrop, visible over the dark background too; media keeps a dark scrim in both themes. */
+  --color-scrim: light-dark(rgb(20 22 20 / .22), rgb(0 0 0 / .62));
+  --color-scrim-media: rgb(10 10 10 / .9);
+  --color-on-scrim: #f2f2f2;
+  --color-on-scrim-muted: rgb(242 242 242 / .66);
+  --color-on-scrim-hover: rgb(255 255 255 / .12);
+  /* The two shadows: anything floating near its anchor, and anything that takes over the window. */
+  --shadow-popover: 0 3px 10px light-dark(rgb(0 0 0 / .15), rgb(0 0 0 / .5));
+  --shadow-overlay: 0 16px 48px light-dark(rgb(0 0 0 / .16), rgb(0 0 0 / .6)), 0 2px 6px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .3));
+  /* Two radii: controls, rows and menu items; surfaces (popovers, dialogs, cards). Avatars are circles. */
+  --radius-control: 6px;
+  --radius-surface: 10px;
+  /* Type scale. Meta 12 (11 is keycaps only), body 13, menu rows 14, section heading 16, dialog title 20. */
+  --text-kbd: 11px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 20px;
+  --text-ui: 14px;
+  --text-ui--line-height: 18px;
+  --text-heading: 16px;
+  --text-heading--line-height: 22px;
+  --text-title: 20px;
+  --text-title--line-height: 26px;
 }
-:root { color-scheme: light dark; }
+:root {
+  color-scheme: light dark;
+  /* One focus ring for every control: 2px accent, outside the control. */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  /* One avatar palette, shared by the crew avatars and ui/Avatar. */
+  --avatar-green: light-dark(#168a49, #b6f7c8);
+  --avatar-blue: light-dark(#2563c9, #a9c8ff);
+  --avatar-violet: light-dark(#6d4bc4, #cbb8ff);
+  --avatar-amber: light-dark(#a35d00, #ffd28a);
+  --avatar-rose: light-dark(#be3455, #ffb3c4);
+  --avatar-slate: light-dark(#4b5563, #cfd5dd);
+  --avatar-teal: light-dark(#0f7c78, #9fe8e1);
+  --avatar-coral: light-dark(#b8452a, #ffbfa8);
+  --avatar-cyan: light-dark(#0a7491, #a3e4f5);
+  --avatar-pink: light-dark(#b02f87, #ffb8e6);
+  --avatar-lime: light-dark(#4f7a00, #d2f28a);
+  --avatar-indigo: light-dark(#4a50c8, #bfc3ff);
+  --avatar-ink: light-dark(#ffffff, #0a0a0a);
+  /* Native checkboxes, radios, ranges and progress bars take the brand color, never OS blue. */
+  accent-color: var(--color-accent);
+}
 html, body, #root { height: 100%; margin: 0; }
 body { color: var(--color-ink); background: var(--color-background); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 button, summary, select { -webkit-app-region: no-drag; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
-button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+button:focus-visible, summary:focus-visible, select:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 3px; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .app-layout { display: flex; height: 100%; overflow: hidden; background: var(--color-surface); }
@@ -50,11 +102,20 @@ summary::-webkit-details-marker { display: none; }
 .sidebar-divider:focus-visible::after { background: var(--color-accent); }
 .app-layout:has(.sidebar-divider:active) { cursor: col-resize; user-select: none; }
 .mono-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; color: var(--color-muted); }
-.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 8px 12px; background: var(--color-surface); font-size: 12px; }
+/* One button height scale: md 32px (dialogs, settings, pages), sm 28px (cards, headers, the composer). Primary and secondary share it. */
+.button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); padding: 0 12px; background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; }
+.button.sm { height: 28px; padding: 0 10px; gap: 4px; }
 .button:hover { background: var(--color-hover); }
-.button.primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); padding: 11px 16px; font-size: 13px; }
+.button.primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
 .button.primary:hover { filter: brightness(.94); }
-.icon-button { display: grid; place-items: center; padding: 7px; border-radius: 6px; color: var(--color-muted); }
+.button.ghost { border-color: transparent; background: transparent; }
+.button.ghost:hover { background: var(--color-hover); }
+.button.danger { background: var(--color-danger); color: var(--color-on-accent); border-color: var(--color-danger); }
+.button.danger:hover { filter: brightness(.94); }
+/* One disabled style for every variant: neutral, still legible, never a pale accent. */
+.button:is(:disabled, [aria-disabled="true"]) { opacity: 1; filter: none; cursor: default; background: var(--color-surface-subtle); border-color: var(--color-line); color: var(--color-muted-2); }
+.button.ghost:is(:disabled, [aria-disabled="true"]) { background: transparent; border-color: transparent; }
+.icon-button { display: grid; place-items: center; padding: 7px; border-radius: var(--radius-control); color: var(--color-muted); }
 .icon-button:hover { background: var(--color-hover); color: var(--color-ink); }
 .sidebar-navigation { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 18px; margin-top: 20px; }
 .sidebar-group { display: flex; flex-direction: column; min-height: 32px; }
@@ -193,7 +254,6 @@ summary::-webkit-details-marker { display: none; }
 .skill-scopes :disabled:not(:checked) + span { opacity: .5; }
 .skill-scopes :focus-visible + span { outline: 2px solid var(--color-accent); }
 .skill-dialog-footer { justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--color-line); }
-.skill-dialog-footer .primary { padding: 8px 12px; font-size: 12px; }
 .skill-delete { color: var(--color-danger); }
 .file-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 5px; text-align: left; font-size: 12px; border-radius: 6px; }
 .file-item:hover { background: var(--color-hover); }
@@ -266,7 +326,7 @@ summary::-webkit-details-marker { display: none; }
 #tool-scope { font-size: 11px; line-height: 15px; color: var(--color-muted); }
 #tool-scope code { color: color-mix(in srgb, var(--color-accent) 88%, var(--color-ink)); font-family: var(--font-mono); font-weight: 550; }
 .tool-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
-.tool-review-actions .button { padding: 4px 8px; font-size: 12px; font-weight: 500; }
+.tool-review-actions .button { height: 28px; padding: 0 10px; }
 .tool-allow-split { display: inline-flex; }
 .tool-allow-split > .button:first-child { border-radius: 6px 0 0 6px; }
 .tool-allow-split > .tool-allow-toggle { min-width: 26px; padding-inline: 5px; border-radius: 0 6px 6px 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent)); }
