@@ -1,21 +1,24 @@
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewThreadFolder } from "../../../shared.js";
 import type { MenuAction } from "../ChatMenu.js";
-import type { CrewChatStatus, CrewShell } from "../shell.js";
+import { isMac, type CrewChatStatus, type CrewShell } from "../shell.js";
+import { shortcutKeys } from "../palette/shortcuts.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { t } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { foldersOf, isSnoozed, metaOf, snoozeChoices, snoozeFor, snoozeLabel } from "./folders.js";
 import type { ThreadEntry } from "./model.js";
 
-/** Folder actions the sidebar owns: its folder dialog and a second menu at the same place. */
+/** Folder actions the sidebar owns: its folder dialog. */
 export interface FolderDeps {
   /** Opens Folder settings for a folder, or a new folder (that `file` goes into once saved). */
   editFolder(bot: CrewBot, folder: CrewThreadFolder | null, file?: CrewChat): void;
-  submenu(label: string, actions: MenuAction[]): void;
 }
 interface Deps { view: CrewView; shell: CrewShell; folders?: FolderDeps }
 
 const crew = () => window.desktop.crew;
+
+/** A shortcut's first way to press it, as one hint ("⌘⇧N", "Ctrl+Shift+N"). */
+const keysOf = (id: Parameters<typeof shortcutKeys>[0]) => (shortcutKeys(id, isMac)[0] ?? []).join(isMac ? "" : "+") || undefined;
 
 /** The features' items for a record, after a separator. */
 function featureItems(kind: CrewChatKind, record: CrewBot | CrewChannel, view: CrewView): MenuAction[] {
@@ -41,15 +44,17 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
     readItem(chat, bot.unread, deps),
     { id: "chief", label: shell.crewSettings?.chiefId === bot.id ? t("shellui.menu.removeChief") : t("shellui.menu.makeChief"),
       run: () => void shell.run(async () => { await crew().setChief(shell.crewSettings?.chiefId === bot.id ? null : bot.id); await shell.refreshSettings(); }) },
-    { id: "new-thread", label: t("shellui.threads.new"), separated: true, run: () => void shell.newThread(bot.id) },
+    { id: "new-thread", label: t("shellui.threads.new"), separated: true, shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) },
     { id: "threads", label: t("shellui.menu.viewThreads"), run: () => { view.select(chat); shell.openPanel("threads"); } },
     ...(deps.folders ? [{ id: "new-folder", label: t("shellui.folders.new"), run: () => deps.folders!.editFolder(bot, null) }] : []),
-    { id: "rename", label: t("shellui.threads.rename"), separated: true, run: () => shell.setRenaming(bot.id) },
-    { id: "profile", label: t("shellui.menu.editProfile"), run: () => shell.openSettings(bot.id) },
-    { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
-    { id: "copy-id", label: t("shellui.menu.copyId"), run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
+    { id: "profile", label: t("shellui.menu.editProfile"), separated: true, shortcut: keysOf("bot-settings"), run: () => shell.openSettings(bot.id) },
+    { id: "more", label: t("shellui.profile.more"), run: () => {}, submenu: [
+      { id: "rename", label: t("shellui.threads.rename"), shortcut: "F2", run: () => shell.setRenaming(bot.id) },
+      { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
+      { id: "copy-id", label: t("shellui.menu.copyId"), run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
+    ] },
     // The one pause state (the shell's tray, settings and chat controls change the same flags).
-    { id: "pause", label: bot.paused ? t("pause.menuResume") : t("pause.menuPause"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
+    { id: "pause", label: bot.paused ? t("pause.menuResume") : t("pause.menuPause"), separated: true, shortcut: keysOf("pause-bot"), run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
     { id: "pause-all", label: allPaused ? t("tray.resumeAll") : t("pause.menuPauseAll"), run: () => void shell.run(() => crew().pauseAll(!allPaused)) },
     ...(status.working ? [{ id: "stop", label: t("shellui.menu.stopWork"), run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
     { id: "hide", label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
@@ -84,10 +89,10 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
   const meta = metaOf(bot, entry.id);
   const snoozed = isSnoozed(meta.snooze, entry.updatedAt, Date.now());
   const filing: MenuAction[] = entry.main || !folders ? [] : [
-    { id: "folder", label: t("shellui.menu.moveToFolder"), separated: true, run: () => folders.submenu(t("shellui.menu.moveToFolder"), moveToFolderItems(bot, chat, meta.folder, { shell, folders })) },
+    { id: "folder", label: t("shellui.menu.moveToFolder"), separated: true, run: () => {}, submenu: moveToFolderItems(bot, chat, meta.folder, { shell, folders }) },
     snoozed
       ? { id: "unsnooze", label: t("shellui.threads.unsnooze"), run: () => void shell.run(() => crew().setThreadMeta(chat, { snooze: null })) }
-      : { id: "snooze", label: t("shellui.menu.snooze"), run: () => folders.submenu(t("shellui.menu.snooze"), snoozeItems(chat, shell, leave)) },
+      : { id: "snooze", label: t("shellui.menu.snooze"), run: () => {}, submenu: snoozeItems(chat, shell, leave) },
   ];
   return [
     ...(entry.main ? [] : [
@@ -101,13 +106,13 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
   ];
 }
 
-/** "No folder", each folder (the current one marked), and New folder. */
+/** "No folder", each folder (the current one checked), and New folder. */
 export function moveToFolderItems(bot: CrewBot, chat: CrewChat, current: string | undefined, { shell, folders }: { shell: CrewShell; folders: FolderDeps }): MenuAction[] {
   const file = (folder: string | null) => () => void shell.run(() => crew().setThreadMeta(chat, { folder }));
   return [
-    { id: "none", label: current ? t("shellui.menu.noFolder") : t("shellui.menu.current", { name: t("shellui.menu.noFolder") }), run: file(null) },
-    ...foldersOf(bot).map((folder) => ({ id: `f-${folder.id}`, label: folder.id === current ? t("shellui.menu.current", { name: `${folder.icon} ${folder.name}` }) : `${folder.icon} ${folder.name}`, run: file(folder.id) })),
-    { id: "new", label: t("shellui.folders.new"), separated: true, run: () => folders.editFolder(bot, null, chat) },
+    { id: "none", label: t("shellui.menu.noFolder"), checked: !current, run: file(null) },
+    ...foldersOf(bot).map((folder) => ({ id: `f-${folder.id}`, label: folder.name, checked: folder.id === current, run: file(folder.id) })),
+    { id: "new", label: t("shellui.folders.new"), separated: true, checked: false, run: () => folders.editFolder(bot, null, chat) },
   ];
 }
 

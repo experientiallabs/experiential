@@ -12,6 +12,8 @@ export function NewMenu({ archived }: { archived: number }) {
   const shell = useCrewShell();
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  // The menu closes on a press outside it; a press on this button then must not open it again.
+  const closing = useRef(false);
   const close = useCallback(() => { setAt(null); button.current?.focus(); }, []);
   const bot = view.selected?.kind === "bot" ? view.bot : undefined;
   const actions: MenuAction[] = [
@@ -23,9 +25,8 @@ export function NewMenu({ archived }: { archived: number }) {
   ];
   return <>
     <button ref={button} className="icon-button crew-sb-new" aria-label={t("shellui.new.label")} title={t("shellui.new.label")} aria-haspopup="menu" aria-expanded={!!at}
-      // The menu closes on any mousedown outside it; this one toggles instead.
-      onMouseDown={(event) => { if (at) event.stopPropagation(); }}
-      onClick={() => { if (at) return close(); const box = button.current!.getBoundingClientRect(); setAt({ x: box.left, y: box.bottom + 4 }); }}>
+      onPointerDown={() => { closing.current = !!at; }}
+      onClick={() => { if (closing.current || at) { closing.current = false; return close(); } const box = button.current!.getBoundingClientRect(); setAt({ x: box.left, y: box.bottom + 4 }); }}>
       <Plus size={16} />
     </button>
     {at && <ChatMenu label={t("shellui.new.label")} at={at} actions={actions} close={close} />}

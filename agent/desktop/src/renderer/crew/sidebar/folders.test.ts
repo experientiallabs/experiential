@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CrewThreadFolder, CrewThreadMeta } from "../../../shared.js";
-import { folderMarks, groupThreads, iconFrom, isSnoozed, nextWake, snoozeFor } from "./folders.js";
+import { folderIconName, folderMarks, groupThreads, isSnoozed, nextWake, snoozeFor } from "./folders.js";
 
-const folders: CrewThreadFolder[] = [{ id: "f1", name: "Work", icon: "💼" }, { id: "f2", name: "Home", icon: "🏠" }];
+const folders: CrewThreadFolder[] = [{ id: "f1", name: "Work", icon: "briefcase" }, { id: "f2", name: "Home", icon: "home" }];
 const bot = (threadMeta: Record<string, CrewThreadMeta>) => ({ folders, threadMeta });
 const entry = (id: string, main = false) => ({ id, main });
 const idle = { working: false, waiting: 0, queued: false, awaitingApproval: false, unread: false };
@@ -17,11 +17,10 @@ describe("folders", () => {
     expect(folderMarks([idle, { ...idle, waiting: 1 }, { ...idle, working: true }])).toEqual({ waiting: true, working: true, unread: false });
     expect(folderMarks([{ ...idle, unread: true }])).toEqual({ waiting: false, working: false, unread: true });
   });
-  it("takes one typed emoji as an icon and refuses more or none", () => {
-    expect(iconFrom(" 🛠️ ")).toBe("🛠️");
-    expect(iconFrom("👩‍💻")).toBe("👩‍💻");
-    expect(iconFrom("ab")).toBeNull();
-    expect(iconFrom("")).toBeNull();
+  it("draws a known icon by name and anything else as the plain folder", () => {
+    expect(folderIconName("rocket")).toBe("rocket");
+    expect(folderIconName("💼")).toBe("folder");
+    expect(folderIconName(undefined)).toBe("folder");
   });
 });
 

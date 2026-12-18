@@ -4,7 +4,8 @@ import type { Conversation, CrewBot, CrewChat, CrewQueueItem } from "../../../sh
 /** Why a waiting message has not started, in plain words. */
 export function queueReasonText(item: Pick<CrewQueueItem, "reason" | "problem">, botName: string, limit: number | null, archived = false): string {
   switch (item.reason) {
-    case "paused": return t(archived ? "shellui.queue.archived" : "shellui.queue.paused", { name: botName });
+    // The bot's state is said once in its row and panel; the queue only names it.
+    case "paused": return archived ? t("shellui.threads.archived") : t("shellui.app.paused");
     case "cap": return t("shellui.queue.cap", { name: botName });
     case "stopped": return t("shellui.queue.stopped");
     case "busy": return t("shellui.queue.busy");
