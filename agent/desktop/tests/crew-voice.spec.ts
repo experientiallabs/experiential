@@ -384,3 +384,54 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew voice: a call in a channel thread talks in that thread", async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-voice-thread-"));
+  const audio = join(root, "speech.wav");
+  const clip = wav(1, 3);
+  await writeFile(audio, clip);
+  const gateway = await startFakeGateway([], MODELS);
+  let said = "";
+  serveMedia(gateway, () => said);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, audio);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await page.evaluate(() => window.desktop.crew.invoke("rooms", "setRouting", { enabled: false }));
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Launch team", exact: true }).click();
+    await feedMicrophone(page, clip);
+
+    // A thread from the feed: opening it makes it the window's conversation, so the header calls it.
+    await page.getByRole("button", { name: "Threads", exact: true }).click();
+    gateway.script([{ text: "Thread is open." }]);
+    const start = page.getByRole("textbox", { name: "Start a thread" });
+    await start.fill("Plan the launch page");
+    await start.press("Enter");
+    const panel = page.getByRole("region", { name: /^Thread: / });
+    await expect(panel.getByText("Thread is open.")).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).active.length), { timeout: 30_000 }).toBe(0);
+
+    said = "What comes after the launch page";
+    gateway.script([{ text: "The pricing page comes next." }]);
+    await page.getByRole("button", { name: "Call Launch team" }).click();
+    const bar = panel.getByRole("region", { name: "Call with Launch team" });
+    await expect(bar).toBeVisible();
+    await expect(panel.locator(".crew-msg-user .crew-bubble", { hasText: said })).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByTestId("rich-markdown").getByText("The pricing page comes next.")).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath("call-thread-light.png") });
+    await bar.getByRole("button", { name: "Hang up on Launch team" }).click();
+    await expect(bar).toHaveCount(0);
+    // The words went to the thread, not to the channel's main conversation.
+    const main = await page.evaluate(async () => {
+      const channel = (await window.desktop.crew.roster()).channels.find((entry) => entry.name === "Launch team")!;
+      return JSON.stringify(await window.desktop.history(channel.conversationId));
+    });
+    expect(main).not.toContain(said);
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
