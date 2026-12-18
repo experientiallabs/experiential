@@ -9,7 +9,7 @@ import { MP4 } from "./files.test.js";
 import { localMediaFileOperations } from "./files.js";
 import { MediaGateway } from "./gateway.js";
 import type { MediaToolDeps, MediaToolDetails } from "./tools.js";
-import { clipSeconds, createGenerateVideoTool, formatUsd, parseVideoJob, reportedCost, videoPollDelay } from "./video.js";
+import { clipSeconds, createGenerateVideoTool, formatCredits, parseVideoJob, reportedCost, videoPollDelay } from "./video.js";
 
 const hosted: GatewayConfig = { kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_k" };
 let cwd: string;
@@ -101,7 +101,7 @@ describe("generate_video", () => {
   it("quotes the published price and makes nothing", async () => {
     const priced = setup([{ status: "completed", progress: 100 }], { prices: PRICED });
     const quote = await run(priced.deps, { prompt: "x", quote: true });
-    expect(text(quote)).toMatch(/^About \$0\.33 for a 4 s 1280x720 clip on veo-3\.1-generate-preview\./);
+    expect(text(quote)).toMatch(/^About 33 credits for a 4 s 1280x720 clip on veo-3\.1-generate-preview\./);
     expect(priced.urls).toEqual([]);
     const unknown = setup([{ status: "completed", progress: 100 }]);
     expect(text(await run(unknown.deps, { prompt: "x", quote: true, size: "1920x1080" }))).toMatch(/price of a 4 s 1920x1080 clip on veo-3.1-generate-preview is not published/);
@@ -110,10 +110,10 @@ describe("generate_video", () => {
   it("refuses a clip over the budget, or of unknown price under one, before any submit", async () => {
     const over = setup([{ status: "completed", progress: 100 }], { prices: PRICED, defaults: { videoBudgetUsd: 0.5 } });
     expect(text(await run(over.deps, { prompt: "x", seconds: 8 }))).toBe(
-      "This clip would cost about $0.66, more than the $0.50 left in today's video budget. Try a shorter or smaller clip, or a cheaper model."
+      "This clip would cost about 66 credits, more than the 50 credits left in today's video budget. Try a shorter or smaller clip, or a cheaper model."
     );
     const unpriced = setup([{ status: "completed", progress: 100 }], { defaults: { videoBudgetUsd: 5 } });
-    expect(text(await run(unpriced.deps, { prompt: "x" }))).toMatch(/price is not published, so it cannot be checked against the \$5\.00 left/);
+    expect(text(await run(unpriced.deps, { prompt: "x" }))).toMatch(/price is not published, so it cannot be checked against the 500 credits left/);
     expect([...over.urls, ...unpriced.urls]).toEqual([]);
     const automated = setup([{ status: "completed", progress: 100 }], { defaults: { automated: true } });
     expect(text(await run(automated.deps, { prompt: "x" }))).toBe("Videos are made only in chats a person started.");
@@ -124,11 +124,11 @@ describe("generate_video", () => {
     const result = await run(charged.deps, { prompt: "A boat", save_as: "clips/boat.mp4" });
     expect(mediaOf(result)[0]).toMatchObject({ path: "clips/boat.mp4", working: true, costUsd: 0.3 });
     expect(mediaOf(result)[0]).not.toHaveProperty("costEstimated");
-    expect(text(result)).toMatch(/^Saved the 4 s video as a working file at clips\/boat.mp4 \(model veo-3.1-generate-preview\) for \$0\.30\./);
+    expect(text(result)).toMatch(/^Saved the 4 s video as a working file at clips\/boat.mp4 \(model veo-3.1-generate-preview\) for 30 credits\./);
     const estimated = setup([{ status: "completed", progress: 100 }], { prices: PRICED });
     const second = await run(estimated.deps, { prompt: "A boat" });
     expect(mediaOf(second)[0]).toMatchObject({ path: "generated/boat.mp4", costUsd: 0.33, costEstimated: true });
-    expect(text(second)).toMatch(/for about \$0\.33\./);
+    expect(text(second)).toMatch(/for about 33 credits\./);
     const unknown = setup([{ status: "completed", progress: 100 }]);
     expect(mediaOf(await run(unknown.deps, { prompt: "A boat" }))[0]).not.toHaveProperty("costUsd");
   });
@@ -155,11 +155,12 @@ describe("generate_video", () => {
     expect(text(await run(refused.deps, { prompt: "x" }))).toBe("The gateway refused the request (400): bad size");
   });
 
-  it("reads reported costs and formats dollars", () => {
+  it("reads reported costs and formats credits", () => {
     expect(reportedCost({ usage: { cost: 0.25 } })).toBe(0.25);
     expect(reportedCost({ cost: "1.5" })).toBe(1.5);
     expect(reportedCost({ id: "video_1" })).toBeUndefined();
-    expect(formatUsd(0.33)).toBe("$0.33");
-    expect(formatUsd(0.0042)).toBe("$0.0042");
+    expect(formatCredits(0.33)).toBe("33 credits");
+    expect(formatCredits(0.0042)).toBe("1 credit");
+    expect(formatCredits(20)).toBe("2,000 credits");
   });
 });
