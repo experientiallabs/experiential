@@ -46,6 +46,8 @@ test("Crew: bots run in parallel, a bot at its thread limit queues, and a paused
 
     // A second thread of Orin, whose limit is one: the message waits for a free slot.
     await page.keyboard.press("ControlOrMeta+Shift+N");
+    // The new thread opens before anything is typed, so the message is the thread's.
+    await expect(page.locator("main > header")).toContainText("New conversation");
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     await message(page, "Third job");
     const waiting = page.getByRole("region", { name: "Waiting messages" });
@@ -252,6 +254,8 @@ test("Crew: the command palette finds bots and conversations, and every listed s
     // A thread with Nova whose title is its first message.
     await row(page, "Nova").click();
     await page.keyboard.press("ControlOrMeta+Shift+N");
+    // The new thread opens before anything is typed, so the message is the thread's.
+    await expect(page.locator("main > header")).toContainText("New conversation");
     gateway.script([{ text: "Filed." }]);
     await message(page, "Quarterly taxes checklist");
     await expect(page.getByText("Filed.")).toBeVisible({ timeout: 30_000 });
