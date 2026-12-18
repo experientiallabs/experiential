@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Braces, ChevronDown, ListTree, Copy, Download, Eraser, Pencil, Pin, PinOff, Search, Settings2, Square, SquarePlus, Users, Coins } from "lucide-react";
+import { Braces, ChevronDown, ListTree, Copy, Download, Eraser, Pencil, Pin, PinOff, Search, Settings2, SquarePlus, Users, Coins } from "lucide-react";
 import { messageKey } from "../../../crew-chat-branches.js";
 import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
@@ -81,7 +81,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
     <span className="ml-auto flex shrink-0 items-center gap-1">
       {pinned && <button type="button" className="crew-head-button" aria-label="Pinned message" aria-expanded={!!pin.anchor} onClick={(event) => pin.toggle(event.currentTarget)}><Pin size={14} /></button>}
       {lead && <span className="crew-head-status hidden min-[1100px]:inline" title={lead.model}>{channel ? `${lead.name} · ` : ""}{modelName(lead.model)}</span>}
-      {working && <button type="button" className="crew-head-button" title="Stop this turn" onClick={() => void window.desktop.stop(conversationId!).catch(report)}><Square size={11} className="fill-current" strokeWidth={0} />Stop</button>}
+      {/* Stop lives once, in the message box (and Cmd/Ctrl+.). */}
     </span>
     {inspecting && <Inspector turns={turns} close={() => setInspecting(false)} />}
     {pill.anchor && <Menu label={`${bot?.name ?? channel?.name} menu`} anchor={pill.anchor} close={pill.close} entries={entries} />}
