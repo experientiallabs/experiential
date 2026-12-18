@@ -234,15 +234,10 @@ def apply_provider_preferences(
             _record(narrowing, _NO_FALLBACKS, excludes=excludes)
             kept = [i for i in kept if labels[i] in wanted]
     elif not allow_fallbacks:
-        unrestricted = [
-            i for i in kept if route.deployments[i].gateway.capabilities.failover_only_on is None
-        ]
-        if request.safeguards is not None:
-            # Auto-mode safeguards ride only Anthropic's own API, so the single
-            # rung is an Anthropic one when kept; wire URLs resolve later, where
-            # ``safeguards_affinity.lead`` judges (and discloses) the final dial.
-            unrestricted.sort(key=lambda i: route.deployments[i].provider != "anthropic")
-        lead = unrestricted[0] if unrestricted else kept[0]
+        lead = next(
+            (i for i in kept if route.deployments[i].gateway.capabilities.failover_only_on is None),
+            kept[0],
+        )
         _record(narrowing, _NO_FALLBACKS, excludes=len(first_dial) > 1)
         kept = [lead]
     narrowed = select_route_deployments(route, tuple(kept))

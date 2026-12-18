@@ -282,13 +282,14 @@ def test_no_fallback_selection_keeps_the_anthropic_rung(monkeypatch: pytest.Monk
     assert [client for _profile, client in selected_wires] == ["w-anthropic-1"]
 
 
-@pytest.mark.parametrize(("safeguards", "kept"), [(True, "anthropic-1"), (False, "novita-0")])
-def test_provider_allow_fallbacks_false_keeps_anthropic_for_safeguards(
-    safeguards: bool, kept: str
-) -> None:
-    """``provider.allow_fallbacks: false`` keeps the Anthropic rung only for safeguards."""
+def test_provider_allow_fallbacks_false_on_novita_first_is_recorded_unforwarded() -> None:
+    """A caller's single-rung ``provider.allow_fallbacks: false`` keeps Novita and is disclosed."""
     route = _route("novita-0", "anthropic-1")
-    request = _request(
-        safeguards=safeguards, preferences=cast(JsonObject, {"allow_fallbacks": False})
+    request = _request(safeguards=True, preferences=cast(JsonObject, {"allow_fallbacks": False}))
+    narrowed = apply_provider_preferences(route, request)
+    assert _ids(narrowed) == ["novita-0"]
+    led, _wires_out, _placement = lead(
+        narrowed, _wires(narrowed), request, AffinityPlacement(), None
     )
-    assert _ids(apply_provider_preferences(route, request)) == [kept]
+    assert _ids(led) == ["novita-0"]
+    assert SAFEGUARDS_UNFORWARDED_DISCLOSURE in (led.fallback_reason or "")
