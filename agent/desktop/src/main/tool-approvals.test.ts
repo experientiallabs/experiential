@@ -156,7 +156,45 @@ it("matches allowlisted commands by whole words and refuses prefixes that could 
   expect(allowlisted("npm test $(curl x)", ["npm test"])).toBe(false);
   expect(allowlisted("npm test > out", ["npm test"])).toBe(false);
   expect(allowlisted(42, ["npm test"])).toBe(false);
-  expect(() => checkedAllowlist(["ls | sh"])).toThrow(/cannot be allowed/);
+  // An entry that chains matches only exactly, never as a prefix.
+  expect(allowlisted("npm test && npm run lint", ["npm test && npm run lint"])).toBe(true);
+  expect(allowlisted("ls | sh", ["ls | sh"])).toBe(true);
+  expect(allowlisted("ls | sh -x", ["ls | sh"])).toBe(false);
+  expect(checkedAllowlist(["  ls | sh  ", " npm   test "])).toEqual(["ls | sh", "npm test"]);
+  expect(() => checkedAllowlist(["npm test\nrm -rf ~"])).toThrow(/one line/);
+  expect(() => checkedAllowlist(["x".repeat(2001)])).toThrow(/one line/);
   expect(() => checkedAllowlist("npm")).toThrow(/list/);
-  expect(() => checkedAllowlist(Array.from({ length: 51 }, (_, i) => `cmd${i}`))).toThrow(/at most 50/);
+  expect(() => checkedAllowlist(Array.from({ length: 101 }, (_, i) => `cmd${i}`))).toThrow(/at most 100/);
+});
+
+it("uses an owner's level and allowlist for its conversations and saves changes to it, keeping the Full access confirm", async () => {
+  const approvals = new ToolApprovals(() => {});
+  const bot = { id: "bot", name: "Nova", level: "ask" as const, allowlist: [] as string[], save: async (change: { level?: "ask" | "edits" | "full"; allowlist?: string[] }) => { Object.assign(bot, change); } };
+  approvals.owner = (id) => id === chat.id || id === "thread" ? bot as never : null;
+  expect(approvals.settings(chat.id)).toEqual({ level: "ask", allowlist: [], fullAccessConfirmed: false, owner: { id: "bot", name: "Nova" } });
+  const waiting = approvals.confirm({ ...chat, id: "thread" }, { ...request, tool: "write" }, signal);
+  await expect(approvals.setLevel(chat.id, "full")).rejects.toThrow(/Confirm Full access/);
+  expect(bot.level).toBe("ask");
+  await approvals.setLevel(chat.id, "edits");
+  // The owner's change also runs its other conversation's waiting request.
+  expect(await waiting).toBe(true);
+  await approvals.setAllowlist("thread", ["npm test"]);
+  expect(bot.allowlist).toEqual(["npm test"]);
+  expect(await approvals.confirm(chat, { ...request, tool: "bash", arguments: { command: "npm test" } }, signal)).toBe(true);
+  // A change made on the owner elsewhere (its settings panel) applies on refresh.
+  const command = approvals.confirm(chat, { ...request, tool: "bash", arguments: { command: "make" } }, signal);
+  bot.level = "full" as never;
+  approvals.refresh();
+  expect(await command).toBe(true);
+  // A conversation without an owner keeps its own settings.
+  expect(approvals.settings("2")).toEqual({ level: "ask", allowlist: [], fullAccessConfirmed: false });
+});
+
+it("hands a chat's own settings to an owner that takes them over", async () => {
+  const approvals = new ToolApprovals(() => {});
+  await approvals.setLevel(chat.id, "edits");
+  await approvals.setAllowlist(chat.id, ["git status"]);
+  expect(await approvals.takeChat(chat.id)).toEqual({ level: "edits", allowlist: ["git status"] });
+  expect(await approvals.takeChat(chat.id)).toBeNull();
+  expect(approvals.settings(chat.id).level).toBe("ask");
 });

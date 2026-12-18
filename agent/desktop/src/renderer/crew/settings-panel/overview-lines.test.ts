@@ -5,7 +5,7 @@ import { byteLength, firstLines, overSoulLimit, reachLines, relativeTime, setupS
 function bot(change: Partial<CrewBot> = {}, settings: Partial<CrewBot["settings"]> = {}): CrewBot {
   return { id: "b", name: "Ada", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
     unread: false, paused: false, archivedAt: null, conversationId: "c", threads: [], folders: [], threadMeta: {}, createdAt: 0, extensions: {}, ...change,
-    settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" },
+    settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: { level: "ask", allowlist: [] }, folder: { kind: "private" },
       checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default", ...settings } };
 }
 
@@ -27,7 +27,7 @@ describe("overview lines", () => {
       .toEqual(["Works in /p", "Can use 2 connected apps: GitHub, Slack", "Can use your browser"]);
     expect(reachLines(bot(), [], false)).toEqual(["Works in its private folder"]);
     expect(wontLines(bot({ paused: true }), 0)).toContain("Has no connected apps.");
-    expect(wontLines(bot({}, { approval: "allow" }), 1)).toEqual(["Can't start work on its own."]);
+    expect(wontLines(bot({}, { approval: { level: "full", allowlist: [] } }), 1)).toEqual(["Can't start work on its own."]);
   });
 
   it("formats relative times", () => {

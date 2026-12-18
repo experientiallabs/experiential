@@ -38,7 +38,7 @@ async function setup() {
     showNotification: (banner) => { banners.push(banner.title); return { close: () => {} }; },
     setBadge: () => {}, setTray: () => {}, loginSupported: () => false, setOpenAtLogin: () => {}, keepAwake: () => {}, onBattery: () => false, onPowerChange: () => {},
     showWindow: () => {}, windowFocused: () => false, onWindowFocus: () => {}, stop: async (id) => { stopped.push(id); }, working: () => working,
-    slots: () => ({ active: working.length, queued: 0, limit: 6 }), workingDirectory: async () => root, approvals: () => [], setApprovalPolicy: () => {},
+    slots: () => ({ active: working.length, queued: 0, limit: 6 }), workingDirectory: async () => root, approvals: () => [],
     encryption: { available: async () => true, encrypt: async (value) => Buffer.from(value), decrypt: async (value) => value.toString() },
     chooseSavePath: async () => null, chooseOpenPath: async () => null, openPath: async () => {}, openSystemNotificationSettings: async () => {}, copy: () => {},
     about: () => ({ version: "1", electron: "1", chrome: "1", node: "1", platform: "test" }), systemLocale: () => "en-US", systemUserName: () => "Sam",
@@ -171,18 +171,3 @@ it("charges a teammate's delegated work to the teammate, caps a channel, and kee
   expect(banners.some((title) => title.includes("Team"))).toBe(true);
 });
 
-it("runs a bot's tools without asking only as its level and allowlist say, and never a connector's", async () => {
-  const { shell } = await setup();
-  const local = (tool: string, args: Record<string, unknown> = {}) => ({ provider: "local", account: "", tool, arguments: args });
-  expect(shell.approves(CONVERSATION, local("write"))).toBe(false);
-  await shell.setApprovals(BOT, "edits");
-  expect(shell.approves(CONVERSATION, local("write"))).toBe(true);
-  expect(shell.approves(CONVERSATION, local("bash", { command: "npm test" }))).toBe(false);
-  await shell.setCommands(BOT, [" npm test "]);
-  expect(shell.approves(CONVERSATION, local("bash", { command: "npm test" }))).toBe(true);
-  expect(shell.approves(CONVERSATION, local("bash", { command: "npm test; rm -rf /" }))).toBe(false);
-  await shell.setApprovals(BOT, "full");
-  expect(shell.approves(CONVERSATION, local("bash", { command: "anything" }))).toBe(true);
-  expect(shell.approves(CONVERSATION, { provider: "github", account: "", tool: "create_issue", arguments: {} })).toBe(false);
-  await expect(shell.setApprovals(BOT, "yolo")).rejects.toThrow();
-});

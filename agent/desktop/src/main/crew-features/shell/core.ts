@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
-import { crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef, type ToolRequest } from "../../../shared.js";
+import { crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
 import { resolveLocale, translate, type LocaleCode, type MessageKey, type Vars } from "../../../renderer/crew/locales/index.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../types.js";
 import { linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
@@ -10,7 +10,7 @@ import { periodStart, SpendLedger, type BotSpend, type CapStatus, type RunRecord
 import { CrewNotifier, type CrewNotice, type FeedEntry } from "./notifications.js";
 import type { ShellPlatform } from "./platform.js";
 import { KeepAwake } from "./power.js";
-import { applyChange, approvalLevels, checkedCap, extensionOf, MAX_ALLOWED_COMMANDS, normalizedSettings, notifyRules, type ApprovalLevel, type NotifyRule, type ShellExtension, type ShellSettings, type SpendCap } from "./settings.js";
+import { applyChange, checkedCap, extensionOf, normalizedSettings, notifyRules, type NotifyRule, type ShellExtension, type ShellSettings, type SpendCap } from "./settings.js";
 import { trayMenu, trayTooltip, type TrayAction } from "./tray.js";
 import { SecretVault } from "./vault.js";
 
@@ -20,7 +20,7 @@ export type HoldReason = "all-paused" | "paused" | "cap" | "app-cap" | "channel-
 export interface ChatHold { reason: HoldReason; cap?: { credits: number; period: SpendCap["period"]; resetsAt: number | null } }
 /** A message sent to a paused or capped bot, kept until the bot may work again. */
 export interface HeldMessage { id: string; chat: CrewChat; botId: string; prompt: string; at: number; reason: HoldReason; skill?: SkillRef }
-export interface BotStatus { paused: boolean; hold: HoldReason | null; cap: CapStatus | null; notify: NotifyRule; spend: BotSpend; approvals: ApprovalLevel; commands: string[] }
+export interface BotStatus { paused: boolean; hold: HoldReason | null; cap: CapStatus | null; notify: NotifyRule; spend: BotSpend }
 /** Everything the renderer shows of the shell, in one read. */
 export interface ShellStatus {
   settings: ShellSettings;
@@ -93,7 +93,6 @@ export class CrewShell {
     // Existing crews skip first-run setup.
     if (this.settings.onboardedAt === null && (this.ctx.roster().bots.length > 0 || this.platform.onboardingOff)) await this.saveSettings({ ...this.settings, onboardedAt: Date.now() });
     this.platform.onPowerChange(() => { this.updatePower(); this.changed(); });
-    this.platform.setApprovalPolicy((conversationId, request) => this.approves(conversationId, request));
     this.platform.onWindowFocus(() => { if (this.visibleChat) this.notifier.markRead(this.visibleChat); });
     if (this.platform.loginSupported()) this.platform.setOpenAtLogin(this.settings.startup.openAtLogin);
     this.recheck = setInterval(() => { void this.release(); this.refreshShell(); }, RECHECK_MS);
@@ -284,43 +283,6 @@ export class CrewShell {
     await this.setExtension({ kind: "channel", id: channelId }, (value) => { const next = { ...value }; if (checked) next.cap = checked; else delete next.cap; return next; });
     this.log.add("info", "cap", checked ? `Channel ${channelId} cap set to ${checked.credits} credits a ${checked.period}.` : `Channel ${channelId} cap removed.`);
     await this.release();
-    this.changed();
-  }
-  /** The bot whose approval level covers this conversation's current run: the bot, or the channel member answering. */
-  private approverOf(conversationId: string): string | null {
-    const chat = this.ctx.chatFor(conversationId);
-    if (!chat) return null;
-    if (chat.kind === "bot") return chat.id;
-    return this.speakers.get(conversationId) ?? (this.record(chat) as CrewChannel | undefined)?.leadId ?? null;
-  }
-  /**
-   * Whether a tool request runs without asking: the bot's level (file edits, or every local tool) or an
-   * exact command on its allowlist. Connector tools (other accounts) always ask. Delegated work runs inside
-   * the lead's run, so the lead's level covers its teammates.
-   */
-  approves(conversationId: string, request: ToolRequest): boolean {
-    if (request.provider !== "local") return false;
-    const botId = this.approverOf(conversationId);
-    if (!botId) return false;
-    const extension = this.extension({ kind: "bot", id: botId });
-    const level = extension.approvals ?? "ask";
-    const command = request.tool === "bash" && typeof request.arguments.command === "string" ? request.arguments.command.trim() : null;
-    const approved = level === "full" || (level === "edits" && (request.tool === "write" || request.tool === "edit"))
-      || (command !== null && (extension.commands ?? []).includes(command));
-    if (approved) this.log.add("info", "approvals", `Ran ${request.tool} without asking for bot ${botId} (${command !== null && level !== "full" ? "allowed command" : level}).`);
-    return approved;
-  }
-  async setApprovals(botId: unknown, level: unknown): Promise<void> {
-    if (typeof botId !== "string" || !approvalLevels.includes(level as ApprovalLevel)) throw new Error("Choose how this bot asks before using tools.");
-    await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (level === "ask") delete next.approvals; else next.approvals = level as ApprovalLevel; return next; });
-    this.log.add("info", "approvals", `Bot ${botId} approval level set to ${String(level)}.`);
-    this.changed();
-  }
-  async setCommands(botId: unknown, commands: unknown): Promise<void> {
-    if (typeof botId !== "string" || !Array.isArray(commands) || commands.length > MAX_ALLOWED_COMMANDS
-      || !commands.every((command) => typeof command === "string" && command.trim() && command.length <= 2000)) throw new Error("Each allowed command is one line of up to 2,000 characters.");
-    const unique = [...new Set((commands as string[]).map((command) => command.trim()))];
-    await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (unique.length) next.commands = unique; else delete next.commands; return next; });
     this.changed();
   }
   /** Standing words for a run: teammates the answering bot must not hand work to now. */
@@ -571,7 +533,7 @@ export class CrewShell {
     for (const bot of roster.bots) {
       const extension = this.extension({ kind: "bot", id: bot.id });
       bots[bot.id] = { paused: extension.paused === true, hold: this.holdReasonFor(bot.id, now), cap: extension.cap ? this.ledger.capStatus(bot.id, extension.cap, now) : null,
-        notify: extension.notify ?? "all", spend: spend.get(bot.id)!, approvals: extension.approvals ?? "ask", commands: extension.commands ?? [] };
+        notify: extension.notify ?? "all", spend: spend.get(bot.id)! };
     }
     const channels: ShellStatus["channels"] = {};
     for (const channel of roster.channels) {

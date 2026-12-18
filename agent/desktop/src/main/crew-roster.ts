@@ -1,12 +1,14 @@
-import { crewApprovalModes, crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
+import { ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel } from "../crew-chat-cards-types.js";
+import { checkedAllowlist } from "./tool-approvals.js";
+import { crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
 
 /** The roster file's current format. Every older format has a migration below. */
-export const ROSTER_VERSION = 4;
+export const ROSTER_VERSION = 5;
 /** The most threads one bot keeps besides its main conversation. */
 export const MAX_THREADS = 200;
 export const MAX_RULES = 4000;
 export const MAX_FOLDERS = 50;
-export const defaultBotSettings = (): CrewBotSettings => ({ reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" },
+export const defaultBotSettings = (): CrewBotSettings => ({ reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: { level: "ask", allowlist: [] }, folder: { kind: "private" },
   checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" });
 /** Settings every bot shares, saved in the roster file. */
 export interface SharedSettings { rules: string; chiefId: string | null; groupTurnMinutes: number; stallMinutes: number; keepWarm: boolean; turnLimits: Record<string, number> }
@@ -52,7 +54,41 @@ export const rosterMigrations: Record<number, (saved: Raw) => Raw> = {
     bots: (saved.bots as Raw[]).map((bot) => ({ ...bot, folders: [], threadMeta: {},
       settings: { ...(bot.settings as Raw), checkWork: defaultBotSettings().checkWork, keepWarm: "default" } })),
   }),
+  // Version 5: one tool approval per bot (level and command allowlist) in its settings, taking the
+  // highest of its old "allow every tool" choice and the level the shell kept in its extension, and the
+  // shell's exact commands.
+  4: (saved) => ({
+    ...saved,
+    version: 5,
+    bots: (saved.bots as Raw[]).map((bot) => {
+      const settings = bot.settings as Raw;
+      const extensions = (bot.extensions ?? {}) as Raw;
+      const shell = (extensions.shell && typeof extensions.shell === "object" ? extensions.shell : {}) as Raw;
+      const { approvals, commands, ...keptShell } = shell;
+      // An older migration may already have written the new shape (its defaults are today's).
+      const prior = settings.approval && typeof settings.approval === "object" ? settings.approval as Raw : {};
+      const level = highestLevel([settings.approval === "allow" ? "full" : "ask", prior.level, approvals]);
+      const allowlist = mergedAllowlist(Array.isArray(prior.allowlist) ? prior.allowlist : [], Array.isArray(commands) ? commands : []);
+      const { shell: _shell, ...otherExtensions } = extensions;
+      return { ...bot, settings: { ...settings, approval: { level, allowlist } },
+        extensions: Object.keys(keptShell).length ? { ...otherExtensions, shell: keptShell } : otherExtensions };
+    }),
+  }),
 };
+
+/** The highest approval level among the values that are one (ask < edits < full). */
+export function highestLevel(values: unknown[]): ApprovalLevel {
+  return values.reduce<ApprovalLevel>((best, value) => APPROVAL_LEVELS.includes(value as ApprovalLevel) && APPROVAL_LEVELS.indexOf(value as ApprovalLevel) > APPROVAL_LEVELS.indexOf(best) ? value as ApprovalLevel : best, "ask");
+}
+/** Two allowlists as one, keeping the entries that still check out, up to the limit. */
+export function mergedAllowlist(first: unknown[], second: unknown[]): string[] {
+  const kept: string[] = [];
+  for (const entry of [...first, ...second]) {
+    if (kept.length >= ALLOWLIST_LIMIT) break;
+    try { for (const checked of checkedAllowlist([entry])) if (!kept.includes(checked)) kept.push(checked); } catch { /* An entry that no longer checks out asks again. */ }
+  }
+  return kept;
+}
 
 /** Bring a saved roster up to the current format, or throw when it is damaged or newer than this app. */
 export function migrateRoster(saved: unknown): SavedRoster {
@@ -154,8 +190,12 @@ export function checkedSettings(value: unknown, current: CrewBotSettings = defau
     next.replyStyle = draft.replyStyle as CrewBotSettings["replyStyle"];
   }
   if (draft.approval !== undefined) {
-    if (!crewApprovalModes.includes(draft.approval as never)) throw new Error("Choose when the bot asks before using a tool.");
-    next.approval = draft.approval as CrewBotSettings["approval"];
+    // A partial change keeps the other half: the level alone, or the allowlist alone.
+    const change = draft.approval as Partial<CrewBotSettings["approval"]> | null;
+    if (!change || typeof change !== "object" || Array.isArray(change)) throw new Error("Choose when the bot asks before using a tool.");
+    const level = change.level ?? next.approval.level;
+    if (!APPROVAL_LEVELS.includes(level)) throw new Error("Choose when the bot asks before using a tool.");
+    next.approval = { level, allowlist: change.allowlist === undefined ? next.approval.allowlist : checkedAllowlist(change.allowlist) };
   }
   if (draft.folder !== undefined) next.folder = checkedFolder(draft.folder);
   if (draft.checkWork !== undefined) {

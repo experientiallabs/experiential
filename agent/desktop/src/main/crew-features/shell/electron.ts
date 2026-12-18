@@ -128,7 +128,6 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
     slots: () => { const slots = service.slots(); return { active: slots.active.length, queued: slots.queued.length, limit: slots.limit }; },
     workingDirectory: (id) => service.store.workingDirectory(id),
     approvals: () => service.approvals.list(),
-    setApprovalPolicy: (policy) => { service.approvals.policy = policy; },
     encryption: options.encryption,
     chooseSavePath: async (name, filters) => {
       const window = options.window();

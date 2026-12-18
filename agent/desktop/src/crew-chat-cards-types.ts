@@ -76,13 +76,17 @@ export const APPROVAL_LEVEL_LABELS: Record<ApprovalLevel, string> = { ask: "Ask 
 /** A chat's approval settings. */
 export interface ApprovalSettings {
   level: ApprovalLevel;
-  /** Commands that start with one of these run without asking. */
+  /** Commands that run without asking: exactly as written, or starting with an entry that cannot chain another command. */
   allowlist: string[];
   /** The user confirmed Full access once; later choices of it need no confirm. */
   fullAccessConfirmed: boolean;
+  /** In Crew, the bot whose settings these are: a bot's chats and threads use the bot's, a channel the answering bot's. */
+  owner?: { id: string; name: string };
 }
-/** The most allowlist prefixes per chat. */
-export const ALLOWLIST_LIMIT = 50;
+/** The most allowlist entries per chat or bot. */
+export const ALLOWLIST_LIMIT = 100;
+/** The longest allowlist entry. */
+export const ALLOWLIST_ENTRY_LIMIT = 2000;
 
 /** The `cards-pending` event: the waiting cards of one conversation after a change. */
 export interface PendingCardsEvent { conversationId: string; cards: PendingCard[] }

@@ -13,7 +13,7 @@ let reveal: ReturnType<typeof vi.fn<(path: string) => void>>;
 function bot(personality: string, id = "11111111-2222-4333-8444-555555555555"): CrewBot {
   return { id, name: "Ada", role: "Researcher", personality, model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
     unread: false, paused: false, archivedAt: null, conversationId: randomUUID(), threads: [], folders: [], threadMeta: {}, createdAt: 0, extensions: {},
-    settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" },
+    settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: { level: "ask", allowlist: [] }, folder: { kind: "private" },
       checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" } };
 }
 
