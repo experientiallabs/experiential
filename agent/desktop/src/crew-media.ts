@@ -56,6 +56,9 @@ export const VOICE_OPTIONS: readonly VoiceOption[] = (Object.entries(AURA_VOICES
 export const voiceLabel = (id: string | null | undefined) => VOICE_OPTIONS.find((voice) => voice.id === id)?.label ?? id ?? "";
 export const isVoice = (value: unknown): value is string => typeof value === "string" && VOICE_OPTIONS.some((voice) => voice.id === value);
 
+/** What a voice check heard: the models it used (ids, shown by their names) and the words heard back. */
+export interface VoiceTestResult { speech: string; listening: string; said: string; heard: string }
+
 /** App-wide voice and media settings (Settings > Voice, Settings > Images and video). */
 export interface MediaSettings {
   /** Text-to-speech model; null picks the gateway's Deepgram Aura model, else the first speech model. */
@@ -305,9 +308,9 @@ export interface VoiceApi {
   generateAvatar(botId: string, direction: string): Promise<string>;
   avatarFromImage(bytes: Uint8Array): Promise<string>;
   /** A real short call through the gateway: speech then transcription of it, one small image, the clips surface. */
-  testVoice(): Promise<string>;
-  testImages(): Promise<string>;
-  testVideo(): Promise<string>;
+  testVoice(): Promise<VoiceTestResult>;
+  testImages(): Promise<{ model: string }>;
+  testVideo(): Promise<{ model: string }>;
   clipSpend(): Promise<ClipSpend>;
   /** Saves stills sampled from an attached clip beside it, for models that read pictures; returns their paths. */
   attachFrames(conversationId: string, video: string, frames: Uint8Array[]): Promise<string[]>;

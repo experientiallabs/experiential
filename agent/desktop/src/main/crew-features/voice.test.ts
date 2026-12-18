@@ -172,7 +172,7 @@ it("keeps a widget's page for the chat to show in a sandbox", async () => {
   const tool = (feature.tools!(planFor(roster.bots[0]!), ctx) as CrewTool[]).find((entry) => entry.name === "show_widget")!;
   const said = await tool.run({ title: "Timer", html: "<p>0:00</p>", height: 9_000 }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal });
   const id = /Widget ([0-9a-f-]{36}) shown/.exec(textOf(said))![1]!;
-  expect(await feature.handlers!.widget!(ctx, id)).toEqual({ title: "Timer", height: 720, html: "<p>0:00</p>" });
+  expect(await feature.handlers!.widget!(ctx, id)).toMatchObject({ title: "Timer", height: 720, html: expect.stringMatching(/^<meta name="color-scheme"[^]*<p>0:00<\/p>$/) });
   await expect(tool.run({ title: "Big", html: "x".repeat(210 * 1024) }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal })).rejects.toThrow(/200 KB/);
 });
 
@@ -193,4 +193,11 @@ it("sends a message with pictures to a model that sees them, and keeps stills of
   expect(ctx.emit).toHaveBeenCalledWith("picture-model", { conversationId: nova.conversationId, model: "seeing-1" });
   await feature.handlers!.detachImage!(ctx, nova.conversationId, clip);
   expect(await feature.handlers!.attachedImages!(ctx, nova.conversationId)).toEqual([]);
+});
+
+it("puts the window's theme first in a widget page, so the widget's own styles still win", async () => {
+  const { themedWidget } = await import("./voice-media.js");
+  expect(themedWidget("<!DOCTYPE html><html><head><title>x</title></head></html>")).toMatch(/^<!DOCTYPE html><html><head><meta name="color-scheme" content="light dark"><style>[^<]*<\/style><title>/);
+  expect(themedWidget("<!doctype html><p>Hi</p>")).toMatch(/^<!doctype html><meta name="color-scheme"/);
+  expect(themedWidget("<p>Hi</p>")).toMatch(/^<meta name="color-scheme"[^]*<p>Hi<\/p>$/);
 });

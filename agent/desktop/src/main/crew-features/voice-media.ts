@@ -69,11 +69,23 @@ export async function pictureModel(host: VoiceHost, plan: CrewRunPlan, ctx: Crew
   return chosen;
 }
 
+/**
+ * The window's theme for a widget page: light or dark with the app (system colors), a transparent page
+ * on the card's own surface, the app's type. Inserted first in <head> so the widget's own styles win.
+ */
+const WIDGET_THEME = '<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light dark}html,body{margin:0;background:transparent;color:CanvasText;font:14px/1.5 system-ui,-apple-system,sans-serif}body{padding:12px}</style>';
+export function themedWidget(html: string): string {
+  const head = /<head[^>]*>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + WIDGET_THEME + html.slice(head.index + head[0].length);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  return doctype ? doctype[0] + WIDGET_THEME + html.slice(doctype[0].length) : WIDGET_THEME + html;
+}
+
 /** The interactive widget tool: a small sandboxed page shown in the chat. */
 export function widgetTool(ctx: CrewFeatureContext): CrewTool {
   return {
     name: "show_widget",
-    description: "Show the user a small interactive widget in the chat: a self-contained HTML page (inline CSS and JavaScript, no network, no external files) such as a chart, calculator, timer or form preview. It runs in a sandbox with no access to the app, files or the network.",
+    description: "Show the user a small interactive widget in the chat: a self-contained HTML page (inline CSS and JavaScript, no network, no external files) such as a chart, calculator, timer or form preview. It runs in a sandbox with no access to the app, files or the network. The page follows the app's light and dark theme: leave the page background transparent and use the system colors Canvas, CanvasText, ButtonFace and ButtonText (or light-dark()) rather than fixed light colors.",
     parameters: { type: "object", additionalProperties: false, required: ["title", "html"], properties: {
       title: { type: "string", description: "A short name for the widget." },
       html: { type: "string", description: "The complete HTML document, at most 200 KB." },
@@ -88,7 +100,7 @@ export function widgetTool(ctx: CrewFeatureContext): CrewTool {
       const height = typeof args.height === "number" && Number.isFinite(args.height) ? Math.min(720, Math.max(120, Math.round(args.height))) : 320;
       const id = randomUUID();
       await mkdir(join(ctx.dataDir, "frames"), { recursive: true, mode: 0o700 });
-      await writeFile(join(ctx.dataDir, "frames", `${id}.html`), html, { mode: 0o600 });
+      await writeFile(join(ctx.dataDir, "frames", `${id}.html`), themedWidget(html), { mode: 0o600 });
       await ctx.writeJson(`widget-${id}.json`, { title, height });
       return `Widget ${id} shown in the chat.`;
     },
@@ -143,21 +155,22 @@ export function mediaHandlers(host: VoiceHost): Handlers {
       const { audio, mimeType } = await gateway.speak(settings, said, voice);
       const heard = await gateway.transcribe(settings, audio, mimeType === "audio/mpeg" ? "audio/mpeg" : mimeType);
       const speech = await gateway.model("speech", settings.speechModel), listening = await gateway.model("transcription", settings.transcriptionModel);
-      return `Works: ${speech} said "${said}" and ${listening} heard "${heard || "nothing"}".`;
+      return { speech, listening, said, heard };
     },
     testImages: async (ctx) => {
       const settings = await host.settings(ctx);
       const gateway = host.gateway(ctx);
       const model = await gateway.model("image", settings.imageModel);
       const picture = await gateway.image(model, "A small blue circle on a white background.", "low");
-      return `Works: ${model} made a test picture (${Math.round(picture.byteLength / 1024)} KB).`;
+      if (picture.byteLength === 0) throw new Error(`${model} answered the test with an empty picture.`);
+      return { model };
     },
     testVideo: async (ctx) => {
       const settings = await host.settings(ctx);
       const gateway = host.gateway(ctx);
       const model = await gateway.model("video", settings.videoModel);
       await gateway.videosAnswer();
-      return `Works: the clips service answered and ${model} is available. No clip was made.`;
+      return { model };
     },
     clipSpend: (ctx) => clipSpend(ctx),
     widget: async (ctx, id) => {

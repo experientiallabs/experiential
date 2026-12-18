@@ -1,123 +1,126 @@
 /* Crew voice and media. Tokens from style.css only; 6px controls, 10px surfaces, no one-sided borders. */
 
-/* Under a reply: read aloud, a call's row. */
+/* Under a reply: the reading in progress, a call's row. */
 .crew-message-footer { display: flex; align-items: center; gap: 4px; min-height: 0; margin-top: 4px; }
 .crew-message-footer:empty { display: none; }
-.crew-footer-button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--color-muted); }
-.crew-footer-button:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
-.crew-footer-button:disabled { opacity: .45; }
 .crew-speak { display: inline-flex; align-items: center; gap: 2px; }
-.crew-speak[data-state="speaking"] .crew-footer-button, .crew-speak[data-state="paused"] .crew-footer-button { color: var(--color-ink); }
-.crew-message:hover .crew-speak[data-state="idle"] .crew-footer-button, .crew-speak .crew-footer-button:focus-visible { color: var(--color-ink-soft); }
+.crew-speak-wait { display: grid; place-items: center; width: 28px; height: 28px; color: var(--color-muted); }
 
 /* Media cards: one surface, the picture on it, details and actions under it. */
 .crew-media-group { display: flex; flex-direction: column; gap: 12px; margin: 8px 0; }
 .crew-media { margin: 0; max-width: 440px; border-radius: 10px; background: var(--color-surface-subtle); padding: 8px; }
-.crew-media-frame { display: grid; place-items: center; width: 100%; max-height: 380px; overflow: hidden; border-radius: 6px; background: var(--color-background); }
+.crew-media-frame { display: grid; place-items: center; width: 100%; max-height: 380px; overflow: hidden; border-radius: 6px; background: var(--color-background); color: var(--color-muted); }
 .crew-media-frame > img, .crew-media-frame > video { width: 100%; height: 100%; object-fit: contain; display: block; }
 button.crew-media-frame { cursor: zoom-in; }
 button.crew-media-frame:disabled { cursor: default; }
-.crew-media-note { padding: 24px; font-size: 12px; color: var(--color-muted); text-align: center; }
-.crew-media figcaption { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-top: 6px; padding-inline: 4px; font-size: 11px; color: var(--color-muted); }
-.crew-media-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.crew-media-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 120px; }
+.crew-media-failed { max-width: 280px; }
+.crew-media-note { padding: 0 16px; font-size: 12px; line-height: 16px; color: var(--color-muted); text-align: center; }
+.crew-media figcaption { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-top: 4px; padding-inline: 4px; }
+.crew-media-facts { display: flex; min-width: 0; flex: 1; align-items: center; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--color-muted); white-space: nowrap; }
+.crew-media-facts > span { flex: none; }
+.crew-media-facts > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.crew-media-facts > span + span::before { content: "·"; padding-inline: 6px; }
+.crew-media-actions { display: flex; flex: none; align-items: center; gap: 2px; opacity: 0; transition: opacity 120ms ease-out; }
+.crew-media:hover .crew-media-actions, .crew-media:focus-within .crew-media-actions, .crew-media-actions:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .crew-media-actions { opacity: 1; } }
 .crew-media-making { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; }
 .crew-media-prompt { font-size: 12px; color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.crew-media-line { margin: 8px 0; font-size: 12px; }
-.crew-transcript > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px; font-size: 12px; color: var(--color-muted); }
-.crew-transcript > summary span { margin-left: auto; }
-.crew-transcript > p { padding: 4px 4px 2px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
-.crew-voice-note { display: flex; flex-direction: column; gap: 2px; }
+.crew-media-line { margin: 8px 0; font-size: 13px; line-height: 20px; }
+.crew-media-request { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 
-/* An audio player: play, seek bar, time. */
-.crew-audio { display: flex; align-items: center; gap: 10px; }
-.crew-audio-play { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 999px; background: var(--color-ink); color: var(--color-on-ink); }
-.crew-audio-play:disabled { opacity: .5; }
-.crew-audio-seek { flex: 1; min-width: 60px; accent-color: var(--color-ink); height: 4px; }
-.crew-audio-time { flex: none; font-size: 11px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+/* A transcript: a disclosure whose chevron turns when it opens. */
+.crew-transcript > summary { display: flex; align-items: center; gap: 4px; height: 28px; padding-inline: 4px; border-radius: 6px; cursor: pointer; list-style: none; font-size: 12px; color: var(--color-muted); }
+.crew-transcript > summary::-webkit-details-marker { display: none; }
+.crew-transcript > summary:hover { color: var(--color-ink); }
+.crew-transcript > summary svg { transition: rotate 120ms ease-out; }
+.crew-transcript[open] > summary svg { rotate: 90deg; }
+[dir="rtl"] .crew-transcript > summary svg { scale: -1 1; }
+.crew-transcript > p { padding: 4px 4px 2px; font-size: 13px; line-height: 20px; white-space: pre-wrap; }
+.crew-voice-note { display: flex; flex-direction: column; gap: 4px; }
 
-/* The viewer: full window, dark stage in either theme so pictures read true. */
-.crew-viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--color-surface); color: var(--color-ink); }
-.crew-viewer[open] { display: flex; flex-direction: column; }
-.crew-viewer::backdrop { background: var(--color-scrim-media); }
-.crew-viewer-bar { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 20px; border-bottom: 1px solid var(--color-line); }
-.crew-viewer-stage { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; overflow: hidden; background: var(--color-background); }
-.crew-viewer-stage > img, .crew-viewer-stage > video { max-width: calc(100% - 112px); max-height: calc(100% - 32px); object-fit: contain; transition: transform .12s ease-out; user-select: none; }
-.crew-viewer-stage > img[data-zoomed] { cursor: grab; transition: none; }
-.crew-viewer-step { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-overlay); }
-.crew-viewer-step[data-side="left"] { left: 16px; }
-.crew-viewer-step[data-side="right"] { right: 16px; }
-.crew-viewer-step:hover { background: var(--color-hover); }
-.crew-viewer-zoom { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; padding: 6px 12px; border-radius: 6px; background: var(--color-ink); color: var(--color-on-ink); font-size: 12px; }
-@media (prefers-reduced-motion: reduce) { .crew-viewer-stage > img { transition: none; } }
+/* An audio player: a 28px play button, a token-colored seek bar, the time. */
+.crew-audio { display: flex; align-items: center; gap: 8px; }
+.crew-audio .crew-audio-play { background: var(--color-hover); color: var(--color-ink); }
+.crew-audio .crew-audio-play:hover:not(:disabled) { background: var(--color-line); }
+.crew-audio-seek { flex: 1; min-width: 60px; height: 16px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
+.crew-audio-seek:disabled { cursor: default; }
+.crew-audio-seek::-webkit-slider-runnable-track { height: 4px; border-radius: 6px; background: linear-gradient(to right, var(--color-ink-soft) var(--crew-seek-fill, 0%), var(--color-line) var(--crew-seek-fill, 0%)); }
+[dir="rtl"] .crew-audio-seek::-webkit-slider-runnable-track { background: linear-gradient(to left, var(--color-ink-soft) var(--crew-seek-fill, 0%), var(--color-line) var(--crew-seek-fill, 0%)); }
+.crew-audio-seek::-webkit-slider-thumb { width: 10px; height: 10px; margin-top: -3px; border-radius: 50%; appearance: none; background: var(--color-ink); }
+.crew-audio-seek:disabled::-webkit-slider-thumb { background: var(--color-muted-2); }
+.crew-audio-seek:focus-visible { outline: var(--focus-ring-width, 2px) solid var(--color-accent); outline-offset: 2px; border-radius: 6px; }
+.crew-audio-time { flex: none; min-width: 32px; font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; text-align: end; }
 
-/* Dictation microphone. */
-.crew-mic { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--color-muted); }
-.crew-mic:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
-.crew-mic[data-state="recording"] { background: var(--color-accent-soft); color: var(--color-accent); }
-.crew-mic-level { position: absolute; right: 5px; bottom: 6px; width: 2px; height: 12px; background: currentColor; transform-origin: bottom; transition: transform .08s linear; }
+/* Dictation: the microphone, and while recording a red stop square with the time beside it. */
+.crew-dictation { display: inline-flex; align-items: center; gap: 4px; }
+.crew-dictation[data-state="recording"] .crew-mic { background: var(--color-danger-soft); color: var(--color-danger); }
+.crew-dictation-time { font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 
-/* Pictures going with the next message. */
-.crew-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.crew-attachment { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 6px; overflow: hidden; background: var(--color-surface-subtle); }
+/* Pictures going with the next message: inside the message box, above the field. */
+.crew-attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 12px 0; }
+.crew-attachment { position: relative; display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 6px; overflow: hidden; background: var(--color-surface-subtle); }
 .crew-attachment > img { width: 100%; height: 100%; object-fit: cover; }
-.crew-attachment > button { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 999px; background: var(--color-ink); color: var(--color-on-ink); opacity: 0; }
-.crew-attachment:hover > button, .crew-attachment > button:focus-visible { opacity: 1; }
+.crew-attachment > .crew-attachment-remove { position: absolute; top: 2px; inset-inline-end: 2px; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); color: var(--color-ink-soft); }
+.crew-attachment > .crew-attachment-remove:hover { color: var(--color-ink); background: var(--color-hover); }
+.crew-attachment-clip { display: grid; place-items: center; width: 100%; height: 100%; color: var(--color-ink); }
 
-/* Calls: the split phone in the header, the strip above the composer, the row under a reply. */
-.crew-call-split { position: relative; display: inline-flex; align-items: center; border-radius: 6px; }
-.crew-call-main, .crew-call-mode { display: grid; place-items: center; height: 28px; color: var(--color-muted); }
-.crew-call-main { width: 30px; border-radius: 6px 0 0 6px; }
-.crew-call-mode { width: 20px; border-radius: 0 6px 6px 0; }
-.crew-call-main:hover:not(:disabled), .crew-call-mode:hover { background: var(--color-hover); color: var(--color-ink); }
-.crew-call-main[data-active] { background: var(--color-danger); color: var(--color-on-accent); }
-.crew-call-main:disabled { opacity: .45; }
-.crew-call-menu { position: absolute; top: 34px; right: 0; width: 280px; }
-.crew-call-menu button { display: flex; flex-direction: column; gap: 2px; }
-.crew-call-menu button strong { font-size: 13px; font-weight: 600; }
-.crew-call-menu button span { font-size: 12px; color: var(--color-muted); white-space: normal; }
-.crew-call-menu button[aria-checked="true"] { background: var(--color-accent-soft); }
-.crew-call-menu button:disabled { opacity: .55; cursor: default; }
-.crew-call-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; background: var(--color-accent-soft); }
-.crew-call-meter { display: flex; align-items: center; gap: 3px; height: 24px; flex: none; }
-.crew-call-meter > span { width: 3px; height: 100%; background: var(--color-accent); transform-origin: center; transition: transform .1s linear; }
+/* Calls: "On call" in the header, the strip at the top of the message box, the row under a reply. */
+.crew-call-status { height: 28px; padding-inline: 8px; font-size: 12px; }
+.crew-call-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 4px 4px 12px; border-radius: 9px 9px 0 0; background: var(--color-surface-subtle); font-size: 12px; }
+.crew-call-name { flex: none; font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.crew-call-phase, .crew-call-time { flex: none; color: var(--color-muted); }
+.crew-call-time { font-variant-numeric: tabular-nums; }
+.crew-call-words { min-width: 0; flex: 1; overflow: hidden; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+.crew-call-hangup.ui-icon-button { color: var(--color-danger); }
+.crew-call-meter { display: flex; align-items: center; gap: 2px; height: 16px; flex: none; }
+.crew-call-meter > span { width: 3px; height: 100%; border-radius: 1px; background: var(--color-accent); transform-origin: center; transition: transform .1s linear; }
 .crew-call-bar[data-phase="speaking"] .crew-call-meter > span { animation: crew-pulse 1.2s ease-in-out infinite; }
 .crew-call-bar[data-phase="speaking"] .crew-call-meter > span:nth-child(2) { animation-delay: .2s; }
 .crew-call-bar[data-phase="speaking"] .crew-call-meter > span:nth-child(3) { animation-delay: .4s; }
-.crew-call-hangup { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; background: var(--color-danger); color: var(--color-on-accent); }
-.crew-call-hangup:hover { filter: brightness(.94); }
 .crew-call-row { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 .crew-call-row:hover { background: var(--color-hover); }
+.crew-call-presence .crew-row-copy span { font-size: 12px; color: var(--color-muted); }
+.crew-sheet-meta { margin-top: -8px; margin-bottom: 16px; font-size: 12px; color: var(--color-muted); }
 .crew-sheet-heading { margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
-.crew-sheet-list { display: flex; flex-direction: column; gap: 6px; padding-left: 18px; font-size: 13px; line-height: 1.5; list-style: decimal; }
-ul.crew-sheet-list { list-style: disc; }
+.crew-sheet-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; padding-inline-start: 18px; font-size: 13px; line-height: 20px; list-style: disc; }
 @media (prefers-reduced-motion: reduce) { .crew-call-bar[data-phase="speaking"] .crew-call-meter > span { animation: none; } }
 
-/* Voice picker: search, then one row per voice with a sample. */
-.crew-voice-picker { display: flex; flex-direction: column; gap: 6px; }
-.crew-voice-search, .crew-input, .crew-select { border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 6px 10px; font-size: 12px; color: var(--color-ink); }
-.crew-select { padding-right: 24px; max-width: 220px; }
-.crew-voice-search:focus-visible, .crew-input:focus-visible, .crew-select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.crew-voice-list { position: relative; max-height: 220px; overflow-y: auto; border-radius: 6px; background: var(--color-surface-subtle); padding: 4px; }
-.crew-voice-row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
-.crew-voice-row:hover { background: var(--color-hover); }
-.crew-voice-row[data-selected] { background: var(--color-accent-soft); }
-.crew-voice-choose { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px 8px; font-size: 12px; text-align: left; }
-.crew-voice-check { display: grid; place-items: center; width: 14px; flex: none; color: var(--color-accent); }
+/* Voice chooser: a select-style button, then a searchable list in a popover. */
+.crew-voice-picker { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.crew-voice-trigger { width: 160px; }
+.crew-voice-popover { display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+.crew-voice-search, .crew-input { height: 32px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 10px; font-size: 13px; color: var(--color-ink); }
+.crew-voice-search:focus-visible, .crew-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-voice-list { min-height: 0; max-height: 280px; overflow-y: auto; }
+.crew-voice-row { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-inline-end: 2px; border-radius: 6px; }
+.crew-voice-row:hover, .crew-voice-row:focus-within { background: var(--color-hover); }
+.crew-voice-row[data-selected] { background: var(--color-selected); font-weight: 500; }
+.crew-voice-choose { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; font-size: 13px; text-align: start; }
+.crew-voice-check { display: grid; place-items: center; width: 14px; flex: none; color: var(--color-ink); }
+.crew-voice-language { flex: none; font-size: 12px; font-weight: 400; color: var(--color-muted); }
+.crew-voice-sample { opacity: 0; }
+.crew-voice-row:hover .crew-voice-sample, .crew-voice-row:focus-within .crew-voice-sample, .crew-voice-sample:focus-visible { opacity: 1; }
+@media (hover: none) { .crew-voice-sample { opacity: 1; } }
+
+/* The bot's Voice tab and the settings pages. */
 .crew-voice-tab section > h3 { margin-bottom: 8px; }
-.crew-voice-setting { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
-.crew-voice-setting + .crew-voice-setting { border-top: 1px solid var(--color-line); }
-.crew-voice-tab .crew-select { max-width: 150px; }
-.crew-voice-setting > .min-w-0 > div { white-space: nowrap; }
-.crew-avatar-actions { display: flex; gap: 6px; }
+.crew-voice-tab section + section { margin-top: 16px; }
+.crew-choice.ui-select { width: 160px; }
+.crew-setting-value { font-size: 12px; color: var(--color-muted); white-space: nowrap; }
+.crew-voice-link { font-size: 12px; color: var(--color-accent); }
+.crew-voice-link:hover { text-decoration: underline; }
+.crew-avatar-actions { display: flex; gap: 8px; }
 .crew-media-notice { margin: 6px 4px 0; font-size: 12px; color: var(--color-muted); }
+
+/* Working files a reply saved, small in one row. */
 .crew-working { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .crew-working-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .crew-working-file { display: grid; place-items: center; width: 64px; height: 64px; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-working-file > img, .crew-working-file > video { width: 100%; height: 100%; object-fit: cover; }
-.crew-working-name { padding: 4px; font-size: 10px; color: var(--color-muted); overflow-wrap: anywhere; }
-.crew-widget { max-width: 100%; }
-.crew-widget > iframe { display: block; width: 100%; border: 0; border-radius: 6px; background: var(--color-surface); }
-.crew-attachment-clip { display: grid; place-items: center; width: 100%; height: 100%; color: var(--color-ink); }
-.crew-call-presence { position: relative; gap: 8px; }
-.crew-call-presence .crew-call-hangup { width: 26px; height: 26px; flex: none; }
-.crew-media-request { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.crew-working-name { padding: 4px; font-size: 11px; color: var(--color-muted); overflow-wrap: anywhere; }
+
+/* A widget: the frame is the card, in the theme of the window. */
+.crew-widget { margin: 8px 0; max-width: 100%; }
+.crew-widget > iframe { display: block; width: 100%; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color-scheme: light dark; }
+.crew-widget > figcaption { margin-top: 4px; padding-inline: 4px; font-size: 12px; color: var(--color-muted); }

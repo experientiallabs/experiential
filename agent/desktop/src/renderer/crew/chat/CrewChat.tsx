@@ -252,7 +252,8 @@ export function CrewChat(props: CrewChatProps) {
           connected={view.state.connected && !props.signingIn} working={working} running={running}
           blocked={review ? t(APPROVAL_BLOCKED_PLACEHOLDER) : null} queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
           send={send} startGoal={startGoal} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
-          above={<>{composerBanners.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
+          inside={composerBanners.entries().filter((entry) => entry.inside).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
+          above={<>{composerBanners.entries().filter((entry) => !entry.inside).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
             {review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
             decide={(decision) => window.desktop.decideTool(review.id, decision)} />}</>}
