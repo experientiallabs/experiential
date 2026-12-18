@@ -2,29 +2,30 @@ import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent as Reac
 import { Hand, Maximize2, Minimize2, Moon } from "lucide-react";
 import type { BrowserInput, BrowserOverview, PanelState, PanelTarget } from "../../../main/crew/browser/api.js";
 import type { CrewBot } from "../../../shared.js";
+import { useT } from "../locales/use-locale.js";
 import { PageCards } from "./Cards.js";
 import { MoreMenu, TypeDialog } from "./Menu.js";
 import { ConfirmDialog, ImportDialog } from "./Profiles.js";
 import { ExtensionsMenu, ImageMenu, NativeArea, type ImageMenuAt } from "./PageTools.js";
 import { browserApi, browserOverlay, useBrowserOverlay, useCursor, usePaneState, usePipBots, useScreencast } from "./state.js";
-import { FRAMING_NOTICE } from "../../../main/crew/browser/framing.js";
 import { AddressRow, TabStrip } from "./Toolbar.js";
 
 export type LiveMode = "panel" | "max";
 
 /** What the browser area shows before there is a page: off, not installed, starting, asleep or disconnected. */
 export function BrowserGate({ bot, target, overview, children, report }: { bot: CrewBot; target: PanelTarget; overview: BrowserOverview; children: ReactNode; report: (problem: string) => void }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const engine = overview.engine;
-  if (!overview.settings.enabled) return <Empty title="The built-in browser is off" line="Turn it on in Settings, under Browser." />;
-  if (!target.enabled) return <Empty title={`The browser is off for ${bot.name}`} line="Turn on the browser to let this bot open web pages you can watch."
-    action={<button type="button" className="button" onClick={() => void browserApi.setBot(bot.id, { enabled: true }).catch((error: Error) => report(error.message))}>Turn on the browser</button>} />;
+  if (!overview.settings.enabled) return <Empty title={t("browser.gate.off")} line={t("browser.gate.offLine")} />;
+  if (!target.enabled) return <Empty title={t("browser.gate.botOff", { name: bot.name })} line={t("browser.gate.botOffLine")}
+    action={<button type="button" className="button" onClick={() => void browserApi.setBot(bot.id, { enabled: true }).catch((error: Error) => report(error.message))}>{t("browser.gate.turnOn")}</button>} />;
   if (engine.state === "missing" || engine.state === "installing" || engine.state === "incomplete") {
     const incomplete = engine.state === "incomplete";
-    return <Empty title={incomplete ? "Browser installation incomplete" : "The browser isn't installed"}
-      line={incomplete ? engine.problem : `Install it so ${bot.name} can open web pages. It's a one-time download of about 160 MB.`}
+    return <Empty title={incomplete ? t("browser.gate.incomplete") : t("browser.gate.missing")}
+      line={incomplete ? engine.problem : t("browser.gate.missingLine", { name: bot.name })}
       action={<button type="button" className="button" disabled={busy || engine.state === "installing"} onClick={() => { setBusy(true); void browserApi.install().catch((error: Error) => report(error.message)).finally(() => setBusy(false)); }}>
-        {engine.state === "installing" || busy ? "Installing..." : incomplete ? "Retry the installation" : "Install the browser"}
+        {engine.state === "installing" || busy ? t("browser.installing") : incomplete ? t("browser.gate.retryInstall") : t("browser.gate.install")}
       </button>} />;
   }
   return <>{children}</>;
@@ -41,6 +42,7 @@ function Empty({ title, line, action, icon }: { title: string; line?: string; ac
 
 /** The control line: who has the browser, and Take control or Hand back. */
 function ControlLine({ botId, botName, state, stale }: { botId: string; botName: string; state: PanelState | null; stale: boolean }) {
+  const t = useT();
   const control = state?.control;
   const [taking, setTaking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -48,37 +50,38 @@ function ControlLine({ botId, botName, state, stale }: { botId: string; botName:
   const running = state?.status === "running";
   async function take() {
     setTaking(true); setProblem("");
-    try { await browserApi.take(botId); } catch { setProblem("Could not take control of the browser. Try again shortly."); setTaking(false); }
+    try { await browserApi.take(botId); } catch { setProblem(t("browser.control.takeFailed")); setTaking(false); }
   }
-  const status = !running || !control || control.state === "connecting" ? "Connecting..."
-    : control.state === "user" ? "You're using the browser"
-    : control.state === "taking" ? "Taking control..."
-    : control.state === "waiting" ? `Waiting for ${control.botName ?? botName} to finish...`
-    : control.state === "bot" ? `${control.botName ?? botName} has control`
-    : taking ? "Taking control..." : "Watching";
+  const status = !running || !control || control.state === "connecting" ? t("browser.control.connecting")
+    : control.state === "user" ? t("browser.control.user")
+    : control.state === "taking" ? t("browser.control.taking")
+    : control.state === "waiting" ? t("browser.control.waiting", { name: control.botName ?? botName })
+    : control.state === "bot" ? t("browser.control.bot", { name: control.botName ?? botName })
+    : taking ? t("browser.control.taking") : t("browser.control.watching");
   const request = control?.request;
   return <div className="bb-control" data-state={control?.state ?? "connecting"}>
     {request && <div className="bb-request" role="alert">
-      <span><strong>{request.botName} needs you:</strong> {request.reason}</span>
+      <span><strong>{t("browser.control.needs", { name: request.botName })}</strong> {request.reason}</span>
       <span className="bb-request-actions">{control?.state !== "user" ? <>
-        <button type="button" className="button" onClick={() => void browserApi.declineRequest(botId, request.id)}>Not now</button>
-        <button type="button" className="button primary" onClick={() => void take()}>Take control</button>
-      </> : <button type="button" className="button primary" onClick={() => void browserApi.handBack(botId)}>Done, hand back</button>}</span>
+        <button type="button" className="button" onClick={() => void browserApi.declineRequest(botId, request.id)}>{t("browser.notNow")}</button>
+        <button type="button" className="button primary" onClick={() => void take()}>{t("browser.takeControl")}</button>
+      </> : <button type="button" className="button primary" onClick={() => void browserApi.handBack(botId)}>{t("browser.doneHandBack")}</button>}</span>
     </div>}
     <div className="bb-control-row">
       <span className="bb-control-status" role="status" aria-live="polite">{status}</span>
-      {request ? null : control?.state === "user" ? <button type="button" className="button primary" onClick={() => void browserApi.handBack(botId)}><Hand size={13} aria-hidden />Hand back</button>
-        : control?.state === "taking" || control?.state === "waiting" ? <button type="button" className="button" onClick={() => void browserApi.handBack(botId)}>Cancel</button>
-        : <button type="button" className="button" disabled={!running || taking || control?.state === "connecting"} onClick={() => void take()}><Hand size={13} aria-hidden />Take control</button>}
+      {request ? null : control?.state === "user" ? <button type="button" className="button primary" onClick={() => void browserApi.handBack(botId)}><Hand size={13} aria-hidden />{t("browser.handBack")}</button>
+        : control?.state === "taking" || control?.state === "waiting" ? <button type="button" className="button" onClick={() => void browserApi.handBack(botId)}>{t("common.cancel")}</button>
+        : <button type="button" className="button" disabled={!running || taking || control?.state === "connecting"} onClick={() => void take()}><Hand size={13} aria-hidden />{t("browser.takeControl")}</button>}
     </div>
-    {control?.state === "user" && <p className="bb-note">{control.kept ? `${botName}'s browser tools are paused until you hand back, or after 5 minutes without input.` : "Control goes back after a few seconds without input."}</p>}
-    {stale && <p className="bb-note bb-warn" role="alert">{control?.botName ?? botName} was busy, so that wasn't sent. Try again.</p>}
+    {control?.state === "user" && <p className="bb-note">{control.kept ? t("browser.control.kept", { name: botName }) : t("browser.control.returns")}</p>}
+    {stale && <p className="bb-note bb-warn" role="alert">{t("browser.control.stale", { name: control?.botName ?? botName })}</p>}
     {problem && <p className="bb-problem" role="alert">{problem}</p>}
   </div>;
 }
 
 /** The bot's browser, live: tabs, address bar, the page (input goes to it while you hold it), its cards and the control line. */
 export function LiveView({ bot, target, state, mode, native, report }: { bot: CrewBot; target: PanelTarget; state: PanelState | null; mode: LiveMode; native: boolean; report: (problem: string) => void }) {
+  const t = useT();
   const stage = useRef<HTMLDivElement>(null);
   const frameBox = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -180,7 +183,7 @@ export function LiveView({ bot, target, state, mode, native, report }: { bot: Cr
   }
 
   async function fullScreen() {
-    try { await stage.current?.requestFullscreen(); } catch { report("Full screen is unavailable here."); }
+    try { await stage.current?.requestFullscreen(); } catch { report(t("browser.live.fullScreenFailed")); }
   }
   const maximized = overlay?.kind === "max" && overlay.botId === bot.id;
   const popped = pipBots.includes(bot.id);
@@ -207,50 +210,50 @@ export function LiveView({ bot, target, state, mode, native, report }: { bot: Cr
   const showNative = native && running && /^https?:\/\//i.test(activeUrl) && !refused;
 
   const status = current?.status;
-  const surface = status === "asleep" ? <Empty icon={<Moon size={16} aria-hidden />} title="This browser closed after it sat unused, to save memory."
-      action={<button type="button" className="button" onClick={() => void browserApi.open(bot.id).then(() => cast.retry(), (error: Error) => report(error.message))}>Open it again</button>} />
-    : status === "crashed" ? <Empty title="Browser disconnected" line={current?.problem ?? "Browser connection ended. Reconnect to continue watching."}
-      action={<button type="button" className="button" onClick={actions.reconnect}>Reconnect</button>} />
-    : status !== "running" ? <Empty title="Starting the browser..." />
-    : showNative ? <NativeArea botId={bot.id} mode={mode} label={`${target.title}, native page`} />
-    : !frame ? <Empty title="Opening the live browser..." />
-    : <div ref={frameBox} className="bb-frame" tabIndex={0} aria-label={`${target.title}, live page`}
+  const surface = status === "asleep" ? <Empty icon={<Moon size={16} aria-hidden />} title={t("browser.live.asleep")}
+      action={<button type="button" className="button" onClick={() => void browserApi.open(bot.id).then(() => cast.retry(), (error: Error) => report(error.message))}>{t("browser.live.openAgain")}</button>} />
+    : status === "crashed" ? <Empty title={t("browser.live.crashed")} line={current?.problem ?? t("browser.live.crashedLine")}
+      action={<button type="button" className="button" onClick={actions.reconnect}>{t("browser.live.reconnect")}</button>} />
+    : status !== "running" ? <Empty title={t("browser.live.starting")} />
+    : showNative ? <NativeArea botId={bot.id} mode={mode} label={t("browser.live.native", { title: target.title })} />
+    : !frame ? <Empty title={t("browser.live.opening")} />
+    : <div ref={frameBox} className="bb-frame" tabIndex={0} aria-label={t("browser.live.page", { title: target.title })}
         onPointerDown={(event) => pointer(event, "down")} onPointerUp={(event) => pointer(event, "up")} onPointerMove={(event) => pointer(event, "move")}
         onWheel={onWheel} onContextMenu={(event) => { event.preventDefault(); void openImageMenu(event); }} onKeyDown={(event) => key(event, "keydown")} onKeyUp={(event) => key(event, "keyup")}
         onPaste={(event) => { const text = event.clipboardData.getData("text/plain"); if (text) { event.preventDefault(); send({ type: "text", text }); } }}
         onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setEngaged(false); }}>
-        <img ref={image} src={`data:image/jpeg;base64,${frame.data}`} alt={`Live page: ${current?.tabs.find((tab) => tab.active)?.title || "New tab"}`} draggable={false} />
+        <img ref={image} src={`data:image/jpeg;base64,${frame.data}`} alt={t("browser.live.alt", { title: current?.tabs.find((tab) => tab.active)?.title || t("browser.newTab") })} draggable={false} />
         {cursor && image.current && <span className="bb-cursor" aria-hidden style={{ left: `${cursor.x / frame.width * 100}%`, top: `${cursor.y / frame.height * 100}%` }} />}
       </div>;
 
-  return <section className="bb-live" data-mode={mode} aria-label="Browser">
+  return <section className="bb-live" data-mode={mode} aria-label={t("browser.live.label")}>
     <TabStrip tabs={current?.tabs ?? []} disabled={!running} select={(id) => command(() => browserApi.selectTab(bot.id, id))} close={(id) => command(() => browserApi.closeTab(bot.id, id))} add={() => command(() => browserApi.newTab(bot.id))} />
     <AddressRow state={current} inputRef={address} disabled={!running} history={(action) => command(() => browserApi.history(bot.id, action))}
       go={async (text) => outcome(await browserApi.address(bot.id, text))}>
-      {mode === "panel" ? <button type="button" className="icon-button bb-tool" aria-label="Maximize (fill the app window)" title="Maximize" onClick={actions.maximize.toggle}><Maximize2 size={13} /></button>
-        : <button type="button" className="icon-button bb-tool" aria-label="Restore size" title="Restore size" onClick={() => browserOverlay.close()}><Minimize2 size={13} /></button>}
+      {mode === "panel" ? <button type="button" className="icon-button bb-tool" aria-label={t("browser.live.maximize")} title={t("browser.live.maximizeShort")} onClick={actions.maximize.toggle}><Maximize2 size={13} /></button>
+        : <button type="button" className="icon-button bb-tool" aria-label={t("browser.live.restore")} title={t("browser.live.restore")} onClick={() => browserOverlay.close()}><Minimize2 size={13} /></button>}
       <ExtensionsMenu botId={bot.id} disabled={!running} report={report} />
       <MoreMenu botId={bot.id} state={current} holds={holds} actions={actions} />
     </AddressRow>
-    {refused && <p className="bb-note" role="status">{FRAMING_NOTICE}</p>}
+    {refused && <p className="bb-note" role="status">{t("browser.live.framing")}</p>}
     <div ref={stage} className="bb-stage" data-holds={holds || undefined} data-bot={current?.control.state === "bot" || undefined}>
       {surface}
       {current && mode !== "panel" && <PageCards botId={bot.id} cards={current.cards} />}
     </div>
     {current && mode === "panel" && <PageCards botId={bot.id} cards={current.cards} />}
-    {focused && engaged && <p className="bb-note">Your keys go to the page. Shift+Escape returns to the address bar.</p>}
-    {(slow || inputProblem) && <p className="bb-note bb-warn" role="alert" title={inputProblem || undefined}>Your clicks and typing are not reaching the page.</p>}
-    {cast.problem && <p className="bb-problem" role="alert">{cast.problem} <button type="button" className="screen-link" onClick={cast.retry}>Retry</button></p>}
+    {focused && engaged && <p className="bb-note">{t("browser.live.keys")}</p>}
+    {(slow || inputProblem) && <p className="bb-note bb-warn" role="alert" title={inputProblem || undefined}>{t("browser.live.slow")}</p>}
+    {cast.problem && <p className="bb-problem" role="alert">{cast.problem} <button type="button" className="screen-link" onClick={cast.retry}>{t("browser.retry")}</button></p>}
     <ControlLine botId={bot.id} botName={bot.name} state={current} stale={stale} />
     {notice && <p className="bb-note" role="status">{notice}</p>}
     {imageMenu && <ImageMenu at={imageMenu} close={() => setImageMenu(null)} run={(action) => {
       setImageMenu(null);
-      void browserApi.image(bot.id, imageMenu.src, action).then(() => { if (action === "copy") setNotice("Copied the image."); }, (error: Error) => report(error.message));
+      void browserApi.image(bot.id, imageMenu.src, action).then(() => { if (action === "copy") setNotice(t("browser.live.copiedImage")); }, (error: Error) => report(error.message));
     }} />}
     {(dialog === "text" || dialog === "secret") && <TypeDialog secret={dialog === "secret"} close={() => setDialog(null)}
       send={async (text) => outcome(await (dialog === "secret" ? browserApi.typeSecret(bot.id, text) : browserApi.typeText(bot.id, text)))} />}
     {dialog === "import" && <ImportDialog botId={bot.id} botName={bot.name} close={() => setDialog(null)} />}
-    {dialog === "restart" && <ConfirmDialog title="Restart this profile's browser?" line="Open tabs will close. Saved logins are kept. Stop any bots using it first." confirm="Restart browser"
+    {dialog === "restart" && <ConfirmDialog title={t("browser.live.restartTitle")} line={t("browser.live.restartLine")} confirm={t("browser.live.restartConfirm")}
       close={() => setDialog(null)} run={async () => { await browserApi.restart(bot.id); cast.retry(); }} />}
   </section>;
 }

@@ -2,36 +2,40 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Puzzle } from "lucide-react";
 import type { ExtensionInfo, ImageAction, ImageAtPoint } from "../../../main/crew/browser/api.js";
 import { MenuItem, Popover } from "./Menu.js";
+import { t, useT } from "../locales/use-locale.js";
 import { browserApi } from "./state.js";
 
-const PAGE_LABEL: Record<ExtensionInfo["pages"][number]["kind"], string> = { popup: "Open its popup page", options: "Open its options", page: "Open" };
+const pageLabel = (kind: ExtensionInfo["pages"][number]["kind"]): string => kind === "popup" ? t("browser.tools.popup") : kind === "options" ? t("browser.tools.options") : t("browser.tools.open");
 
 /** The extensions list, loaded when the menu opens. */
 function ExtensionList({ botId, close, report }: { botId: string; close: () => void; report: (problem: string) => void }) {
+  useT();
   const [list, setList] = useState<ExtensionInfo[] | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => { void browserApi.extensions(botId).then(setList, (error: Error) => setProblem(error.message)); }, [botId]);
   if (problem) return <p className="bb-note px-2 py-1" role="alert">{problem}</p>;
-  if (!list) return <p className="bb-note px-2 py-1">Looking for extensions...</p>;
-  if (!list.length) return <p className="bb-note px-2 py-1">No extensions in this profile</p>;
+  if (!list) return <p className="bb-note px-2 py-1">{t("browser.tools.looking")}</p>;
+  if (!list.length) return <p className="bb-note px-2 py-1">{t("browser.tools.none")}</p>;
   const open = (id: string, path: string) => { close(); void browserApi.openExtension(botId, id, path).catch((error: Error) => report(error.message)); };
   return <>{list.map((extension, index) => <div key={extension.id} role="group" aria-label={extension.name}>
     {index > 0 && <hr />}
     <div className="bb-menu-label bb-menu-label-row"><span className="min-w-0 flex-1 truncate">{extension.name}</span>{extension.version && <span>{extension.version}</span>}</div>
-    {extension.pages.length ? extension.pages.map((page) => <MenuItem key={`${page.kind}-${page.path}`} onSelect={() => open(extension.id, page.path)}>{page.kind === "page" ? `Open ${page.path}` : PAGE_LABEL[page.kind]}</MenuItem>)
-      : <MenuItem disabled onSelect={() => {}}>No page to open</MenuItem>}
+    {extension.pages.length ? extension.pages.map((page) => <MenuItem key={`${page.kind}-${page.path}`} onSelect={() => open(extension.id, page.path)}>{page.kind === "page" ? t("browser.tools.openPath", { path: page.path }) : pageLabel(page.kind)}</MenuItem>)
+      : <MenuItem disabled onSelect={() => {}}>{t("browser.tools.noPage")}</MenuItem>}
   </div>)}</>;
 }
 
 /** The extensions of the bot's browser profile, with the pages a person can open in a new tab. */
 export function ExtensionsMenu({ botId, disabled, report }: { botId: string; disabled: boolean; report: (problem: string) => void }) {
-  return <Popover label="Extensions" icon={<Puzzle size={14} />} disabled={disabled}>{(close) => <ExtensionList botId={botId} close={close} report={report} />}</Popover>;
+  useT();
+  return <Popover label={t("browser.tools.extensions")} icon={<Puzzle size={14} />} disabled={disabled}>{(close) => <ExtensionList botId={botId} close={close} report={report} />}</Popover>;
 }
 
 export type ImageMenuAt = ImageAtPoint & { x: number; y: number };
 
 /** The menu of an image of the page, at the pointer: copy, save into the bot's folder, open in a new tab. */
 export function ImageMenu({ at, close, run }: { at: ImageMenuAt; close: () => void; run: (action: ImageAction) => void }) {
+  useT();
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: at.x, top: at.y });
   useLayoutEffect(() => {
@@ -54,10 +58,10 @@ export function ImageMenu({ at, close, run }: { at: ImageMenuAt; close: () => vo
     const index = items.indexOf(document.activeElement as HTMLElement);
     items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   };
-  return <div ref={menu} className="bb-menu bb-image-menu" role="menu" aria-label="Image" style={{ position: "fixed", ...place }} onKeyDown={keys}>
-    <MenuItem onSelect={() => run("copy")}>Copy image</MenuItem>
-    <MenuItem onSelect={() => run("save")}>Save image</MenuItem>
-    <MenuItem onSelect={() => run("open")}>Open image in a new tab</MenuItem>
+  return <div ref={menu} className="bb-menu bb-image-menu" role="menu" aria-label={t("browser.image.label")} style={{ position: "fixed", ...place }} onKeyDown={keys}>
+    <MenuItem onSelect={() => run("copy")}>{t("browser.image.copy")}</MenuItem>
+    <MenuItem onSelect={() => run("save")}>{t("browser.image.save")}</MenuItem>
+    <MenuItem onSelect={() => run("open")}>{t("browser.image.open")}</MenuItem>
   </div>;
 }
 
