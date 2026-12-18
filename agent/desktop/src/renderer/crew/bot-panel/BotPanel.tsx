@@ -5,7 +5,7 @@ import { ChiefBadge, ChiefLabel } from "../ChiefBadge.js";
 import { BotAvatar, avatarState } from "../Avatar.js";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useModelName } from "../../components/ModelPicker.js";
-import { profileTabs } from "../slots/profile-tabs.js";
+import { onOpenProfileTab, profileTabs } from "../slots/profile-tabs.js";
 import { useCrewShell, type CrewPanelTab } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { ActivityTab } from "./ActivityTab.js";
@@ -62,6 +62,8 @@ export function BotPanel(props: BotPanelProps) {
   // A tab the shell opens wins over a feature tab chosen before.
   useEffect(() => { setExtra(null); }, [tab]);
   useEffect(() => { setExtra(null); setMenu(null); }, [bot.id]);
+  // A feature's `openProfileTab(id)` (a card, a header mark) opens that tab here too.
+  useEffect(() => onOpenProfileTab((id) => choose(id)), [setTab]);
 
   const crew = window.desktop.crew, chat = { kind: "bot" as const, id: bot.id };
   const actions: MenuAction[] = [
@@ -73,7 +75,8 @@ export function BotPanel(props: BotPanelProps) {
   ];
 
   function choose(id: string) {
-    if (builtIn.some((entry) => entry.id === id)) { setExtra(null); setTab(id as CrewPanelTab); } else setExtra(id);
+    if (builtIn.some((entry) => entry.id === id)) { setExtra(null); setTab(id as CrewPanelTab); }
+    else if (profileTabs.entries().some((entry) => entry.id === id && entry.appliesTo.includes("bot"))) setExtra(id);
   }
   function arrows(event: KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex((entry) => entry.id === current);
