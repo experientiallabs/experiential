@@ -44,7 +44,12 @@ export const afterTurn = (props: TurnProps) => props.view.channel ? <AfterTurn p
 function Row({ view, row }: { view: CrewView; row: RoomRow }) {
   if (row.kind === "message") return <div className="crew-user-bubble">{row.text}</div>;
   const bot = botOf(view, row.botId);
-  return <p className="crew-room-line" data-kind={row.kind}>{bot && <BotAvatar bot={bot} size={16} />}<span>{row.text}</span><time>{time.format(row.at)}</time></p>;
+  const channel = view.channel;
+  const fresh = row.kind === "context" && channel ? <button type="button" className="crew-room-link" onClick={() => {
+    const from = openThread(view) ?? channel.conversationId;
+    void roomsApi.continueFresh(channel.id, from).then((made) => { reloadChannel(channel.id); view.select({ kind: "channel", id: channel.id, thread: made.conversationId }); }, (error: Error) => view.report(error.message));
+  }}>Continue in a fresh thread</button> : null;
+  return <p className="crew-room-line" data-kind={row.kind}>{bot && <BotAvatar bot={bot} size={16} />}<span>{row.text}</span>{fresh}<time>{time.format(row.at)}</time></p>;
 }
 
 function Queued({ view, channelId, entry }: { view: CrewView; channelId: string; entry: RoomQueued }) {

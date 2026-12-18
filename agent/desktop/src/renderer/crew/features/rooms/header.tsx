@@ -1,5 +1,5 @@
-import { ChevronDown, ListTree, MessageSquare } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ListTree, MessageSquare, MoreHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { CrewBot, CrewChannel, CrewResponder } from "../../../../shared.js";
 import { CONTEXT_WARNING_TOKENS } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
@@ -8,6 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { setFeed, useFeed } from "./feed-state.js";
 import { channelMembers, faces, isDm, responderOptions, threadName, tokensLabel } from "./model.js";
 import { openThread, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
+import { threadActions } from "./thread-actions.js";
 
 /** Saves who answers; choosing another lead makes the old lead a member. */
 export async function saveResponder(view: CrewView, channel: CrewChannel, responder: CrewResponder, leadId = channel.leadId): Promise<void> {
@@ -41,6 +42,8 @@ function Faces({ members, channel, view }: { members: CrewBot[]; channel: CrewCh
 function ThreadPicker({ view, channel }: { view: CrewView; channel: CrewChannel }) {
   const threads = useThreads(channel.id);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [actionsAt, setActionsAt] = useState<{ x: number; y: number } | null>(null);
+  const room = useRoomState(channel.id, openThread(view));
   const list = Array.isArray(threads) ? threads.filter((thread) => !thread.archivedAt) : [];
   if (list.length < 2) return null;
   const open = openThread(view);
@@ -56,6 +59,10 @@ function ThreadPicker({ view, channel }: { view: CrewView; channel: CrewChannel 
       <span className="truncate">{current ? threadName(current) : "Main"}</span><span className="text-muted">{list.length}</span><ChevronDown size={13} />
     </button>
     {at && <ChatMenu label="Threads" at={at} actions={actions} close={() => setAt(null)} />}
+    {current && <button type="button" className="icon-button" aria-label="Thread actions" aria-haspopup="menu"
+      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setActionsAt({ x: box.right - 200, y: box.bottom + 4 }); }}><MoreHorizontal size={15} /></button>}
+    {actionsAt && current && <ChatMenu label="Thread actions" at={actionsAt} close={() => setActionsAt(null)}
+      actions={threadActions(view, channel, current, { defaultMinutes: room?.settings.timeoutMinutes ?? 20 })} />}
   </>;
 }
 
@@ -63,6 +70,9 @@ function ThreadPicker({ view, channel }: { view: CrewView; channel: CrewChannel 
 export function RoomHeader({ view }: { view: CrewView }) {
   const channel = view.channel;
   const feed = useFeed(channel?.id);
+  const thread = openThread(view);
+  // Opening a thread reads it.
+  useEffect(() => { if (channel && thread) void roomsApi.markRead(channel.id, thread).catch(() => {}); }, [channel?.id, thread, view.turns.length]);
   if (!channel) return null;
   const members = channelMembers(channel, view.roster.bots);
   const value = channel.responder === "lead" ? `lead:${channel.leadId}` : channel.responder;
