@@ -6,6 +6,7 @@ import { ComputerControl, type ActivityEntry, type ComputerControlState } from "
 import { FrameStore, isFrameId, type FrameRecord } from "../crew/computer/frames.js";
 import { PointAnywhere, type FocusedChat } from "../crew/computer/point-anywhere.js";
 import { StepsStore, type SavedSteps } from "../crew/computer/steps.js";
+import { Pins, surfaceFor, type Pin, type Surface } from "../crew/computer/places.js";
 import type { CrewRunPlan, CrewTool } from "./types.js";
 import type { ComputerPlatform, IndicatorMenu } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
@@ -26,6 +27,7 @@ export const placeOf = (bot: CrewBot | undefined): ComputerPlace => {
   return place && COMPUTER_PLACES.includes(place) ? place : "off";
 };
 
+const AUTO_INSTRUCTIONS = "You may work on a computer in this conversation: call computer_select to pick this Mac (the user's own screen and apps) or your private sandbox desktop (isolated, for installs and risky work), then use the computer_ tools on it. Prefer the sandbox unless the task needs the user's own apps or files.";
 const MAC_INSTRUCTIONS = "You can see and use this Mac's screen with the computer_ tools, with the user's approval for each kind of action. Start with computer_screenshot; coordinates are pixels of the latest screenshot, and each action returns a fresh one. Name what you act on in target. Prefer files, the shell, connectors and the browser tool when they can do the job; use the screen for apps that need it. Use request_hand_off for passwords, sign-ins, payments and anything only the user should do. The user can take the screen at any time: when a tool says it was paused, take a new screenshot before acting.";
 const sandboxInstructions = (folder: string) => `You have a private Linux sandbox on this computer: run commands in it with sandbox_exec. Its /work folder is ${folder} on the user's Mac; nothing else of the Mac is visible inside it. When its private desktop is set up, the computer_ tools see and use that desktop (not the user's screen): start with computer_screenshot.`;
 
@@ -50,6 +52,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   let pointer: PointAnywhere | null = null;
   let recording = false;
   const stopRecording = async () => { await pointer?.stopRecording(); };
+  const pins = new Pins(async (saved) => { await context?.writeJson("pins.json", saved); context?.emit("pins", null); });
+  /** Where a run works: the user's pin for the chat, else the bot's Works on. */
+  const surfaceOf = (plan: CrewRunPlan) => surfaceFor(placeOf(plan.speaker), pins.get(plan.conversationId));
   const steps = new StepsStore(async () => context ? context.readJson<SavedSteps[]>("steps.json", []) : [], async (list) => { await context?.writeJson("steps.json", list); context?.emit("steps", null); });
   /** The tools a bot's own run would get, for replaying its saved steps without the model. */
   function toolsFor(ctx: CrewFeatureContext, plan: CrewRunPlan): Map<string, CrewTool> {
@@ -179,6 +184,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       frames = new FrameStore(join(ctx.dataDir, "frames"));
       settings = { ...DEFAULT_SETTINGS, ...await ctx.readJson<Partial<ComputerSettings>>("settings.json", {}) };
       control.restoreActivity(await ctx.readJson<ActivityEntry[]>("activity.json", []));
+      pins.load(await ctx.readJson<Record<string, Pin>>("pins.json", {}));
       platform = await (options.platform ?? (async () => (await import("../crew/computer/electron-platform.js")).electronPlatform(process.env)))();
       applyShortcut();
       const os = platform;
@@ -199,23 +205,24 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       }
     },
     instructions(plan, ctx) {
-      const place = placeOf(plan.speaker);
-      if (place === "mac" && settings.enabled) return MAC_INSTRUCTIONS;
-      if (place === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
+      const { surface, auto } = surfaceOf(plan);
+      if (auto) return AUTO_INSTRUCTIONS;
+      if (surface === "mac" && settings.enabled) return MAC_INSTRUCTIONS;
+      if (surface === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
       return undefined;
     },
     // Take control pauses a bot that may use this Mac entirely: its shell, files and connectors wait too.
     // Its computer tools handle the hold themselves (they must look again after it).
     holdTools(plan) {
-      if (placeOf(plan.speaker) !== "mac") return undefined;
+      const { surface, auto } = surfaceOf(plan);
+      if (surface !== "mac" && !auto) return undefined;
       return async (tool, signal) => {
         if (tool.startsWith("computer_") || tool === "request_hand_off") return;
-        await control.untilHandedBack(signal);
+        if (surfaceOf(plan).surface === "mac") await control.untilHandedBack(signal);
       };
     },
     tools(plan, ctx) {
       if (!platform || !frames) return [];
-      const place = placeOf(plan.speaker);
       const store = frames;
       const deps = {
         driver: () => need().platform.driver, control, frames: store, sandboxes,
@@ -226,21 +233,49 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
         desktop: { driver: () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id), control: desktopControl(plan.speaker.id) },
       };
-      const tools = [];
-      if (place === "mac" && settings.enabled) {
-        const runSteps: CrewTool = {
-          name: "computer_run_steps",
-          description: "Run steps the user saved from an earlier task of yours, by name, without working them out again. Saved: see the Screen tab, or call with an unknown name to list them.",
-          parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false },
-          run: async (args, { signal }) => replay(ctx, plan.speaker, await steps.find(plan.speaker.id, args.name), signal),
-        };
-        tools.push(...computerTools(plan, deps, "mac"), runSteps);
-      }
-      if (place === "sandbox") tools.push(...computerTools(plan, deps, "sandbox"));
+      const { surface, auto } = surfaceOf(plan);
+      const runSteps: CrewTool = {
+        name: "computer_run_steps",
+        description: "Run steps the user saved from an earlier task of yours, by name, without working them out again. Saved: see the Screen tab, or call with an unknown name to list them.",
+        parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false },
+        run: async (args, { signal }) => replay(ctx, plan.speaker, await steps.find(plan.speaker.id, args.name), signal),
+      };
+      const tools: CrewTool[] = [];
+      if (auto) {
+        // Auto: one set of screen tools that acts on whichever computer the bot picked for this chat.
+        const picked = () => { const choice = pins.get(plan.conversationId); if (!choice || choice.place === "off") throw new Error("Pick a computer first with computer_select."); return choice.place as Surface; };
+        const deskDriver = () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id);
+        const current = () => picked() === "mac" ? control : desktopControl(plan.speaker.id);
+        // Delegates to the picked computer's lease at each call (the tools hold onto one object).
+        const lease = { run: (...args: Parameters<ComputerControl["run"]>) => current().run(...args), handOff: (...args: Parameters<ComputerControl["handOff"]>) => current().handOff(...args), get isTaken() { return current().isTaken; } } as unknown as ComputerControl;
+        const dynamic = { ...deps, control: lease, driver: () => {
+          if (picked() === "sandbox") return deskDriver();
+          if (!settings.enabled) throw new Error("Computer use on this Mac is off in Settings. Pick the sandbox, or ask the user to turn it on.");
+          return need().platform.driver;
+        } };
+        tools.push(...computerTools(plan, dynamic, "mac"), ...computerTools(plan, { ...deps, desktop: undefined }, "sandbox"), runSteps, {
+          name: "computer_select", approval: "never",
+          description: "Pick the computer for this conversation: \"mac\" (the user's own screen; each kind of action asks them first) or \"sandbox\" (your private Linux desktop). Without a place, lists the choices and their state.",
+          parameters: { type: "object", properties: { place: { type: "string", enum: ["mac", "sandbox"] } }, additionalProperties: false },
+          async run(args) {
+            const permissions = await need().platform.driver.permissions();
+            const macState = !settings.enabled ? "off in Settings" : !permissions.supported ? "not available on this computer" : permissions.screen === "granted" && permissions.accessibility ? "ready" : "needs the user's permissions";
+            const choice = pins.get(plan.conversationId);
+            if (args.place !== "mac" && args.place !== "sandbox") return `Choices: mac (${macState}), sandbox (your private desktop; it starts when used). Picked: ${choice && choice.place !== "off" ? choice.place : "none"}.`;
+            if (args.place === "mac" && macState !== "ready") throw new Error(`This Mac is ${macState}. Pick the sandbox, or ask the user.`);
+            await pins.set(plan.conversationId, { place: args.place, by: "bot" });
+            return `This conversation now works on ${args.place === "mac" ? "this Mac" : "your private sandbox desktop"}. Start with computer_screenshot.`;
+          },
+        });
+      } else if (surface === "mac" && settings.enabled) tools.push(...computerTools(plan, deps, "mac"), runSteps);
+      else if (surface === "sandbox") tools.push(...computerTools(plan, deps, "sandbox"));
       if (settings.enabled) tools.push(frameViewer(plan, store));
       return tools;
     },
-    async onConversationDeleted(conversationId) { await frames?.remove(conversationId); },
+    async onConversationDeleted(conversationId) {
+      await frames?.remove(conversationId);
+      if (pins.get(conversationId)) await pins.set(conversationId, null);
+    },
     handlers: {
       overview: () => overview(),
       async setSettings(ctx, change) {
@@ -266,6 +301,12 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         return overview();
       },
       relaunch: async () => { need().platform.relaunch(); },
+      pin: async (ctx, conversationId) => pins.get(conversationOf(ctx, conversationId)) ?? null,
+      async setPin(ctx, conversationId, place) {
+        const id = conversationOf(ctx, conversationId);
+        if (place !== null && place !== "off" && place !== "mac" && place !== "sandbox") throw new Error("Choose where this chat works.");
+        await pins.set(id, place === null ? null : { place, by: "user" });
+      },
       async setPlace(ctx, botId, place) {
         const bot = botOf(ctx, botId);
         if (typeof place !== "string" || !COMPUTER_PLACES.includes(place as ComputerPlace)) throw new Error("Choose where the bot works.");

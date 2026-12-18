@@ -1,6 +1,9 @@
-/** Where a bot may work with a computer. "mac" is this Mac's own screen; "sandbox" is a local, isolated container. */
-export type ComputerPlace = "off" | "mac" | "sandbox";
-export const COMPUTER_PLACES: readonly ComputerPlace[] = ["off", "mac", "sandbox"];
+/**
+ * Where a bot may work with a computer. "mac" is this Mac's own screen; "sandbox" is a local, isolated
+ * container; "auto" lets the bot pick one of the two per conversation (computer_select).
+ */
+export type ComputerPlace = "off" | "auto" | "mac" | "sandbox";
+export const COMPUTER_PLACES: readonly ComputerPlace[] = ["off", "auto", "mac", "sandbox"];
 
 /** What macOS reports for the two permissions computer use needs. */
 export type ScreenAccess = "granted" | "denied" | "not-determined" | "restricted" | "unknown";

@@ -5,6 +5,7 @@ import { useModelName } from "../../components/ModelPicker.js";
 import { extensionOf, useCrewFeatureEvent, useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { SandboxPanel } from "./SandboxPanel.js";
+import { placeWords, usePin } from "./PlaceChip.js";
 import { SavedStepsList } from "./SavedSteps.js";
 import { ScreenView } from "./ScreenView.js";
 import { clock, COMPUTER, computerApi, useComputer, useFrames } from "./state.js";
@@ -13,6 +14,7 @@ export const placeOf = (bot: CrewBot | undefined): ComputerPlace => extensionOf<
 
 const places: { id: ComputerPlace; title: string; line: string }[] = [
   { id: "off", title: "No computer", line: "Files, the shell, connectors and the browser only" },
+  { id: "auto", title: "Let it choose", line: "This Mac or its private sandbox, per conversation" },
   { id: "mac", title: "This Mac", line: "Sees and uses your screen; asks before each kind of action" },
   { id: "sandbox", title: "Private sandbox", line: "An isolated Linux container on this Mac" },
 ];
@@ -27,6 +29,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   const [current, setCurrent] = useState(overview);
   useEffect(() => setCurrent(overview), [overview]);
   const frames = useFrames(bot.conversationId);
+  const pin = usePin(bot.conversationId);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const loadActivity = () => void computerApi.activity().then((list) => setActivity(list.filter((entry) => entry.botId === bot.id).slice(0, 6)), () => {});
   useEffect(loadActivity, [bot.id]);
@@ -52,18 +55,19 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
         </label>)}
       </div>
     </section>
+    {pin?.by === "user" && <p className="screen-callout text-xs" role="note">This chat is pinned to {placeWords[pin.place]}. Change it below the message box.</p>}
     {place !== "off" && model?.vision === false && <p className="screen-callout text-xs" role="note">
       {modelName(bot.model)} can't see pictures of the screen. Choose a model that can in Edit.
     </p>}
-    {place === "mac" && <section aria-label="Computer access">
+    {(place === "mac" || place === "auto") && <section aria-label="Computer access">
       {!current.settings.enabled && <div className="screen-callout">
         <span className="min-w-0 flex-1 text-xs">Computer use is off for the app.</span>
         <button type="button" className="button" onClick={() => void computerApi.setSettings({ enabled: true }).then(setCurrent, (error: Error) => report(error.message))}>Turn on</button>
       </div>}
       {!macReady && <PermissionRows overview={current} changed={(next) => { setCurrent(next); void reload(); }} />}
     </section>}
-    {place === "sandbox" && <SandboxPanel botId={bot.id} botName={bot.name} />}
-    {(place === "mac" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
+    {(place === "sandbox" || place === "auto") && <SandboxPanel botId={bot.id} botName={bot.name} />}
+    {(place === "mac" || place === "auto" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
       chat={{ kind: "bot", id: bot.id }} canPoint={current.settings.enabled} displayId={extensionOf<ComputerExtension>(bot, COMPUTER)?.display ?? null} report={report} />}
     {place === "mac" && <SavedStepsList botId={bot.id} report={report} />}
     {activity.length > 0 && <section aria-label="Recent computer actions">

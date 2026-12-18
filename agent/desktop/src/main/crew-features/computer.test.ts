@@ -167,3 +167,24 @@ it("saves a turn's computer steps and replays them without the model, also as a 
   await call("setPlace", bot.id, "off");
   await expect(call("replaySteps", bot.id, routine.id)).rejects.toThrow(/may not use this Mac/);
 });
+
+it("under Auto a bot picks a computer per conversation; the user's pin overrides the bot's setting", async () => {
+  const { call, bot, app, plan } = await start();
+  await call("setSettings", { enabled: true });
+  await call("setPlace", bot.id, "auto");
+  const session = (await app.extend(plan(roster.roster().bots[0]!))).tools![0]!;
+  const names = session.tools.map((tool) => tool.name);
+  expect(names).toEqual(expect.arrayContaining(["computer_select", "computer_click", "sandbox_exec"]));
+  const allow = async () => true;
+  const signal = new AbortController().signal;
+  await expect(session.call("computer_screenshot", {}, signal, allow)).rejects.toThrow(/Pick a computer first/);
+  expect(await session.call("computer_select", {}, signal, allow)).toMatch(/mac \(ready\)/);
+  expect(await session.call("computer_select", { place: "mac" }, signal, allow)).toMatch(/now works on this Mac/);
+  expect(await session.call("computer_screenshot", {}, signal, allow)).toMatchObject({ text: expect.stringMatching(/^Screenshot/) });
+  expect(await call("pin", bot.conversationId)).toEqual({ place: "mac", by: "bot" });
+  // The user's pin wins: "off" for this chat removes the computer.
+  await call("setPin", bot.conversationId, "off");
+  expect((await app.extend(plan(roster.roster().bots[0]!))).tools?.[0]?.tools.map((tool) => tool.name) ?? []).not.toContain("computer_click");
+  await call("setPin", bot.conversationId, null);
+  await expect(call("setPin", bot.conversationId, "cloud")).rejects.toThrow(/Choose where/);
+});

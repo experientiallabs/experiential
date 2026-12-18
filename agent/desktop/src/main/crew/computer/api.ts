@@ -1,5 +1,6 @@
 import type { CrewChat } from "../../../shared.js";
 import type { HelperState } from "../native/helper.js";
+import type { Pin } from "./places.js";
 import type { SavedSteps } from "./steps.js";
 import type { ActivityEntry, ComputerControlState } from "./control.js";
 import type { FrameRecord } from "./frames.js";
@@ -43,6 +44,9 @@ export interface ComputerApi {
   relaunch(): Promise<void>;
   setPlace(botId: string, place: ComputerPlace): Promise<void>;
   setDisplay(botId: string, displayId: string | null): Promise<void>;
+  /** This chat's pin: where it works regardless of the bot's setting (null: follow the bot). */
+  pin(conversationId: string): Promise<Pin | null>;
+  setPin(conversationId: string, place: Pin["place"] | null): Promise<void>;
   frames(conversationId: string): Promise<FrameRecord[]>;
   frame(conversationId: string, id: string): Promise<string>;
   /** A fresh, small picture of the screen for the live preview; null when it did not change. */
@@ -72,5 +76,5 @@ export interface ComputerApi {
 }
 
 /** Events the host module emits to the renderer. */
-export type ComputerEvent = "control" | "frame" | "settings" | "recording" | "problem" | "steps";
-export type { HelperState, SavedSteps };
+export type ComputerEvent = "control" | "frame" | "settings" | "recording" | "problem" | "steps" | "pins";
+export type { HelperState, Pin, SavedSteps };

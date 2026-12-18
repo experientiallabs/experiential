@@ -3,6 +3,7 @@ import { ComputerSettings } from "../screen/ComputerSettings.js";
 import { COMPUTER_TOOLS, FrameStrip } from "../screen/FrameStrip.js";
 import { ControlBar, ScreenOverlayHost } from "../screen/Overlays.js";
 import { ScreenHeader } from "../screen/ScreenHeader.js";
+import { PlaceChip } from "../screen/PlaceChip.js";
 import { placeOf, ScreenTab } from "../screen/ScreenTab.js";
 import { useEffect } from "react";
 import { COMPUTER, computerApi, screenOverlay, useComputer } from "../screen/state.js";
@@ -35,12 +36,13 @@ settingsSections.register({ id: "computer", label: "Computer use", render: () =>
 
 function PointButton({ view }: { view: CrewView }) {
   const { overview } = useComputer();
-  if (!view.bot || placeOf(view.bot) !== "mac" || !overview?.settings.enabled || !view.conversationId) return null;
+  if (!view.bot || !["mac", "auto"].includes(placeOf(view.bot)) || !overview?.settings.enabled || !view.conversationId) return null;
   const bot = view.bot;
   return <button type="button" className="icon-button" aria-label={`Point at the screen and ask ${bot.name}`} title="Point and ask"
     onClick={() => screenOverlay.open({ kind: "point", conversationId: bot.conversationId, chat: { kind: "bot", id: bot.id }, name: bot.name })}><Crosshair size={14} /></button>;
 }
 composerAccessories.register({ id: "computer-point", order: 40, render: ({ view }) => <PointButton view={view} /> });
+composerAccessories.register({ id: "computer-place", order: 41, render: ({ view }) => view.bot && !view.channel ? <PlaceChip bot={view.bot} report={view.report} /> : null });
 chatMenuItems.register({ id: "computer-watch", label: "Watch the screen", order: 40,
   hidden: (record) => !("conversationId" in record) || !("role" in record) || placeOf(record) !== "mac",
   run: () => screenOverlay.open({ kind: "watch" }) });

@@ -30,7 +30,7 @@ async function launch(root: string, gateway: FakeGateway, screen: "stub" | "stub
 /** Opens Nova's Screen tab and lets Nova use this Mac. */
 async function letNovaUseTheMac(page: Page): Promise<void> {
   await page.getByRole("tab", { name: "Screen" }).click();
-  await page.getByRole("radio", { name: /This Mac/ }).check();
+  await page.getByRole("radio", { name: /^This Mac/ }).check();
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
 }
@@ -115,6 +115,13 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
     await expect(saved.getByRole("status")).toContainText('Ran "Send and archive": 2 steps');
     expect(gateway.completions().length).toBe(before);
     await page.screenshot({ path: testInfo.outputPath("computer-saved-steps-light.png") });
+
+    // This chat can be pinned to no computer without changing Nova's setting.
+    const chip = page.getByRole("combobox", { name: "Where this conversation works" });
+    await expect(chip).toHaveValue("follow");
+    await chip.selectOption("off");
+    await expect(page.getByRole("note").filter({ hasText: "This chat is pinned to No computer" })).toBeVisible();
+    await chip.selectOption("follow");
 
     // Another bot, not allowed on the Mac, gets no computer tools.
     gateway.script([{ text: "Hello from Orin." }]);
