@@ -138,13 +138,11 @@ export class CrewFeatureHost implements CrewHooks {
   }
 
   /** Hands a channel message to the first feature that takes it. */
-  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<Conversation | null> {
+  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<boolean> {
     for (const feature of this.features) {
-      if (!feature.dispatch) continue;
-      const taken = await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}) }, this.context(feature));
-      if (taken) return taken;
+      if (feature.dispatch && await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}) }, this.context(feature))) return true;
     }
-    return null;
+    return false;
   }
 
   /** The instructions and tools every feature adds to this run. */

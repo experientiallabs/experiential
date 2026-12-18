@@ -56,8 +56,8 @@ export interface CrewHooks {
   /** Instructions and tools features add to one run. */
   extend(plan: CrewRunPlan): Promise<RunAdditions>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
-  /** Takes a channel message instead of the default single run (a feature that runs rounds); null leaves it to the roster. */
-  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<Conversation | null>;
+  /** Takes a channel message instead of the default single run (a feature that runs rounds); false leaves it to the roster. */
+  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<boolean>;
 }
 
 const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
@@ -336,8 +336,8 @@ export class CrewRosterStore {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
     // A channel message goes to the feature that runs the channel's rounds, when one is registered.
     if (chat?.kind === "channel" && this.hooks?.dispatch) {
-      const handled = await this.hooks.dispatch(this.channel(checkedId(chat.id)), prompt, skill);
-      if (handled) return handled;
+      const channel = this.channel(checkedId(chat.id));
+      if (await this.hooks.dispatch(channel, prompt, skill)) return this.host.store.get(channel.conversationId);
     }
     const plan = this.plan(chat, prompt);
     const base: RunAdditions = plan.channel

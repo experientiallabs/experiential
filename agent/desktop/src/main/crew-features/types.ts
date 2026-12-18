@@ -90,10 +90,10 @@ export interface CrewFeature {
   onRemoved?(kind: CrewChatKind, record: CrewBot | CrewChannel, ctx: CrewFeatureContext): void | Promise<void>;
   /**
    * Takes a message sent to a channel instead of the roster's single run of its responder (the
-   * rounds feature). Return undefined to leave the message to the roster. The first feature that
-   * takes it wins.
+   * rounds feature): resolve true once the message is taken (its first run launched, or queued).
+   * False leaves it to the roster. The first feature that takes it wins.
    */
-  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef }, ctx: CrewFeatureContext): Promise<Conversation | undefined> | undefined;
+  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef }, ctx: CrewFeatureContext): Promise<boolean> | boolean;
   /** Any conversation was deleted, Crew's or not. */
   onConversationDeleted?(conversationId: string, ctx: CrewFeatureContext): void | Promise<void>;
 }

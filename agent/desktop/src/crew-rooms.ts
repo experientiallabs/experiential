@@ -54,6 +54,8 @@ export interface RoomRunMeta {
 }
 
 export type RoomRowKind =
+  /** The user's message that woke nobody (a plain message on "Only who I @mention"): drawn as the user's bubble. */
+  | "message"
   | "held" | "skipped" | "passed" | "outsider" | "ambiguous" | "nobody" | "timeout" | "stopped" | "posted"
   | "routing" | "resumed" | "limit" | "goal" | "refused";
 /** A line of the channel that belongs to no run: a skip, a hold, a stop, a refused mention. */
