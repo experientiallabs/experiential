@@ -109,7 +109,7 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
     await steps.getByRole("button", { name: "Save these steps" }).click();
     await steps.getByRole("textbox", { name: "Name for these steps" }).fill("Send and archive");
     await steps.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(steps).toContainText('Saved as "Send and archive"');
+    await expect(steps).toContainText("Saved these steps · next time no AI");
     const saved = page.getByRole("region", { name: "Saved steps" });
     await saved.getByRole("button", { name: "Run Send and archive" }).click();
     await expect(saved.getByRole("status")).toContainText('Ran "Send and archive": 2 steps');

@@ -145,6 +145,28 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     await expect(steps.locator("img")).toHaveCount(1);
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("data:image/jpeg");
     await page.screenshot({ path: testInfo.outputPath("browser-transcript-light.png") });
+
+    // Point at page: a pick goes into the message box as a chip, and its text goes with the next message.
+    await browser.getByRole("button", { name: "More browser actions" }).click();
+    await page.getByRole("menuitem", { name: "Point at page..." }).click();
+    const point = page.getByRole("dialog", { name: "Point at page" });
+    const picture = point.getByRole("img", { name: "The page" });
+    await expect(picture).toBeVisible({ timeout: 20_000 });
+    const box = (await picture.boundingBox())!;
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 120, box.y + 80);
+    await page.mouse.up();
+    await point.getByRole("button", { name: "Add to message" }).click();
+    await expect(point).toHaveCount(0);
+    const chip = page.getByText("Area", { exact: true });
+    await expect(chip).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("browser-pick-chip-light.png") });
+    gateway.script([{ text: "That is the heading." }]);
+    await send(page, "What is this?");
+    await expect(page.getByText("That is the heading.")).toBeVisible({ timeout: 30_000 });
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("I pointed at the area from");
+    await expect(chip).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
