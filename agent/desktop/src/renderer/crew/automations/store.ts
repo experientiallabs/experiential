@@ -36,7 +36,9 @@ let ticker: ReturnType<typeof setInterval> | null = null;
 /** Rereads the snapshot; calls while one is in flight coalesce into one more read. */
 export function reload(): Promise<void> {
   if (inFlight) { again = true; return inFlight; }
-  inFlight = api.snapshot().then((snapshot) => data.set({ snapshot, loading: false, error: null, now: Date.now() }),
+  // Lists the host leaves out read as empty, so one missing field never takes down the window.
+  inFlight = api.snapshot().then((snapshot) => data.set({ snapshot: { ...snapshot, goals: snapshot.goals ?? [], appEvents: snapshot.appEvents ?? [], reclaim: snapshot.reclaim ?? null },
+    loading: false, error: null, now: Date.now() }),
     (error) => data.set((current) => ({ ...current, loading: false, error: problemText(error) })))
     .finally(() => { inFlight = null; if (again) { again = false; void reload(); } });
   return inFlight;

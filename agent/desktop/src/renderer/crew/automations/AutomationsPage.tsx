@@ -1,12 +1,13 @@
 /** The Automations page: a full-window view over the app with List, Calendar and Runs. */
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Plus, Search, X } from "lucide-react";
+import { Activity, ArrowLeft, Plus, Search, X } from "lucide-react";
 import type { CrewView } from "../slots/types.js";
 import { AutomationEditor } from "./AutomationEditor.js";
 import { AutomationList, RunsView } from "./AutomationList.js";
 import { AutomationPanel } from "./AutomationPanel.js";
 import { CalendarView } from "./CalendarView.js";
 import { NewAutomation } from "./NewAutomation.js";
+import { HealthDialog, LowCredits, StorageSection } from "./PageExtras.js";
 import { filterAutomations, problemText } from "./logic.js";
 import { act, api, closePage, setPage, showToast, useAutomations, usePage, type PageView } from "./store.js";
 import { ChatSelect, LinkButton, Segmented, Switch } from "./ui.js";
@@ -17,6 +18,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   const state = usePage();
   const { snapshot, loading, error } = useAutomations();
   const [hint, setHint] = useState("");
+  const [health, setHealth] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -59,6 +61,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
       <button type="button" className="icon-button -ml-2" aria-label="Back" title="Back (Esc)" onClick={closePage}><ArrowLeft size={18} /></button>
       <h1 className="text-[17px] font-semibold tracking-[-0.02em]">Automations</h1>
       <span className="ml-auto" />
+      <button type="button" className="button px-2.5! py-1.5!" onClick={() => setHealth(true)}><Activity size={14} />Health</button>
       <Segmented label="View" value={state.view} options={VIEWS} onChange={(value) => setPage({ view: value, runsOf: value === "runs" ? state.runsOf : null })} />
       <button type="button" className="button primary px-3! py-2!" disabled={readOnly} onClick={() => setPage({ editing: { kind: "new", chat: state.filter ?? undefined } })}><Plus size={15} />New</button>
     </header>
@@ -78,6 +81,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
           <Switch checked={snapshot.settings.notify} label="Notify me" disabled={readOnly} onChange={(on) => setting({ notify: on })} />Notify</label>
       </>}
     </div>
+    {snapshot && <div className="shrink-0 px-5 text-xs empty:hidden"><LowCredits entries={snapshot.automations} now={snapshot.now} readOnly={readOnly} /></div>}
     {(snapshot?.problem || error || snapshot?.missed || hint) && <div className="flex shrink-0 flex-col gap-1 px-5 pb-2 text-xs">
       {snapshot?.problem && <p role="alert" className="text-danger">{snapshot.problem} Changes are off until this is fixed.</p>}
       {error && <p role="alert" className="text-danger">{error}</p>}
@@ -90,11 +94,13 @@ export function AutomationsPage({ view }: { view: CrewView }) {
         : state.view === "calendar" ? <CalendarView view={view} snapshot={snapshot} entries={entries} filter={state.filter} />
         : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-3"><div className="mx-auto max-w-[760px]">
           {state.view === "list"
-            ? <AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
+            ? <><AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
+              {!state.query && !state.filter && <StorageSection snapshot={snapshot} view={view} readOnly={readOnly} />}</>
             : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} />}
         </div></div>}
       {snapshot && panelEntry && <AutomationPanel key={panelEntry.id} entry={panelEntry} snapshot={snapshot} view={view} readOnly={readOnly} />}
     </div>
+    {health && <HealthDialog close={() => setHealth(false)} open={(id) => setPage({ panel: id, view: "list" })} />}
     {editing?.kind === "new" && <NewAutomation view={view} preset={editing.chat} text={editing.text} />}
     {editing?.kind === "editor" && snapshot && (editing.id === null || editEntry) && <AutomationEditor key={editing.id ?? "new"} automation={editEntry} preset={editing.preset}
       roster={view.roster} viewerZone={snapshot.timeZone} now={snapshot.now} close={() => setPage({ editing: null })} />}

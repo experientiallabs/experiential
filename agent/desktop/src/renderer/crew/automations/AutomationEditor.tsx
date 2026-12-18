@@ -1,13 +1,15 @@
 /** "Set it up yourself": one dialog for a schedule, a webhook or an app event, plus the common fields. */
 import { useEffect, useMemo, useState } from "react";
 import type { CrewChat, CrewRoster } from "../../../shared.js";
-import type { AppEventSource, Automation, AutomationDraft, AutomationKind, OverlapPolicy } from "../../../main/crew/automations/types.js";
+import { DEFAULT_GOAL_BUDGET, type AppEventSource, type Automation, type AutomationDraft, type AutomationKind, type GoalBudget, type OverlapPolicy } from "../../../main/crew/automations/types.js";
 import { WEEKDAY_NAMES, describeSchedule, formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useModelName } from "../../components/ModelPicker.js";
-import { chatChoices, problemText, runnerOf } from "./logic.js";
+import { Attachments, ScriptFields, scriptForm, type ScriptForm } from "./Extras.js";
+import { BudgetFields, boundedBudget } from "./Goals.js";
+import { chatChoices, parseArgs, problemText, runnerOf } from "./logic.js";
 import { REPEATS, formFor, preview, scheduleOf, timeZones, type ScheduleForm } from "./schedule-form.js";
 import { act, api, setPage } from "./store.js";
-import { ChatSelect, Dialog, Segmented } from "./ui.js";
+import { ChatSelect, Dialog, Segmented, Switch } from "./ui.js";
 
 const KINDS = [{ value: "schedule", label: "Schedule" }, { value: "webhook", label: "Webhook" }, { value: "app", label: "App event" }] as const;
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -38,7 +40,7 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
         return <button key={day} type="button" aria-pressed={on} onClick={() => set({ days: on ? form.days.filter((entry) => entry !== day) : [...form.days, day] })}
           className={`h-8 w-11 rounded-md border text-xs font-normal ${on ? "border-accent bg-accent-soft text-accent" : "border-line-strong text-muted hover:text-ink"}`}>{WEEKDAY_NAMES[day]!.slice(0, 3)}</button>;
       })}</div></fieldset>}
-    {form.repeat === "cron" && <Field label="Cron (minute hour day month weekday)"><input className="font-mono" value={form.cron} spellCheck={false} onChange={(event) => set({ cron: event.target.value })} placeholder="0 9 * * 1-5" /></Field>}
+    {form.repeat === "cron" && <Field label="Cron (minute hour day month weekday)"><input className="font-mono!" value={form.cron} spellCheck={false} onChange={(event) => set({ cron: event.target.value })} placeholder="0 9 * * 1-5" /></Field>}
     <Field label="Time zone"><select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>{zones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}</select></Field>
     {"error" in checked ? <p role="alert" className="text-xs text-danger">{checked.error}</p>
       : <p className="text-xs text-muted"><span className="font-medium text-ink">{checked.text}</span>{checked.next.length > 0 && ` · next ${checked.next.map((at) => formatInstant(at, timeZone, now)).join(", ")}`}</p>}
@@ -71,7 +73,7 @@ function AppFields({ chat, source, set }: { chat: CrewChat | null; source: { con
       <Field label="Every (minutes)"><input type="number" min={15} max={1440} value={source.everyMinutes} onChange={(event) => set({ everyMinutes: Number(event.target.value) })} /></Field>
     </div>
     <Field label="Arguments (JSON)" hint={connector?.tools.find((tool) => tool.name === source.tool)?.description}>
-      <textarea className="min-h-[72px]! font-mono" spellCheck={false} value={source.args} onChange={(event) => set({ args: event.target.value })} /></Field>
+      <textarea className="min-h-[72px]! font-mono!" spellCheck={false} value={source.args} onChange={(event) => set({ args: event.target.value })} /></Field>
   </>;
 }
 
@@ -96,12 +98,19 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
   const [continuity, setContinuity] = useState(automation?.continuity ?? false);
   const [runOnStartup, setRunOnStartup] = useState(automation?.runOnStartup ?? false);
   const [timeoutMinutes, setTimeoutMinutes] = useState(automation?.timeoutMinutes ?? 30);
+  const [durationMinutes, setDurationMinutes] = useState(automation?.durationMinutes ?? 30);
+  const [goalOn, setGoalOn] = useState(!!automation?.goal);
+  const [budget, setBudget] = useState<GoalBudget>(automation?.goal ?? DEFAULT_GOAL_BUDGET);
+  const [script, setScript] = useState<ScriptForm>(() => scriptForm(automation?.script));
   const [busy, setBusy] = useState(false);
   const runner = chat ? runnerOf(roster, chat) : undefined;
 
   async function submit() {
     if (!chat) throw new Error("Choose who does it.");
-    const draft: AutomationDraft = { kind, name: name.trim(), instructions: instructions.trim(), chat, timeZone, overlap, continuity, runOnStartup, timeoutMinutes };
+    const draft: AutomationDraft = { kind, name: name.trim(), instructions: instructions.trim(), chat, timeZone, overlap, continuity, runOnStartup, timeoutMinutes,
+      durationMinutes: Math.max(5, Math.min(240, Math.round(durationMinutes))), goal: goalOn ? boundedBudget(budget) : null,
+      script: script.on ? { source: script.source, tools: script.tools, args: parseArgs(script.args) } : null };
+    if (script.on && !script.source.trim()) throw new Error("Write the program, or turn it off.");
     if (kind === "schedule") draft.schedule = scheduleOf(form, timeZone, Date.now());
     if (kind === "webhook") draft.webhook = { eventTypes: hook.eventTypes.split(",").map((entry) => entry.trim()).filter(Boolean),
       payloadFilter: hook.path.trim() ? { path: hook.path.trim(), equals: hook.equals } : null, maxPending: hook.maxPending };
@@ -145,10 +154,15 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
           <Field label="If the last run is still working"><select value={overlap} onChange={(event) => setOverlap(event.target.value as OverlapPolicy)}>
             <option value="skip">Skip this one</option><option value="queue">Run after it finishes</option></select></Field>
           <Field label="Stop after (minutes)"><input type="number" min={1} max={240} value={timeoutMinutes} onChange={(event) => setTimeoutMinutes(Number(event.target.value))} /></Field>
+          <Field label="Takes about (minutes)"><input type="number" min={5} max={240} step={5} value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))} /></Field>
         </div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={continuity} onChange={(event) => setContinuity(event.target.checked)} />Remember the last run</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={runOnStartup} onChange={(event) => setRunOnStartup(event.target.checked)} />Also run when the app starts</label>
+        <label className="flex items-center gap-2"><Switch checked={goalOn} label="Work until done" onChange={setGoalOn} />Work until done</label>
+        {goalOn && <BudgetFields value={budget} onChange={setBudget} />}
       </div>
     </details>
+    <ScriptFields value={script} onChange={setScript} />
+    {automation && <Attachments entry={automation} />}
   </Dialog>;
 }

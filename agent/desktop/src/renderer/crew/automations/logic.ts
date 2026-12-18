@@ -3,9 +3,10 @@
  * tool-result parsing. No React, no IPC.
  */
 import type { CrewBot, CrewChannel, CrewChat, CrewRoster } from "../../../shared.js";
-import type { Automation, AutomationRun, AutomationsSnapshot, NeedsReason, RunCause, RunStatus, WebhookCall } from "../../../main/crew/automations/types.js";
+import type { Automation, AutomationRun, AutomationsSnapshot, GoalRun, GoalStatus, NeedsReason, RunCause, RunStatus, WebhookCall } from "../../../main/crew/automations/types.js";
 import { RESULT_KEYS } from "../../../main/crew/automations/types.js";
 import { describeSchedule, formatInstant } from "../../../main/crew/automations/schedule.js";
+import { appEventSentence } from "../../../main/crew/automations/app-sentences.js";
 
 export type Entry = AutomationsSnapshot["automations"][number];
 const DAY = 24 * 60 * 60 * 1000;
@@ -72,7 +73,7 @@ export function triggerPhrase(automation: Automation, viewerZone: string): strin
       return automation.timeZone === viewerZone || automation.schedule.kind === "interval" ? text : `${text} (${automation.timeZone})`;
     }
     case "webhook": return automation.webhook?.eventTypes.length ? `When its web address gets ${automation.webhook.eventTypes.join(" or ")}` : "When its web address is called";
-    case "app": return automation.app ? `When ${automation.app.connectorName} has something new` : "When an app has something new";
+    case "app": return automation.app ? appEventSentence(automation.app) : "When an app has something new";
   }
 }
 /** "Every day at 9 AM, Scout: Morning inbox summary". */
@@ -104,7 +105,8 @@ export function statusLine(entry: Entry, timeZone: string, now: number): string 
   if (status === "paused") return "Paused";
   const last = entry.lastRun?.startedAt ?? (entry.lastRun && entry.lastRun.status !== "queued" ? entry.lastRun.dueAt : undefined);
   const parts = [statusWord[status], last ? `last ran ${formatInstant(last, timeZone, now)}` : "hasn't run yet"];
-  if (entry.nextAt) parts.push(`next: ${formatInstant(entry.nextAt, timeZone, now)}`);
+  if (entry.retryAt && entry.retryAt > now) parts.push(`retrying at ${formatInstant(entry.retryAt, timeZone, now).replace(/^today /, "")}`);
+  else if (entry.nextAt) parts.push(`next: ${formatInstant(entry.nextAt, timeZone, now)}`);
   if (entry.pending > 1) parts.push(`${entry.pending} waiting`);
   return parts.join(" · ");
 }
@@ -140,7 +142,7 @@ export const runStatusWord: Record<RunStatus, string> = {
 };
 export const causeWord: Record<RunCause, string> = {
   schedule: "schedule", late: "schedule", webhook: "webhook", app: "app event", manual: "you", startup: "app start", retry: "retry",
-  "check-back": "check-back", wait: "wait",
+  "check-back": "check-back", wait: "wait", goal: "goal",
 };
 export const runOk = (run: AutomationRun) => run.status === "done";
 export const runFailed = (run: AutomationRun) => run.status === "failed" || run.status === "limit" || run.status === "refused";
@@ -180,7 +182,7 @@ export function sidebarPreview(snapshot: AutomationsSnapshot, now: number): stri
   if (needs) return `"${needs.name}" needs you`;
   const running = snapshot.automations.find((entry) => entry.lastRun?.status === "running");
   if (running) return `"${running.name}" is running`;
-  const recent = snapshot.runs.filter((run) => run.endedAt && run.endedAt > now - DAY && run.cause !== "check-back" && run.cause !== "wait")
+  const recent = snapshot.runs.filter((run) => run.endedAt && run.endedAt > now - DAY && run.cause !== "check-back" && run.cause !== "wait" && run.cause !== "goal")
     .sort((a, b) => b.endedAt! - a.endedAt!)[0];
   if (recent) {
     const verb = recent.status === "done" ? "finished" : recent.status === "missed" ? "didn't run on time" : recent.status === "stopped" ? "was stopped" : runFailed(recent) ? "didn't finish" : null;
@@ -192,3 +194,45 @@ export function sidebarPreview(snapshot: AutomationsSnapshot, now: number): stri
 
 /** Strips Electron's invoke wrapper from a host error. */
 export const problemText = (error: unknown) => ((error as Error)?.message ?? String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+/** "45 s", "3 min", "1 h 5 min". */
+export function durationText(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+}
+export const creditsText = (credits: number) => `${credits < 10 ? Math.round(credits * 10) / 10 : Math.round(credits)} ${credits === 1 ? "credit" : "credits"}`;
+
+export const goalStatusWord: Record<GoalStatus, string> = { working: "Working", done: "Done", stopped: "Stopped", limit: "Hit its budget", failed: "Didn't finish" };
+/** "turn 3 of 20 · 41 credits of 200 · 12 min". */
+export function goalProgress(goal: GoalRun, now: number): string {
+  return `turn ${goal.turns} of ${goal.budget.maxTurns} · ${creditsText(goal.credits)} of ${goal.budget.maxCredits} · ${durationText((goal.endedAt ?? now) - goal.startedAt)}`;
+}
+/** The goal whose turn this is. */
+export const goalOfTurn = (goals: readonly GoalRun[], runId: string) => goals.find((goal) => goal.runIds.includes(runId));
+
+/** Enabled automations due within `withinMs`: what low credits would stop. */
+export function dueSoon(entries: readonly Entry[], now: number, withinMs = 24 * 3_600_000): Entry[] {
+  return entries.filter((entry) => entry.enabled && entry.nextAt !== null && entry.nextAt <= now + withinMs);
+}
+/** "1.2 GB", "340 MB", "12 KB". */
+export function bytesText(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+/** Parses "key=value" lines; blank lines are skipped; a line without "=" is an error. */
+export function parseArgs(text: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const at = line.indexOf("=");
+    if (at < 1) throw new Error(`Line ${index + 1} needs the shape key=value.`);
+    result[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+  return result;
+}
+export const argsText = (args: Record<string, string>) => Object.entries(args).map(([key, value]) => `${key}=${value}`).join("\n");

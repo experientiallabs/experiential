@@ -4,6 +4,7 @@ import { Zap } from "lucide-react";
 import type { AutomationsSnapshot, RunStatus } from "../../../main/crew/automations/types.js";
 import type { CrewView } from "../slots/types.js";
 import { RunLine } from "./AutomationPanel.js";
+import { GoalList } from "./Goals.js";
 import { groupByChat, problemText, runStatusWord, sentence, statusLine, statusOf, type Entry } from "./logic.js";
 import { act, api, closePage, forgetPausedByAll, setPage } from "./store.js";
 import { LinkButton, StatusDot, Switch } from "./ui.js";
@@ -72,12 +73,18 @@ export function RunsView({ snapshot, view, runsOf, query }: { snapshot: Automati
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]["value"]>("all");
   const [shown, setShown] = useState(50);
   const text = query.trim().toLowerCase();
-  const runs = snapshot.runs.filter((run) => (!runsOf || run.automationId === runsOf)
+  // Goal turns are listed under Goals above; one goal can take a hundred turns.
+  const runs = snapshot.runs.filter((run) => (runsOf ? run.automationId === runsOf : run.cause !== "goal")
     && (status === "all" || (status === "problems" ? ["failed", "limit", "refused", "missed"].includes(run.status) : run.status === status))
     && (!text || `${run.name} ${run.summary ?? ""} ${run.detail ?? ""}`.toLowerCase().includes(text)))
     .sort((a, b) => (b.startedAt ?? b.dueAt) - (a.startedAt ?? a.dueAt));
   const only = runsOf ? snapshot.automations.find((entry) => entry.id === runsOf)?.name ?? snapshot.runs.find((run) => run.automationId === runsOf)?.name : null;
+  const goals = runsOf ? [] : snapshot.goals.filter((goal) => !text || goal.goal.toLowerCase().includes(text));
   return <div className="flex flex-col gap-2">
+    {goals.length > 0 && <section aria-label="Goals" className="mb-4">
+      <h3 className="mb-1 px-1.5 text-xs font-semibold text-muted">Goals</h3>
+      <GoalList goals={goals} view={view} now={snapshot.now} timeZone={snapshot.timeZone} />
+    </section>}
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <select aria-label="Status" value={status} onChange={(event) => setStatus(event.target.value as typeof status)} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-xs">
         {STATUS_FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>

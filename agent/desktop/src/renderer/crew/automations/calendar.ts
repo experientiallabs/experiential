@@ -11,8 +11,10 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** Pixels per hour of the grid. */
 export const HOUR_PX = 48;
-/** A block's nominal length on the grid. */
+/** A block's length when nothing says how long it takes (past runs, waits). */
 export const BLOCK_MINUTES = 30;
+/** The shortest block drawn, so a five-minute run stays readable. */
+export const MIN_BLOCK_PX = 22;
 /** Most occurrences projected per automation per range. */
 export const PROJECTION_LIMIT = 200;
 
@@ -73,6 +75,8 @@ export interface CalendarItem {
   needs?: boolean;
   /** Can be dragged to another time. */
   movable?: boolean;
+  /** How long it takes, for the block's height. */
+  minutes?: number;
 }
 /** A schedule too dense to draw as blocks: one strip per day. */
 export interface CalendarBand { key: string; day: number; automationId: string; title: string; chat: CrewChat; paused: boolean }
@@ -105,13 +109,14 @@ export function project(snapshot: Pick<AutomationsSnapshot, "automations" | "run
     }
     const movable = entry.schedule.kind !== "interval" && entry.schedule.kind !== "cron";
     for (const at of occurrences(entry.schedule, entry.timeZone, Math.max(from, now) - 1, until - 1, PROJECTION_LIMIT))
-      items.push({ key: `${entry.id}:${at}`, kind: "next", at, title, chat: entry.chat, automationId: entry.id, paused: !entry.enabled, needs: !!entry.needs, movable });
+      items.push({ key: `${entry.id}:${at}`, kind: "next", at, title, chat: entry.chat, automationId: entry.id, paused: !entry.enabled, needs: !!entry.needs, movable, minutes: entry.durationMinutes });
   }
   for (const run of snapshot.runs) {
     const at = run.startedAt ?? run.dueAt;
     const followUp = run.cause === "check-back" || run.cause === "wait";
     if (at < from || at >= until || !(ids.has(run.automationId) || (followUp && allowChat(run.chat)))) continue;
-    items.push({ key: `run:${run.id}`, kind: "run", at, title: run.name, chat: run.chat, automationId: followUp ? undefined : run.automationId, status: run.status });
+    const minutes = run.endedAt && run.startedAt ? Math.max(5, Math.round((run.endedAt - run.startedAt) / MINUTE)) : undefined;
+    items.push({ key: `run:${run.id}`, kind: "run", at, title: run.name, chat: run.chat, automationId: followUp ? undefined : run.automationId, status: run.status, minutes });
   }
   for (const wait of snapshot.waits) {
     const at = wait.condition.kind === "time" ? wait.condition.at : wait.endsAt;
@@ -123,11 +128,11 @@ export function project(snapshot: Pick<AutomationsSnapshot, "automations" | "run
 
 export interface Placed<T> { item: T; top: number; height: number; lane: number; lanes: number }
 /**
- * Positions one day's items: top from the time, a fixed nominal height, and side-by-side lanes for
+ * Positions one day's items: top from the time, height from how long it takes (or a nominal
+ * half hour, never under MIN_BLOCK_PX, never past midnight), and side-by-side lanes for
  * items whose blocks overlap (every item of an overlapping cluster shares the cluster's lane count).
  */
-export function layoutDay<T extends { at: number }>(items: readonly T[], dayStart: number): Placed<T>[] {
-  const height = (BLOCK_MINUTES / 60) * HOUR_PX;
+export function layoutDay<T extends { at: number; minutes?: number }>(items: readonly T[], dayStart: number): Placed<T>[] {
   const sorted = [...items].sort((a, b) => a.at - b.at);
   const placed: Placed<T>[] = [];
   let cluster: Placed<T>[] = [];
@@ -136,6 +141,7 @@ export function layoutDay<T extends { at: number }>(items: readonly T[], dayStar
   const close = () => { for (const entry of cluster) entry.lanes = laneEnds.length; cluster = []; laneEnds = []; };
   for (const item of sorted) {
     const top = ((item.at - dayStart) / HOUR) * HOUR_PX;
+    const height = Math.min(24 * HOUR_PX - top, Math.max(MIN_BLOCK_PX, ((item.minutes ?? BLOCK_MINUTES) / 60) * HOUR_PX));
     if (cluster.length && top >= clusterEnd) close();
     let lane = laneEnds.findIndex((end) => end <= top);
     if (lane === -1) { lane = laneEnds.length; laneEnds.push(0); }
@@ -154,6 +160,12 @@ export function timeAt(dayStart: number, offsetY: number, timeZone: string): num
   const minutes = Math.max(0, Math.min(24 * 60 - 15, Math.round(((offsetY / HOUR_PX) * 60) / 15) * 15));
   const wall = wallClock(dayStart, timeZone);
   return zonedEpoch(wall.year, wall.month, wall.day, Math.floor(minutes / 60), minutes % 60, timeZone);
+}
+
+/** A duration from a resize drag: the new block bottom, snapped to 15 minutes, within 5..240. */
+export function resizedMinutes(top: number, bottom: number): number {
+  const minutes = Math.round((((bottom - top) / HOUR_PX) * 60) / 15) * 15;
+  return Math.max(5, Math.min(240, minutes));
 }
 
 /**

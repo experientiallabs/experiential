@@ -1,13 +1,13 @@
 import { expect, it } from "vitest";
 import type { AutomationsSnapshot } from "../../../main/crew/automations/types.js";
 import { zonedEpoch } from "../../../main/crew/automations/schedule.js";
-import { HOUR_PX, PROJECTION_LIMIT, addDays, layoutDay, monthGrid, project, rangeDays, rangeTitle, retime, timeAt } from "./calendar.js";
+import { HOUR_PX, MIN_BLOCK_PX, PROJECTION_LIMIT, addDays, layoutDay, resizedMinutes, monthGrid, project, rangeDays, rangeTitle, retime, timeAt } from "./calendar.js";
 import type { Entry } from "./logic.js";
 
 const zone = "America/New_York";
 const now = zonedEpoch(2026, 12, 17, 9, 0, zone); // Thursday
 const entry = (id: string, change: Partial<Entry>): Entry => ({ id, kind: "schedule", name: id, instructions: "", chat: { kind: "bot", id: "a" }, timeZone: zone, enabled: true,
-  overlap: "skip", continuity: false, runOnStartup: false, timeoutMinutes: 30, createdAt: 0, updatedAt: 0, createdBy: "user", failures: 0, checkedAt: 0, nextAt: null, pending: 0, ...change });
+  overlap: "skip", continuity: false, runOnStartup: false, timeoutMinutes: 30, durationMinutes: 30, createdAt: 0, updatedAt: 0, createdBy: "user", failures: 0, checkedAt: 0, nextAt: null, pending: 0, ...change });
 const base = { automations: [], runs: [], waits: [], timeZone: zone } as unknown as AutomationsSnapshot;
 
 it("finds the Monday-first week and titles it", () => {
@@ -60,4 +60,18 @@ it("snaps a grid offset to a quarter hour and moves schedules by time of day", (
   expect(retime({ kind: "weekly", time: "09:00", days: [1] }, at, zone)).toEqual({ kind: "weekly", time: "14:45", days: [1] });
   expect(retime({ kind: "weekly", time: "09:00", days: [1] }, at, "Asia/Tokyo")).toEqual({ kind: "weekly", time: "04:45", days: [1] });
   expect(retime({ kind: "cron", expression: "* * * * *" }, at, zone)).toBeNull();
+});
+
+it("sizes blocks by how long they take and snaps a resize to a quarter hour", () => {
+  const day = zonedEpoch(2026, 12, 17, 0, 0, zone);
+  const at = (hour: number, minutes?: number) => ({ at: zonedEpoch(2026, 12, 17, hour, 0, zone), minutes });
+  const [long, short, late] = layoutDay([at(9, 90), at(13, 5), at(23, 120)], day);
+  expect(long!.height).toBe(1.5 * HOUR_PX);
+  expect(short!.height).toBe(MIN_BLOCK_PX);
+  expect(late!.height).toBe(HOUR_PX);
+  // A 90-minute block overlaps one starting an hour later.
+  expect(layoutDay([at(9, 90), at(10)], day).map((entry) => entry.lanes)).toEqual([2, 2]);
+  expect(resizedMinutes(0, 1.1 * HOUR_PX)).toBe(60);
+  expect(resizedMinutes(0, 2)).toBe(5);
+  expect(resizedMinutes(0, 9 * HOUR_PX)).toBe(240);
 });

@@ -7,6 +7,7 @@ import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import type { CrewView } from "../slots/types.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { AutomationsPage } from "./AutomationsPage.js";
+import { GoalList } from "./Goals.js";
 import { chatName, problemText, sameChat, sidebarPreview, statusOf, triggerPhrase } from "./logic.js";
 import { act, api, closePage, openPage, runCards, showToast, toast, useAutomations, usePage, useRunCards, useToast } from "./store.js";
 import { LinkButton, StatusDot, Switch } from "./ui.js";
@@ -31,6 +32,7 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
   if (!snapshot) return <p className="text-xs text-muted">Loading...</p>;
   const mine = snapshot.automations.filter((entry) => sameChat(entry.chat, chat));
   const waits = snapshot.waits.filter((wait) => sameChat(wait.chat, chat));
+  const goals = snapshot.goals.filter((goal) => sameChat(goal.chat, chat) && (goal.status === "working" || (goal.endedAt ?? 0) > snapshot.now - 24 * 3_600_000));
   const report = (error: unknown) => view.report(problemText(error));
   return <>
     <section>
@@ -46,8 +48,9 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
       </div>) : <p className="text-xs text-muted">No automations yet.</p>}
       <button type="button" className="button mt-2" disabled={!!snapshot.problem} onClick={() => openPage({ filter: chat, editing: { kind: "new", chat } })}>New automation</button>
     </section>
-    {waits.length > 0 && <section>
+    {(waits.length > 0 || goals.length > 0) && <section>
       <h3>Pending</h3>
+      {goals.length > 0 && <GoalList goals={goals} view={view} now={snapshot.now} timeZone={snapshot.timeZone} compact />}
       {waits.map((wait) => <div key={wait.id} className="flex items-baseline gap-2 py-1 text-xs">
         <span className="min-w-0 flex-1"><span className="block truncate">{wait.label}</span>
           <span className="block text-[11px] text-muted">{wait.condition.kind === "time" ? `Checks back ${formatInstant(wait.condition.at, snapshot.timeZone, snapshot.now)}`

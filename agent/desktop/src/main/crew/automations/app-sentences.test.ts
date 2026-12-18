@@ -1,11 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { appEventSentence } from "./app-sentences.js";
 
-describe("appEventSentence", () => {
-  it("says what a change of each kind of tool means", () => {
-    expect(appEventSentence({ connectorName: "GitHub", tool: "github_list_issues", args: { repo: "acme/app" } })).toBe("When a new issue appears in acme/app");
-    expect(appEventSentence({ connectorName: "Slack", tool: "slack_read_channel", args: { channel_id: "C1" } })).toBe("When a new message arrives in C1");
-    expect(appEventSentence({ connectorName: "GitHub", tool: "github_search_code", args: { query: "TODO" } })).toBe("When new results appear for \"TODO\" in GitHub");
-    expect(appEventSentence({ connectorName: "Linear", tool: "frobnicate", args: {} })).toBe("When Linear frobnicate changes");
-  });
+const sentence = (tool: string, args: Record<string, unknown> = {}, connectorName = "GitHub") => appEventSentence({ connectorName, tool, args });
+
+it("words app events from the polled tool and its arguments", () => {
+  expect(sentence("list_issues", { repo: "acme/web" })).toBe("When a new issue appears in acme/web");
+  expect(sentence("github__list_pull_requests")).toBe("When a pull request changes in GitHub");
+  expect(sentence("list_commits")).toBe("When a new commit lands in GitHub");
+  expect(sentence("slack_read_channel", { channel: "#sales" }, "Slack")).toBe("When a new message arrives in #sales");
+  expect(sentence("read_thread", {}, "Slack")).toBe("When a thread gets a reply in Slack");
+  expect(sentence("search_code", { query: "TODO" })).toBe('When new results appear for "TODO" in GitHub');
+  expect(sentence("search_messages", {}, "Slack")).toBe("When a new message arrives in Slack");
+  expect(sentence("list_emails", { from: "globex.com" }, "Gmail")).toBe("When new mail arrives from globex.com in Gmail");
+  expect(sentence("list_records", { table: "Leads" }, "Airtable")).toBe("When a record changes in Leads");
+  expect(sentence("list_workflow_runs")).toBe("When GitHub workflow runs change");
 });

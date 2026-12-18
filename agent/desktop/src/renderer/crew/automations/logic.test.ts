@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../../shared.js";
 import type { AutomationRun, AutomationsSnapshot } from "../../../main/crew/automations/types.js";
-import { callText, filterAutomations, groupByChat, parseResult, sentence, sidebarPreview, statusLine, statusOf, triggerAction, weekHealth, type Entry } from "./logic.js";
+import { callText, dueSoon, durationText, filterAutomations, goalProgress, groupByChat, parseArgs, parseResult, sentence, sidebarPreview, statusLine, statusOf, triggerAction, weekHealth, type Entry } from "./logic.js";
 
 const bot = (id: string, name: string): CrewBot => ({ id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
   unread: false, conversationId: `c-${id}`, createdAt: 0, extensions: {} });
@@ -13,7 +13,7 @@ const now = Date.UTC(2026, 11, 17, 14, 0); // 9:00 AM in New York
 
 function entry(id: string, chatId: string, change: Partial<Entry> = {}): Entry {
   return { id, kind: "schedule", name: `Job ${id}`, instructions: "Summarize my inbox", chat: { kind: "bot", id: chatId }, schedule: { kind: "daily", time: "09:00" },
-    timeZone: zone, enabled: true, overlap: "skip", continuity: false, runOnStartup: false, timeoutMinutes: 30, createdAt: 0, updatedAt: 0, createdBy: "user",
+    timeZone: zone, enabled: true, overlap: "skip", continuity: false, runOnStartup: false, timeoutMinutes: 30, durationMinutes: 30, createdAt: 0, updatedAt: 0, createdBy: "user",
     failures: 0, checkedAt: 0, nextAt: now + 24 * 3_600_000, pending: 0, ...change };
 }
 const run = (change: Partial<AutomationRun>): AutomationRun => ({ id: "r", automationId: "1", name: "Job 1", chat: { kind: "bot", id: "a" }, cause: "schedule", dueAt: now, status: "done", ...change });
@@ -58,4 +58,17 @@ it("counts the week's health and words webhook calls and the sidebar line", () =
   const snapshot = { automations: [entry("1", "a")], runs: [run({ endedAt: now - 60_000 })], waits: [], timeZone: zone } as unknown as AutomationsSnapshot;
   expect(sidebarPreview(snapshot, now)).toBe('"Job 1" finished');
   expect(sidebarPreview({ ...snapshot, automations: [entry("1", "a", { needs: { reason: "sign-in", detail: "", since: 0 } })] }, now)).toBe('"Job 1" needs you');
+});
+
+it("shows a retry, goal progress, what low credits would stop, and parses script arguments", () => {
+  expect(statusLine(entry("1", "a", { retryAt: now + 15 * 60_000 }), zone, now)).toBe("Working · hasn't run yet · retrying at 9:15 AM");
+  const goal = { id: "g", chat: { kind: "bot" as const, id: "a" }, conversationId: "c", goal: "Ship it", status: "working" as const,
+    budget: { maxTurns: 20, maxCredits: 200, maxMinutes: 120 }, turns: 3, credits: 41.2, startedAt: now - 12 * 60_000, runIds: [] };
+  expect(goalProgress(goal, now)).toBe("turn 3 of 20 · 41 credits of 200 · 12 min");
+  expect(durationText(45_000)).toBe("45 s");
+  expect(durationText(65 * 60_000)).toBe("1 h 5 min");
+  const soon = dueSoon([entry("1", "a", { nextAt: now + 3_600_000 }), entry("2", "a", { nextAt: now + 30 * 3_600_000 }), entry("3", "a", { enabled: false, nextAt: now })], now);
+  expect(soon.map((item) => item.id)).toEqual(["1"]);
+  expect(parseArgs("repo=acme/web\n\n limit = 5 ")).toEqual({ repo: "acme/web", limit: "5" });
+  expect(() => parseArgs("oops")).toThrow(/key=value/);
 });

@@ -6,7 +6,7 @@ import type { AutomationsSnapshot } from "../../../main/crew/automations/types.j
 import { describeSchedule, wallClock, zonedEpoch } from "../../../main/crew/automations/schedule.js";
 import { BotAvatar, ChannelAvatar } from "../Avatar.js";
 import type { CrewView } from "../slots/types.js";
-import { HOUR_PX, addDays, layoutDay, monthGrid, project, rangeDays, rangeTitle, retime, startOfDay, timeAt, zoneLabel, type CalendarItem } from "./calendar.js";
+import { HOUR_PX, MIN_BLOCK_PX, addDays, layoutDay, monthGrid, project, rangeDays, rangeTitle, resizedMinutes, retime, startOfDay, timeAt, zoneLabel, type CalendarItem } from "./calendar.js";
 import { chatChoices, chatName, chatKey, problemText, sameChat, type Entry } from "./logic.js";
 import { act, api, closePage, setPage } from "./store.js";
 import { LinkButton, Segmented } from "./ui.js";
@@ -39,18 +39,37 @@ function MiniMonth({ anchor, timeZone, now, pick }: { anchor: number; timeZone: 
   </div>;
 }
 
-function Block({ item, entry, style, timeZone, open }: { item: CalendarItem; entry: Entry | undefined; style: React.CSSProperties; timeZone: string; open: () => void }) {
+function Block({ item, entry, style, height, timeZone, open, resize }: {
+  item: CalendarItem; entry: Entry | undefined; style: React.CSSProperties; height: number; timeZone: string; open: () => void; resize: (minutes: number) => void;
+}) {
+  const [live, setLive] = useState<number | null>(null);
   const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(item.at);
   const tone = item.kind === "wait" ? "bg-surface-subtle text-ink-soft" : item.needs ? "bg-danger/12 text-danger"
     : item.kind === "run" ? (item.status === "failed" || item.status === "limit" || item.status === "refused" ? "bg-danger/8 text-danger opacity-80" : "bg-surface-subtle text-muted")
     : item.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft text-ink";
   const sub = item.kind === "wait" ? "Check back" : item.kind === "run" ? (item.status === "done" ? "Done" : item.status ?? "") : item.needs ? "Needs you" : item.paused ? "Paused" : time;
-  return <button type="button" style={style} draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
-    onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
-    onClick={(event) => { event.stopPropagation(); open(); }}
-    className={`absolute overflow-hidden rounded-md px-1.5 py-[3px] text-left text-[11px] leading-4 hover:brightness-95 ${tone}`}>
-    <span className="block truncate"><span className="font-medium">{item.title}</span><span className="opacity-75"> · {sub}</span></span>
-  </button>;
+  const resizable = item.kind === "next" && !!entry;
+  const minutes = live ?? entry?.durationMinutes ?? 30;
+  function startResize(event: React.PointerEvent) {
+    event.preventDefault(); event.stopPropagation();
+    const startY = event.clientY;
+    let next = minutes;
+    const move = (moved: PointerEvent) => { next = resizedMinutes(0, height + moved.clientY - startY); setLive(next); };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); setLive(null); if (next !== entry?.durationMinutes) resize(next); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  const shown = live === null ? style : { ...style, height: Math.max(MIN_BLOCK_PX, (live / 60) * HOUR_PX) - 2 };
+  return <div style={shown} className={`group absolute overflow-hidden rounded-md ${tone}`} onClick={(event) => event.stopPropagation()}>
+    <button type="button" draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
+      onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
+      onClick={open} className="block size-full px-1.5 py-[3px] text-left align-top text-[11px] leading-4 hover:brightness-95">
+      <span className="block truncate"><span className="font-medium">{item.title}</span><span className="opacity-75"> · {live === null ? sub : `${live} min`}</span></span>
+    </button>
+    {resizable && <div role="slider" tabIndex={0} aria-label={`Resize ${item.title}`} aria-valuemin={5} aria-valuemax={240} aria-valuenow={minutes} aria-valuetext={`${minutes} minutes`}
+      onPointerDown={startResize}
+      onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); resize(Math.max(5, Math.min(240, minutes + (event.key === "ArrowDown" ? 15 : -15)))); } }}
+      className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"><span className="mx-auto mt-0.5 block h-0.5 w-6 rounded-full bg-current opacity-50" /></div>}
+  </div>;
 }
 
 export function CalendarView({ view, snapshot, entries, filter }: { view: CrewView; snapshot: AutomationsSnapshot; entries: Entry[]; filter: CrewChat | null }) {
@@ -65,7 +84,11 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
   const { items, bands } = useMemo(() => project(snapshot, entries, days, now, (chat) => !filter || sameChat(chat, filter) || chats.has(chatKey(chat))), [snapshot, entries, days, now, filter, chats]);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const today = startOfDay(now, timeZone);
-  useEffect(() => { scroller.current?.scrollTo({ top: Math.max(0, (wallClock(now, timeZone).hour - 2) * HOUR_PX) }); }, []);
+  // Open at the first thing on the grid this week, or two hours before now.
+  useEffect(() => {
+    const hours = items.filter((item) => item.kind !== "run").map((item) => wallClock(item.at, timeZone).hour);
+    scroller.current?.scrollTo({ top: Math.max(0, (Math.min(wallClock(now, timeZone).hour, ...hours) - 1) * HOUR_PX) });
+  }, [mode, days[0]]);
   const defaultChat = filter ?? view.selected ?? chatChoices(view.roster)[0]?.chat;
 
   function openItem(item: CalendarItem) {
@@ -148,6 +171,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
               {Array.from({ length: 24 }, (_, hour) => <div key={hour} style={{ top: hour * HOUR_PX }} className="pointer-events-none absolute inset-x-0 border-t border-line" />)}
               {layoutDay(items.filter((item) => item.at >= day && item.at < addDays(day, 1, timeZone)), day).map(({ item, top, height, lane, lanes }) =>
                 <Block key={item.key} item={item} entry={item.automationId ? byId.get(item.automationId) : undefined} timeZone={timeZone} open={() => openItem(item)}
+                  height={height} resize={(minutes) => void act(() => api.save(item.automationId!, { durationMinutes: minutes })).catch((error) => setProblem(problemText(error)))}
                   style={{ top, height: height - 2, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }} />)}
               {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-[1] h-px bg-danger" style={{ top: ((now - day) / 3_600_000) * HOUR_PX }} />}
             </div>)}

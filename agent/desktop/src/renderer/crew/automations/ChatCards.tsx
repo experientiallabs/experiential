@@ -5,7 +5,7 @@ import type { RunEvent, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import type { CrewView } from "../slots/types.js";
-import { causeWord, parseResult, problemText, sentence, statusOf, triggerAction, type CardAction } from "./logic.js";
+import { causeWord, creditsText, durationText, goalOfTurn, parseResult, problemText, runFailed, runStatusWord, sentence, statusOf, triggerAction, type CardAction } from "./logic.js";
 import { act, api, openPage, useAutomations, useRunCards } from "./store.js";
 import { LinkButton, useCopied } from "./ui.js";
 
@@ -95,25 +95,45 @@ export function RunPrompt({ turn, prompt, bubble }: { turn: Turn; prompt: string
   const { snapshot } = useAutomations();
   const run = snapshot?.runs.find((entry) => entry.runId === turn.id);
   if (!run) return bubble;
+  // A goal's later turns are the same request again: say which turn instead of repeating the goal.
+  const goal = snapshot ? goalOfTurn(snapshot.goals, turn.id) : undefined;
+  const turnIndex = goal ? goal.runIds.indexOf(turn.id) : 0;
+  const label = goal && turnIndex > 0 ? `Goal, turn ${turnIndex + 1}` : `Request from ${run.name}`;
   return <details className="group ml-auto max-w-[560px] text-xs text-muted" aria-label="Automation request">
-    <summary className="flex cursor-pointer list-none items-center justify-end gap-1.5 hover:text-ink-soft"><Zap size={12} aria-hidden="true" />Request from {run.name}<ChevronDown size={12} className="transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+    <summary className="flex cursor-pointer list-none items-center justify-end gap-1.5 hover:text-ink-soft"><Zap size={12} aria-hidden="true" />{label}<ChevronDown size={12} className="transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
     <p className="mt-2 whitespace-pre-wrap rounded-[6px] bg-surface-subtle px-3 py-2 text-left leading-5 text-ink-soft">{prompt}</p>
   </details>;
 }
 
-/** C-220: above a run an automation started, which automation and why. */
-export function RunStrip({ turn }: { event: RunEvent; turn: Turn }) {
+/**
+ * C-220 / A-1095 / A-1098: the header of a run an automation started: which one and why, how it
+ * went (status, time taken, credits), when it runs next, and a retry when one is due. Goal turns
+ * get the goal strip instead.
+ */
+export function RunHeader({ turn }: { event: RunEvent; turn: Turn }) {
   const { snapshot } = useAutomations();
   const visible = useRunCards();
   const run = snapshot?.runs.find((entry) => entry.runId === turn.id);
-  if (!run || !snapshot || !visible) return null;
-  const exists = snapshot.automations.some((entry) => entry.id === run.automationId);
+  if (!run || !snapshot || !visible || run.cause === "goal" || goalOfTurn(snapshot.goals, turn.id)) return null;
+  const { timeZone, now } = snapshot;
+  const entry = snapshot.automations.find((item) => item.id === run.automationId);
   const by = run.cause === "manual" ? "you" : causeWord[run.cause];
-  return <section className="mb-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted" aria-label="Automation run">
-    <Zap size={12} aria-hidden="true" /><span className="font-medium text-ink-soft">{run.name}</span>
-    <span>· ran by {by} · {formatInstant(run.startedAt ?? run.dueAt, snapshot.timeZone, snapshot.now)}</span>
-    {run.cause === "late" && <span>· late, was due {formatInstant(run.dueAt, snapshot.timeZone, snapshot.now)}</span>}
-    {run.status !== "running" && run.status !== "done" && <span className={run.status === "failed" ? "text-danger" : ""}>· {run.detail ?? run.status}</span>}
-    {exists && <LinkButton tone="accent" onClick={() => openPage({ panel: run.automationId })}>Open</LinkButton>}
+  const took = run.startedAt && run.endedAt ? ` in ${durationText(run.endedAt - run.startedAt)}` : "";
+  const bad = runFailed(run) || run.status === "stopped";
+  const facts = [`ran by ${by} · ${formatInstant(run.startedAt ?? run.dueAt, timeZone, now)}`,
+    run.cause === "late" ? `late, was due ${formatInstant(run.dueAt, timeZone, now)}` : "",
+    run.events && run.events > 1 ? `${run.events} app events` : "",
+    run.credits ? creditsText(run.credits) : ""].filter(Boolean);
+  return <section className="mb-3 border-b border-line pb-2 text-xs" aria-label="Automation run">
+    <div className="flex flex-wrap items-center gap-x-1.5 text-muted">
+      <Zap size={12} className="text-accent" aria-hidden="true" /><span className="font-semibold text-ink">{run.name}</span>
+      <span>· {facts.join(" · ")}</span>
+      <span className={bad ? "text-danger" : run.status === "done" ? "text-ink-soft" : ""}>· {runStatusWord[run.status]}{took}</span>
+      {entry && <LinkButton tone="accent" onClick={() => openPage({ panel: entry.id })}>Open</LinkButton>}
+    </div>
+    {bad && run.detail && <p className="mt-0.5 text-danger">{run.detail}</p>}
+    {run.scriptOutput && <p className="mt-0.5 line-clamp-2 font-mono text-[11px] text-muted" title={run.scriptOutput}>{run.scriptOutput}</p>}
+    {entry?.retryAt && entry.retryAt > now ? <p className="mt-0.5 text-muted">Retrying at {formatInstant(entry.retryAt, timeZone, now)}</p>
+      : entry?.nextAt && entry.enabled ? <p className="mt-0.5 text-muted">Next run {formatInstant(entry.nextAt, timeZone, now)}</p> : null}
   </section>;
 }

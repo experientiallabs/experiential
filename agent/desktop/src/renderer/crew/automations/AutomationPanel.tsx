@@ -5,9 +5,10 @@ import type { AutomationRun, AutomationsSnapshot, WebhookCall } from "../../../m
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import type { CrewView } from "../slots/types.js";
-import { callText, causeWord, chatName, recordOf, problemText, runFailed, runOk, runText, runnerOf, sentence, statusLine, statusOf, triggerPhrase, weekHealth, type Entry } from "./logic.js";
+import { callText, causeWord, chatName, creditsText, durationText, recordOf, problemText, runFailed, runOk, runText, runnerOf, sentence, statusLine, statusOf, triggerPhrase, weekHealth, type Entry } from "./logic.js";
 import { act, api, closePage, removeWithUndo, setPage, useOnChanged } from "./store.js";
 import { LinkButton, StatusDot, useCopied } from "./ui.js";
+import { Attachments, ScriptSection } from "./Extras.js";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="flex gap-3 py-1 text-xs"><dt className="w-24 shrink-0 text-muted">{label}</dt><dd className="min-w-0 flex-1 break-words">{children}</dd></div>;
@@ -17,10 +18,13 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view: CrewView; timeZone: string; now: number }) {
   const when = formatInstant(run.startedAt ?? run.dueAt, timeZone, now);
   const tone = runFailed(run) ? "text-danger" : runOk(run) ? "text-ink" : "text-muted";
-  const extra = [run.cause !== "schedule" ? `by ${causeWord[run.cause]}` : "", run.cause === "late" ? `late, was due ${formatInstant(run.dueAt, timeZone, now)}` : ""].filter(Boolean).join(" · ");
+  const extra = [run.cause !== "schedule" ? `by ${causeWord[run.cause]}` : "", run.cause === "late" ? `late, was due ${formatInstant(run.dueAt, timeZone, now)}` : "",
+    run.events && run.events > 1 ? `${run.events} app events` : "", run.startedAt && run.endedAt ? durationText(run.endedAt - run.startedAt) : "",
+    run.credits ? creditsText(run.credits) : ""].filter(Boolean).join(" · ");
   const body = <>
     <span className="w-28 shrink-0 text-muted">{when}</span>
-    <span className={`min-w-0 flex-1 ${tone}`}><span className="line-clamp-2">{runText(run)}</span>{extra && <span className="block text-[11px] text-muted">{extra}</span>}</span>
+    <span className={`min-w-0 flex-1 ${tone}`}><span className="line-clamp-2">{runText(run)}</span>{extra && <span className="block text-[11px] text-muted">{extra}</span>}
+      {run.scriptOutput && <span className="block truncate font-mono text-[11px] text-muted" title={run.scriptOutput}>{run.scriptOutput}</span>}</span>
   </>;
   const live = run.status === "running" || run.status === "queued";
   return <div className="flex items-start gap-1">
@@ -75,6 +79,21 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
   </section>;
 }
 
+/** A-1049: the changes the last polls found; batched ones rode along with another run. */
+function AppEvents({ entry, snapshot }: { entry: Entry; snapshot: AutomationsSnapshot }) {
+  const [shown, setShown] = useState(6);
+  const events = snapshot.appEvents.filter((event) => event.automationId === entry.id).sort((a, b) => b.at - a.at);
+  return <section aria-label="Recent events" className="flex flex-col text-xs">
+    <h3 className="mb-1 font-semibold text-muted">Recent events</h3>
+    {events.length ? events.slice(0, shown).map((event) => <div key={event.id} className="flex gap-2 px-1.5 py-1">
+      <span className="w-28 shrink-0 text-muted">{formatInstant(event.at, snapshot.timeZone, snapshot.now)}</span>
+      <span className="min-w-0 flex-1 truncate" title={event.preview}>{event.preview}</span>
+      <span className="shrink-0 text-muted">{event.batched ? "Added to a run" : event.runId ? "Started a run" : "Skipped"}</span>
+    </div>) : <p className="text-muted">{entry.app?.lastDigest ? "Nothing new since the first check." : "Waiting for the first check."}</p>}
+    {events.length > shown && <LinkButton onClick={() => setShown(shown + 10)}>More</LinkButton>}
+  </section>;
+}
+
 export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: Entry; snapshot: AutomationsSnapshot; view: CrewView; readOnly: boolean }) {
   const modelName = useModelName();
   const [shown, setShown] = useState(10);
@@ -101,9 +120,14 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
         {entry.kind === "app" && entry.app && <Row label="Checks">{entry.app.connectorName} with {entry.app.tool}, every {entry.app.everyMinutes} minutes
           <span className="block text-muted">{entry.app.lastPolledAt ? `Last checked ${formatInstant(entry.app.lastPolledAt, timeZone, now)}` : "Waiting for the first check"}</span></Row>}
         <Row label="If still working">{entry.overlap === "skip" ? "Skip the new one" : "Run after it finishes"}</Row>
-        <Row label="Stops after">{entry.timeoutMinutes} minutes</Row>
+        <Row label="Stops after">{entry.timeoutMinutes} minutes{entry.durationMinutes ? <span className="text-muted"> · takes about {entry.durationMinutes}</span> : null}</Row>
+        {entry.goal && <Row label="Works until done">at most {entry.goal.maxTurns} turns, {entry.goal.maxCredits} credits, {entry.goal.maxMinutes} minutes</Row>}
+        {entry.retryAt && entry.retryAt > now && <Row label="Retry">{formatInstant(entry.retryAt, timeZone, now)}{entry.failures > 0 ? <span className="text-muted"> · failed {entry.failures} {entry.failures === 1 ? "time" : "times"}</span> : null}</Row>}
         {(entry.continuity || entry.runOnStartup) && <Row label="Also">{[entry.continuity && "Remembers the last run", entry.runOnStartup && "Runs when the app starts"].filter(Boolean).join(" · ")}</Row>}
       </dl>
+      {entry.script && <ScriptSection entry={entry} readOnly={readOnly} />}
+      {entry.kind === "app" && <AppEvents entry={entry} snapshot={snapshot} />}
+      <Attachments entry={entry} disabled={readOnly} />
       {entry.kind === "webhook" && entry.webhook && <WebhookCard entry={entry} snapshot={snapshot} report={(problem) => view.report(problem)} />}
       <section aria-label="Recent runs" className="flex flex-col">
         <div className="mb-1 flex items-baseline gap-2"><h3 className="text-xs font-semibold text-muted">Recent runs</h3>

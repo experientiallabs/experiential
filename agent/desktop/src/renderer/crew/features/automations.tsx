@@ -4,10 +4,12 @@
  * components live in `../automations/`.
  */
 import { AUTOMATION_TOOLS } from "../../../main/crew/automations/types.js";
-import { DeletedCard, RunPrompt, RunStrip, TriggerCard, WaitLine } from "../automations/ChatCards.js";
+import { DeletedCard, RunHeader, RunPrompt, TriggerCard, WaitLine } from "../automations/ChatCards.js";
+import { GoalHeader, GoalStarter, GoalStrip } from "../automations/Goals.js";
 import { HeaderButton, Overlay, ProfileTab, SidebarEntry } from "../automations/Surfaces.js";
 import { openPage } from "../automations/store.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
+import { composerAccessories } from "../slots/composer.js";
 import { headerActions } from "../slots/header.js";
 import { eventRenderer, messageRenderers, toolRenderer } from "../slots/messages.js";
 import { promptRenderers } from "../slots/prompts.js";
@@ -30,4 +32,7 @@ messageRenderers.register(toolRenderer({ id: "automations-check-back", tool: AUT
 messageRenderers.register(toolRenderer({ id: "automations-wait", tool: AUTOMATION_TOOLS.waitUntil,
   render: ({ tool, toolId, turn }) => <WaitLine tool={tool} toolId={toolId} turn={turn} kind="wait" /> }));
 promptRenderers.register({ id: "automations-request", render: ({ turn, prompt, bubble }) => <RunPrompt turn={turn} prompt={prompt} bubble={bubble} /> });
-messageRenderers.register(eventRenderer({ id: "automations-run", event: "run_start", render: ({ event, turn }) => <RunStrip event={event} turn={turn} /> }));
+messageRenderers.register(eventRenderer({ id: "automations-run", event: "run_start", render: ({ event, turn }) => <RunHeader event={event} turn={turn} /> }));
+messageRenderers.register(eventRenderer({ id: "automations-goal", event: "run_start", render: ({ turn, view }) => <GoalStrip turn={turn} view={view} /> }));
+headerActions.register({ id: "automations-goal", order: 90, render: (view) => <GoalHeader key="automations-goal" view={view} /> });
+composerAccessories.register({ id: "automations-goal", render: ({ chat, view }) => <GoalStarter key="automations-goal" chat={chat} view={view} /> });
