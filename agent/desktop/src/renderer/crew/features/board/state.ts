@@ -47,7 +47,7 @@ export const useBoardCards = live<BoardCard[]>("changed", () => boardApi.list(),
 /** The problems, live (open ones first, as the host keeps them). */
 export const useProblems = live<Problem[]>("problems", () => boardApi.problems(), (payload) => (payload as { problems: Problem[] }).problems, []);
 /** The board's settings, live. */
-export const useBoardSettings = live<BoardSettings>("settings", () => boardApi.settings(), (payload) => payload as BoardSettings, { autoDispatch: true, reportTo: null, lastSeenAt: 0 });
+export const useBoardSettings = live<BoardSettings>("settings", () => boardApi.settings(), (payload) => payload as BoardSettings, { autoDispatch: true, reportTo: null, lastSeenAt: 0, dispatchPause: null });
 
 /** Which page is open over the chat area, and the card (or filter) the board opens on. */
 export interface BoardOpen { open: "board" | "problems" | null; cardId?: string; ownerId?: string; channelId?: string; nonce?: number }

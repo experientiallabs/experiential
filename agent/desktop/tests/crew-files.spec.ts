@@ -81,8 +81,11 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     await expect(preview.getByRole("region", { name: "Comments" })).toContainText("Line 3");
     await preview.getByRole("button", { name: `Send to ${lead}` }).click();
     await expect(files).toHaveCount(0);
-    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("About hello.md, line 3: Make this friendlier");
-    await page.getByRole("textbox", { name: "Message" }).fill("");
+    // It waits as a chip beside the model name, not as text in the box; taking it out reopens the comment.
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    await expect(page.locator(".crew-feature-chip")).toContainText("hello.md:3");
+    await page.getByRole("button", { name: "Take hello.md:3 out of the message" }).click();
+    await expect(page.locator(".crew-feature-chip")).toHaveCount(0);
 
     // A run that edits a text file keeps the earlier copy, and the preview shows what changed.
     gateway.script([{ calls: [{ name: "write", arguments: { path: "hello.md", content: "# Hello\n\nA friendlier draft.\n\nThanks!\n" } }] }, { text: "I made it friendlier." }]);

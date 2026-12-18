@@ -6,6 +6,7 @@ import type { CrewBot, CrewChannel, CrewRoster, RunEvent, Turn } from "../../sha
 import type { CrewFeatureContext, CrewRunPlan } from "./types.js";
 import { board, deskOf, type BoardApi } from "./board.js";
 import { DISPATCH, unattendedLimit } from "./board-dispatch.js";
+import { BALANCE_TTL_MS, pauseFor } from "./board-caps.js";
 import { PROBLEM_LIMITS, RETRY_LEAD, problemLine } from "./board-problems.js";
 import { changeLines } from "./board-catchup.js";
 import type { BoardCard } from "./board-model.js";
@@ -16,6 +17,7 @@ let ctx: CrewFeatureContext;
 let turns: Turn[];
 let clock: number;
 let working: Set<string>;
+let balance: number | null;
 let slots: { active: { conversationId: string; runId: string }[]; queued: { conversationId: string | null }[]; limit: number };
 const emitted: { name: string; payload: unknown }[] = [];
 const send = vi.fn(async (..._args: unknown[]) => ({}) as never);
@@ -33,13 +35,14 @@ function context(): CrewFeatureContext {
     writeJson: async (file, value) => { await mkdir(dir, { recursive: true }); await writeFile(join(dir, file), JSON.stringify(value)); },
     roster: () => roster, chatFor: (id) => id === "conv-team" ? { kind: "channel", id: "team" } : { kind: "bot", id: id.slice(5) }, setExtension: async () => {},
     emit: (name, payload) => emitted.push({ name, payload }), send: send as CrewFeatureContext["send"],
-    app: { history: async () => turns, isWorking: (id: string) => working.has(id), runSlots: () => slots, stop, gateway: async () => null } as unknown as CrewFeatureContext["app"],
+    app: { history: async () => turns, isWorking: (id: string) => working.has(id), runSlots: () => slots, stop, gateway: async () => null,
+      accountUsage: async () => ({ balanceCredits: balance, daily: null }) } as unknown as CrewFeatureContext["app"],
   };
 }
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "crew-board-"));
-  turns = []; emitted.length = 0; send.mockClear(); stop.mockClear(); working = new Set();
+  turns = []; emitted.length = 0; send.mockClear(); stop.mockClear(); working = new Set(); balance = null;
   slots = { active: [], queued: [], limit: 6 };
   clock = Date.now();
   ctx = context();
@@ -300,4 +303,29 @@ it("titles problems without status codes and lists catch-up changes since the la
   expect(changeLines(roster, [{ ...card, history: [...card.history, { by: { kind: "bot", id: "nova" }, from: "todo", to: "done", at: since + 5 }] }], [], since))
     .toEqual(['Nova moved "Old" from To do to Done.']);
   await expect(api.catchUp()).rejects.toThrow(/Sign in to catch up/);
+});
+
+it("pauses every automatic start while the account has no credits, and goes on once they return", async () => {
+  balance = 0;
+  await api.create({ title: "Unattended work", ownerId: "orin" });
+  await kick();
+  expect(send).not.toHaveBeenCalled();
+  expect(await api.settings()).toMatchObject({ dispatchPause: { reason: "credits", until: null } });
+  expect(emitted.some((entry) => entry.name === "settings" && (entry.payload as { dispatchPause: unknown }).dispatchPause !== null)).toBe(true);
+  // A start the person makes by hand is not held by this check.
+  balance = 25;
+  await kick();
+  expect(send).not.toHaveBeenCalled();
+  clock += BALANCE_TTL_MS;
+  await kick();
+  expect(send).toHaveBeenCalledWith({ kind: "bot", id: "orin" }, expect.stringContaining("Unattended work"));
+  expect((await api.settings()).dispatchPause).toBeNull();
+});
+
+it("reads the app's spend limit before the balance and keeps when a pause began", () => {
+  const cap = { cap: { credits: 10, period: "month" as const }, spent: 10, reached: true, ratio: 1, resetsAt: 5_000 };
+  expect(pauseFor({ appCap: cap, balanceCredits: 0 }, 100, null)).toEqual({ reason: "app-cap", since: 100, until: 5_000 });
+  expect(pauseFor({ appCap: cap, balanceCredits: 3 }, 200, { reason: "app-cap", since: 100, until: 5_000 })).toEqual({ reason: "app-cap", since: 100, until: 5_000 });
+  expect(pauseFor({ appCap: { ...cap, reached: false }, balanceCredits: null }, 200, null)).toBeNull();
+  expect(pauseFor({ appCap: null, balanceCredits: 0 }, 300, { reason: "app-cap", since: 100, until: 5_000 })).toEqual({ reason: "credits", since: 300, until: null });
 });

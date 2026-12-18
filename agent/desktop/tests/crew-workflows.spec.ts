@@ -83,7 +83,13 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
       { calls: [{ name: "run_workflow", arguments: { name: "write-the-weekly-notes" } }] },
       { text: "I have the steps." },
     ]);
-    await input.fill("/write-the-weekly-notes");
+    // The "/" menu lists it after the built-in commands, tagged as a workflow; picking it writes "/name ".
+    await input.fill("/write");
+    const menu = page.getByRole("listbox", { name: "Commands" });
+    const row = menu.getByRole("option", { name: /\/write-the-weekly-notes/ });
+    await expect(row).toContainText("workflow");
+    await row.click();
+    await expect(input).toHaveValue(/^\/write-the-weekly-notes ?$/);
     await input.press("Enter");
     await expect(page.getByText("I have the steps.")).toBeVisible({ timeout: 30_000 });
     // The host told the bot directly to call the tool for this /name.
