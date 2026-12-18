@@ -81,7 +81,7 @@ function ToolCard({ output, done, error, args, roster }: { output: string; done:
     <div className="board-tool-meta">
       {owner && <><BotAvatar bot={owner} size={18} /><span>{owner.name}</span></>}
       <span>{card ? statusLabel(card.status) : t("teams.work.gone")}</span>
-      <button type="button" className="board-link ml-auto" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</button>
+      <button type="button" className="board-link ms-auto" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</button>
     </div>
   </section>;
 }

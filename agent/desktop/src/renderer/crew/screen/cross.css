@@ -1,8 +1,8 @@
 /* Computer use across the app: chat starters, the header's screen button, page picks, hand-offs, map screens. */
 .chat-starters { margin: 24px auto 0; max-width: 560px; }
-.chat-starters h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--color-muted); text-align: left; }
+.chat-starters h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--color-muted); text-align: start; }
 .chat-starters-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.chat-starter { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 10px 12px; text-align: left; color: var(--color-ink); cursor: pointer; }
+.chat-starter { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 10px 12px; text-align: start; color: var(--color-ink); cursor: pointer; }
 .chat-starter:hover { background: var(--color-hover); }
 .chat-starter:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .chat-starter strong { display: block; font-size: 13px; font-weight: 600; }
@@ -12,7 +12,7 @@
 .screen-header-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: transparent; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--color-muted); cursor: pointer; }
 .screen-header-toggle:hover { background: var(--color-hover); color: var(--color-ink); }
 .screen-header-watch:focus-visible, .screen-header-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.screen-handoff { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 10px 10px 12px; }
+.screen-handoff { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 10px; padding-inline: 12px 10px; }
 .screen-handoff-main { display: flex; align-items: center; gap: 10px; }
 .screen-handoff-preview { flex: none; width: 72px; height: 45px; overflow: hidden; border: 0; border-radius: 6px; padding: 0; background: color-mix(in srgb, var(--color-on-ink) 14%, transparent); cursor: zoom-in; }
 .screen-handoff-preview img { width: 100%; height: 100%; object-fit: cover; }
@@ -24,7 +24,7 @@
 .screen-handoff-link { border: 0; background: transparent; padding: 4px 0; font: inherit; font-size: 12px; color: var(--color-on-ink); opacity: .8; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .screen-handoff-link:hover { opacity: 1; }
 .screen-handoff :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.screen-routine-open { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 2px 4px; margin-left: -4px; text-align: left; font: inherit; color: var(--color-ink); cursor: pointer; }
+.screen-routine-open { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 2px 4px; margin-inline-start: -4px; text-align: start; font: inherit; color: var(--color-ink); cursor: pointer; }
 .screen-routine-open:hover { background: var(--color-hover); }
 .screen-routine-open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .map-screen { display: flex; flex-direction: column; gap: 4px; }

@@ -41,12 +41,12 @@ export function HealthDialog({ close, open }: { close: () => void; open: (id: st
   const order = { problem: 0, warning: 1, ok: 2 } as const;
   return <dialog ref={dialog} className="crew-dialog w-[min(600px,calc(100%-48px))]!" aria-label={t("automations.page.health")} onClose={close}>
     <header className="flex items-center gap-2 border-b border-line px-5 py-3.5"><h2 className="text-base font-semibold tracking-[-0.03em]">{t("automations.page.health")}</h2>
-      <button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <button type="button" className="icon-button ms-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
     <div className="flex flex-col gap-4 px-5 py-4 text-xs">
       {problem ? <p role="alert" className="text-danger">{problem}</p> : !report ? <p className="text-muted">{t("automations.extras.checking")}</p> : <>
         <div className="flex flex-col gap-1">{report.lines.map((line, index) => <p key={index} className={index ? "text-muted" : "font-medium"}>{line}</p>)}</div>
         {report.automations.length > 0 && <div className="flex flex-col">{[...report.automations].sort((a, b) => order[a.level] - order[b.level]).map((item) =>
-          <button key={item.id} type="button" className="flex items-start gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-hover" onClick={() => { dialog.current?.close(); open(item.id); }}>
+          <button key={item.id} type="button" className="flex items-start gap-2 rounded-md px-1.5 py-1.5 text-start hover:bg-hover" onClick={() => { dialog.current?.close(); open(item.id); }}>
             <span aria-label={t(`automations.extras.level.${item.level}`)} className={`mt-[5px] size-2 shrink-0 rounded-full ${levelDot[item.level]}`} />
             <span className="min-w-0 flex-1"><span className="block font-medium">{item.name}</span>{item.lines.map((line, index) => <span key={index} className="block text-muted">{line}</span>)}</span>
           </button>)}</div>}

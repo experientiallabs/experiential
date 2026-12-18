@@ -36,7 +36,7 @@ function CardMeta({ card, roster, now }: { card: BoardCard; roster: CrewRoster; 
   return <span className="board-card-meta">
     {owner ? <><BotAvatar bot={owner} size={18} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>{t("teams.board.noOwner")}</span>}
     {channel && <span className="truncate">#{channel.name}</span>}
-    {note && <span className="ml-auto shrink-0" data-tone={note.tone}>{note.text}</span>}
+    {note && <span className="ms-auto shrink-0" data-tone={note.tone}>{note.text}</span>}
   </span>;
 }
 
@@ -198,7 +198,7 @@ export function BoardPage({ view }: { view: CrewView }) {
           }
           return <section key={status} className="board-column" aria-label={statusLabel(status)} data-status={status} data-blocked={blocked ? "" : undefined} {...dropHandlers}>
             <h2><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
-              <span className="ml-auto flex items-center">
+              <span className="ms-auto flex items-center">
                 {FOLDABLE.includes(status) && !stacked && <button type="button" className="icon-button" aria-label={t("teams.board.fold", { status: statusLabel(status) })} onClick={() => toggleFold(status, false)}><ChevronRight size={14} /></button>}
                 <button type="button" className="icon-button" aria-label={t("teams.board.newCardIn", { status: statusLabel(status) })} onClick={() => setAdding(status)}><Plus size={14} /></button>
               </span>

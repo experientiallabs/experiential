@@ -82,7 +82,7 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
         const box = event.currentTarget.getBoundingClientRect();
         setMenu({ at: { x: box.left, y: box.bottom + 4 }, label: t("knowledge.skills.tab.addSkill"), actions: addActions });
       }}><Plus size={13} />{t("knowledge.add")}</button>
-      <button type="button" className="skills-link ml-auto" onClick={() => openFinder(location)}>{t("knowledge.skills.tab.manageAll")}</button>
+      <button type="button" className="skills-link ms-auto" onClick={() => openFinder(location)}>{t("knowledge.skills.tab.manageAll")}</button>
     </div>
     {waiting > 0 && <div className="skills-proposals" role="status">
       <span>{t("knowledge.skills.tab.waiting", { count: waiting })}</span>

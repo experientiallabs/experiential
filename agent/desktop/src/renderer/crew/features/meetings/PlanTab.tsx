@@ -33,7 +33,7 @@ export function PlanTab({ channelId }: { channelId: string }) {
   return <div className="meetings-plan" aria-label={t("voice.meetings.plan")}>
     <div className="meetings-plan-bar">
       <span className="meetings-meta">{current ? `v${current.version} · ${current.by} · ${when(current.savedAt)}` : t("voice.meetings.noPlan")}</span>
-      {!editing && <span className="ml-auto flex gap-1">
+      {!editing && <span className="ms-auto flex gap-1">
         {plan.versions.length > 1 && <button type="button" className="button" aria-expanded={history} onClick={() => setHistory(!history)}>{t("voice.meetings.history")}</button>}
         <button type="button" className="button" onClick={() => setEditing(true)}>{current ? t("common.edit") : t("voice.meetings.write")}</button>
       </span>}

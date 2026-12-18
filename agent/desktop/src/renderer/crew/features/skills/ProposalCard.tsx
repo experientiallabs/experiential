@@ -23,7 +23,7 @@ export function ProposalCard({ tool }: { tool: ToolView }) {
     <div className="skills-card-head">
       <span className="skills-card-kind">{words.kind}</span>
       <strong>{data?.action === "rename" ? t("knowledge.skills.proposal.renameTo", { name, newName: data.newName ?? "" }) : name}</strong>
-      <span className="ml-auto text-xs text-muted">{!tool.done ? t("knowledge.skills.proposal.proposing") : tool.error ? t("knowledge.skills.proposal.notSaved") : data ? t(STATUS[data.status]) : ""}</span>
+      <span className="ms-auto text-xs text-muted">{!tool.done ? t("knowledge.skills.proposal.proposing") : tool.error ? t("knowledge.skills.proposal.notSaved") : data ? t(STATUS[data.status]) : ""}</span>
     </div>
     {description && data?.action !== "delete" && <p className="skills-card-description">{description}</p>}
     {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}

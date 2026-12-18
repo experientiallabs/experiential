@@ -24,13 +24,13 @@
 .crew-attach-thumb:hover img { opacity: 0.9; }
 .crew-attach-thumb:focus-visible, .crew-attach-row:focus-visible, .crew-attach-entry:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .crew-attach-kind { font-size: 11px; color: var(--color-muted); }
-.crew-attach-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 6px; font-size: 13px; text-align: left; color: var(--color-ink); }
+.crew-attach-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 6px; font-size: 13px; text-align: start; color: var(--color-ink); }
 .crew-attach-row:hover { background: var(--color-hover); }
-.crew-attach-row .crew-card-meta { margin-left: auto; flex: none; }
+.crew-attach-row .crew-card-meta { margin-inline-start: auto; flex: none; }
 .crew-attach-clip { display: grid; place-items: center; aspect-ratio: 16 / 9; max-width: 440px; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-attach-clip video { width: 100%; height: 100%; object-fit: contain; }
 .crew-attach-request { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .crew-attach-folder { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; font-size: 13px; }
-.crew-attach-folder ul { display: flex; flex-direction: column; margin: 0; padding: 0 0 0 12px; list-style: none; }
+.crew-attach-folder ul { display: flex; flex-direction: column; margin: 0; padding-block: 0; padding-inline: 12px 0; list-style: none; }
 .crew-attach-entry { padding: 2px 4px; border-radius: 6px; font-size: 12px; color: var(--color-ink); }
 .crew-attach-entry:hover { background: var(--color-hover); }

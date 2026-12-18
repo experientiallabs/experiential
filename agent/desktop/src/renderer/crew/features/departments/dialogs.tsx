@@ -36,7 +36,7 @@ export function Dialog({ title, action, submit, children, disabled, danger, guar
   return <dialog ref={dialog} className="crew-dialog" aria-label={title} onClose={() => openDialog(null)}
     onCancel={(event) => { if (guard) { event.preventDefault(); close(); } }}>
     <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
       <div className="crew-fields">
         {children}
         {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
@@ -57,7 +57,7 @@ function BotChecklist({ bots, chosen, toggle, label, note }: { bots: CrewBot[]; 
     {bots.map((bot) => <label key={bot.id}>
       <input type="checkbox" checked={chosen.has(bot.id)} onChange={(event) => toggle(bot.id, event.target.checked)} aria-label={bot.name} />
       <BotAvatar bot={bot} size={24} />
-      <span className="min-w-0 flex-1 truncate">{bot.name}{bot.role && <span className="ml-2 text-muted">{bot.role}</span>}</span>
+      <span className="min-w-0 flex-1 truncate">{bot.name}{bot.role && <span className="ms-2 text-muted">{bot.role}</span>}</span>
       {note?.(bot) && <span className="shrink-0 text-[11px] text-muted">{note(bot)}</span>}
     </label>)}
   </div>;
@@ -110,7 +110,7 @@ function Instructions({ view, department }: { view: CrewView; department: Depart
     </label>
     <p className="flex text-[11px] font-normal text-muted">
       <span>{department.instructionsSavedAt ? t("teams.dialog.lastSaved", { when: time.format(department.instructionsSavedAt) }) : t("teams.dialog.notSaved")}</span>
-      <span className={`ml-auto tabular-nums ${over ? "text-danger" : ""}`}>{t("teams.dialog.bytes", { used: bytes, max: MAX_DEPARTMENT_INSTRUCTIONS })}</span>
+      <span className={`ms-auto tabular-nums ${over ? "text-danger" : ""}`}>{t("teams.dialog.bytes", { used: bytes, max: MAX_DEPARTMENT_INSTRUCTIONS })}</span>
     </p>
   </Dialog>;
 }

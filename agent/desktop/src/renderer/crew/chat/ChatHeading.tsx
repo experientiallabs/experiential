@@ -80,8 +80,8 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
         {bot?.role && <span className="hidden truncate text-[12px] text-muted min-[980px]:inline">{bot.role}</span>}
         <ChevronDown size={13} className="flex-none text-muted" aria-hidden="true" />
       </button>}
-    {teammates > 0 && <span className="crew-head-status"><Users size={13} className="mr-1 inline" aria-hidden="true" />{t("chatui.heading.teammates")}</span>}
-    <span className="ml-auto flex shrink-0 items-center gap-1">
+    {teammates > 0 && <span className="crew-head-status"><Users size={13} className="me-1 inline" aria-hidden="true" />{t("chatui.heading.teammates")}</span>}
+    <span className="ms-auto flex shrink-0 items-center gap-1">
       {pinned && <button type="button" className="crew-head-button" aria-label={t("chatui.heading.pinned")} aria-expanded={!!pin.anchor} onClick={(event) => pin.toggle(event.currentTarget)}><Pin size={14} /></button>}
       {lead && <span className="crew-head-status hidden min-[1100px]:inline" title={lead.model}>{channel ? `${lead.name} · ` : ""}{modelName(lead.model)}</span>}
       {/* Stop lives once, in the message box (and Cmd/Ctrl+.). */}

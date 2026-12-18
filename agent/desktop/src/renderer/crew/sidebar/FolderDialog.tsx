@@ -53,7 +53,7 @@ export function FolderDialog({ bot, folder, file, close }: FolderDialogProps) {
   }
   return <dialog ref={dialog} className="crew-dialog crew-sb-folder" aria-label={title} onClose={close} onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <form onSubmit={submit}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">
         <label className="crew-field"><span>{t("shellui.settings.row.name")}</span>
           <input value={name} maxLength={FOLDER_NAME_MAX} required autoFocus onChange={(event) => setName(event.target.value)} /></label>

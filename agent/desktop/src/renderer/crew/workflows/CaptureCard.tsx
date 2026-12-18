@@ -120,7 +120,7 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
             className="w-full rounded-[6px] border border-line-focus bg-surface px-2 py-1 text-[13px] font-semibold outline-none"
             onChange={(change) => setSummary(change.target.value)} onKeyDown={editKeys} onBlur={() => setEditing(false)} />
             : <button type="button" disabled={!!isSaved || running} title={isSaved ? undefined : t("automations.workflows.editSummary")}
-              className="block w-full truncate rounded-[6px] px-2 py-1 text-left text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
+              className="block w-full truncate rounded-[6px] px-2 py-1 text-start text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
               onClick={() => { before.current = line; setEditing(true); }}>{line}</button>}
           <p className="px-2 text-[11px] text-muted">{countLine(listed.map((item) => ({ judgement: item.judged })))}</p>
         </div>
@@ -134,14 +134,14 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
         </li>)}
       </ol>
       {!running && <div className="mt-2 flex items-center gap-2 border-t border-line px-2 pt-2">
-        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">{t("automations.workflows.savedAs", { name: saved.name })}</span><span className="ml-auto" /><LinkButton onClick={() => void undo()}>{t("automations.undo")}</LinkButton></>
+        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">{t("automations.workflows.savedAs", { name: saved.name })}</span><span className="ms-auto" /><LinkButton onClick={() => void undo()}>{t("automations.undo")}</LinkButton></>
           : <><LinkButton disabled={busy} onClick={() => void getDraft().then(() => setReviewing(true), (error) => setProblem(problemText(error)))}>{t("automations.workflows.reviewSteps")}</LinkButton>
-            <span className="ml-auto" /><button type="button" className="button px-3! py-1!" disabled={busy} onClick={() => void save()}>{t("common.save")}</button></>}
+            <span className="ms-auto" /><button type="button" className="button px-3! py-1!" disabled={busy} onClick={() => void save()}>{t("common.save")}</button></>}
       </div>}
       {status && <p role="status" className="px-2 pt-2 text-xs text-muted">{status}</p>}
       {problem && <p role="alert" className="px-2 pt-2 text-xs text-danger">{problem}</p>}
     </section>}
-    <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 pl-2 pr-1">
+    <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 ps-2 pe-1">
       <Marks marks={marks} size={18} />
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} title={t(open ? "automations.workflows.hideSteps" : "automations.workflows.showSteps")}
         className={`flex items-center gap-1 rounded-[6px] px-1.5 py-1 text-xs hover:bg-hover ${failed ? "text-danger" : "text-ink-soft"}`}>

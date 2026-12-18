@@ -26,7 +26,7 @@ function CrewDialog({ title, close, submit, busy, action, children }: {
   }
   return <dialog ref={dialog} className="crew-dialog" aria-label={title} onClose={close}>
     <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">
         {children}
         {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}

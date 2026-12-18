@@ -102,7 +102,7 @@ sidePanes.register({
     const report = (error: unknown) => view.report(problemText(error));
     const { list, index } = mediaList(props);
     return <>
-      {list.length > 1 && <span className="crew-card-meta mr-1 shrink-0" aria-live="polite">{t("attach.position", { index: index + 1, total: list.length })}</span>}
+      {list.length > 1 && <span className="crew-card-meta me-1 shrink-0" aria-live="polite">{t("attach.position", { index: index + 1, total: list.length })}</span>}
       <button type="button" className="icon-button" aria-label={t("attach.openOriginal")} title={t("attach.openOriginal")}
         onClick={() => void attachments.open(conversationId, item.path).catch(report)}><ExternalLink size={15} /></button>
       <button type="button" className="icon-button" aria-label={t("knowledge.media.fullView")} title={t("knowledge.media.fullView")}

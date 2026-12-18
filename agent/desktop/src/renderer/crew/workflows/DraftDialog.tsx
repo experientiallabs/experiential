@@ -59,14 +59,14 @@ function StepItem({ item, kept, toggle, limit, setLimit }: { item: DraftStep; ke
   return <li className="py-1.5">
     <div className="flex items-center gap-2">
       <input type="checkbox" checked={kept} onChange={toggle} aria-label={t("automations.workflows.keep", { label: step.label })} className="shrink-0" />
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-1 py-0.5 text-left hover:bg-hover" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-1 py-0.5 text-start hover:bg-hover" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`min-w-0 flex-1 truncate text-[13px] ${kept ? step.judgement ? "text-ink-soft" : "" : "text-muted line-through"}`}>{step.label}</span>
         {step.judgement && <JudgementTag />}
         <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
     </div>
-    {meta && <p className="ml-6 truncate text-[11px] text-muted">{meta}</p>}
-    {open && <div className="ml-6 mt-1.5 space-y-2 text-xs">
+    {meta && <p className="ms-6 truncate text-[11px] text-muted">{meta}</p>}
+    {open && <div className="ms-6 mt-1.5 space-y-2 text-xs">
       <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-[11px]">{stepDetail(step)}</pre>
       {item.output && <div><p className="text-muted">{t("automations.workflows.cameBack")}</p><p className={`mt-0.5 max-h-24 overflow-auto whitespace-pre-wrap break-words ${item.failed ? "text-danger" : ""}`}>{item.output}</p></div>}
       {step.check?.words && <p><span className="text-muted">{t("automations.workflows.doneWhen")} </span>{step.check.words}</p>}
@@ -114,7 +114,7 @@ export function DraftDialog({ draft, summary, close, save }: {
 
   return <dialog ref={dialog} className="crew-dialog" aria-label={t("automations.workflows.saveAs")} onClose={close}>
     <form onSubmit={(event) => void submit(event)}>
-      <header><h2>{t("automations.workflows.saveAs")}</h2><button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{t("automations.workflows.saveAs")}</h2><button type="button" className="icon-button ms-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">
         <label className="crew-field">{t("automations.workflows.summary")}<input value={text} maxLength={LIMITS.summaryLength} onChange={(event) => setText(event.target.value)} /></label>
         <button type="button" className="-mt-2 flex w-fit items-center gap-1 text-xs text-muted hover:text-ink" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>

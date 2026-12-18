@@ -38,19 +38,19 @@ export function RunPrompt({ turn, prompt, bubble }: { turn: Turn; prompt: string
   // A note row above the turn (AutomationNote) stands for it.
   if (shown.kind === "note") return null;
   if (shown.kind === "goal-turn") {
-    return <details className="group ml-auto max-w-[560px] text-xs text-muted" aria-label={t("autoChat.automationRequest")}>
+    return <details className="group ms-auto max-w-[560px] text-xs text-muted" aria-label={t("autoChat.automationRequest")}>
       <summary className="flex cursor-pointer list-none items-center justify-end gap-1.5 hover:text-ink-soft"><Zap size={12} aria-hidden="true" />{t("autoChat.goalTurn", { turn: shown.turn })}</summary>
       <p className={`mt-2 ${quietBlock} bg-surface-subtle`}>{prompt}</p>
     </details>;
   }
   const label = shown.key === "autoChat.taskFrom" ? t(shown.key, { source: shown.source }) : shown.key === "autoChat.routine" ? t(shown.key, { name: shown.source }) : t(shown.key);
-  return <section aria-label={label} className="ml-auto flex w-fit min-w-[200px] max-w-[min(560px,85%)] flex-col gap-1.5 rounded-[10px] bg-surface-subtle px-3.5 py-2.5">
+  return <section aria-label={label} className="ms-auto flex w-fit min-w-[200px] max-w-[min(560px,85%)] flex-col gap-1.5 rounded-[10px] bg-surface-subtle px-3.5 py-2.5">
     <span className="flex items-center gap-1.5 text-xs text-muted">
       <Zap size={12} className="shrink-0 text-accent" aria-hidden="true" /><span className="font-medium text-ink-soft">{label}</span>
       {shown.key === "autoChat.webhookTask" || shown.key === "autoChat.taskFrom" ? <span className="truncate">· {shown.source}</span> : null}
     </span>
     <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm leading-5 text-ink">{shown.body}</p>
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 -ml-1">
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 -ms-1">
       <LinkButton onClick={() => setFull(!full)}><span aria-expanded={full}>{full ? t("autoChat.hideRequest") : t("autoChat.showRequest")}</span></LinkButton>
       {shown.payload && <PayloadDisclosure runId={snapshotRunId(snapshot!, turn.id)} />}
       {full && <p className={`${quietBlock} order-last w-full`}>{prompt}</p>}

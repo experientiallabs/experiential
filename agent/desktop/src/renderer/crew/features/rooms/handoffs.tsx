@@ -39,7 +39,7 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
       {teammate ? <BotAvatar bot={teammate} size={22} state={state === "working" ? "working" : undefined} /> : null}
       <strong>{name}</strong>
       {teammate?.role && <span className="text-xs text-muted">{teammate.role}</span>}
-      <span className="crew-chip ml-auto" data-state={state} title={record?.record ? t("teams.handoff.assignment", { id: record.record.id }) : undefined}>{icon(state)}{chip}</span>
+      <span className="crew-chip ms-auto" data-state={state} title={record?.record ? t("teams.handoff.assignment", { id: record.record.id }) : undefined}>{icon(state)}{chip}</span>
     </div>
     <p className="crew-handoff-task" data-open={open ? "" : undefined} title={item.task}>{item.task.replace(/^\s*done when:.*$/im, "").trim()}</p>
     {criteria && <p className="text-[11px] text-muted">{t("teams.handoff.doneWhen", { criteria })}</p>}
@@ -47,7 +47,7 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
     {files.length > 0 && <p className="text-[11px] text-muted">{t("teams.handoff.files", { files: files.join(", ") })}</p>}
     {record?.question && record.record && <Question item={record} view={view} busy={busy} />}
     {state === "stopped" && <p className="text-[11px] text-muted">{t("teams.handoff.stoppedHere", { name })}</p>}
-    {(item.answer.length > 400 || item.task.length > 200) && <button type="button" className="crew-room-link -ml-2 mt-1 inline-flex items-center gap-1" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {(item.answer.length > 400 || item.task.length > 200) && <button type="button" className="crew-room-link -ms-2 mt-1 inline-flex items-center gap-1" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? (lead ? t("teams.handoff.backTo", { name: lead.name }) : t("teams.handoff.backToLead")) : t("teams.handoff.openExchange", { name })}<ChevronDown size={12} className={open ? "rotate-180" : ""} />
     </button>}
   </section>;
@@ -72,7 +72,7 @@ export function HandoffResult({ args, output, done, error, view }: { args: Recor
     <div className="flex items-center gap-2 text-[13px]">
       {target && <BotAvatar bot={target} size={22} />}
       <strong>{refused ? t("teams.handoff.couldNotReach", { name }) : t("crew.thread.handedTo", { name })}</strong>
-      <span className="crew-chip ml-auto" data-state={refused ? "failed" : done ? "done" : "working"}>{refused ? <X size={12} /> : done ? <Check size={12} /> : <LoaderCircle size={12} className="animate-spin" />}{refused ? t("teams.handoff.refused") : done ? t("teams.handoff.sent") : t("teams.handoff.sending")}</span>
+      <span className="crew-chip ms-auto" data-state={refused ? "failed" : done ? "done" : "working"}>{refused ? <X size={12} /> : done ? <Check size={12} /> : <LoaderCircle size={12} className="animate-spin" />}{refused ? t("teams.handoff.refused") : done ? t("teams.handoff.sent") : t("teams.handoff.sending")}</span>
     </div>
     {output && <p className="crew-handoff-task">{refused ? output.replace(/^couldn't reach[^.:]*[.:]\s*/i, "") || output : output}</p>}
   </section>;

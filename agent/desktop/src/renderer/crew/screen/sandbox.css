@@ -21,7 +21,7 @@
 .sandbox-dot[data-state="running"] { background: var(--color-accent); }
 .sandbox-dot:is([data-state="needs-attention"], [data-state="not-managed"]) { background: var(--color-danger); }
 .sandbox-thumb { cursor: default; }
-.sandbox-confirm { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); }
+.sandbox-confirm { display: flex; align-items: center; gap: 8px; padding-block: 8px; padding-inline: 12px 8px; border-radius: 6px; background: var(--color-surface-subtle); }
 .sandbox-confirm .button[data-danger] { color: var(--color-danger); }
 
 .sandbox-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }

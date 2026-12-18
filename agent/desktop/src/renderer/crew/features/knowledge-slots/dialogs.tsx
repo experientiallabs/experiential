@@ -25,7 +25,7 @@ export function FormDialog({ label, close, submit, footer, children }: { label: 
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="crew-dialog" aria-label={label} onClose={close}>
     <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <header><h2>{label}</h2><button type="button" className="icon-button ml-auto" aria-label={t("knowledge.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{label}</h2><button type="button" className="icon-button ms-auto" aria-label={t("knowledge.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">{children}</div>
       <footer className="justify-end">{footer}</footer>
     </form>

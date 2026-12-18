@@ -19,15 +19,15 @@
 /* Tables. */
 .data-table-wrap { max-height: 320px; overflow: auto; border-top: 1px solid var(--color-line); }
 .data-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-.data-table th { position: sticky; top: 0; padding: 6px 8px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-line); text-align: left; font-weight: 600; white-space: nowrap; }
+.data-table th { position: sticky; top: 0; padding: 6px 8px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-line); text-align: start; font-weight: 600; white-space: nowrap; }
 .data-table td { max-width: 240px; padding: 4px 8px; border-bottom: 1px solid var(--color-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.data-table td[data-number] { text-align: right; }
+.data-table td[data-number] { text-align: end; }
 .data-table td[data-empty] { color: var(--color-muted-2); }
 
 /* The Data profile tab. */
 .data-tab { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .data-tab-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.data-tab-row { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.data-tab-row { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px; text-align: start; }
 .data-tab-row:hover { background: var(--color-hover); }
 .data-tab-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
 .data-tab-row span { font-size: 12px; color: var(--color-muted); }

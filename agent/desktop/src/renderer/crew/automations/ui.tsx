@@ -52,10 +52,10 @@ export function Dialog({ title, close, submit, action, busy, wide, footer, child
   }
   return <dialog ref={dialog} className={`crew-dialog ${wide ? "w-[min(600px,calc(100%-48px))]!" : ""}`} aria-label={title} onClose={close}>
     <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ms-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">{children}</div>
       <footer className="sticky bottom-0 bg-surface">
-        {problem && <p role="alert" className="mr-auto min-w-0 text-xs text-danger">{problem}</p>}
+        {problem && <p role="alert" className="me-auto min-w-0 text-xs text-danger">{problem}</p>}
         {footer}
         <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
         <button type="submit" className="button primary" disabled={busy}>{action}</button>

@@ -55,8 +55,8 @@ export function MediaViewer({ view }: { view: CrewView }) {
       <span className="min-w-0 truncate text-[13px] font-medium" title={item.path}>{name}</span>
       <span className="shrink-0 text-xs text-muted" title={item.model}>{modelName(item.model)}{item.size ? ` · ${item.size}` : ""}</span>
       {state.items.length > 1 && <span className="shrink-0 text-xs text-muted" aria-live="polite">{t("voice.viewer.position", { index: state.index + 1, total: state.items.length })}</span>}
-      <span className="ml-auto flex shrink-0 items-center gap-1">
-        {notice && <span role="status" className="mr-2 text-xs text-muted">{notice}</span>}
+      <span className="ms-auto flex shrink-0 items-center gap-1">
+        {notice && <span role="status" className="me-2 text-xs text-muted">{notice}</span>}
         {item.kind === "image" && <button type="button" className="icon-button" aria-label={t("voice.viewer.copyImage")} onClick={() => void voiceApi.copyImage(conversationId, item.path).then(() => setNotice(t("voice.viewer.copied")), () => setNotice(t("voice.viewer.copyFailed")))}><Copy size={16} /></button>}
         <button type="button" className="icon-button" aria-label={t("voice.common.download")} onClick={() => void voiceApi.saveMedia(conversationId, item.path).then((saved) => saved && setNotice(t("voice.viewer.downloaded")), report)}><Download size={16} /></button>
         <button type="button" className="icon-button" aria-label={t("voice.common.showInFolder")} onClick={() => void window.desktop.reveal(conversationId, item.path).catch(report)}><FolderOpen size={16} /></button>

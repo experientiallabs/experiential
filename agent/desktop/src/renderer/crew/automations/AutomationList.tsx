@@ -30,7 +30,7 @@ function AutomationRow({ entry, snapshot, view, selected, readOnly, hint }: { en
   const status = statusOf(entry);
   return <div role="listitem" className={`group flex items-start gap-3 rounded-md px-3 py-2.5 ${selected ? "bg-accent-soft" : "hover:bg-hover"}`}>
     <StatusDot status={status} />
-    <button type="button" className="min-w-0 flex-1 text-left" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
+    <button type="button" className="min-w-0 flex-1 text-start" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
       <span className="block text-[13px] font-medium leading-snug">{sentence(entry, view.roster, snapshot.timeZone)}</span>
       <span className={`mt-0.5 block text-xs ${status === "needs" ? "text-danger" : "text-muted"}`}>{statusLine(entry, snapshot.timeZone, snapshot.now)}</span>
     </button>

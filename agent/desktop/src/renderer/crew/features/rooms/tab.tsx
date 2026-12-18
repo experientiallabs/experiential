@@ -28,7 +28,7 @@ function Instructions({ channel, view }: { channel: CrewChannel; view: CrewView 
     } catch (error) { view.report(problem(error)); setDraft(channel.instructions); }
   }
   return <section aria-label={t("crew.profile.instructions")}>
-    <div className="flex items-center"><h3>{t("crew.profile.instructions")}</h3>{!editing && <button className="skill-manage ml-auto" onClick={() => setEditing(true)}>{t("common.edit")}</button>}</div>
+    <div className="flex items-center"><h3>{t("crew.profile.instructions")}</h3>{!editing && <button className="skill-manage ms-auto" onClick={() => setEditing(true)}>{t("common.edit")}</button>}</div>
     {editing
       ? <div className="crew-field"><textarea ref={field} rows={6} value={draft} aria-label={t("teams.room.instructionsLabel")} placeholder={t("teams.room.instructionsPlaceholder")}
         onChange={(event) => setDraft(event.target.value)} onBlur={() => void save()}
@@ -83,7 +83,7 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
       <h3>{t("crew.profile.members")}</h3>
       {members.map((bot) => <div key={bot.id} className="crew-room-member" data-held={held.has(bot.id) ? "" : undefined}>
         <BotAvatar bot={bot} size={28} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}{bot.id === channel.leadId && <span className="ml-1.5 text-[11px] font-normal text-muted">{t("crew.profile.lead")}</span>}</span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}{bot.id === channel.leadId && <span className="ms-1.5 text-[11px] font-normal text-muted">{t("crew.profile.lead")}</span>}</span>
           <span className="block truncate text-[11px] text-muted">{held.has(bot.id) ? t("teams.room.held") : bot.role || modelName(bot.model)}</span></span>
         <button className="crew-room-link" disabled={!room} aria-label={held.has(bot.id) ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name })} onClick={() => hold(bot.id, !held.has(bot.id))}>{held.has(bot.id) ? t("teams.room.resume") : t("teams.room.hold")}</button>
       </div>)}

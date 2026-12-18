@@ -23,7 +23,7 @@
 .memory-input:focus { border-color: var(--color-line-focus); }
 
 .memory-notes { display: flex; flex-direction: column; }
-.memory-note { display: flex; align-items: flex-start; gap: 4px; padding: 6px 4px 6px 8px; margin-inline: -8px -4px; border-radius: 6px; }
+.memory-note { display: flex; align-items: flex-start; gap: 4px; padding-block: 6px; padding-inline: 8px 4px; margin-inline: -8px -4px; border-radius: 6px; }
 .memory-note:hover, .memory-note:focus-within { background: var(--color-hover); }
 .memory-note .memory-icon, .memory-note-tools { opacity: 0; transition: opacity 120ms ease; }
 .memory-note-tools { display: flex; flex: none; }
@@ -36,7 +36,7 @@
 .memory-bar-row { display: flex; align-items: center; gap: 8px; }
 .memory-bar-label { width: 32px; flex: none; font-size: 12px; color: var(--color-muted); }
 .memory-bar { position: relative; flex: 1; height: 4px; overflow: hidden; border-radius: 6px; background: var(--color-line); }
-.memory-bar > span { position: absolute; inset: 0 auto 0 0; background: var(--color-accent); transition: width 200ms ease; }
+.memory-bar > span { position: absolute; inset-block: 0; inset-inline: 0 auto; background: var(--color-accent); transition: width 200ms ease; }
 .memory-bar[data-level="high"] > span { background: var(--color-ink-soft); }
 .memory-bar[data-level="over"] > span { background: var(--color-danger); }
 
@@ -45,7 +45,7 @@
 .memory-row:hover, .memory-row:focus-within { background: var(--color-hover); }
 .memory-row .memory-icon { opacity: 0; transition: opacity 120ms ease; }
 .memory-row:is(:hover, :focus-within) .memory-icon { opacity: 1; }
-.memory-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px 4px 6px 8px; font-size: 13px; text-align: left; border-radius: 6px; }
+.memory-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding-block: 6px; padding-inline: 8px 4px; font-size: 13px; text-align: start; border-radius: 6px; }
 
 .memory-change { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; }
 .memory-change + .memory-change { border-top: 1px solid var(--color-line); }
@@ -60,7 +60,7 @@
 .memory-editor { display: flex; flex-direction: column; gap: 8px; }
 .memory-editor-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .memory-editor-title { margin: 0 !important;  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px !important; font-weight: 600 !important; color: var(--color-ink) !important; }
-.memory-back { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 2px 6px 2px 2px; font-size: 12px; color: var(--color-muted); border-radius: 6px; }
+.memory-back { display: inline-flex; align-items: center; gap: 2px; flex: none; padding-block: 2px; padding-inline: 2px 6px; font-size: 12px; color: var(--color-muted); border-radius: 6px; }
 .memory-back:hover { background: var(--color-hover); color: var(--color-ink); }
 .memory-textarea { width: 100%; min-height: max(240px, 40vh); resize: vertical; padding: 8px 10px; font-family: var(--font-mono); font-size: 12px; line-height: 18px;
   color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 6px; outline: none; }
@@ -96,7 +96,7 @@
 .memory-proposal-card .memory-proposal { padding-bottom: 0; }
 .memory-note { flex-wrap: wrap; }
 .memory-versions { display: flex; flex-basis: 100%; flex-direction: column; gap: 6px; margin-top: 4px; }
-.memory-version { display: flex; align-items: flex-start; gap: 8px; padding-left: 8px; box-shadow: inset 2px 0 0 var(--color-line-strong); }
+.memory-version { display: flex; align-items: flex-start; gap: 8px; padding-inline-start: 8px; box-shadow: inset 2px 0 0 var(--color-line-strong); }
 .memory-upkeep { gap: 8px !important; }
 .memory-select { height: 28px; max-width: 60%; padding: 0 8px; font-size: 12px; color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 6px; }
 .memory-settings h3 { font-size: 12px; font-weight: 600; color: var(--color-muted); }

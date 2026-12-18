@@ -38,7 +38,7 @@ export function QueueList({ queue, running, edit, remove, steer, resume, reason,
   return <section className="crew-queue" aria-label={t("chatui.composer.queued")}>
     <div className="flex items-center gap-2 px-3 pt-2 text-[12px] text-muted">
       <span>{queue.paused ? t("chatui.composer.queuedCountPaused", { count }) : t("chatui.composer.queuedCount", { count })}</span>
-      {queue.paused && !running && <button type="button" className="crew-quiet ml-auto" onClick={resume}>{t("chatui.composer.sendNext")}</button>}
+      {queue.paused && !running && <button type="button" className="crew-quiet ms-auto" onClick={resume}>{t("chatui.composer.sendNext")}</button>}
     </div>
     <ol>
       {queue.items.map((item, index) => {
@@ -71,7 +71,7 @@ export function SuggestList({ title, items, index, setIndex, empty }: { title: s
       onPointerMove={() => setIndex(at)} onPointerDown={(event) => { event.preventDefault(); item.run(); }}>
       {item.icon && <span className="crew-chat-menu-icon" aria-hidden="true">{item.icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px]">{item.label}{item.tag && <span className="ml-2 text-[11px] text-muted">{item.tag}</span>}</span>
+        <span className="block truncate text-[14px]">{item.label}{item.tag && <span className="ms-2 text-[11px] text-muted">{item.tag}</span>}</span>
         {item.hint && <span className="block truncate text-[12px] text-muted">{item.hint}</span>}
       </span>
     </div>)}

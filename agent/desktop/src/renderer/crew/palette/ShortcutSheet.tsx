@@ -55,7 +55,7 @@ export function ShortcutSheet({ close }: { close(): void }) {
     onMouseDown={(event) => { if (event.target === dialog.current) finish(); }}>
     <header>
       <h2 id="crew-shortcuts-title">{t("tour.shortcuts")}</h2>
-      <button type="button" className="icon-button ml-auto" aria-label={t("inbox.close")} onClick={finish}><X size={16} /></button>
+      <button type="button" className="icon-button ms-auto" aria-label={t("inbox.close")} onClick={finish}><X size={16} /></button>
     </header>
     <div className="crew-shortcuts-filter">
       <input autoFocus type="search" aria-label={t("shortcuts.search")} placeholder={t("shortcuts.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -66,7 +66,7 @@ export function ShortcutSheet({ close }: { close(): void }) {
     </div>
     <footer>
       <span>{t("shortcuts.pressHint.before")}<kbd>?</kbd>{t("shortcuts.pressHint.after")}</span>
-      <button type="button" className="button ml-auto" onClick={finish}>{t("tour.done")}</button>
+      <button type="button" className="button ms-auto" onClick={finish}>{t("tour.done")}</button>
     </footer>
   </dialog>;
 }

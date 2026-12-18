@@ -68,7 +68,7 @@ function Block({ item, entry, style, height, timeZone, open, resize }: {
   return <div style={shown} className={`group absolute overflow-hidden rounded-md ${tone}`} onClick={(event) => event.stopPropagation()}>
     <button type="button" draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
       onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
-      onClick={open} className="block size-full px-1.5 py-[3px] text-left align-top text-[11px] leading-4 hover:brightness-95">
+      onClick={open} className="block size-full px-1.5 py-[3px] text-start align-top text-[11px] leading-4 hover:brightness-95">
       <span className="block truncate"><span className="font-medium">{item.title}</span><span className="opacity-75"> · {live === null ? sub : durationText(live * 60_000)}</span></span>
     </button>
     {resizable && <div role="slider" tabIndex={0} aria-label={t("automations.calendar.resize", { name: item.title })} aria-valuemin={5} aria-valuemax={240} aria-valuenow={minutes} aria-valuetext={t("automations.panel.minutes", { count: minutes })}
@@ -135,11 +135,11 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
       {confirm && <p className="flex items-center gap-1 text-xs">{t("automations.calendar.moveConfirm", { name: confirm.entry.name, time: timeOf(confirm.at) })}
         <LinkButton tone="accent" onClick={() => void move(confirm.entry, confirm.at)}>{t("automations.calendar.move")}</LinkButton><LinkButton onClick={() => setConfirm(null)}>{t("common.cancel")}</LinkButton></p>}
       {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-      <span className="ml-auto" />
+      <span className="ms-auto" />
       <Segmented label={t("automations.calendar.range")} value={mode} options={[{ value: "day", label: t("automations.calendar.day") }, { value: "week", label: t("automations.calendar.week") }]} onChange={setMode} />
     </div>
     <div className="flex min-h-0 flex-1">
-      <aside className="flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line p-4 max-[1000px]:hidden" aria-label={t("automations.calendar.tools")}>
+      <aside className="flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-e border-line p-4 max-[1000px]:hidden" aria-label={t("automations.calendar.tools")}>
         <MiniMonth anchor={anchor} timeZone={timeZone} now={now} pick={setAnchor} />
         <section aria-label={t("automations.calendar.dragBot")} className="flex flex-col gap-0.5">
           <h3 className="mb-1 text-xs font-semibold text-muted">{t("automations.calendar.dragOnto")}</h3>
@@ -153,10 +153,10 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 border-b border-line">
-          <span className="w-14 shrink-0 self-end pb-1 pr-2 text-right text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
+          <span className="w-14 shrink-0 self-end pb-1 pe-2 text-end text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
           {days.map((day) => {
             const isToday = day === today;
-            return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-l border-line py-1.5">
+            return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-s border-line py-1.5">
               <span className={`text-[10px] font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
               <span className={`grid size-7 place-items-center rounded-full text-sm ${isToday ? "bg-accent text-on-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
             </div>;
@@ -164,15 +164,15 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
         </div>
         {bands.length > 0 && <div className="flex shrink-0 border-b border-line">
           <span className="w-14 shrink-0" />
-          {days.map((day) => <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-line p-0.5">
+          {days.map((day) => <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-s border-line p-0.5">
             {bands.filter((band) => band.day === day).map((band) => <button key={band.key} type="button" title={band.title} onClick={() => setPage({ panel: band.automationId })}
-              className={`truncate rounded-md px-1.5 py-0.5 text-left text-[11px] ${band.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft"}`}>{band.title}</button>)}
+              className={`truncate rounded-md px-1.5 py-0.5 text-start text-[11px] ${band.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft"}`}>{band.title}</button>)}
           </div>)}
         </div>}
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="flex" style={{ height: 24 * HOUR_PX }}>
-            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute right-2 text-[10px] text-muted">{hourLabel(index + 1)}</span>)}</div>
-            {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-l border-line"
+            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute end-2 text-[10px] text-muted">{hourLabel(index + 1)}</span>)}</div>
+            {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-s border-line"
               onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, day)}
               onClick={(event) => create(timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone), defaultChat)}>
               {Array.from({ length: 24 }, (_, hour) => <div key={hour} style={{ top: hour * HOUR_PX }} className="pointer-events-none absolute inset-x-0 border-t border-line" />)}

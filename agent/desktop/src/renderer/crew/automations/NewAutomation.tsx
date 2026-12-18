@@ -33,7 +33,7 @@ export function NewAutomation({ view, preset, text: initial }: { view: CrewView;
   }
   return <dialog ref={dialog} className="crew-dialog" aria-label={t("automations.newAutomation")} onClose={() => setPage({ editing: null })}>
     <form onSubmit={(event) => void submit(event)}>
-      <header><h2>{t("automations.new.title")}</h2><button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{t("automations.new.title")}</h2><button type="button" className="icon-button ms-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">
         <label className="crew-field"><span className="sr-only">{t("automations.new.describe")}</span>
           <textarea autoFocus value={text} maxLength={2000} className="min-h-[96px]!" placeholder={t("automations.new.describe")}
@@ -46,7 +46,7 @@ export function NewAutomation({ view, preset, text: initial }: { view: CrewView;
         {!chat && <p className="text-xs text-muted">{t("automations.new.createBotFirst")}</p>}
       </div>
       <footer>
-        <button type="button" className="mr-auto text-xs text-muted hover:text-ink" onClick={() => setPage({ editing: { kind: "editor", id: null, preset: { chat: chat ?? undefined } } })}>{t("automations.new.yourself")}</button>
+        <button type="button" className="me-auto text-xs text-muted hover:text-ink" onClick={() => setPage({ editing: { kind: "editor", id: null, preset: { chat: chat ?? undefined } } })}>{t("automations.new.yourself")}</button>
         <button type="submit" className="button primary" disabled={busy || !chat || !text.trim()}><Send size={14} />{t("automations.new.setUp")}</button>
       </footer>
     </form>

@@ -22,7 +22,7 @@ function SkillsDialog({ title, close, busy = false, wide = false, children, foot
   return <dialog ref={dialog} className={`skills-dialog${wide ? " wide" : ""}`} aria-label={label ?? title} onClose={close} {...backdrop}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (!busy) onSubmit?.(); }}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("knowledge.skills.dialog.close")} disabled={busy} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ms-auto" aria-label={t("knowledge.skills.dialog.close")} disabled={busy} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="skills-dialog-body">{children}</div>
       <footer>{footer}</footer>
     </form>
@@ -48,7 +48,7 @@ export function ReviewDialog({ name, source, warnings, text, enable, discard, cl
     try { await action(); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
   }
   return <SkillsDialog title={title ?? (enable ? t("knowledge.skills.words.reviewNew", { name }) : name)} close={close} busy={busy} wide footer={enable ? <>
-    {discard && <button type="button" className="button mr-auto" data-danger="" disabled={busy} onClick={() => void act(discard)}>{t("knowledge.skills.dialog.discard")}</button>}
+    {discard && <button type="button" className="button me-auto" data-danger="" disabled={busy} onClick={() => void act(discard)}>{t("knowledge.skills.dialog.discard")}</button>}
     <button type="button" className="button" data-autofocus disabled={busy} onClick={close}>{t("common.cancel")}</button>
     <button type="button" className="button primary" disabled={busy} onClick={() => void act(enable)}>{action ?? t("knowledge.skills.words.enableReviewed")}</button>
   </> : <button type="button" className="button" data-autofocus onClick={close}>{t("knowledge.skills.dialog.close")}</button>}>

@@ -103,7 +103,7 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuOf = menu ? list.find((entry) => entry.id === menu.id) : undefined;
   return <section className="crew-section" aria-label={t("teams.dept.title")}>
-    <div className="sidebar-group-heading"><h2 className="pl-2">{t("teams.dept.title")}</h2>
+    <div className="sidebar-group-heading"><h2 className="ps-2">{t("teams.dept.title")}</h2>
       <span className="flex">
         <button className="icon-button" aria-label={t("teams.dept.openMap")} title={t("teams.dept.map")} onClick={() => setMap(true)}><MapIcon size={15} /></button>
         <button className="icon-button" aria-label={t("teams.dept.create")} title={t("teams.dept.create")} onClick={() => openDialog({ kind: "create" })}><Plus size={15} /></button>

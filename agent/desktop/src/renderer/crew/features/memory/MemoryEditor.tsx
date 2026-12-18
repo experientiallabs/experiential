@@ -72,7 +72,7 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
     {!readOnly && <div className="memory-editor-actions">
       <button type="button" className="button memory-small memory-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? t("knowledge.memory.savingFile") : t("common.save")}</button>
       <button type="button" className="button memory-small" disabled={!dirty || saving} onClick={() => { setDraft(null); setConflict(null); }}>{t("knowledge.memory.discardChanges")}</button>
-      <span className="memory-meta ml-auto" role="status">{saved ? t("knowledge.memory.saved") : dirty ? t("knowledge.memory.unsaved") : ""}</span>
+      <span className="memory-meta ms-auto" role="status">{saved ? t("knowledge.memory.saved") : dirty ? t("knowledge.memory.unsaved") : ""}</span>
     </div>}
     {kept !== null && <div className="memory-kept">
       <div className="flex items-center justify-between gap-2"><p className="memory-meta">{t("knowledge.memory.kept")}</p>

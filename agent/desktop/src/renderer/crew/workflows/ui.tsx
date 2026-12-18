@@ -32,7 +32,7 @@ export function Marks({ marks, size = 20 }: { marks: readonly Mark[]; size?: num
   if (!shown.length) return null;
   return <span className="flex shrink-0 items-center" aria-hidden="true">
     {shown.map((mark, index) => <span key={`${mark.kind}-${mark.app ?? ""}`} className="rounded-full ring-2 ring-surface transition-transform"
-      style={{ marginLeft: index ? -Math.round(size * 0.3) : 0, zIndex: index }}><OneMark mark={mark} size={size} /></span>)}
+      style={{ marginInlineStart: index ? -Math.round(size * 0.3) : 0, zIndex: index }}><OneMark mark={mark} size={size} /></span>)}
   </span>;
 }
 

@@ -65,7 +65,7 @@ function VoiceSetup({ bot, close, startCall }: { bot: CrewBot; close: () => void
   const ready = !!voice && !!catalog?.speech.length;
   return <dialog ref={dialog} className="crew-dialog" aria-label={t("voice.call.giveVoice", { name: bot.name })} onClose={close}>
     <form method="dialog" onSubmit={(event) => event.preventDefault()}>
-      <header><h2>{t("voice.call.giveVoice", { name: bot.name })}</h2><button type="button" className="icon-button ml-auto" aria-label={t("voice.call.closeSetup")} onClick={close}><X size={16} /></button></header>
+      <header><h2>{t("voice.call.giveVoice", { name: bot.name })}</h2><button type="button" className="icon-button ms-auto" aria-label={t("voice.call.closeSetup")} onClick={close}><X size={16} /></button></header>
       <div className="crew-fields">
         {!catalog && !problem ? <p className="text-sm text-muted">{t("voice.call.loadingSettings")}</p>
           : problem || !catalog?.speech.length ? <p role="alert" className="text-sm text-muted">{problem ?? t("voice.settings.noModel")}</p>
@@ -156,7 +156,7 @@ function CallSheet({ record, earlier, close }: { record: CallRecord; earlier: bo
   return <dialog ref={dialog} className="crew-dialog" aria-label={t("voice.call.with", { name: record.chatName })} onClose={close}>
     <form method="dialog">
       <header><div><p className="text-xs text-muted">{t("voice.call.sheetFacts", { started, length: clock((record.endedAt - record.startedAt) / 1000) })}</p><h2>{t("voice.call.with", { name: record.chatName })}</h2></div>
-        <button type="button" className="icon-button ml-auto" aria-label={t("voice.common.close")} onClick={close}><X size={16} /></button></header>
+        <button type="button" className="icon-button ms-auto" aria-label={t("voice.common.close")} onClick={close}><X size={16} /></button></header>
       <div className="crew-fields">
         {earlier && <p className="text-xs text-muted">{t("voice.call.earlier")}</p>}
         {record.requests.length === 0 ? <p className="text-sm text-muted">{t("voice.call.nothingAsked")}</p>
@@ -179,7 +179,7 @@ export function CallPresence({ view }: { view: CrewView }) {
   const phase = state.muted ? t("voice.call.muted") : t(PHASES[state.phase]);
   return <Section title={t("voice.call.onCall")}>
     <div className="crew-row crew-call-presence">
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={t("voice.call.backTo", { name: state.name })} onClick={() => view.select(state.chat)}>
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-start" aria-label={t("voice.call.backTo", { name: state.name })} onClick={() => view.select(state.chat)}>
         <span className="crew-call-meter" aria-hidden="true">{[0.5, 0.9, 0.7].map((weight, index) => <span key={index} style={{ transform: `scaleY(${state.phase === "speaking" ? 0.8 : 0.2 + Math.min(1, state.level * weight) * 0.8})` }} />)}</span>
         <span className="crew-row-copy"><strong>{state.name}</strong><span>{phase} · {clock((Date.now() - state.startedAt) / 1000)}</span></span>
       </button>

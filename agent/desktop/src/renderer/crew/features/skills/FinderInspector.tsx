@@ -71,7 +71,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
             async () => { await run(skillsApi.removePlugin(item.location, item.plugin!)); })}>{t("knowledge.skills.inspector.removePlugin")}</button>
         </span>
       </div>}
-      {!item.reviewed && <p className="text-xs text-muted">{t("knowledge.skills.inspector.offUntilReview")}<button type="button" className="skills-link ml-2" onClick={() => void dialogs.view(item, true)}>{t("knowledge.skills.review")}</button></p>}
+      {!item.reviewed && <p className="text-xs text-muted">{t("knowledge.skills.inspector.offUntilReview")}<button type="button" className="skills-link ms-2" onClick={() => void dialogs.view(item, true)}>{t("knowledge.skills.review")}</button></p>}
       {item.origin === "found" && <div className="skill-finder-callout">
         <span>{t("knowledge.skills.inspector.found")}</span>
         <button type="button" className="button" onClick={() => void run(skillsApi.transfer([item.key], "library", "copy"))}>{t("knowledge.skills.inspector.addToLibrary")}</button>
@@ -79,7 +79,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
       <section aria-label={t("knowledge.skills.inspector.files")}>
         <h3>{t("knowledge.skills.inspector.files")}</h3>
         {item.files.map((path) => <div key={path} className="skill-finder-tree-row" aria-current={path === current ? "true" : undefined}>
-          <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setFile(path)}>{path}</button>
+          <button type="button" className="min-w-0 flex-1 truncate text-start" onClick={() => setFile(path)}>{path}</button>
           {own && path !== "SKILL.md" && <button type="button" className="icon-button" aria-label={t("knowledge.skills.inspector.deleteFile", { path })} onClick={() => dialogs.confirm(t("knowledge.skills.inspector.deleteFileTitle", { path }), t("knowledge.skills.finder.undoIt"), t("knowledge.delete"),
             async () => { await run(skillsApi.saveFile(item.key, path, null)); setFile("SKILL.md"); })}><Trash2 size={12} /></button>}
         </div>)}
@@ -91,8 +91,8 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
       </section>
       <section aria-label={t("knowledge.skills.inspector.preview")}>
         <div className="flex items-center"><h3>{current}</h3>
-          {own && editing === null && text !== undefined && <button type="button" className="skills-link ml-auto" onClick={() => setEditing(text)}>{t("common.edit")}</button>}
-          {editing !== null && <span className="ml-auto flex gap-2"><button type="button" className="skills-link" onClick={() => setEditing(null)}>{t("common.cancel")}</button><button type="button" className="skills-link" onClick={() => void save()}>{t("common.save")}</button></span>}
+          {own && editing === null && text !== undefined && <button type="button" className="skills-link ms-auto" onClick={() => setEditing(text)}>{t("common.edit")}</button>}
+          {editing !== null && <span className="ms-auto flex gap-2"><button type="button" className="skills-link" onClick={() => setEditing(null)}>{t("common.cancel")}</button><button type="button" className="skills-link" onClick={() => void save()}>{t("common.save")}</button></span>}
         </div>
         {editing !== null
           ? <textarea ref={editor} className="skills-editor" aria-label={t("knowledge.skills.inspector.editFile", { file: current })} value={editing} onChange={(event) => setEditing(event.target.value)}
@@ -118,7 +118,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
     <footer className="skill-finder-inspector-foot">
       {item.origin === "found" && <button type="button" className="button" onClick={() => void skillsApi.reveal(item.key).catch((error) => say(problemText(error), true))}>{t("knowledge.skills.menu.reveal")}</button>}
       {own && <button type="button" className="button" onClick={duplicate}>{t("knowledge.skills.menu.duplicate")}</button>}
-      {own && <button type="button" className="button ml-auto" data-danger="" onClick={remove}>{t("common.remove")}</button>}
+      {own && <button type="button" className="button ms-auto" data-danger="" onClick={remove}>{t("common.remove")}</button>}
     </footer>
   </aside>;
 }

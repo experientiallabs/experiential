@@ -144,7 +144,7 @@ export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: Too
     if (!running) return <p className="crew-media-line" role="status">{toolText(STALLED, tool.name)}</p>;
     return <section className="crew-media crew-media-making" aria-label={toolText(MAKING, tool.name)}>
       <div className="flex items-center gap-2 text-[13px]"><LoaderCircle size={14} className="animate-spin text-muted" /><span>{toolText(MAKING, tool.name)}</span>
-        {tool.name === "generate_video" && <span className="ml-auto flex gap-3 text-xs text-muted">{progress && <span>{Math.round(progress.percent)}%</span>}<Elapsed since={started} /></span>}</div>
+        {tool.name === "generate_video" && <span className="ms-auto flex gap-3 text-xs text-muted">{progress && <span>{Math.round(progress.percent)}%</span>}<Elapsed since={started} /></span>}</div>
       {prompt && <p className="crew-media-prompt">{prompt}</p>}
       {tool.name === "generate_video" && <p className="text-xs text-muted">{t("voice.media.clipTakes")}</p>}
     </section>;
@@ -184,7 +184,7 @@ export function VoiceNoteCard({ tool, running }: { tool: ToolView; running: bool
     void voiceApi.voiceNote(id).then(({ note, audio, mimeType }) => { url = blobUrl(audio, mimeType); if (current) setState({ note, url }); }, (error) => { if (current) setProblem(problemText(error)); });
     return () => { current = false; if (url) URL.revokeObjectURL(url); };
   }, [id]);
-  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="mr-2 inline animate-spin" />{t("voice.media.recordingNote")}</p> : null;
+  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.recordingNote")}</p> : null;
   if (tool.error || !id) return <p className="crew-media-line" role="alert"><span className="text-danger">{t("voice.media.noteNotSent")}</span> <span className="text-muted">{tool.output.split("\n")[0]}</span></p>;
   const text = typeof tool.args.text === "string" ? tool.args.text : state?.note.text ?? "";
   return <section className="crew-media crew-voice-note" aria-label={t("voice.media.note")}>
@@ -199,7 +199,7 @@ const KINDS: Record<string, MediaItem["kind"]> = { png: "image", jpg: "image", j
 /** A file a bot showed with attach_file, at full size. */
 export function AttachedFileCard({ tool, running, view }: { tool: ToolView; running: boolean; view: CrewView }) {
   const path = typeof tool.args.path === "string" ? tool.args.path.replace(/^\.\//, "") : "";
-  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="mr-2 inline animate-spin" />{t("voice.media.opening", { name: fileName(path) })}</p> : null;
+  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.opening", { name: fileName(path) })}</p> : null;
   if (tool.error) return <p className="crew-media-line" role="alert"><span className="text-danger">{t("voice.media.fileNotShown")}</span> <span className="text-muted">{tool.output.split("\n")[0]}</span></p>;
   const kind = KINDS[path.split(".").at(-1)?.toLowerCase() ?? ""] ?? "image";
   const item: MediaItem = { kind, path, mimeType: "", bytes: 0, model: "" };
@@ -252,7 +252,7 @@ export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean
   const id = /Widget ([0-9a-f-]{36}) shown/.exec(tool.output)?.[1];
   const [meta, setMeta] = useState<{ title: string; height: number } | null>(null);
   useEffect(() => { if (id) void voiceApi.widget(id).then(({ title, height }) => setMeta({ title, height }), () => setMeta(null)); }, [id]);
-  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="mr-2 inline animate-spin" />{t("voice.media.buildingWidget")}</p> : null;
+  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.buildingWidget")}</p> : null;
   if (tool.error || !id) return <p className="crew-media-line" role="alert"><span className="text-danger">{t("voice.media.widgetNotShown")}</span> <span className="text-muted">{tool.output.split("\n")[0]}</span></p>;
   const title = meta?.title ?? (typeof tool.args.title === "string" ? tool.args.title : t("voice.media.widget"));
   return <figure className="crew-media crew-widget" aria-label={t("voice.media.widgetNamed", { title })}>

@@ -78,7 +78,7 @@ export function GoalList({ goals, view, now, timeZone, compact }: { goals: GoalR
   const t = useT();
   const sorted = [...goals].sort((a, b) => b.startedAt - a.startedAt);
   return <div className="flex flex-col">{sorted.map((goal) => <div key={goal.id} className="flex items-start gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-hover">
-    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { view.select(goal.chat); closePage(); }}>
+    <button type="button" className="min-w-0 flex-1 text-start" onClick={() => { view.select(goal.chat); closePage(); }}>
       <span className="block truncate font-medium" title={goal.goal}>{goal.goal}</span>
       <span className="block text-[11px] text-muted">{compact ? "" : `${chatName(view.roster, goal.chat)} · `}{goalStatusWord(goal.status)} · {goalProgress(goal, now)} · {formatInstant(goal.startedAt, timeZone, now)}</span>
       {goal.status !== "working" && (goal.detail || goal.progress) && <span className={`line-clamp-2 block text-[11px] ${goal.status === "done" ? "text-ink-soft" : "text-danger"}`}>{goal.detail ?? goal.progress}</span>}

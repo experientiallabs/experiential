@@ -168,7 +168,7 @@ export function NoticeCard({ title, body, dismissed, dismiss }: { title: string;
   if (dismissed) return null;
   return <section className="crew-card" aria-label={t("chatui.notice.label")}>
     <div className="crew-card-head"><h2>{title}</h2>
-      <button type="button" className="icon-button ml-auto" aria-label={t("chatui.question.dismiss")} title={t("chatui.question.dismiss")} onClick={dismiss}><X size={14} /></button></div>
+      <button type="button" className="icon-button ms-auto" aria-label={t("chatui.question.dismiss")} title={t("chatui.question.dismiss")} onClick={dismiss}><X size={14} /></button></div>
     <p className="crew-card-body">{body}</p>
   </section>;
 }

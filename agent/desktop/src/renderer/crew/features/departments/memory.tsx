@@ -61,7 +61,7 @@ export function MemoryDialog({ view, department }: { view: CrewView; department:
   const budget = loadedMemory(accepted);
   return <dialog ref={dialog} className="crew-dialog crew-memory" aria-label={t("teams.memory.title", { name: department.name })} onClose={() => openDialog(null)}>
     <header className="crew-memory-head"><h2>{t("teams.memory.title", { name: department.name })}</h2>
-      <button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
     <div className="crew-fields">
       <p className="text-xs leading-5 text-muted">{t("teams.memory.intro", { name: department.name })}</p>
       {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}

@@ -105,7 +105,7 @@ function Card({ item, view, runOpen }: { item: WorkflowSummary; view: CrewView; 
       </div>
       <div ref={menuRef} className="relative">
         <button type="button" className="icon-button" aria-label={t("automations.workflows.moreFor", { name: item.name })} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal size={15} /></button>
-        {menu && <div role="menu" className="crew-menu absolute! right-0 top-full mt-1" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setMenu(false); } }}>
+        {menu && <div role="menu" className="crew-menu absolute! end-0 top-full mt-1" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setMenu(false); } }}>
           <button role="menuitem" autoFocus onClick={() => { setMenu(false); setRenaming(true); }}>{t("automations.workflows.rename")}</button>
           <button role="menuitem" data-danger onClick={() => void remove()}>{t("automations.delete")}</button>
         </div>}
@@ -133,7 +133,7 @@ export function SavedPage({ view }: { view: CrewView }) {
   }, []);
   return <div role="region" aria-label={t("automations.workflows.savedWorkflows")} className="fixed inset-0 z-40 flex flex-col bg-surface text-ink">
     <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3">
-      <button ref={back} type="button" className="icon-button -ml-2" aria-label={t("common.back")} title={t("automations.page.backEsc")} onClick={closePage}><ArrowLeft size={18} /></button>
+      <button ref={back} type="button" className="icon-button -ms-2" aria-label={t("common.back")} title={t("automations.page.backEsc")} onClick={closePage}><ArrowLeft size={18} /></button>
       <h1 className="text-[17px] font-semibold tracking-[-0.02em]">{t("automations.workflows.savedWorkflows")}</h1>
     </header>
     <div className="min-h-0 flex-1 overflow-auto px-5 py-5">
@@ -202,7 +202,7 @@ export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: Crew
     <h3>{t("automations.workflows.savedWorkflows")}</h3>
     {ordered.map((item) => <div key={item.name} className="py-1">
       <div className="flex items-center gap-2">
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] py-1 text-left hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] py-1 text-start hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
           <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open === item.name ? "rotate-90" : ""}`} />
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.summary}</span><span className="block truncate font-mono text-[11px] text-muted">/{item.name}</span></span>
         </button>
@@ -210,7 +210,7 @@ export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: Crew
           onClick={() => { if (item.inputs.length) openPage(item.name); else if (bot) void send(view, bot, runCommand(item.name, {})).catch((error) => view.report(problemText(error))); }}><Play size={13} /></button>
         <LinkButton tone="danger" label={t("automations.workflows.deleteName", { name: item.name })} onClick={() => void api.remove(item.name, item.sha).then((result) => showToast(t("automations.workflows.removedName", { name: item.name }), result.undo), (error) => view.report(problemText(error)))}>{t("automations.delete")}</LinkButton>
       </div>
-      {open === item.name && <ol className="ml-6 list-decimal pl-4 text-xs text-ink-soft">{steps.map((line, index) => <li key={index} className="py-0.5">{line}</li>)}</ol>}
+      {open === item.name && <ol className="ms-6 list-decimal ps-4 text-xs text-ink-soft">{steps.map((line, index) => <li key={index} className="py-0.5">{line}</li>)}</ol>}
     </div>)}
   </section>;
 }

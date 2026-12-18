@@ -50,7 +50,7 @@ function Dialog({ label, title, close, onSubmit, footer, children }: { label: st
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="crew-dialog board-dialog" aria-label={label} onClose={close}>
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); void onSubmit(); }}>
-      <header>{title}<button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header>{title}<button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       {children}
       <footer>{footer}</footer>
     </form>
@@ -122,10 +122,10 @@ export function CardDialog({ card, roster, close }: { card: BoardCard; roster: C
   </div>;
 
   return <Dialog label={t("teams.board.card")} title={<h2 className="truncate">{card.title}</h2>} close={close} onSubmit={() => act(save)} footer={confirming
-    ? <><span className="mr-auto text-[13px]">{t("teams.board.deleteConfirm")}</span>
+    ? <><span className="me-auto text-[13px]">{t("teams.board.deleteConfirm")}</span>
       <button ref={cancelDelete} type="button" className="button" onClick={() => setConfirming(false)}>{t("common.cancel")}</button>
       <button type="button" className="button board-danger" onClick={() => void act(() => boardApi.remove(card.id), true)}>{t("teams.dept.menu.delete")}</button></>
-    : <><button type="button" className="board-text-danger mr-auto" onClick={() => setConfirming(true)}>{t("teams.board.deleteCard")}</button>
+    : <><button type="button" className="board-text-danger me-auto" onClick={() => setConfirming(true)}>{t("teams.board.deleteCard")}</button>
       <button type="button" className="button" onClick={close}>{t("crew.editor.close")}</button>
       <button type="submit" className="button primary" disabled={!changed || !draft.title.trim()}>{t("common.save")}</button></>}>
     <div className="crew-fields">

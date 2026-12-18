@@ -44,8 +44,8 @@ export function ImageLightbox({ images, start, close }: { images: LightboxImage[
     <header className="crew-viewer-bar">
       <span className="min-w-0 truncate text-[13px] font-medium" title={image.source}>{image.alt || image.source}</span>
       {images.length > 1 && <span className="shrink-0 text-xs text-muted" aria-live="polite">{t("chatImages.position", { index: index + 1, count: images.length })}</span>}
-      <span className="ml-auto flex shrink-0 items-center gap-1">
-        {notice && <span role="status" className="mr-2 text-xs text-muted">{notice}</span>}
+      <span className="ms-auto flex shrink-0 items-center gap-1">
+        {notice && <span role="status" className="me-2 text-xs text-muted">{notice}</span>}
         <button type="button" className="icon-button" aria-label={t("chatImages.copy")} title={t("chatImages.copy")}
           onClick={() => void copyPicture(image.url).then(() => setNotice(t("chatImages.copied")), () => setNotice(t("chatImages.copyFailed")))}><Copy size={16} /></button>
         {/^https:\/\//i.test(image.source) && <button type="button" className="icon-button" aria-label={t("chatImages.original")} title={t("chatImages.original")}

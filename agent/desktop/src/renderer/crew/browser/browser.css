@@ -9,7 +9,7 @@
 textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 
 .bb-profile { position: relative; min-width: 0; flex: 1; }
-.bb-profile-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 8px; margin-left: -8px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.bb-profile-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 8px; margin-inline-start: -8px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
 .bb-profile-button:hover, .bb-profile-button[aria-expanded="true"] { background: var(--color-hover); }
 .bb-profile-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .bb-profile-menu { width: min(300px, calc(100vw - 32px)); padding: 4px; }
@@ -21,9 +21,9 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-tab { position: relative; display: flex; align-items: center; flex: 0 1 140px; min-width: 64px; border-radius: 6px; color: var(--color-muted); }
 .bb-tab:hover { background: var(--color-hover); }
 .bb-tab[data-active] { background: var(--color-surface-subtle); color: var(--color-ink); }
-.bb-tab > button[role="tab"] { display: flex; min-width: 0; flex: 1; padding: 4px 8px; font-size: 12px; text-align: left; }
+.bb-tab > button[role="tab"] { display: flex; min-width: 0; flex: 1; padding: 4px 8px; font-size: 12px; text-align: start; }
 .bb-tab > button[role="tab"]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: 6px; }
-.bb-tab-close { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-right: 2px; border-radius: 6px; color: var(--color-muted); opacity: 0; }
+.bb-tab-close { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-inline-end: 2px; border-radius: 6px; color: var(--color-muted); opacity: 0; }
 .bb-tab:hover .bb-tab-close, .bb-tab[data-active] .bb-tab-close { opacity: 1; }
 .bb-tab-close:hover { background: var(--color-hover); color: var(--color-ink); }
 .bb-tool { flex: none; padding: 5px; }
@@ -53,7 +53,7 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-empty .button { margin-top: 4px; }
 
 /* Cards: what the page asks for, on top of the page (under it in the narrow panel) */
-.bb-card { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; }
+.bb-card { position: absolute; inset-inline-start: 8px; inset-inline-end: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; }
 .bb-live[data-mode="panel"] .bb-card { position: static; max-height: none; box-shadow: none; }
 .bb-card form { display: flex; flex-direction: column; gap: 8px; }
 .bb-card-title { font-size: 13px; font-weight: 600; }
@@ -76,19 +76,19 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-control-status { min-width: 96px; flex: 1; font-size: 12px; line-height: 1.4; color: var(--color-ink-soft); }
 .bb-control .button { white-space: nowrap; }
 .bb-control[data-state="user"] .bb-control-status { color: var(--color-ink); font-weight: 500; }
-.bb-request { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; line-height: 1.5; }
+.bb-request { display: flex; flex-direction: column; gap: 8px; padding-block: 8px; padding-inline: 12px 8px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; line-height: 1.5; }
 .bb-request-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* Menus and popovers */
 .bb-popover-anchor { position: relative; display: inline-flex; flex: none; }
 .bb-menu { position: fixed; z-index: 70; display: flex; flex-direction: column; width: 232px; max-height: min(480px, 70vh); overflow: auto; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
-.bb-menu [role="menuitem"]:not(.icon-button):not(.bb-zoom-value), .bb-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 12px; }
+.bb-menu [role="menuitem"]:not(.icon-button):not(.bb-zoom-value), .bb-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: start; font-size: 12px; }
 .bb-menu [role^="menuitem"]:hover:not(:disabled), .bb-menu [role^="menuitem"]:focus-visible { background: var(--color-hover); outline: none; }
 .bb-menu [role^="menuitem"]:disabled { color: var(--color-muted-2); }
 .bb-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--color-line); }
 .bb-menu-label { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; color: var(--color-muted); }
 .bb-menu-check { display: grid; place-items: center; flex: none; width: 14px; color: var(--color-accent); }
-.bb-menu-zoom { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; font-size: 12px; }
+.bb-menu-zoom { display: flex; align-items: center; gap: 2px; padding-block: 2px; padding-inline: 8px 4px; font-size: 12px; }
 .bb-menu-zoom .icon-button { padding: 5px; }
 .bb-zoom-value { min-width: 44px; padding: 4px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
 
@@ -124,7 +124,7 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 /* Full window view */
 .bb-max { display: flex; flex-direction: column; width: calc(100vw - 48px); height: calc(100vh - 48px); max-width: none; max-height: none; }
 .bb-max:not([open]) { display: none; }
-.bb-max > header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
+.bb-max > header { display: flex; align-items: center; gap: 8px; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
 .bb-max-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 16px 16px; }
 .bb-max-body > .bb-live { flex: 1; min-height: 0; }
 .bb-stage:fullscreen { background: var(--color-background); }
@@ -137,4 +137,4 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-native .bb-problem { padding: 12px; }
 .bb-menu-label-row { display: flex; gap: 8px; }
 .bb-menu-label-row > span:last-child { font-weight: 400; font-variant-numeric: tabular-nums; }
-.bb-form-link { justify-self: start; margin-left: 64px; align-self: flex-start; font-size: 12px; }
+.bb-form-link { justify-self: start; margin-inline-start: 64px; align-self: flex-start; font-size: 12px; }

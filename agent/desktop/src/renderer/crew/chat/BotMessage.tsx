@@ -64,7 +64,7 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
       {ending}
       <Reactions reactions={reactions} toggle={react} />
       {forks.length > 0 && <div className="crew-forks">{forks.map((fork) => <button key={fork.conversationId} type="button" onClick={() => openFork(fork)}>
-        <GitFork size={12} className="mr-1 inline" aria-hidden="true" />{t("chatui.message.openFork", { title: fork.title })}</button>)}</div>}
+        <GitFork size={12} className="me-1 inline" aria-hidden="true" />{t("chatui.message.openFork", { title: fork.title })}</button>)}</div>}
       {!running && (hasText || cost > 0 || versions) && <div className="crew-msg-meta">
         {versions && <BranchNav {...versions} />}
         {cost > 0 && <Credits usd={cost} />}

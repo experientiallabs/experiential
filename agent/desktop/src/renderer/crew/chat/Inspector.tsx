@@ -13,7 +13,7 @@ export function Inspector({ turns, close }: { turns: Turn[]; close(): void }) {
     <header className="flex items-center gap-2 border-b border-line px-5 py-3">
       <h2 className="text-[15px] font-semibold">{t("chatui.inspector.title")}</h2>
       <span className="text-[12px] text-muted">{t("chatui.inspector.counts", { runs: turns.length, events: turns.reduce((sum, turn) => sum + turn.events.length, 0) })}</span>
-      <button type="button" className="crew-quiet ml-auto" onClick={() => void window.desktop.copyText(text)}>{t("chatui.inspector.copyAll")}</button>
+      <button type="button" className="crew-quiet ms-auto" onClick={() => void window.desktop.copyText(text)}>{t("chatui.inspector.copyAll")}</button>
       <button type="button" className="crew-icon" aria-label={t("chatui.inspector.close")} onClick={() => dialog.current?.close()}><X size={15} /></button>
     </header>
     <pre className="crew-raw max-h-[70vh] overflow-auto p-5 text-[12px]">{text || t("chatui.inspector.empty")}</pre>

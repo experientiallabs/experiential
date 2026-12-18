@@ -60,9 +60,9 @@ export function AutomationsPage({ view }: { view: CrewView }) {
 
   return <div ref={root} tabIndex={-1} role="region" aria-label={t("automations.title")} className="fixed inset-0 z-40 flex flex-col bg-surface text-ink outline-none">
     <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3">
-      <button type="button" className="icon-button -ml-2" aria-label={t("common.back")} title={t("automations.page.backEsc")} onClick={closePage}><ArrowLeft size={18} /></button>
+      <button type="button" className="icon-button -ms-2" aria-label={t("common.back")} title={t("automations.page.backEsc")} onClick={closePage}><ArrowLeft size={18} /></button>
       <h1 className="text-[17px] font-semibold tracking-[-0.02em]">{t("automations.title")}</h1>
-      <span className="ml-auto" />
+      <span className="ms-auto" />
       <button type="button" className="button px-2.5! py-1.5!" onClick={() => setHealth(true)}><Activity size={14} />{t("automations.page.health")}</button>
       <Segmented label={t("automations.page.view")} value={state.view} options={VIEWS.map((value) => ({ value, label: t(`automations.page.${value}`) }))} onChange={(value) => setPage({ view: value, runsOf: value === "runs" ? state.runsOf : null })} />
       <button type="button" className="button primary px-3! py-2!" disabled={readOnly} onClick={() => setPage({ editing: { kind: "new", chat: state.filter ?? undefined } })}><Plus size={15} />{t("automations.page.new")}</button>
@@ -74,7 +74,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
       </label>
       <ChatSelect roster={view.roster} label={t("automations.page.botOrChannel")} value={state.filter} all={t("automations.page.allChats")} onChange={(chat) => setPage({ filter: chat })} />
       {state.view === "list" && <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={state.grouped} onChange={(event) => setPage({ grouped: event.target.checked })} />{t("automations.page.groupByBot")}</label>}
-      <span className="ml-auto" />
+      <span className="ms-auto" />
       {state.view === "list" && switchable.length >= 2 && <LinkButton disabled={readOnly} onClick={() => void (anyOn ? pauseAll() : resumeAll()).catch(report)}>{t(anyOn ? "automations.page.pauseAll" : "automations.page.resumeAll")}</LinkButton>}
       {snapshot && <>
         <label className="flex items-center gap-1.5 text-xs text-muted" title={t("automations.page.keepAwakeTitle")}>

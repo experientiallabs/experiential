@@ -170,7 +170,7 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     <header className="meetings-page-head">
       <button ref={backButton} type="button" className="button meetings-back" onClick={() => meetingsPage.close()}><ArrowLeft size={14} aria-hidden="true" />{t("voice.meetings.back")}</button>
       <h1 className="meetings-page-title">{t("voice.meetings.title")}</h1>
-      <span className="ml-auto flex items-center gap-2">
+      <span className="ms-auto flex items-center gap-2">
         <button type="button" className="button" onClick={importAudio}><Upload size={14} aria-hidden="true" />{t("voice.meetings.import")}</button>
         <RecordControl />
       </span>

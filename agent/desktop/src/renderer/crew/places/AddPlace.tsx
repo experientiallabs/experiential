@@ -61,7 +61,7 @@ export function AddPlace({ close, added }: { close: () => void; added: (place: C
   return <dialog ref={dialog} className="crew-dialog crew-place-add" aria-label={t("shellui.places.addTitle")} onClose={closed}>
     <form onSubmit={(event) => void create(event)}>
       <header><h2>{t("shellui.places.addTitle")}</h2>
-        <button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+        <button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">
         {!chosen ? <div className="crew-field">{t("crew.profile.folder")}
           <span className="crew-field-hint">{t("shellui.places.folderHint")}</span>
@@ -70,7 +70,7 @@ export function AddPlace({ close, added }: { close: () => void; added: (place: C
           <div className="crew-place-preview">
             <PlaceMark place={{ kind: "project", name: name.trim() || chosen.place.name, color }} size={40} />
             <div className="min-w-0"><strong>{name.trim() || chosen.place.name}</strong><span title={chosen.place.path ?? undefined}>{chosen.place.path}</span></div>
-            <button type="button" className="button ml-auto" disabled={busy} onClick={() => void choose()}>{t("shellui.places.change")}</button>
+            <button type="button" className="button ms-auto" disabled={busy} onClick={() => void choose()}>{t("shellui.places.change")}</button>
           </div>
           <label className="crew-field">{t("shellui.settings.row.name")}
             <input value={name} maxLength={80} required autoFocus onFocus={(event) => event.currentTarget.select()} onChange={(event) => { setName(event.target.value); setProblem(""); }} />

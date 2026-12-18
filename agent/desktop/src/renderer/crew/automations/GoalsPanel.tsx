@@ -43,7 +43,7 @@ function GoalCard({ goal, view, close }: { goal: GoalRun; view: CrewView; close:
     </span>
     <span className="text-muted">{t("autoChat.goalUsed", { turns: goal.turns, maxTurns: goal.budget.maxTurns, credits: credits(goal.credits), maxCredits: goal.budget.maxCredits })}</span>
     {outcome && <span className={`line-clamp-2 ${goal.status === "done" || goal.status === "working" ? "text-ink-soft" : "text-danger"}`}>{outcome}</span>}
-    <span className="-ml-1 flex flex-wrap gap-x-1">
+    <span className="-ms-1 flex flex-wrap gap-x-1">
       {first && <LinkButton tone="accent" onClick={() => { requestChat({ type: "reveal", key: messageKey(first, "user") }); close(); }}>{t("autoChat.jumpToMessage")}</LinkButton>}
       {goal.status === "working" && <LinkButton onClick={() => void act(() => api.stopGoal(goal.id)).catch(fail)}>{t("autoChat.stop")}</LinkButton>}
       <LinkButton onClick={() => void act(() => api.dismissGoal(goal.id, !goal.dismissed)).catch(fail)}>{goal.dismissed ? t("autoChat.restore") : t("autoChat.dismiss")}</LinkButton>
@@ -77,7 +77,7 @@ export function GoalsButton({ view }: { view: CrewView }) {
     <button type="button" className="icon-button flex! items-center gap-1" aria-haspopup="dialog" aria-expanded={open} aria-label={t("autoChat.goals")} title={t("autoChat.goals")} onClick={() => setOpen(!open)}>
       <Target size={14} aria-hidden="true" /><span className="text-[11px]">{shown.length}</span></button>
     {open && <div role="dialog" aria-label={t("autoChat.goals")}
-      className="absolute right-0 top-full z-30 mt-1 flex max-h-[min(70vh,560px)] w-[min(380px,calc(100vw-32px))] flex-col gap-2 overflow-auto rounded-[10px] border border-line-strong bg-surface p-3 shadow-popover">
+      className="absolute end-0 top-full z-30 mt-1 flex max-h-[min(70vh,560px)] w-[min(380px,calc(100vw-32px))] flex-col gap-2 overflow-auto rounded-[10px] border border-line-strong bg-surface p-3 shadow-popover">
       <span className="flex items-center justify-between text-xs">
         <span className="font-semibold text-ink">{showDismissed ? t("autoChat.dismissedGoals") : t("autoChat.goals")}</span>
         {(dismissed.length > 0 || showDismissed) && <LinkButton onClick={() => setShowDismissed(!showDismissed)}>{showDismissed ? t("autoChat.backToGoals") : t("autoChat.showDismissed", { count: dismissed.length })}</LinkButton>}

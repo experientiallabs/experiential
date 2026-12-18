@@ -30,7 +30,7 @@ export function ArchivedBots({ close }: { close(): void }) {
   return <dialog ref={dialog} className="crew-dialog crew-sb-archived" aria-label={t("shellui.archived.title")} onClose={close}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <form method="dialog">
-      <header><h2>{t("shellui.archived.title")}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{t("shellui.archived.title")}</h2><button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       {bots.length ? <ul className="crew-sb-archived-list">
         {bots.map((bot) => <li key={bot.id}>
           <BotAvatar bot={bot} size={32} />

@@ -32,7 +32,7 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
   const live = run.status === "running" || run.status === "queued";
   return <div className="flex items-start gap-1">
     {run.conversationId
-      ? <button type="button" className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-hover" onClick={() => { view.select(run.chat); closePage(); }}>{body}</button>
+      ? <button type="button" className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 text-start text-xs hover:bg-hover" onClick={() => { view.select(run.chat); closePage(); }}>{body}</button>
       : <div className="flex min-w-0 flex-1 gap-2 px-1.5 py-1.5 text-xs" title={t("automations.run.noConversation")}>{body}</div>}
     {live && <LinkButton onClick={() => void act(() => api.stopRun(run.id)).catch((error) => view.report(problemText(error)))}>{t("autoChat.stop")}</LinkButton>}
   </div>;
@@ -73,7 +73,7 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
       {calls.slice(0, shown).map((call) => <details key={call.id} className="text-xs">
         <summary className="flex cursor-pointer gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
           <span className="w-28 shrink-0 text-muted">{formatInstant(call.at, snapshot.timeZone, snapshot.now)}</span>
-          <span className={call.outcome === "accepted" ? "" : "text-danger"}>{callText(call)}</span><span className="ml-auto text-muted">{call.status}</span>
+          <span className={call.outcome === "accepted" ? "" : "text-danger"}>{callText(call)}</span><span className="ms-auto text-muted">{call.status}</span>
         </summary>
         {call.preview ? <pre className="mx-1.5 mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{call.preview}</pre> : null}
       </details>)}
@@ -111,10 +111,10 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   const held = heldSummary(snapshot.runs.filter((run) => run.automationId === entry.id), timeZone, now);
   const report = (error: unknown) => view.report(problemText(error));
   const waitingReview = statusOf(entry) === "running" && view.reviews.find((review) => review.conversationId === recordOf(view.roster, entry.chat)?.conversationId);
-  return <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-l border-line bg-background max-[1000px]:absolute max-[1000px]:inset-y-0 max-[1000px]:right-0 max-[1000px]:z-10 max-[1000px]:shadow-overlay">
+  return <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-s border-line bg-background max-[1000px]:absolute max-[1000px]:inset-y-0 max-[1000px]:end-0 max-[1000px]:z-10 max-[1000px]:shadow-overlay">
     <header className="flex items-start gap-2 border-b border-line px-5 py-4">
       <h2 className="min-w-0 flex-1 text-[15px] font-semibold leading-snug tracking-[-0.02em]">{sentence(entry, view.roster, timeZone)}</h2>
-      <button type="button" className="icon-button -mr-2 -mt-1" aria-label={t("automations.panel.closeDetails")} onClick={() => setPage({ panel: null })}><X size={16} /></button>
+      <button type="button" className="icon-button -me-2 -mt-1" aria-label={t("automations.panel.closeDetails")} onClick={() => setPage({ panel: null })}><X size={16} /></button>
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
       <div className="flex items-start gap-2 text-xs"><StatusDot status={statusOf(entry)} /><span className={entry.needs ? "text-danger" : ""}>{statusLine(entry, timeZone, now)}</span></div>
