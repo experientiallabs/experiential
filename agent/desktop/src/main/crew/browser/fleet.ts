@@ -7,7 +7,7 @@ import { resolveEngine } from "./engine.js";
 import { browserKey, extensionOf, type ProfileStore } from "./profiles.js";
 import { BrowserSession, playwrightLauncher, type Launcher, type SessionDeps } from "./session.js";
 
-export const DEFAULT_SETTINGS: BrowserSettings = { enabled: true, idleMinutes: 10, allowLocal: false, proxy: null };
+export const DEFAULT_SETTINGS: BrowserSettings = { enabled: true, idleMinutes: 10, allowLocal: false, proxy: null, nativePages: false };
 /** After the user types a password or code, bot screenshots of that browser wait this long. */
 export const SECRET_COOLDOWN_MS = 60_000;
 

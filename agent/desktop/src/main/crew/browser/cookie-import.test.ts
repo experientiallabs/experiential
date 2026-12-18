@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import { chromiumExpiry, cookieKey, decryptValue, importSiteCookies, listSources, type BrowserFamily } from "./cookie-import.js";
+import { chromiumExpiry, cookieKey, decryptValue, importSiteCookies, listSources, pickedKind, type BrowserFamily } from "./cookie-import.js";
+import { binaryCookies, writeFirefoxProfile } from "./cookie.fixture.js";
 
 const encrypt = (value: string, password: string, host: string) => {
   const cipher = createCipheriv("aes-128-cbc", cookieKey(password), Buffer.alloc(16, 0x20));
@@ -28,7 +29,7 @@ it("copies one site's cookies from a local Chrome profile, decrypted with the ke
     insert.run(".example.org", "other", encrypt("x", "pw", ".example.org"), future, 1);
     db.close();
 
-    expect(await listSources([family])).toEqual([{ id: "0:Default", browser: "Google Chrome", profile: "Sam" }]);
+    expect(await listSources({ families: [family], firefox: null, safari: [] })).toEqual([{ id: "0:Default", browser: "Google Chrome", profile: "Sam" }]);
     const cookies = await importSiteCookies("0:Default", "github.com", { families: [family], password: async () => "pw" });
     expect(cookies).toEqual([{ name: "user_session", value: "abc123", domain: ".github.com", path: "/", expires: expect.any(Number), httpOnly: true, secure: true, sameSite: "None" }]);
     await expect(importSiteCookies("0:Default", "google.com", { families: [family], password: async () => "pw" })).rejects.toMatchObject({ reason: "google" });
@@ -42,4 +43,31 @@ it("reads Chromium's expiry and refuses values it cannot decrypt", () => {
   expect(chromiumExpiry(13_000_000_000_000_000n)).toBe(1_355_526_400);
   expect(() => decryptValue(Buffer.from("v20abcdef"), cookieKey("pw"), false)).toThrow(/cannot read/);
   expect(decryptValue(new Uint8Array(), cookieKey("pw"), false)).toBe("");
+});
+
+it("lists Firefox and Safari beside Chrome, and imports from them and from a folder the user picked", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bb-sources-"));
+  try {
+    const later = Math.round(Date.now() / 1000) + 86_400;
+    const firefox = join(root, "Firefox");
+    const profile = await writeFirefoxProfile(firefox, "x1.default", [{ domain: ".github.com", name: "ff", value: "1", expires: later }]);
+    const safari = join(root, "Cookies", "Cookies.binarycookies");
+    await mkdir(join(root, "Cookies"), { recursive: true });
+    await writeFile(safari, binaryCookies([{ domain: ".github.com", name: "sf", value: "2", expires: later }]));
+    const picked = new Map([["pick:1", { kind: "firefox" as const, folder: profile }]]);
+    const options = { families: [], firefox, safari: [join(root, "missing"), safari], picked };
+    expect(await listSources(options)).toEqual([
+      { id: "firefox:x1.default", browser: "Firefox", profile: "default-release" },
+      { id: "safari", browser: "Safari", profile: "Default" },
+      { id: "pick:1", browser: "Firefox", profile: "x1.default" },
+    ]);
+    expect((await importSiteCookies("firefox:x1.default", "github.com", options)).map((cookie) => cookie.name)).toEqual(["ff"]);
+    expect((await importSiteCookies("safari", "github.com", options)).map((cookie) => cookie.name)).toEqual(["sf"]);
+    expect((await importSiteCookies("pick:1", "github.com", options)).map((cookie) => cookie.name)).toEqual(["ff"]);
+    await expect(importSiteCookies("safari", "example.com", options)).rejects.toMatchObject({ reason: "nothingFound", message: "Safari has no sign-in for example.com." });
+    await expect(importSiteCookies("firefox:gone", "github.com", options)).rejects.toMatchObject({ reason: "noSource" });
+    expect(await pickedKind(profile)).toEqual({ kind: "firefox", folder: profile });
+    expect(await pickedKind(join(root, "Cookies"))).toEqual({ kind: "safari", folder: join(root, "Cookies") });
+    expect(await pickedKind(root)).toBeNull();
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

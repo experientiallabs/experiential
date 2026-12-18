@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { BOT_BROWSER, type BotBrowserApi, type BrowserOverview, type CursorMark, type FrameRecord, type PanelState, type PanelTarget, type ScreencastFrame } from "../../../main/crew/browser/api.js";
+import { BOT_BROWSER, type BotBrowserApi, type BrowserOverview, type CursorMark, type FrameRecord, type PaneState, type PanelState, type PanelTarget, type ScreencastFrame } from "../../../main/crew/browser/api.js";
 import { crewFeature, useCrewFeatureEvent } from "../view.js";
 
 export const browserApi = crewFeature<BotBrowserApi>(BOT_BROWSER);
@@ -107,24 +107,36 @@ export function useStepUrl(conversationId: string | null, id: string | null): st
   return url;
 }
 
-/** Which window-level browser view is open: one bot's browser filling the window, floating, or a picture queue. */
+/** Which window-level browser view is open: one bot's browser filling the window, or a picture queue. */
 export type BrowserOverlay =
   | { kind: "max"; botId: string }
-  | { kind: "pip"; botId: string }
   | { kind: "steps"; conversationId: string; frameId: string }
   | { kind: "point"; botId: string; conversationId: string; name: string };
 let overlay: BrowserOverlay | null = null;
-let floating: string | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
 export const browserOverlay = {
-  open(next: BrowserOverlay) { if (next.kind === "pip") floating = next.botId; else overlay = next; notify(); },
+  open(next: BrowserOverlay) { overlay = next; notify(); },
   close() { overlay = null; notify(); },
-  closeFloating() { floating = null; notify(); },
 };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export function useBrowserOverlay(): BrowserOverlay | null { return useSyncExternalStore(subscribe, () => overlay); }
-export function useFloating(): string | null { return useSyncExternalStore(subscribe, () => floating); }
+
+/** The bots whose browser floats in its own always-on-top window. */
+export function usePipBots(): string[] {
+  const [bots, setBots] = useState<string[]>([]);
+  useEffect(() => { void browserApi.pipOpen().then(setBots, () => {}); }, []);
+  useCrewFeatureEvent(BOT_BROWSER, "pip", (payload) => setBots(Array.isArray(payload) ? payload.filter((id): id is string => typeof id === "string") : []));
+  return bots;
+}
+
+/** The native page of a browser: what it shows, or the site that refused to be shown in a panel. */
+export function usePaneState(key: string | null): PaneState | null {
+  const [state, setState] = useState<PaneState | null>(null);
+  useEffect(() => setState(null), [key]);
+  useCrewFeatureEvent(BOT_BROWSER, "pane", (payload) => { const next = payload as PaneState; if (key && next.key === key) setState(next); });
+  return state;
+}
 
 export const STEP_ID_PATTERN = /\bf-[a-z0-9]{6,16}-[a-f0-9]{8}\b/g;
 export const stepIdsIn = (text: string | undefined): string[] => text?.match(STEP_ID_PATTERN) ?? [];

@@ -38,7 +38,8 @@ export function launchOptions(engine: Extract<EngineState, { state: "ready" }>, 
   return {
     executablePath: engine.path, headless: true, viewport: DEFAULT_VIEWPORT, locale: language, acceptDownloads: true,
     args: ["--disable-blink-features=AutomationControlled", `--lang=${language}`, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,MediaRouter", "--password-store=basic"],
-    ignoreDefaultArgs: ["--enable-automation"],
+    // Extensions in the profile run, so their pages can be opened from the Extensions menu.
+    ignoreDefaultArgs: ["--enable-automation", "--disable-extensions"],
     ...(settings.proxy ? { proxy: { server: settings.proxy, bypass: "<-loopback>" } } : {}),
   };
 }
@@ -65,6 +66,8 @@ export class BrowserSession {
   private castPage: Page | null = null;
   private castListener: ((event: { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } }) => void) | null = null;
   private lastFrame = 0;
+  /** The newest picture sent, so a view that opens later starts with it (a still page sends none). */
+  latest: ScreencastFrame | null = null;
   private trailing: ReturnType<typeof setTimeout> | null = null;
   private unwatched: ReturnType<typeof setTimeout> | null = null;
   private closing = false;
@@ -78,6 +81,8 @@ export class BrowserSession {
   }
 
   get key(): string { return this.deps.key; }
+  /** The gate every address this browser opens passes. */
+  get egress(): EgressGate { return this.deps.egress; }
   get watched(): boolean { return this.watchers > 0; }
   use(): void { this.lastUsed = Date.now(); }
 
@@ -223,6 +228,16 @@ export class BrowserSession {
     this.emit();
   }
 
+  /** The DevTools session of a page, for lookups such as the image at a point. */
+  cdpOf(page: Page): CDPSession | undefined { return this.tabs.get(page)?.cdp; }
+  /** The front tab's address (empty for a new tab). */
+  activeUrl(): string | null {
+    const page = this.active;
+    return page && !page.isClosed() && page.url() !== "about:blank" ? page.url() : null;
+  }
+  /** Shows a notice card over the live view, such as a saved image. */
+  notice(card: Extract<BrowserCard, { kind: "download" }>): void { this.card(card); }
+
   private card(card: BrowserCard): void {
     this.cards = [...this.cards.filter((entry) => !(entry.kind === card.kind && (card.kind === "copied" || card.kind === "passkey"))), card].slice(-8);
     this.emit();
@@ -365,7 +380,11 @@ export class BrowserSession {
     const listener = (event: { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } }) => {
       void cdp.send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
       if (this.castPage !== page) return;
-      const send = () => { this.lastFrame = Date.now(); this.deps.frame({ key: this.key, data: event.data, width: Math.round(event.metadata.deviceWidth), height: Math.round(event.metadata.deviceHeight), at: Date.now() }); };
+      const send = () => {
+        this.lastFrame = Date.now();
+        this.latest = { key: this.key, data: event.data, width: Math.round(event.metadata.deviceWidth), height: Math.round(event.metadata.deviceHeight), at: Date.now() };
+        this.deps.frame(this.latest);
+      };
       if (this.trailing) clearTimeout(this.trailing);
       const wait = FRAME_INTERVAL_MS - (Date.now() - this.lastFrame);
       if (wait <= 0) send(); else this.trailing = setTimeout(send, wait);
@@ -444,7 +463,7 @@ export class BrowserSession {
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, Number.isFinite(value) ? value : 0));
 
-async function uniquePath(folder: string, name: string): Promise<string> {
+export async function uniquePath(folder: string, name: string): Promise<string> {
   const { access } = await import("node:fs/promises");
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;

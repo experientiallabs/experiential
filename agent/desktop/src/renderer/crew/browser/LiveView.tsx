@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
-import { Hand, Maximize2, Minimize2, Moon, X } from "lucide-react";
+import { Hand, Maximize2, Minimize2, Moon } from "lucide-react";
 import type { BrowserInput, BrowserOverview, PanelState, PanelTarget } from "../../../main/crew/browser/api.js";
 import type { CrewBot } from "../../../shared.js";
 import { PageCards } from "./Cards.js";
 import { MoreMenu, TypeDialog } from "./Menu.js";
 import { ConfirmDialog, ImportDialog } from "./Profiles.js";
-import { browserApi, browserOverlay, useBrowserOverlay, useCursor, useFloating, useScreencast } from "./state.js";
+import { ExtensionsMenu, ImageMenu, NativeArea, type ImageMenuAt } from "./PageTools.js";
+import { browserApi, browserOverlay, useBrowserOverlay, useCursor, usePaneState, usePipBots, useScreencast } from "./state.js";
+import { FRAMING_NOTICE } from "../../../main/crew/browser/framing.js";
 import { AddressRow, TabStrip } from "./Toolbar.js";
 
-export type LiveMode = "panel" | "max" | "pip";
+export type LiveMode = "panel" | "max";
 
 /** What the browser area shows before there is a page: off, not installed, starting, asleep or disconnected. */
 export function BrowserGate({ bot, target, overview, children, report }: { bot: CrewBot; target: PanelTarget; overview: BrowserOverview; children: ReactNode; report: (problem: string) => void }) {
@@ -76,7 +78,7 @@ function ControlLine({ botId, botName, state, stale }: { botId: string; botName:
 }
 
 /** The bot's browser, live: tabs, address bar, the page (input goes to it while you hold it), its cards and the control line. */
-export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; target: PanelTarget; state: PanelState | null; mode: LiveMode; report: (problem: string) => void }) {
+export function LiveView({ bot, target, state, mode, native, report }: { bot: CrewBot; target: PanelTarget; state: PanelState | null; mode: LiveMode; native: boolean; report: (problem: string) => void }) {
   const stage = useRef<HTMLDivElement>(null);
   const frameBox = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -92,7 +94,10 @@ export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; t
   const [focused, setFocused] = useState(false);
   const [dialog, setDialog] = useState<"text" | "secret" | "import" | "restart" | null>(null);
   const overlay = useBrowserOverlay();
-  const floating = useFloating();
+  const pipBots = usePipBots();
+  const pane = usePaneState(target.key);
+  const [imageMenu, setImageMenu] = useState<ImageMenuAt | null>(null);
+  const [notice, setNotice] = useState("");
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const pending = useRef(0);
   const moving = useRef<BrowserInput | null>(null);
@@ -102,6 +107,7 @@ export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; t
 
   useEffect(() => { if (!stale) return; const timer = setTimeout(() => setStale(false), 4000); return () => clearTimeout(timer); }, [stale]);
   useEffect(() => { if (!inputProblem) return; const timer = setTimeout(() => setInputProblem(""), 4000); return () => clearTimeout(timer); }, [inputProblem]);
+  useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 3000); return () => clearTimeout(timer); }, [notice]);
   // The Fill page size follows the panel.
   useEffect(() => {
     const element = stage.current;
@@ -177,17 +183,28 @@ export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; t
     try { await stage.current?.requestFullscreen(); } catch { report("Full screen is unavailable here."); }
   }
   const maximized = overlay?.kind === "max" && overlay.botId === bot.id;
-  const popped = floating === bot.id;
+  const popped = pipBots.includes(bot.id);
   const actions = {
     typeText: () => setDialog("text"), typeSecret: () => setDialog("secret"), importSignIn: () => setDialog("import"), restart: () => setDialog("restart"),
     point: () => browserOverlay.open({ kind: "point", botId: bot.id, conversationId: bot.conversationId, name: bot.name }),
-    popOut: mode === "pip" ? null : { open: popped, toggle: () => popped ? browserOverlay.closeFloating() : browserOverlay.open({ kind: "pip", botId: bot.id }) },
-    maximize: mode === "pip" ? null : { open: maximized, toggle: () => maximized ? browserOverlay.close() : browserOverlay.open({ kind: "max", botId: bot.id }) },
+    popOut: { open: popped, toggle: () => void browserApi.pip(bot.id, !popped).catch((error: Error) => report(error.message)) },
+    maximize: { open: maximized, toggle: () => maximized ? browserOverlay.close() : browserOverlay.open({ kind: "max", botId: bot.id }) },
     fullScreen: () => void fullScreen(),
     reconnect: () => { void browserApi.reconnect(bot.id).then(() => cast.retry(), (error: Error) => report(error.message)); },
     exportSteps: () => { void browserApi.exportSteps(bot.conversationId).catch((error: Error) => report(error.message)); },
     setSize: (size: PanelState["size"]) => void browserApi.setSize(bot.id, size, fill ?? undefined).catch((error: Error) => report(error.message)),
   };
+
+  /** Right click on a picture of the page: the image there (found in the page, not on this computer) and its menu. */
+  async function openImageMenu(event: { clientX: number; clientY: number }) {
+    const at = pagePoint(event);
+    if (!at) return;
+    const found = await browserApi.imageAt(bot.id, at.x, at.y).catch(() => null);
+    if (found) setImageMenu({ ...found, x: event.clientX, y: event.clientY });
+  }
+  const activeUrl = current?.tabs.find((tab) => tab.active)?.url ?? "";
+  const refused = native && !!activeUrl && pane?.refused === activeUrl;
+  const showNative = native && running && /^https?:\/\//i.test(activeUrl) && !refused;
 
   const status = current?.status;
   const surface = status === "asleep" ? <Empty icon={<Moon size={16} aria-hidden />} title="This browser closed after it sat unused, to save memory."
@@ -195,10 +212,11 @@ export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; t
     : status === "crashed" ? <Empty title="Browser disconnected" line={current?.problem ?? "Browser connection ended. Reconnect to continue watching."}
       action={<button type="button" className="button" onClick={actions.reconnect}>Reconnect</button>} />
     : status !== "running" ? <Empty title="Starting the browser..." />
+    : showNative ? <NativeArea botId={bot.id} mode={mode} label={`${target.title}, native page`} />
     : !frame ? <Empty title="Opening the live browser..." />
     : <div ref={frameBox} className="bb-frame" tabIndex={0} aria-label={`${target.title}, live page`}
         onPointerDown={(event) => pointer(event, "down")} onPointerUp={(event) => pointer(event, "up")} onPointerMove={(event) => pointer(event, "move")}
-        onWheel={onWheel} onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => key(event, "keydown")} onKeyUp={(event) => key(event, "keyup")}
+        onWheel={onWheel} onContextMenu={(event) => { event.preventDefault(); void openImageMenu(event); }} onKeyDown={(event) => key(event, "keydown")} onKeyUp={(event) => key(event, "keyup")}
         onPaste={(event) => { const text = event.clipboardData.getData("text/plain"); if (text) { event.preventDefault(); send({ type: "text", text }); } }}
         onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setEngaged(false); }}>
         <img ref={image} src={`data:image/jpeg;base64,${frame.data}`} alt={`Live page: ${current?.tabs.find((tab) => tab.active)?.title || "New tab"}`} draggable={false} />
@@ -206,15 +224,15 @@ export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; t
       </div>;
 
   return <section className="bb-live" data-mode={mode} aria-label="Browser">
-    {mode !== "pip" && <>
-      <TabStrip tabs={current?.tabs ?? []} disabled={!running} select={(id) => command(() => browserApi.selectTab(bot.id, id))} close={(id) => command(() => browserApi.closeTab(bot.id, id))} add={() => command(() => browserApi.newTab(bot.id))} />
-      <AddressRow state={current} inputRef={address} disabled={!running} history={(action) => command(() => browserApi.history(bot.id, action))}
-        go={async (text) => outcome(await browserApi.address(bot.id, text))}>
-        {mode === "panel" ? <button type="button" className="icon-button bb-tool" aria-label="Maximize (fill the app window)" title="Maximize" onClick={actions.maximize!.toggle}><Maximize2 size={13} /></button>
-          : <button type="button" className="icon-button bb-tool" aria-label="Restore size" title="Restore size" onClick={() => browserOverlay.close()}><Minimize2 size={13} /></button>}
-        <MoreMenu botId={bot.id} state={current} holds={holds} actions={actions} />
-      </AddressRow>
-    </>}
+    <TabStrip tabs={current?.tabs ?? []} disabled={!running} select={(id) => command(() => browserApi.selectTab(bot.id, id))} close={(id) => command(() => browserApi.closeTab(bot.id, id))} add={() => command(() => browserApi.newTab(bot.id))} />
+    <AddressRow state={current} inputRef={address} disabled={!running} history={(action) => command(() => browserApi.history(bot.id, action))}
+      go={async (text) => outcome(await browserApi.address(bot.id, text))}>
+      {mode === "panel" ? <button type="button" className="icon-button bb-tool" aria-label="Maximize (fill the app window)" title="Maximize" onClick={actions.maximize.toggle}><Maximize2 size={13} /></button>
+        : <button type="button" className="icon-button bb-tool" aria-label="Restore size" title="Restore size" onClick={() => browserOverlay.close()}><Minimize2 size={13} /></button>}
+      <ExtensionsMenu botId={bot.id} disabled={!running} report={report} />
+      <MoreMenu botId={bot.id} state={current} holds={holds} actions={actions} />
+    </AddressRow>
+    {refused && <p className="bb-note" role="status">{FRAMING_NOTICE}</p>}
     <div ref={stage} className="bb-stage" data-holds={holds || undefined} data-bot={current?.control.state === "bot" || undefined}>
       {surface}
       {current && mode !== "panel" && <PageCards botId={bot.id} cards={current.cards} />}
@@ -224,10 +242,11 @@ export function LiveView({ bot, target, state, mode, report }: { bot: CrewBot; t
     {(slow || inputProblem) && <p className="bb-note bb-warn" role="alert" title={inputProblem || undefined}>Your clicks and typing are not reaching the page.</p>}
     {cast.problem && <p className="bb-problem" role="alert">{cast.problem} <button type="button" className="screen-link" onClick={cast.retry}>Retry</button></p>}
     <ControlLine botId={bot.id} botName={bot.name} state={current} stale={stale} />
-    {mode === "pip" && <div className="bb-pip-actions">
-      <button type="button" className="icon-button" aria-label="Maximize (fill the app window)" onClick={() => { browserOverlay.closeFloating(); browserOverlay.open({ kind: "max", botId: bot.id }); }}><Maximize2 size={13} /></button>
-      <button type="button" className="icon-button" aria-label="Close the floating view" onClick={() => browserOverlay.closeFloating()}><X size={14} /></button>
-    </div>}
+    {notice && <p className="bb-note" role="status">{notice}</p>}
+    {imageMenu && <ImageMenu at={imageMenu} close={() => setImageMenu(null)} run={(action) => {
+      setImageMenu(null);
+      void browserApi.image(bot.id, imageMenu.src, action).then(() => { if (action === "copy") setNotice("Copied the image."); }, (error: Error) => report(error.message));
+    }} />}
     {(dialog === "text" || dialog === "secret") && <TypeDialog secret={dialog === "secret"} close={() => setDialog(null)}
       send={async (text) => outcome(await (dialog === "secret" ? browserApi.typeSecret(bot.id, text) : browserApi.typeText(bot.id, text)))} />}
     {dialog === "import" && <ImportDialog botId={bot.id} botName={bot.name} close={() => setDialog(null)} />}

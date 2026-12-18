@@ -5,7 +5,7 @@ import type { CrewBot } from "../../../shared.js";
 import { useCrewView } from "../view.js";
 import { clock } from "../screen/state.js";
 import { BrowserGate, LiveView } from "./LiveView.js";
-import { browserApi, browserOverlay, useBrowserOverlay, useBrowserOverview, useFloating, usePanelTarget, useStepUrl, useSteps } from "./state.js";
+import { browserApi, browserOverlay, useBrowserOverlay, useBrowserOverview, usePanelTarget, useStepUrl, useSteps } from "./state.js";
 
 function useModal() {
   const ref = useRef<HTMLDialogElement>(null);
@@ -13,14 +13,14 @@ function useModal() {
   return ref;
 }
 
-/** A bot's browser in another place than its panel: filling the window, or floating. */
-function Elsewhere({ bot, mode }: { bot: CrewBot; mode: "max" | "pip" }) {
+/** A bot's browser filling the window. */
+function Elsewhere({ bot }: { bot: CrewBot }) {
   const view = useCrewView();
   const { overview } = useBrowserOverview();
   const { target, state } = usePanelTarget(bot.id, view.roster);
   if (!overview || !target) return null;
   return <BrowserGate bot={bot} target={target} overview={overview} report={view.report}>
-    <LiveView bot={bot} target={target} state={state} mode={mode} report={view.report} />
+    <LiveView bot={bot} target={target} state={state} mode="max" native={overview.settings.nativePages} report={view.report} />
   </BrowserGate>;
 }
 
@@ -30,23 +30,8 @@ function Maximized({ bot }: { bot: CrewBot }) {
     onCancel={(event) => { if ((event.target as HTMLElement).closest?.(".bb-frame")) event.preventDefault(); }}>
     <header><strong className="min-w-0 flex-1 truncate">{bot.name}'s browser</strong>
       <button type="button" className="icon-button" aria-label="Close" onClick={() => ref.current?.close()}><X size={16} /></button></header>
-    <div className="bb-max-body"><Elsewhere bot={bot} mode="max" /></div>
+    <div className="bb-max-body"><Elsewhere bot={bot} /></div>
   </dialog>;
-}
-
-/** A small floating view of the browser over the app, movable by its top edge. */
-function Floating({ bot }: { bot: CrewBot }) {
-  const [at, setAt] = useState<{ right: number; bottom: number }>({ right: 16, bottom: 16 });
-  const drag = useRef<{ x: number; y: number; right: number; bottom: number } | null>(null);
-  const move = (event: ReactPointerEvent) => {
-    if (!drag.current) return;
-    setAt({ right: Math.max(0, drag.current.right - (event.clientX - drag.current.x)), bottom: Math.max(0, drag.current.bottom - (event.clientY - drag.current.y)) });
-  };
-  return <aside className="bb-pip" aria-label={`${bot.name}'s browser, floating`} style={{ right: at.right, bottom: at.bottom }}>
-    <div className="bb-pip-grip" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, ...at }; }}
-      onPointerMove={move} onPointerUp={() => { drag.current = null; }}>{bot.name}'s browser</div>
-    <Elsewhere bot={bot} mode="pip" />
-  </aside>;
 }
 
 /** Every browser picture of a chat, one at a time; arrows step through them. */
@@ -117,16 +102,14 @@ function PointAtPage({ botId, name }: { botId: string; name: string }) {
   </dialog>;
 }
 
-/** Whichever window-level browser view is open, and the floating view. */
+/** Whichever window-level browser view is open. */
 export function BrowserOverlayHost() {
   const overlay = useBrowserOverlay();
-  const floating = useFloating();
   const { roster } = useCrewView();
   const botOf = (id: string) => roster.bots.find((bot) => bot.id === id);
-  const floatingBot = floating ? botOf(floating) : undefined;
   let main = null;
   if (overlay?.kind === "max") { const bot = botOf(overlay.botId); if (bot) main = <Maximized key={bot.id} bot={bot} />; }
   else if (overlay?.kind === "steps") main = <StepQueue key={overlay.frameId} conversationId={overlay.conversationId} frameId={overlay.frameId} />;
   else if (overlay?.kind === "point") main = <PointAtPage key={overlay.botId} botId={overlay.botId} name={overlay.name} />;
-  return <>{main}{floatingBot && !(overlay?.kind === "max" && overlay.botId === floatingBot.id) && <Floating key={floatingBot.id} bot={floatingBot} />}</>;
+  return main;
 }

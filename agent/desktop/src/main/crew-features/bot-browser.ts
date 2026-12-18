@@ -1,14 +1,19 @@
-import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
-import { BOT_BROWSER, IDLE_CHOICES, PAGE_SIZES, type BotBrowserApi, type BotBrowserExtension, type BrowserSettings, type PanelState } from "../crew/browser/api.js";
-import { ImportProblem, importSiteCookies, listSources } from "../crew/browser/cookie-import.js";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { BOT_BROWSER, IDLE_CHOICES, PAGE_SIZES, type BotBrowserApi, type BotBrowserExtension, type BrowserSettings, type PanelState, type ScreencastFrame } from "../crew/browser/api.js";
+import { ImportProblem, importSiteCookies, listSources, pickedKind, type PickedFolder } from "../crew/browser/cookie-import.js";
 import { parseProxy } from "../crew/browser/egress.js";
 import { installChromium } from "../crew/browser/engine.js";
 import { StepEvidence } from "../crew/browser/evidence.js";
+import { EXTENSION_ID, extensionPageUrl, installedExtensions, isExtensionPage, mergeRunning } from "../crew/browser/extensions.js";
+import { fetchImage, imageAt, imageName, savedName, toPng } from "../crew/browser/image.js";
+import { cardId } from "../crew/browser/page-hooks.js";
+import { NativePanes } from "../crew/browser/pane.js";
+import { PipWindows, type PipAction } from "../crew/browser/pip.js";
 import { BrowserFleet, DEFAULT_SETTINGS, sweepLeftovers } from "../crew/browser/fleet.js";
 import { electronBrowserPlatform, type BrowserPlatform } from "../crew/browser/platform.js";
 import { extensionOf, isProfileChoice, migrateExtension, ProfileStore } from "../crew/browser/profiles.js";
-import type { Launcher } from "../crew/browser/session.js";
+import { uniquePath, type Launcher } from "../crew/browser/session.js";
 import { addressToUrl } from "../crew/browser/snapshot.js";
 import { groupCookies, parseSite, siteDomainPattern } from "../crew/browser/sites.js";
 import { browserTools, pictureViewer } from "../crew/browser/tools.js";
@@ -40,6 +45,12 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
   let evidence: StepEvidence | null = null;
   let installing: Promise<void> | null = null;
   const running = new Map<string, number>();
+  let pips: PipWindows | null = null;
+  let panes: NativePanes | null = null;
+  /** The browser each floating window keeps watching, by bot. */
+  const pipWatch = new Map<string, string>();
+  /** Folders the user picked to import sign-ins from, by source id. */
+  const picked = new Map<string, PickedFolder>();
 
   const need = () => {
     if (!context || !platform || !profiles || !fleet || !evidence) throw new Error("The built-in browser is still starting.");
@@ -70,6 +81,33 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
   const fillSize = (value: unknown) => value && typeof value === "object" && typeof (value as { width?: unknown }).width === "number" && typeof (value as { height?: unknown }).height === "number"
     ? value as { width: number; height: number } : undefined;
 
+  /** What a floating window's buttons and input do: the same as the panel's. */
+  async function pipAction(botId: string, action: PipAction): Promise<void> {
+    const session = need().fleet.session(botId);
+    switch (action.type) {
+      case "take": await session.control.take("kept"); return;
+      case "handBack": session.control.handBack(); return;
+      case "input":
+        // Input reaches the page only while the user holds the browser.
+        if (!session.control.userHolds) return;
+        session.control.touch();
+        await session.input(action.event);
+        return;
+      case "close": {
+        pips?.close(botId);
+        if (!pipWatch.has(botId)) return;
+        pipWatch.delete(botId);
+        await session.watch(false);
+        return;
+      }
+    }
+  }
+  const finite = (value: unknown, low: number, high: number) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
+  const imageSource = (value: unknown) => {
+    if (typeof value !== "string" || value.length > 30 * 1024 * 1024 || !/^(https?|data|blob):/i.test(value)) throw new Error("This image could not be read.");
+    return value;
+  };
+
   return defineCrewFeature<BotBrowserApi>({
     id: BOT_BROWSER,
     title: "Browser",
@@ -85,7 +123,11 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
       fleet = new BrowserFleet({
         dataDir: ctx.dataDir, profiles, settings: () => settings, language: () => os.locale(), roster: () => ctx.roster(), env: options.env ?? process.env,
         ...(options.launch ? { launch: options.launch } : {}),
-        emit: (name, payload) => ctx.emit(name, payload),
+        emit: (name, payload) => {
+          ctx.emit(name, payload);
+          if (name === "frame") pips?.frame(payload as ScreencastFrame);
+          if (name === "panel") { pips?.state(payload as PanelState); void panes?.follow((payload as PanelState).key).catch(() => {}); }
+        },
         saveProcesses: (list) => ctx.writeJson("processes.json", list),
       });
       await sweepLeftovers(await ctx.readJson<{ pid: number; folder: string }[]>("processes.json", []));
@@ -94,6 +136,8 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
       await ctx.writeJson("processes.json", []);
       await fleet.refreshEngine();
       fleet.startSweeping();
+      if (os.pip) pips = new PipWindows(os.pip, { act: pipAction, changed: (bots) => ctx.emit("pip", bots) });
+      if (os.pane) panes = new NativePanes(os.pane, (state) => ctx.emit("pane", state));
     },
     instructions(plan) {
       if (!fleet || !settings.enabled) return undefined;
@@ -120,7 +164,10 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
     async onConversationDeleted(conversationId) { await evidence?.remove(conversationId).catch(() => {}); },
     async onRemoved(kind, record) {
       if (kind !== "bot" || !fleet || !profiles) return;
+      pips?.close(record.id);
+      pipWatch.delete(record.id);
       for (const key of [`bot-${record.id}`, `tmp-${record.id}`]) {
+        await panes?.close(key);
         await fleet.forget(key);
         await profiles.erase(key);
       }
@@ -137,12 +184,15 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
           if (!IDLE_CHOICES.includes(input.idleMinutes as (typeof IDLE_CHOICES)[number])) throw new Error("Choose how long an unused browser stays open.");
           next.idleMinutes = input.idleMinutes as number;
         }
+        if (input.nativePages !== undefined) { if (typeof input.nativePages !== "boolean") throw new Error("Invalid settings."); next.nativePages = input.nativePages; }
         if (input.proxy !== undefined) next.proxy = input.proxy === null || input.proxy === "" ? null : parseProxy(String(input.proxy));
         await ctx.writeJson("settings.json", next);
         const restart = next.proxy !== settings.proxy || next.enabled !== settings.enabled;
         settings = next;
         // A proxy is a launch option: running browsers close and pick it up when they start again.
         if (restart) await need().fleet.closeAll();
+        if (!next.nativePages || !next.enabled) await panes?.closeAll();
+        if (!next.enabled) { pips?.closeAll(); pipWatch.clear(); }
         await announce();
         return overview();
       },
@@ -318,12 +368,21 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
         const cookies = await browser.cookies();
         return { sites: groupCookies(cookies, store.sitesVisited(session.key)), sharedWith: all.target(botId).sharedWith };
       },
-      importSources: () => listSources(),
+      importSources: () => listSources({ picked }),
+      async pickImportFolder() {
+        const folder = await need().os.openFolder("Choose a Firefox profile, or the folder with Safari's cookies");
+        if (!folder) return null;
+        const kind = await pickedKind(folder);
+        if (!kind) throw new Error("That folder has no Firefox or Safari cookies. Choose a Firefox profile folder, which holds cookies.sqlite.");
+        const id = [...picked].find(([, entry]) => entry.folder === folder)?.[0] ?? `pick:${picked.size + 1}`;
+        picked.set(id, kind);
+        return { id, browser: kind.kind === "firefox" ? "Firefox" : "Safari", profile: basename(folder) };
+      },
       async importSignIn(_ctx, botId, sourceId, siteText) {
         const site = typeof siteText === "string" ? parseSite(siteText) : null;
         if (!site) return { ok: false, reason: "notASite", message: "Enter a site, such as example.com." };
         try {
-          const cookies = await importSiteCookies(String(sourceId), site);
+          const cookies = await importSiteCookies(String(sourceId), site, { picked });
           const { fleet: all, profiles: store } = need();
           let browser;
           try { browser = await all.session(botId).start(); } catch { return { ok: false, reason: "noDestination", message: "The bot's browser could not start." }; }
@@ -378,6 +437,89 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
           ? area.width < 4 && area.height < 4 ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`
           : "the whole page";
         await ctx.send({ kind: target.kind as "bot" | "channel", id: record.id }, `${question.trim()}\n\n(I pointed at ${where} of browser picture ${frame.id}, ${frame.width}×${frame.height} CSS pixels. See it with browser_view_picture.)`);
+      },
+      async pip(_ctx, botId, open) {
+        const { fleet: all } = need();
+        const bot = all.bot(botId);
+        if (open !== true) { await pipAction(bot.id, { type: "close" }); return pips?.bots() ?? []; }
+        if (!pips) throw new Error("Picture in picture is unavailable here.");
+        if (!all.target(bot.id).enabled) throw new Error(`Turn on ${bot.name}'s browser first.`);
+        const session = all.session(bot.id);
+        if (!pipWatch.has(bot.id)) { pipWatch.set(bot.id, session.key); await session.watch(true); }
+        try {
+          if (session.status === "stopped") await session.start().catch(() => {});
+          await pips.show(bot.id, session.key, `${bot.name}'s browser`, session.state());
+          if (session.latest) pips.frame(session.latest);
+        } catch (error) { await pipAction(bot.id, { type: "close" }); throw error; }
+        return pips.bots();
+      },
+      pipOpen: async () => pips?.bots() ?? [],
+      async pane(_ctx, botId, bounds) {
+        const { fleet: all } = need();
+        const session = all.session(botId);
+        if (bounds === null || bounds === undefined) return panes?.hide(session.key) ?? null;
+        if (!panes) throw new Error("Native pages are unavailable here.");
+        if (!settings.nativePages) throw new Error("Turn on Show pages natively in Settings, under Browser.");
+        const box = bounds as Record<string, unknown>;
+        if (!finite(box.x, -10_000, 10_000) || !finite(box.y, -10_000, 10_000) || !finite(box.width, 0, 10_000) || !finite(box.height, 0, 10_000)) throw new Error("Invalid bounds.");
+        const id = all.bot(botId).id;
+        return panes.place(session.key, { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number }, {
+          url: () => session.activeUrl(),
+          cookies: async (url) => session.context ? session.context.cookies(url) : [],
+          egress: session.egress,
+          navigate: (url) => void command(id, async (current) => {
+            const page = current.active ?? await current.newPage(null);
+            await page.goto(url, { waitUntil: "commit", timeout: 20_000 }).catch(() => {});
+          }).catch(() => {}),
+        });
+      },
+      async extensions(_ctx, botId) {
+        const { fleet: all, profiles: store } = need();
+        const session = all.session(botId);
+        const context = session.context;
+        const live = context ? [...context.serviceWorkers().map((worker) => worker.url()), ...context.backgroundPages().map((page) => page.url()), ...session.pages().map((page) => page.url())] : [];
+        return mergeRunning(await installedExtensions(store.folder(session.key)), live);
+      },
+      openExtension: async (_ctx, botId, id, path) => {
+        if (typeof id !== "string" || !EXTENSION_ID.test(id) || !isExtensionPage(path)) throw new Error("This extension page can't be opened.");
+        return command(botId, async (session) => {
+          const page = await session.newPage(null);
+          await page.goto(extensionPageUrl(id, path), { waitUntil: "commit", timeout: 20_000 }).catch(() => {});
+        });
+      },
+      async imageAt(_ctx, botId, x, y) {
+        if (!finite(x, 0, 10_000) || !finite(y, 0, 10_000)) throw new Error("Invalid point.");
+        const session = need().fleet.session(botId);
+        const cdp = session.active ? session.cdpOf(session.active) : undefined;
+        return cdp ? imageAt(cdp, x as number, y as number) : null;
+      },
+      async image(_ctx, botId, srcValue, action) {
+        const { fleet: all, os } = need();
+        const bot = all.bot(botId);
+        const src = imageSource(srcValue);
+        if (action === "open") {
+          await command(bot.id, async (session) => { const page = await session.newPage(null); await page.goto(src, { waitUntil: "commit", timeout: 20_000 }).catch(() => {}); });
+          return null;
+        }
+        if (action !== "copy" && action !== "save") throw new Error("Unknown action.");
+        const session = all.session(bot.id);
+        const context = session.context;
+        if (!context) throw new Error("Open the browser first.");
+        const image = await fetchImage(src, context.request, session.active, session.egress);
+        if (action === "copy") {
+          const direct = /^image\/(png|jpeg)$/i.test(image.mimeType) && await os.copyImage(image.data);
+          if (!direct) {
+            if (!session.active) throw new Error("Open the browser first.");
+            if (!await os.copyImage(await toPng(session.active, image))) throw new Error("This image's format can't be copied. Save it instead.");
+          }
+          return null;
+        }
+        const folder = all.folderOf(bot.id);
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        const path = await uniquePath(folder, savedName(imageName(src), image.mimeType));
+        await writeFile(path, image.data, { mode: 0o600 });
+        session.notice({ kind: "download", id: cardId(), name: basename(path), path });
+        return path;
       },
     },
   });

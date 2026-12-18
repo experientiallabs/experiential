@@ -29,6 +29,8 @@ export interface BrowserSettings {
   allowLocal: boolean;
   /** An unauthenticated SOCKS5 proxy (`socks5://host:port`) for the built-in browser, or null. */
   proxy: string | null;
+  /** Shows the bot's page natively (a view of the page over the panel) instead of the live picture. */
+  nativePages: boolean;
 }
 
 export const IDLE_CHOICES = [3, 5, 10, 15, 30, 60, 0] as const;
@@ -137,10 +139,34 @@ export type BrowserInput =
 export interface SignedInSite { site: string; cookies: number; firstParty: boolean }
 export interface SignedInSites { sites: SignedInSite[]; sharedWith: string[] }
 
-/** A local Chrome profile a sign-in can be copied from. */
+/** A local browser profile a sign-in can be copied from: Chromium-family, Firefox or Safari. */
 export interface ImportSource { id: string; browser: string; profile: string }
 export type ImportResult = { ok: true; count: number; site: string } | { ok: false; reason: ImportFailure; message: string };
-export type ImportFailure = "notASite" | "google" | "noSource" | "keyDenied" | "locked" | "unreadable" | "nothingFound" | "noDestination" | "unsupported";
+export type ImportFailure = "notASite" | "google" | "noSource" | "keyDenied" | "locked" | "unreadable" | "nothingFound" | "noDestination" | "unsupported" | "permission";
+
+/** An extension in a bot's browser profile and the pages of it a person can open. */
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  /** Running in the browser now (a background page or worker is up). */
+  running: boolean;
+  pages: { kind: "popup" | "options" | "page"; path: string }[];
+}
+
+/** The image under a point of the live page, for the image menu. */
+export interface ImageAtPoint { src: string; name: string }
+export type ImageAction = "copy" | "save" | "open";
+
+/** Where the live area of a panel is, in the app window's CSS pixels; null hides the native page. */
+export interface PaneBounds { x: number; y: number; width: number; height: number }
+/** The native page of one browser, for its panel: what it shows, or why it can't. */
+export interface PaneState {
+  key: string;
+  url: string | null;
+  /** The site refuses to be shown inside another app (X-Frame-Options or CSP frame-ancestors). */
+  refused: string | null;
+}
 
 /** The renderer-facing actions (`crewFeature<BotBrowserApi>("bot-browser")`). */
 export interface BotBrowserApi {
@@ -189,7 +215,23 @@ export interface BotBrowserApi {
   /** Point at page: saves the live page as a picture of the chat and asks the bot about part of it. */
   pointCapture(botId: string): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null, question: string): Promise<void>;
+  /** Opens (or closes) the floating always-on-top window of a bot's browser. */
+  pip(botId: string, open: boolean): Promise<string[]>;
+  /** The bots whose browser floats in its own window now. */
+  pipOpen(): Promise<string[]>;
+  /** Places the native page over the panel's live area, or hides it (null). */
+  pane(botId: string, bounds: PaneBounds | null): Promise<PaneState | null>;
+  extensions(botId: string): Promise<ExtensionInfo[]>;
+  openExtension(botId: string, id: string, path: string): Promise<"ok" | "stale">;
+  imageAt(botId: string, x: number, y: number): Promise<ImageAtPoint | null>;
+  /** Copies, saves (into the bot's folder; the saved path) or opens an image of the page. */
+  image(botId: string, src: string, action: ImageAction): Promise<string | null>;
+  /** The system folder picker for a Firefox profile or a folder holding Safari's cookie file. */
+  pickImportFolder(): Promise<ImportSource | null>;
 }
 
-/** Events the host emits: `overview`, `panel` (PanelState), `frame` (ScreencastFrame), `cursor` (CursorMark), `step` (FrameRecord). */
-export type BotBrowserEvent = "overview" | "panel" | "frame" | "cursor" | "step";
+/**
+ * Events the host emits: `overview`, `panel` (PanelState), `frame` (ScreencastFrame), `cursor` (CursorMark),
+ * `step` (FrameRecord), `pip` (bot ids with a floating window), `pane` (PaneState).
+ */
+export type BotBrowserEvent = "overview" | "panel" | "frame" | "cursor" | "step" | "pip" | "pane";

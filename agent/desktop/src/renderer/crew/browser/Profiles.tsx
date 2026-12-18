@@ -37,6 +37,16 @@ export function ImportDialog({ botId, botName, close }: { botId: string; botName
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { void browserApi.importSources().then((list) => { setSources(list); setSource(list[0]?.id ?? ""); }, () => setSources([])); }, []);
+  /** A Firefox profile or Safari's cookie folder the browsers list does not show. */
+  async function pickFolder() {
+    setResult(null);
+    try {
+      const picked = await browserApi.pickImportFolder();
+      if (!picked) return;
+      setSources((list) => [...(list ?? []).filter((entry) => entry.id !== picked.id), picked]);
+      setSource(picked.id);
+    } catch (error) { setResult({ ok: false, text: (error as Error).message }); }
+  }
   const chosen = sources?.find((entry) => entry.id === source);
   async function submit() {
     setBusy(true); setResult(null);
@@ -50,11 +60,12 @@ export function ImportDialog({ botId, botName, close }: { botId: string; botName
     <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <h2>Import a sign-in</h2>
       {sources === null ? <p className="bb-dialog-line">Looking for your browsers...</p>
-        : !sources.length ? <p className="bb-dialog-line">No browser with sign-ins was found on this computer.</p>
+        : !sources.length ? <p className="bb-dialog-line">No browser with sign-ins was found on this computer. <button type="button" className="screen-link" onClick={() => void pickFolder()}>Choose a profile folder...</button></p>
         : <div className="bb-form">
           <label><span>From</span><select className="bb-input" value={source} onChange={(event) => setSource(event.target.value)}>
             {sources.map((entry) => <option key={entry.id} value={entry.id}>{entry.browser} · {entry.profile}</option>)}
           </select></label>
+          <button type="button" className="screen-link bb-form-link" onClick={() => void pickFolder()}>Choose a profile folder...</button>
           <label><span>Site</span><input className="bb-input" placeholder="example.com" value={site} autoFocus onChange={(event) => { setSite(event.target.value); setResult(null); }} /></label>
           <p className="bb-note">{site.trim() && chosen ? `Copies your ${site.trim()} sign-in from ${chosen.browser} into ${botName}'s browser.` : "Only this site is copied. Google sign-ins are never copied."}</p>
         </div>}

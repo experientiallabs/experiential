@@ -41,6 +41,9 @@ export function BrowserSettings() {
       <SettingsRow title="Open local sites" description="Lets bot browsers open sites on this computer and your local network. The app's own ports stay blocked.">
         <input type="checkbox" role="switch" className="browser-access-switch" aria-label="Open local sites" checked={settings.allowLocal} onChange={(event) => void change({ allowLocal: event.target.checked })} />
       </SettingsRow>
+      <SettingsRow title="Show pages natively" description="The Browser tab shows the bot's page itself instead of a live picture. Links you follow open in the bot's browser.">
+        <input type="checkbox" role="switch" className="browser-access-switch" aria-label="Show pages natively" checked={settings.nativePages} onChange={(event) => void change({ nativePages: event.target.checked })} />
+      </SettingsRow>
       <SettingsRow title="SOCKS5 proxy" description={settings.proxy ? `Public sites go through ${settings.proxy}.` : "Optional, without a password, for public sites in the built-in browser."}>
         <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void change({ proxy }).then((ok) => { if (ok) setProxy(""); }); }}>
           <input className="bb-input" aria-label="SOCKS5 proxy" placeholder={settings.proxy ?? "socks5://127.0.0.1:1080"} value={proxy} onChange={(event) => setProxy(event.target.value)} />

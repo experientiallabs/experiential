@@ -42,6 +42,7 @@ if (process.platform === "darwin") {
 await build({ entryPoints: [join(root, "src/preload.ts")], outfile: join(dist, "preload.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"] });
 // Crew's show-and-tell recorder window: its own small bridge.
 await build({ entryPoints: [join(root, "src/recorder-preload.ts")], outfile: join(dist, "recorder-preload.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"] });
+await build({ entryPoints: [join(root, "src/browser-pip-preload.ts")], outfile: join(dist, "browser-pip-preload.cjs"), bundle: true, platform: "node", target: "node22.19", format: "cjs", external: ["electron"] });
 const renderer = await build({ entryPoints: [join(root, "src/renderer/index.tsx")], outfile: join(dist, "renderer/app.js"), bundle: true, platform: "browser", target: "chrome140", format: "esm", jsx: "automatic", minify: true, legalComments: "eof", metafile: true, loader: { ".svg": "dataurl", ".png": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' } });
 const crew = await build({ entryPoints: [join(root, "src/renderer/crew/index.tsx")], outfile: join(dist, "renderer/crew.js"), bundle: true, platform: "browser", target: "chrome140", format: "esm", jsx: "automatic", minify: true, legalComments: "eof", metafile: true, loader: { ".svg": "dataurl", ".png": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' } });
 // The private desktop viewer: its own page with a bundled VNC client, served by the app's loopback relay.

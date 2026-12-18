@@ -8,8 +8,8 @@ export interface MenuActions {
   typeSecret(): void;
   point(): void;
   importSignIn(): void;
-  popOut: { open: boolean; toggle(): void } | null;
-  maximize: { open: boolean; toggle(): void } | null;
+  popOut: { open: boolean; toggle(): void };
+  maximize: { open: boolean; toggle(): void };
   fullScreen(): void;
   reconnect(): void;
   restart(): void;
@@ -105,8 +105,8 @@ export function MoreMenu({ botId, state, holds, actions }: { botId: string; stat
       <MenuItem disabled={!running} onSelect={run(actions.point)}>Point at page...</MenuItem>
       <MenuItem onSelect={run(actions.importSignIn)}>Import a sign-in...</MenuItem>
       <hr />
-      {actions.popOut && <MenuItem onSelect={run(actions.popOut.toggle)}>{actions.popOut.open ? "Close the floating view" : "Pop out (picture in picture)"}</MenuItem>}
-      {actions.maximize && <MenuItem onSelect={run(actions.maximize.toggle)}>{actions.maximize.open ? "Restore size" : "Maximize (fill the app window)"}</MenuItem>}
+      <MenuItem onSelect={run(actions.popOut.toggle)}>{actions.popOut.open ? "Close the floating view" : "Pop out (picture in picture)"}</MenuItem>
+      <MenuItem onSelect={run(actions.maximize.toggle)}>{actions.maximize.open ? "Restore size" : "Maximize (fill the app window)"}</MenuItem>
       <MenuItem onSelect={run(actions.fullScreen)}>Full screen (whole display)</MenuItem>
       <hr />
       <MenuItem onSelect={run(actions.reconnect)}>Reconnect view</MenuItem>

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,9 @@ function installedChromium(): string | null {
 }
 const chromium = process.env[EXECUTABLE_ENV] ?? installedChromium();
 
+/** A 1×1 green PNG. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/eL9GtQAAAABJRU5ErkJggg==", "base64");
+
 let server: Server;
 let site: string;
 beforeAll(async () => {
@@ -35,6 +38,8 @@ beforeAll(async () => {
       response.writeHead(401, { "www-authenticate": 'Basic realm="Staff"' }); response.end(); return;
     }
     if (request.url === "/select") { response.writeHead(200, { "content-type": "text/html" }); response.end("<title>Select</title><select id=size style=\"position:absolute;left:100px;top:100px;width:200px;height:40px\"><option value=s>Small</option><option value=m>Medium</option></select>"); return; }
+    if (request.url === "/pic.png") { response.writeHead(200, { "content-type": "image/png" }); response.end(PNG); return; }
+    if (request.url === "/image") { response.writeHead(200, { "content-type": "text/html" }); response.end("<title>Image</title><body style=\"margin:0\"><img src=\"/pic.png\" style=\"position:absolute;left:0;top:0;width:200px;height:200px\"></body>"); return; }
     if (request.url === "/pay") { response.writeHead(200, { "content-type": "text/html" }); response.end("<title>Checkout</title><input type=password aria-label=Password><button>Pay now</button>"); return; }
     response.writeHead(200, { "content-type": "text/html" });
     response.end("<title>Test page</title><h1>Hello</h1><a href=\"/login\">Sign in</a><input aria-label=\"Search\"><p>Some text on the page.</p>");
@@ -75,9 +80,9 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function start(env: NodeJS.ProcessEnv = chromium ? { [EXECUTABLE_ENV]: chromium } : {}) {
+async function start(env: NodeJS.ProcessEnv = chromium ? { [EXECUTABLE_ENV]: chromium } : {}, platform = memoryBrowserPlatform()) {
   const events: { name: string; payload: unknown }[] = [];
-  const feature = createBotBrowserFeature({ platform: async () => memoryBrowserPlatform(), env, settleMs: 0 });
+  const feature = createBotBrowserFeature({ platform: async () => platform, env, settleMs: 0 });
   host = new CrewFeatureHost([feature], {
     root: join(root, "crew"), roster, emit: (event) => { if (event.type === "crew-feature") events.push({ name: event.name, payload: event.payload }); },
     listen: () => {}, handle: (channel, action) => { handlers.set(channel, action); }, send: async () => conversations.values().next().value!, stop: async () => {},
@@ -195,6 +200,49 @@ it.skipIf(!chromium)("browses a local page: tools, the live panel, take control,
   await call("watch", bot.id, false);
   const files = await readdir(join(root, "crew", "bot-browser", "steps", "logs"));
   expect(files).toEqual([`${bot.conversationId}.jsonl`]);
+}, 60_000);
+
+it("without a window system, the floating window and native pages say they are unavailable", async () => {
+  const { call, bot } = await start();
+  await call("setBot", bot.id, { enabled: true });
+  await expect(call("pip", bot.id, true)).rejects.toThrow(/Picture in picture is unavailable here/);
+  expect(await call("pipOpen")).toEqual([]);
+  await call("setSettings", { nativePages: true });
+  await expect(call("pane", bot.id, { x: 0, y: 0, width: 100, height: 100 })).rejects.toThrow(/Native pages are unavailable/);
+  expect(await call("pane", bot.id, null)).toBeNull();
+  await expect(call("setSettings", { nativePages: "yes" })).rejects.toThrow(/Invalid settings/);
+});
+
+it.skipIf(!chromium)("the image menu: finds the image under a point, copies it and saves it into the bot's folder; lists the profile's extensions", async () => {
+  const platform = memoryBrowserPlatform();
+  const { call, bot, events } = await start(undefined, platform);
+  await call("setBot", bot.id, { enabled: true });
+  await call("setSettings", { allowLocal: true });
+  expect(await call("extensions", bot.id)).toEqual([]);
+  await call("watch", bot.id, true);
+  expect(await call("address", bot.id, `${site}/image`)).toBe("ok");
+  await call("handBack", bot.id);
+  await expect.poll(async () => (await call("imageAt", bot.id, 100, 100) as { src: string } | null)?.src, { timeout: 10_000 }).toBe(`${site}/pic.png`);
+  expect(await call("imageAt", bot.id, 600, 600)).toBeNull();
+  await expect(call("imageAt", bot.id, -1, 5)).rejects.toThrow(/Invalid point/);
+
+  expect(await call("image", bot.id, `${site}/pic.png`, "copy")).toBeNull();
+  expect(platform.copied[0]?.equals(PNG)).toBe(true);
+  const saved = await call("image", bot.id, `${site}/pic.png`, "save") as string;
+  expect(saved).toBe(join(root, "crew", "bot-browser", "files", bot.id, "pic.png"));
+  expect((await readFile(saved)).equals(PNG)).toBe(true);
+  await expect.poll(() => events.some((event) => event.name === "panel" && (event.payload as PanelState).cards.some((card) => card.kind === "download" && card.name === "pic.png"))).toBe(true);
+  // A data: picture saves with the extension of its type; the app's own server stays blocked.
+  expect(await call("image", bot.id, `data:image/png;base64,${PNG.toString("base64")}`, "save")).toMatch(/image\.png$/);
+  await expect(call("image", bot.id, "file:///etc/hosts", "save")).rejects.toThrow(/could not be read/);
+
+  // An extension the profile holds is listed with the pages it has.
+  const folder = join(root, "crew", "bot-browser", "profiles", `bot-${bot.id}`, "Default", "Extensions", "a".repeat(32), "1.0_0");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "manifest.json"), JSON.stringify({ name: "Notes", version: "1.0", action: { default_popup: "popup.html" }, options_page: "options.html" }));
+  expect(await call("extensions", bot.id)).toEqual([{ id: "a".repeat(32), name: "Notes", version: "1.0", running: false, pages: [{ kind: "popup", path: "popup.html" }, { kind: "options", path: "options.html" }] }]);
+  await expect(call("openExtension", bot.id, "a".repeat(32), "../x.html")).rejects.toThrow(/can't be opened/);
+  await call("watch", bot.id, false);
 }, 60_000);
 
 it("uploads only files in the bot's browser folder", async () => {

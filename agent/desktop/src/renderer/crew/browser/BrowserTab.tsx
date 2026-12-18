@@ -4,7 +4,7 @@ import type { CrewBot } from "../../../shared.js";
 import type { CrewView } from "../slots/types.js";
 import { BrowserGate, LiveView } from "./LiveView.js";
 import { ManageProfiles, ProfileChooser, SignedInSitesList } from "./Profiles.js";
-import { browserApi, useBrowserOverlay, useBrowserOverview, useFloating, usePanelTarget } from "./state.js";
+import { browserApi, useBrowserOverlay, useBrowserOverview, usePanelTarget } from "./state.js";
 
 /**
  * The user's own Chrome, through the app's browser access: the bot works in a colored tab group of
@@ -42,11 +42,10 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const [chosen, setChosen] = useState<boolean | null>(null);
   useEffect(() => setChosen(null), [target?.enabled]);
   const overlay = useBrowserOverlay();
-  const floating = useFloating();
   if (!overview || !target) return <p className="bb-note">{problem || "Loading..."}</p>;
   const working = view.activity({ kind: "bot", id: bot.id }).working;
   const builtIn = target.profile !== "chrome";
-  const elsewhere = (overlay?.kind === "max" && overlay.botId === bot.id) || floating === bot.id;
+  const elsewhere = overlay?.kind === "max" && overlay.botId === bot.id;
   const ready = builtIn && target.enabled && overview.engine.state === "ready";
   return <>
     <section aria-label="Browser setup" className="bb-head">
@@ -60,8 +59,8 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
     </section>
     {target.sharedWith.length > 0 && builtIn && <p className="bb-note">Shared with {target.sharedWith.join(", ")}.</p>}
     {!builtIn ? <YourChrome bot={bot} view={view} /> : <BrowserGate bot={bot} target={target} overview={overview} report={view.report}>
-      {elsewhere ? <div className="bb-empty"><strong>{floating === bot.id ? "Showing in the floating view" : "Showing in the full window"}</strong></div>
-        : <LiveView bot={bot} target={target} state={state} mode="panel" report={view.report} />}
+      {elsewhere ? <div className="bb-empty"><strong>Showing in the full window</strong></div>
+        : <LiveView bot={bot} target={target} state={state} mode="panel" native={overview.settings.nativePages} report={view.report} />}
     </BrowserGate>}
     {ready && <section aria-label="Signed-in sites" className="bb-section">
       <h3>Signed-in sites</h3>

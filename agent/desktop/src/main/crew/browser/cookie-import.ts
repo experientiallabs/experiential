@@ -1,9 +1,12 @@
 import { execFile } from "node:child_process";
 import { createDecipheriv, pbkdf2Sync } from "node:crypto";
-import { access, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, copyFile, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import type { ImportFailure, ImportSource } from "./api.js";
+import { basename, join } from "node:path";
+import type { ImportSource } from "./api.js";
+import { firefoxProfiles, firefoxRoot, readFirefoxCookies, type FirefoxProfile } from "./cookie-firefox.js";
+import { FULL_DISK_ACCESS, readSafariCookies, safariCookieFile, safariCookieFiles } from "./cookie-safari.js";
+import { ImportProblem, type ImportedCookie } from "./cookie-types.js";
 import { isGoogleSite, siteOf } from "./sites.js";
 
 /** A Chromium-family browser on macOS: where it keeps profiles, and its keychain entry. */
@@ -19,15 +22,7 @@ export function macBrowsers(home = homedir()): BrowserFamily[] {
   ];
 }
 
-/** A cookie in the shape Playwright's `addCookies` takes. */
-export interface ImportedCookie {
-  name: string; value: string; domain: string; path: string; expires: number;
-  httpOnly: boolean; secure: boolean; sameSite: "Strict" | "Lax" | "None";
-}
-
-export class ImportProblem extends Error {
-  constructor(readonly reason: ImportFailure, message: string) { super(message); }
-}
+export { ImportProblem, type ImportedCookie };
 
 const exists = (path: string) => access(path).then(() => true, () => false);
 
@@ -37,8 +32,30 @@ async function cookieFile(profileFolder: string): Promise<string | null> {
   return null;
 }
 
-/** Lists the profiles of the installed browsers that have a cookie database. */
-export async function listSources(families: readonly BrowserFamily[] = process.platform === "darwin" ? macBrowsers() : []): Promise<ImportSource[]> {
+/** Where to look for local browsers. Each part is injectable so tests read only fixture folders. */
+export interface SourceOptions {
+  families?: readonly BrowserFamily[];
+  /** Firefox's folder (with `profiles.ini`); null skips Firefox. */
+  firefox?: string | null;
+  /** Safari's cookie files, newest location first; empty skips Safari. */
+  safari?: readonly string[];
+  /** Folders the user picked in the system folder picker, by source id (`pick:<n>`). */
+  picked?: ReadonlyMap<string, PickedFolder>;
+}
+/** A folder the user picked: a Firefox profile, or a folder with Safari's cookie file. */
+export interface PickedFolder { kind: "firefox" | "safari"; folder: string }
+
+const defaults = (options: SourceOptions) => ({
+  families: options.families ?? (process.platform === "darwin" ? macBrowsers() : []),
+  firefox: options.firefox === undefined ? firefoxRoot() : options.firefox,
+  safari: options.safari ?? (process.platform === "darwin" ? safariCookieFiles() : []),
+  picked: options.picked ?? new Map<string, PickedFolder>(),
+});
+const firefoxId = (profile: FirefoxProfile) => `firefox:${basename(profile.folder).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80)}`;
+
+/** Lists the local browser profiles a sign-in can come from: Chromium-family, Firefox and Safari. */
+export async function listSources(options: SourceOptions = {}): Promise<ImportSource[]> {
+  const { families, firefox, safari, picked } = defaults(options);
   const sources: ImportSource[] = [];
   for (const [index, family] of families.entries()) {
     let names: Record<string, string> = {};
@@ -51,7 +68,20 @@ export async function listSources(families: readonly BrowserFamily[] = process.p
       if (await cookieFile(join(family.folder, dir))) sources.push({ id: `${index}:${dir}`, browser: family.name, profile: name });
     }
   }
+  for (const profile of await firefoxProfiles(firefox)) sources.push({ id: firefoxId(profile), browser: "Firefox", profile: profile.name });
+  // Safari is listed even without Full Disk Access, so choosing it explains how to allow it.
+  const file = safari.length ? await safariCookieFile(safari) : null;
+  if (file) sources.push({ id: "safari", browser: "Safari", profile: file.access === "denied" ? "Needs Full Disk Access" : "Default" });
+  for (const [id, entry] of picked) sources.push({ id, browser: entry.kind === "firefox" ? "Firefox" : "Safari", profile: basename(entry.folder) });
   return sources;
+}
+
+/** What a folder the user picked holds: a Firefox profile or Safari's cookie file; null for neither. */
+export async function pickedKind(folder: string): Promise<PickedFolder | null> {
+  if (await exists(join(folder, "cookies.sqlite"))) return { kind: "firefox", folder };
+  // Without Full Disk Access macOS refuses even a look at Safari's file; reading it then explains the fix.
+  const safari = await stat(join(folder, "Cookies.binarycookies")).then(() => true, (error: NodeJS.ErrnoException) => error.code === "EPERM" || error.code === "EACCES");
+  return safari ? { kind: "safari", folder } : null;
 }
 
 /** Reads the browser's cookie key from the macOS keychain (macOS asks the user first). */
@@ -128,16 +158,36 @@ export async function readSiteCookies(database: string, site: string, password: 
 }
 
 /** Copies one site's sign-in (its cookies) from a local browser profile. */
-export async function importSiteCookies(sourceId: string, site: string, options: { families?: BrowserFamily[]; password?: (family: BrowserFamily) => Promise<string> } = {}): Promise<ImportedCookie[]> {
+export async function importSiteCookies(sourceId: string, site: string, options: SourceOptions & { password?: (family: BrowserFamily) => Promise<string> } = {}): Promise<ImportedCookie[]> {
   if (isGoogleSite(site)) throw new ImportProblem("google", "Google sign-ins are never copied. Sign in to Google in the bot's browser instead.");
-  const families = options.families ?? (process.platform === "darwin" ? macBrowsers() : []);
-  if (!families.length) throw new ImportProblem("unsupported", "Importing sign-ins works on macOS.");
-  const match = /^(\d+):([A-Za-z0-9 _-]{1,64})$/.exec(sourceId);
-  const family = match ? families[Number(match[1])] : undefined;
-  const database = family ? await cookieFile(join(family.folder, match![2]!)) : null;
-  if (!family || !database) throw new ImportProblem("noSource", "That browser profile is no longer there.");
-  const password = await (options.password ?? keychainPassword)(family);
-  const cookies = await readSiteCookies(database, site, password);
-  if (!cookies.length) throw new ImportProblem("nothingFound", `${family.name} has no sign-in for ${site}.`);
+  const { families, firefox, safari, picked } = defaults(options);
+  let browser: string;
+  let cookies: ImportedCookie[];
+  const chosen = picked.get(sourceId);
+  if (chosen) {
+    browser = chosen.kind === "firefox" ? "Firefox" : "Safari";
+    cookies = chosen.kind === "firefox" ? await readFirefoxCookies(chosen.folder, site) : await readSafariCookies(join(chosen.folder, "Cookies.binarycookies"), site);
+  } else if (sourceId.startsWith("firefox:")) {
+    const profile = (await firefoxProfiles(firefox)).find((entry) => firefoxId(entry) === sourceId);
+    if (!profile) throw new ImportProblem("noSource", "That Firefox profile is no longer there.");
+    browser = "Firefox";
+    cookies = await readFirefoxCookies(profile.folder, site);
+  } else if (sourceId === "safari") {
+    const file = safari.length ? await safariCookieFile(safari) : null;
+    if (!file) throw new ImportProblem("noSource", "Safari's cookie file is no longer there.");
+    if (file.access === "denied") throw new ImportProblem("permission", FULL_DISK_ACCESS);
+    browser = "Safari";
+    cookies = await readSafariCookies(file.path, site);
+  } else {
+    if (!families.length) throw new ImportProblem("unsupported", "Importing Chrome sign-ins works on macOS.");
+    const match = /^(\d+):([A-Za-z0-9 _-]{1,64})$/.exec(sourceId);
+    const family = match ? families[Number(match[1])] : undefined;
+    const database = family ? await cookieFile(join(family.folder, match![2]!)) : null;
+    if (!family || !database) throw new ImportProblem("noSource", "That browser profile is no longer there.");
+    const password = await (options.password ?? keychainPassword)(family);
+    browser = family.name;
+    cookies = await readSiteCookies(database, site, password);
+  }
+  if (!cookies.length) throw new ImportProblem("nothingFound", `${browser} has no sign-in for ${site}.`);
   return cookies;
 }

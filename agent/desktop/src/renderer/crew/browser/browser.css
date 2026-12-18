@@ -1,4 +1,4 @@
-/* The bot's built-in browser: the Browser tab, the live page, its cards and menus, and the floating and full-window views. */
+/* The bot's built-in browser: the Browser tab, the live page, its cards and menus, and the full-window view. */
 .bb-head { display: flex; align-items: center; gap: 12px; }
 .bb-section { display: flex; flex-direction: column; gap: 8px; }
 .bb-note { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
@@ -128,16 +128,20 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-form { display: flex; flex-direction: column; gap: 8px; }
 .bb-form label { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--color-muted); }
 
-/* Full window and floating views */
+/* Full window view */
 .bb-max { display: flex; flex-direction: column; width: calc(100vw - 48px); height: calc(100vh - 48px); max-width: none; max-height: none; }
 .bb-max:not([open]) { display: none; }
 .bb-max > header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
 .bb-max-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 16px 16px; }
 .bb-max-body > .bb-live { flex: 1; min-height: 0; }
-.bb-pip { position: fixed; z-index: 55; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 32px)); padding: 0 12px 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: 0 16px 48px rgb(0 0 0 / .2); }
-.bb-pip-grip { margin: 0 -12px; padding: 8px 12px; border-bottom: 1px solid var(--color-line); font-size: 12px; font-weight: 600; cursor: grab; user-select: none; touch-action: none; }
-.bb-pip-grip:active { cursor: grabbing; }
-.bb-pip-actions { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
-.bb-pip-actions .icon-button { padding: 5px; }
 .bb-stage:fullscreen { background: var(--color-background); }
 .bb-stage:fullscreen .bb-frame img { max-height: 100vh; }
+
+/* The native page: an area the app places the page over */
+.bb-native { width: 100%; aspect-ratio: 1280 / 800; background: var(--color-surface); }
+.bb-live[data-mode="max"] .bb-native { aspect-ratio: auto; height: 100%; align-self: stretch; }
+.bb-live[data-mode="max"] .bb-stage:has(.bb-native) { place-items: stretch; }
+.bb-native .bb-problem { padding: 12px; }
+.bb-menu-label-row { display: flex; gap: 8px; }
+.bb-menu-label-row > span:last-child { font-weight: 400; font-variant-numeric: tabular-nums; }
+.bb-form-link { justify-self: start; margin-left: 64px; align-self: flex-start; font-size: 12px; }
