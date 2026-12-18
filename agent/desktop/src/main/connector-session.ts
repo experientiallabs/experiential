@@ -82,7 +82,7 @@ async function outputOf(result: Awaited<ReturnType<McpClient["callTool"]>>, serv
   const images = content.flatMap(item => item.type === "image" && item.data.length * 0.75 <= MAX_IMAGE_BYTES ? [{ data: item.data, mimeType: item.mimeType }] : []).slice(0, MAX_IMAGES);
   if (!images.length) return { text: bounded };
   // The chat shows the pictures too; failing to save one never fails the call.
-  const media = context?.workDir ? await saveToolImages(context.workDir, `${server.namespace}-${tool}`, images, server.name).catch(() => []) : [];
+  const media = context?.workDir ? await saveToolImages(context.workDir, `${server.name}-${tool}`, images, server.name).catch(() => []) : [];
   return media.length ? { text: bounded, images, media } : { text: bounded, images };
 }
 
