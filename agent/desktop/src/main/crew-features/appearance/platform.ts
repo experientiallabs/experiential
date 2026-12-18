@@ -11,6 +11,10 @@ export interface AppearancePlatform {
    * removes it (null). False when the system refused it (another app holds it).
    */
   setGlobalShortcut(accelerator: string | null): boolean;
+  /** The frame the open window was built with; null before it exists. */
+  frameInUse(): import("./prefs.js").WindowFrame | null;
+  /** Starts the app again (the window's frame is chosen when it is built). */
+  restart(): void;
 }
 
 let current: AppearancePlatform | null = null;

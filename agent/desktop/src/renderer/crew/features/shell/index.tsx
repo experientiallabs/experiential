@@ -9,6 +9,7 @@ import type { ProfileTab, SettingsSectionEntry } from "../../slots/types.js";
 import { extensionOf } from "../../view.js";
 import { lastShellStatus, problemOf, shell } from "./api.js";
 import { ShellBridge } from "./bridge.js";
+import { ShellLinks } from "./links.js";
 import { BotUsageTab, ChannelAlertsTab, HeldRow } from "./chat-controls.js";
 import { Onboarding } from "./onboarding.js";
 import { DiagnosticsSettings } from "./settings-diagnostics.js";
@@ -23,6 +24,7 @@ function labeled<E extends { label: string }>(key: string, entry: Omit<E, "label
 }
 
 overlays.register({ id: "shell-bridge", order: 0, render: (view) => <ShellBridge view={view} /> });
+overlays.register({ id: "shell-links", order: 0, render: (view) => <ShellLinks view={view} /> });
 overlays.register({ id: "shell-onboarding", order: 1, render: (view) => <Onboarding view={view} /> });
 
 settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.sendTest","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat","notifications.recent"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));

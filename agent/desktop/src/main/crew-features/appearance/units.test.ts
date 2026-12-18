@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkAccelerator } from "./accelerator.js";
 import { contextMenuItems, downloadName, type ContextParams } from "./context-menu.js";
-import { applyPrefsChange, defaultPrefs, normalizedPrefs } from "./prefs.js";
+import { applyPrefsChange, defaultPrefs, frameNeedsRestart, normalizedPrefs } from "./prefs.js";
 import { isThemeValue, parseTheme, ThemeError } from "./theme.js";
 import { clampBounds, parseWindowState } from "./window-state.js";
 
@@ -55,6 +55,20 @@ describe("global shortcut accelerators", () => {
     expect(checkAccelerator("Control+Banana")).toEqual({ problem: "appearance.shortcut.badKey" });
     expect(checkAccelerator("Control+C+D")).toEqual({ problem: "appearance.shortcut.badKey" });
     expect(checkAccelerator("")).toEqual({ problem: "appearance.shortcut.empty" });
+  });
+});
+
+describe("window frame", () => {
+  it("is saved like any preference and needs a restart only where the title bar changes", () => {
+    expect(defaultPrefs().windowFrame).toBe("standard");
+    expect(normalizedPrefs({ windowFrame: "compact" }).windowFrame).toBe("compact");
+    expect(normalizedPrefs({ windowFrame: "frameless" }).windowFrame).toBe("standard");
+    expect(applyPrefsChange(defaultPrefs(), { windowFrame: "compact" }).windowFrame).toBe("compact");
+    expect(() => applyPrefsChange(defaultPrefs(), { windowFrame: "none" })).toThrow("appearance.error.invalid");
+    expect(frameNeedsRestart("darwin", "compact", "standard")).toBe(true);
+    expect(frameNeedsRestart("darwin", "compact", "compact")).toBe(false);
+    expect(frameNeedsRestart("darwin", "standard", null)).toBe(false);
+    expect(frameNeedsRestart("linux", "compact", "standard")).toBe(false);
   });
 });
 

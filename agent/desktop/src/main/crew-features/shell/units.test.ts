@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
+import { checkedInstallUrl, linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
 import { diagnosticsBundle, scrub, ShellLog } from "./diagnostics.js";
 import { periodEnd, periodStart, SpendLedger } from "./ledger.js";
 import { CrewNotifier, type NotifierDeps } from "./notifications.js";
@@ -73,6 +73,28 @@ describe("links", () => {
     expect(parseCrewLink("exp-crew://settings/notifications")).toEqual({ kind: "settings", section: "notifications" });
     for (const bad of ["exp-crew://bot/nope", "https://example.com", `exp-crew://bot/${BOT}/send`, "exp-crew://send?text=hi", `exp-crew://thread/${CONVERSATION}?owner=x`]) expect(parseCrewLink(bad)).toBeNull();
     expect(linkFor({ kind: "bot", id: BOT })).toBe(`exp-crew://bot/${BOT}`);
+  });
+  it("reads install and app links strictly and refuses unsafe install addresses", () => {
+    const file = "https://example.com/teams/launch.crew.md";
+    expect(parseCrewLink(`exp-crew://install?url=${encodeURIComponent(file)}`)).toEqual({ kind: "install", url: file });
+    expect(parseCrewLink(`exp-crew://install?url=${encodeURIComponent(`${file}#x`)}`)).toEqual({ kind: "install", url: file });
+    expect(parseCrewLink("exp-crew://install?template=launch-team")).toEqual({ kind: "install", template: "launch-team" });
+    for (const unsafe of ["http://example.com/a.md", "https://user:pw@example.com/a.md", "https://127.0.0.1/a.md", "https://0x7f.1/a.md", "https://[::1]/a.md",
+      "https://localhost/a.md", "https://printer.local/a.md", "https://example.com:8443/a.md", "file:///etc/passwd", "javascript:alert(1)", "https://intranet/a.md"]) {
+      expect(checkedInstallUrl(unsafe)).toBeNull();
+      expect(parseCrewLink(`exp-crew://install?url=${encodeURIComponent(unsafe)}`)).toEqual({ kind: "install", refused: true });
+    }
+    expect(checkedInstallUrl(`https://example.com/${"a".repeat(2001)}`)).toBeNull();
+    // One parameter only: a link cannot name a file and a template, or carry anything else.
+    expect(parseCrewLink(`exp-crew://install?url=${encodeURIComponent(file)}&apply=1`)).toEqual({ kind: "install", refused: true });
+    expect(parseCrewLink("exp-crew://install?template=../x")).toEqual({ kind: "install", refused: true });
+    expect(parseCrewLink("exp-crew://install/now?template=x")).toBeNull();
+    expect(parseCrewLink("exp-crew://app/0123456789ABCDEF")).toEqual({ kind: "app", id: "0123456789abcdef" });
+    for (const bad of ["exp-crew://app/../x", "exp-crew://app/123", "exp-crew://app/0123456789abcdef/run"]) expect(parseCrewLink(bad)).toBeNull();
+    expect(resolveCrewLink({ kind: "install", url: file }, roster())).toEqual({ install: { url: file } });
+    expect(resolveCrewLink({ kind: "install", template: "launch-team" }, roster())).toEqual({ install: { template: "launch-team" } });
+    expect(resolveCrewLink({ kind: "install", refused: true }, roster())).toEqual({ problem: "link.installRefused" });
+    expect(resolveCrewLink({ kind: "app", id: "0123456789abcdef" }, roster())).toEqual({ app: "0123456789abcdef" });
   });
   it("opens only what exists and checks a thread's owner strictly", () => {
     expect(resolveCrewLink({ kind: "bot", id: BOT }, roster())).toEqual({ open: { kind: "bot", id: BOT } });

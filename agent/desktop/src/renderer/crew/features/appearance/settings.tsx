@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import type { AppearancePrefs, AppearanceStatus } from "../../../../main/crew-features/appearance/index.js";
-import type { ChatWidth, TextSize, ThemeId } from "../../../../main/crew-features/appearance/prefs.js";
+import type { ChatWidth, TextSize, ThemeId, WindowFrame } from "../../../../main/crew-features/appearance/prefs.js";
 import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
 import { useT } from "../../locales/use-locale.js";
 import { problemOf } from "../shell/api.js";
@@ -102,6 +102,16 @@ export function AppearanceSettings() {
       </SettingsRow>
       <SwitchRow title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
       <SwitchRow title={t("appearance.chat.showSteps")} description={t("appearance.chat.showStepsHint")} checked={prefs.showSteps} onChange={(showSteps) => change({ showSteps })} />
+    </SettingsGroup>
+    <SettingsGroup title={t("appearance.frame.group")}>
+      <SettingsRow title={t("appearance.frame.title")} description={t(mac ? "appearance.frame.hintMac" : "appearance.frame.hint")}>
+        <Segment<WindowFrame> label={t("appearance.frame.title")} value={prefs.windowFrame} onChange={(windowFrame) => change({ windowFrame })} options={[
+          { value: "standard", label: t("appearance.frame.standard") }, { value: "compact", label: t("appearance.frame.compact") },
+        ]} />
+      </SettingsRow>
+      {status.frameNeedsRestart && <SettingsRow title={t("appearance.frame.restartTitle")} description={t("appearance.frame.restartHint")}>
+        <button type="button" className="button primary" onClick={() => void appearance.restart().catch((error) => setProblem(problemOf(error)))}>{t("appearance.frame.restart")}</button>
+      </SettingsRow>}
     </SettingsGroup>
     <SettingsGroup title={t("appearance.typing.group")}>
       <SwitchRow title={t("appearance.spellcheck")} checked={prefs.spellcheck} onChange={(spellcheck) => change({ spellcheck })} />

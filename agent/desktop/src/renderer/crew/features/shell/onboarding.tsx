@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { PluginsApi } from "../../../../main/crew-features/plugins.js";
 import { crewColors, type CrewChat, type CrewColor } from "../../../../shared.js";
 import { BrandMark } from "../../../components/BrandMark.js";
 import { ModelPicker } from "../../../components/ModelPicker.js";
@@ -6,11 +7,21 @@ import { BotAvatar } from "../../Avatar.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { starterBots, starterChannel } from "../../starters.js";
+import { crewFeature } from "../../view.js";
+import { AiAppsImport } from "../plugins/AiAppsImport.js";
 import { problemOf, shell, useShellStatus } from "./api.js";
 import { SwitchRow } from "./controls.js";
 
-type Step = "name" | "bot" | "permissions";
-const steps: Step[] = ["name", "bot", "permissions"];
+type Step = "name" | "bot" | "import" | "permissions";
+const plugins = crewFeature<PluginsApi>("plugins");
+
+/** Whether other AI apps on this computer have skills or MCP servers that are not here yet. */
+async function aiAppsHaveNew(): Promise<boolean> {
+  try {
+    const groups = await plugins.aiApps();
+    return groups.some((group) => [...group.skills, ...group.tools].some((item) => item.state === "new"));
+  } catch { return false; }
+}
 
 /** First-run setup on an empty profile: the person's name, a first bot (or the ready crew), then permissions. */
 export function Onboarding({ view }: { view: CrewView }) {
@@ -34,7 +45,12 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
   const [permissions, setPermissions] = useState({ notifications: true, openAtLogin: false, keepAwake: true });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // The import step is offered only when another AI app has something new to bring in.
+  const [offerImport, setOfferImport] = useState(false);
+  const [imported, setImported] = useState(false);
+  const steps: Step[] = offerImport ? ["name", "bot", "import", "permissions"] : ["name", "bot", "permissions"];
   useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
+  useEffect(() => { let live = true; void aiAppsHaveNew().then((found) => { if (live) setOfferImport(found); }); return () => { live = false; }; }, []);
   useEffect(() => { if (!bot.model && defaultModel) setBot((current) => ({ ...current, model: defaultModel })); }, [defaultModel]);
 
   async function createFirst(): Promise<CrewChat> {
@@ -55,7 +71,8 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
     setBusy(true);
     try {
       if (step === "name") setStep("bot");
-      else if (step === "bot") { setCreated(await createFirst()); setStep("permissions"); }
+      else if (step === "bot") { setCreated(await createFirst()); setStep(offerImport ? "import" : "permissions"); }
+      else if (step === "import") setStep("permissions");
       else {
         await shell.finishOnboarding({ userName: userName.trim(), ...permissions });
         await view.refresh();
@@ -102,6 +119,13 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
             </fieldset>
           </div>}
         </>}
+        {step === "import" && <>
+          <h2 id="crew-onboarding-title">{t("onboarding.importTitle")}</h2>
+          <p>{t("onboarding.importLine")}</p>
+          <div className="crew-onboarding-import">
+            <AiAppsImport mode="onboarding" onDone={(result) => { if (result) setImported(true); else setStep("permissions"); }} />
+          </div>
+        </>}
         {step === "permissions" && <>
           <h2 id="crew-onboarding-title">{t("onboarding.permissionsTitle")}</h2>
           <p>{t("onboarding.permissionsLine")}</p>
@@ -113,12 +137,13 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
         </>}
         {problem && <p role="alert" className="connector-problem">{problem}</p>}
       </div>
-      <footer>
+      {/* The import step has its own Skip and "Bring them in"; Continue follows once something came in. */}
+      {(step !== "import" || imported) && <footer>
         {index > 0 && !created && <button type="button" className="button" onClick={() => setStep(steps[index - 1]!)}>{t("common.back")}</button>}
         <button type="submit" className="button primary" disabled={busy || (step === "bot" && !defaultModel)}>
           {step === "permissions" ? t("onboarding.finish") : step === "bot" ? (mode === "crew" ? t("onboarding.createCrew") : t("onboarding.createBot")) : t("common.continue")}
         </button>
-      </footer>
+      </footer>}
     </form>
   </dialog>;
 }

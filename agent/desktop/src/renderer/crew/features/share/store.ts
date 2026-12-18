@@ -2,13 +2,14 @@ import { useSyncExternalStore } from "react";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import type { ReactNode } from "react";
 import { defineSlot } from "../../slots/registry.js";
-import type { ExportTarget } from "../../../../main/crew-features/share.js";
+import type { ExportTarget, ImportCandidate } from "../../../../main/crew-features/share.js";
 
 /** The sharing screen on top of the window: one at a time, opened from menus, the sidebar and Settings. */
 export type ShareScreen =
   | { kind: "export"; target: ExportTarget }
   | { kind: "gallery" }
-  | { kind: "import" }
+  /** `found`: several Crew files an install link named, to pick one from. */
+  | { kind: "import"; found?: ImportCandidate[] }
   | { kind: "review"; token: string; from: "gallery" | "import" | "chat" }
   | { kind: "apps"; connector?: string }
   | { kind: "publish"; token: string } | { kind: "publish"; target: ExportTarget };

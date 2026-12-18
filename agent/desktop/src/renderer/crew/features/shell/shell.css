@@ -82,6 +82,8 @@
 .crew-onboarding-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .crew-onboarding-choice label { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--color-line-strong); border-radius: 10px; cursor: pointer; }
 .crew-onboarding-choice label[data-checked] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.crew-onboarding-import { max-height: min(46vh, 420px); overflow-y: auto; }
+.crew-onboarding-body:has(.crew-onboarding-import) { padding-bottom: 24px; }
 .crew-onboarding-choice input { margin-top: 2px; accent-color: var(--color-accent); }
 .crew-onboarding-choice strong { display: block; font-size: 13px; }
 .crew-onboarding-choice small { display: block; margin-top: 2px; color: var(--color-muted); font-size: 12px; line-height: 1.5; }
