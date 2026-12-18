@@ -38,7 +38,7 @@ export interface RecordingInput { pieces: { bytes: Uint8Array; offsetMs: number;
 
 export interface MeetingsApi {
   snapshot(): Promise<MeetingsSnapshot>;
-  read(id: string): Promise<{ entry: MeetingEntry; text: string; transcript: string }>;
+  read(id: string): Promise<{ entry: MeetingEntry; text: string; notes: string; transcript: string }>;
   importFiles(): Promise<string[]>;
   importBytes(name: string, bytes: Uint8Array): Promise<string>;
   importRecording(input: RecordingInput): Promise<string>;
@@ -119,8 +119,13 @@ const deps: MeetingToolDeps = {
   recording: () => state.recording,
   stopRecording: (ctx) => ctx.emit("stop-recording"),
   notesPosted: (ctx, entry) => { state.summarizing.delete(entry.id); changed(ctx); },
-  plan: planStorage,
+  plan: { read: planStorage.read, save: (ctx, plan) => savePlan(ctx, plan) },
 };
+
+async function savePlan(ctx: CrewFeatureContext, plan: PlanDocument): Promise<void> {
+  await planStorage.save(ctx, plan);
+  ctx.emit("plan", { channelId: plan.channelId });
+}
 
 function channelOf(ctx: CrewFeatureContext, id: unknown): string {
   if (typeof id !== "string" || !ctx.roster().channels.some((channel) => channel.id === id)) throw new Error("That channel no longer exists.");
@@ -205,13 +210,13 @@ export const meetings = defineCrewFeature<MeetingsApi>({
     planWrite: async (ctx, channelId, text, expected) => {
       const doc = await planStorage.read(ctx, channelOf(ctx, channelId));
       const next = writePlan(doc, text, "You", expected);
-      if (next !== doc) await planStorage.save(ctx, next);
+      if (next !== doc) await savePlan(ctx, next);
       return next;
     },
     planRestore: async (ctx, channelId, version) => {
       const doc = await planStorage.read(ctx, channelOf(ctx, channelId));
       const next = restorePlan(doc, version, "You");
-      if (next !== doc) await planStorage.save(ctx, next);
+      if (next !== doc) await savePlan(ctx, next);
       return next;
     },
     openVoiceNote: async (ctx, conversationId, path, show) => {

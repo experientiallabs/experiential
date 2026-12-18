@@ -124,15 +124,12 @@ export function meetingTools(plan: CrewRunPlan, ctx: CrewFeatureContext, deps: M
       parameters: { type: "object", properties: { note_id: NOTE_ID, page: { type: "integer", minimum: 1, description: "Transcript page, from 1." } }, required: ["note_id"], additionalProperties: false },
       readOnly: true, approval: "never",
       run: async (args) => {
-        const { entry, text, transcript } = await deps.store(ctx).read(args.note_id);
+        const { entry, notes, transcript } = await deps.store(ctx).read(args.note_id);
         const page = typeof args.page === "number" && Number.isInteger(args.page) && args.page > 0 ? args.page : 1;
         const part = transcriptPage(transcript, page);
-        const notesAt = text.indexOf("\n## Notes\n");
-        const transcriptAt = text.indexOf("\n## Transcript\n");
-        const notes = notesAt !== -1 && transcriptAt > notesAt ? text.slice(notesAt + 10, transcriptAt).trim() : "";
         return [
           describeEntry(entry), `File: meetings/${entry.file} in the team folder. Model: ${entry.model}.`,
-          ...(page === 1 && entry.notes ? [`Notes:\n${notes}`] : []),
+          ...(page === 1 && notes ? [`Notes:\n${notes}`] : []),
           `Transcript, page ${page} of ${part.pages}:`, part.text || "(no speech found)",
         ].join("\n\n");
       },

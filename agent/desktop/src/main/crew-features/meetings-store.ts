@@ -98,6 +98,15 @@ export function transcriptOf(text: string): string {
   return body === "_No speech found._" ? "" : body;
 }
 
+/** The Notes section of a note file (between the Notes and Transcript headings), or "" when none was written. */
+export function notesOf(text: string): string {
+  const start = text.indexOf(`\n${NOTES_HEADING}\n`);
+  const end = text.indexOf(`\n${TRANSCRIPT_HEADING}\n`);
+  if (start === -1 || end < start) return "";
+  const body = text.slice(start + NOTES_HEADING.length + 2, end).trim();
+  return body === "_No notes yet._" ? "" : body;
+}
+
 /** The index and the files, kept in step. Writes are serialized per store. */
 export class MeetingStore {
   private queue: Promise<unknown> = Promise.resolve();
@@ -170,10 +179,10 @@ export class MeetingStore {
   }
 
   /** The note's file text. */
-  async read(id: unknown): Promise<{ entry: MeetingEntry; text: string; transcript: string }> {
+  async read(id: unknown): Promise<{ entry: MeetingEntry; text: string; notes: string; transcript: string }> {
     const entry = await this.find(id);
     const text = await readFile(this.path(entry), "utf8");
-    return { entry, text, transcript: transcriptOf(text) };
+    return { entry, text, notes: notesOf(text), transcript: transcriptOf(text) };
   }
 
   private update(id: unknown, change: (entry: MeetingEntry, notes: MeetingEntry[]) => Promise<MeetingEntry>): Promise<MeetingEntry> {
