@@ -107,3 +107,80 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+const userOf = (body: Record<string, unknown>) => JSON.stringify((body.messages as { role: string; content: unknown }[]).filter((message) => message.role === "user").at(-1)?.content ?? "");
+
+test("Crew memory: upkeep proposes a fact into About you, recall comes before the message, earlier chats are searchable, teammates carry their memory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-memory-2-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("button", { name: "Create this crew" }).click();
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    const input = page.getByRole("textbox", { name: "Message" });
+    const send = async (text: string, reply: string) => {
+      await input.fill(text);
+      await input.press("Enter");
+      await expect(page.getByText(reply, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    };
+
+    // A turn, then an upkeep pass: the helper model's fact about the user waits for Accept.
+    gateway.script([{ calls: [{ name: "memory_topic", arguments: { action: "write", name: "Clients", text: "Client terms\n- Acme pays invoices net 30\n" } }] }, { text: "Saved your client notes." }]);
+    await send("I'm vegetarian. The launch codename is Bluebird. Note that Acme pays invoices net 30.", "Saved your client notes.");
+    const pending = join(root, "app", "crew", "memory", "capture-pending.json");
+    await expect.poll(async () => (await readFile(pending, "utf8").catch(() => "[]")).includes("\"botId\"")).toBe(true);
+    const before = gateway.completions().length;
+    gateway.script([{ text: JSON.stringify({ facts: [{ text: "Is vegetarian", quote: "I'm vegetarian", core: true, about_person: true }] }) }]);
+    await page.getByRole("tab", { name: "Memory", exact: true }).click();
+    await page.getByRole("button", { name: "Tidy up now" }).click();
+    const waiting = page.getByRole("region", { name: "Waiting for you" });
+    await expect(waiting).toContainText("Is vegetarian", { timeout: 30_000 });
+    await expect(waiting).toContainText("I'm vegetarian");
+    expect(gateway.completions().slice(before).map((body) => body.model)).toEqual(["experiential-small"]);
+    const about = join(root, "app", "crew", "memory", "person", "ABOUT.md");
+    expect(await readFile(about, "utf8").catch(() => "")).not.toContain("Is vegetarian");
+    await waiting.getByRole("button", { name: "Accept" }).click();
+    await expect(page.getByRole("region", { name: "Waiting for you" })).toHaveCount(0);
+    expect(await readFile(about, "utf8")).toContain("Is vegetarian · by Nova");
+
+    // Recall: the topic note goes before the user's message, never into the system prompt.
+    gateway.script([{ text: "Acme pays on net 30 terms." }]);
+    await send("When does Acme pay its invoices?", "Acme pays on net 30 terms.");
+    const recalled = gateway.completions().at(-1)!;
+    expect(userOf(recalled)).toContain("Acme pays invoices net 30");
+    expect(systemOf(recalled)).not.toContain("Acme pays invoices net 30");
+    expect(systemOf(recalled)).toContain("Is vegetarian");
+
+    // A channel: the lead searches its earlier conversations, and the teammate carries its own memory.
+    const orin = await page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Orin")!.id);
+    await page.evaluate((id) => window.desktop.crew.invoke("memory", "add", { kind: "bot", id }, "Orin cites sources inline"), orin);
+    await sidebar.getByRole("button", { name: "Launch team", exact: true }).click();
+    gateway.script([
+      { calls: [{ name: "session_search", arguments: { query: "launch codename" } }] },
+      { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Summarize the market for Bluebird.", agent: "orin" }] } }] },
+      { text: "Orin's summary: growing." },
+      { text: "The codename is Bluebird, and Orin says the market is growing." },
+    ]);
+    const start = gateway.completions().length;
+    await input.fill("What was our launch codename again? Then ask Orin about the market.");
+    await input.press("Enter");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await expect(review).toBeVisible({ timeout: 30_000 });
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("Orin says the market is growing.")).toBeVisible({ timeout: 30_000 });
+    const requests = gateway.completions().slice(start);
+    expect(JSON.stringify(requests[1]!.messages)).toContain("The launch codename is Bluebird");
+    const teammate = requests.find((body) => systemOf(body).includes("You are Orin"))!;
+    expect(systemOf(teammate)).toContain("Orin cites sources inline");
+    expect(systemOf(teammate)).toContain('Team memory of "Launch team"');
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});

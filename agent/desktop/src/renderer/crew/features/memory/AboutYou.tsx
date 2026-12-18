@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { AboutOverview } from "../../../../main/crew-features/memory.js";
 import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.js";
 import { MemoryEditor } from "./MemoryEditor.js";
+import { WaitingProposals } from "./Proposals.js";
 
 const PERSON: MemoryOwner = { kind: "person" };
 
@@ -14,6 +15,7 @@ export function AboutYou() {
   useMemoryChanged(PERSON, load);
   return <div className="memory-tab memory-about">
     <MemoryEditor owner={PERSON} path="ABOUT.md" title="About you" showTitle={false} placeholder="Your name, your work, how you like answers. Every bot with memory reads this." />
+    <WaitingProposals filter={{ target: "about" }} />
     <section aria-label="Added by your bots">
       <h3>Added by your bots</h3>
       {data?.learned.length ? <ul className="memory-notes">

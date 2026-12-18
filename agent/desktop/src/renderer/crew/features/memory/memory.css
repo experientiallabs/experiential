@@ -87,3 +87,15 @@
   .memory-bar > span, .memory-note .memory-icon, .memory-note-tools, .memory-row .memory-icon { transition: none; }
 }
 .memory-about h3 { font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.memory-proposal { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; }
+.memory-proposal + .memory-proposal { border-top: 1px solid var(--color-line); }
+.memory-proposal .memory-actions { margin-top: 4px; }
+.memory-quote { font-style: italic; overflow-wrap: anywhere; }
+.memory-proposal-card { margin: 8px 0; padding: 4px 16px 8px; border-radius: 10px; background: var(--color-surface-subtle); }
+.memory-proposal-card > .memory-card-label { padding-top: 8px; font-size: 12px; }
+.memory-proposal-card .memory-proposal { padding-bottom: 0; }
+.memory-versions { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.memory-version { display: flex; align-items: flex-start; gap: 8px; padding-left: 8px; box-shadow: inset 2px 0 0 var(--color-line-strong); }
+.memory-upkeep { gap: 8px !important; }
+.memory-select { height: 28px; max-width: 60%; padding: 0 8px; font-size: 12px; color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 6px; }
+.memory-settings h3 { font-size: 12px; font-weight: 600; color: var(--color-muted); }
