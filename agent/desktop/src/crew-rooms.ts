@@ -57,6 +57,8 @@ export interface RoomRunMeta {
   contextTokens?: number;
   /** A second try asking for a short result, after a turn that worked but ended without a reply. */
   reask?: boolean;
+  /** How the run ended, once it did. */
+  ended?: "complete" | "aborted" | "error" | "limit" | "interrupted";
 }
 
 export type RoomRowKind =

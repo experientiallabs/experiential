@@ -48,7 +48,7 @@ export interface RoomLog {
   /** Members already told their context is large here, and those already asked again for a summary. */
   warned?: string[]; reasked?: string[];
 }
-type Job = { kind: "user"; item: RoomQueued; skill?: SkillRef } | { kind: "wake"; botIds: string[]; fromId: string; text: string };
+type Job = { kind: "user"; item: RoomQueued; skill?: SkillRef } | { kind: "wake"; botIds: string[]; fromId: string; text: string; tasks?: Record<string, string> };
 /** One member turn's outcome. */
 export interface TurnResult { status: RunEndStatus | "skipped"; text: string; delegated: boolean; runId?: string }
 export interface MemberTurn {
@@ -113,6 +113,14 @@ export class RoomEngine {
   }
   /** The member answering in a thread now, for the feed. */
   working(conversationId: string): string | undefined { return this.rooms.get(conversationId)?.current?.botId; }
+  /** Work handed to members that has not started yet, in this thread: bot ids and tasks. */
+  pending(conversationId: string): { botId: string; fromId: string; task: string }[] {
+    return (this.rooms.get(conversationId)?.jobs ?? []).flatMap((job) => job.kind === "wake" ? job.botIds.map((botId) => ({ botId, fromId: job.fromId, task: job.tasks?.[botId] ?? job.text })) : []);
+  }
+  /** Runs of a thread with why they started, for tools that report on handed-out work. */
+  async runs(channelId: string, conversationId: string): Promise<Record<string, RoomRunMeta>> {
+    return structuredClone((await this.room(channelId, conversationId)).log.runs);
+  }
   /** Why each run of a thread started and who answered it, for the feed. */
   origins(conversationId: string): { origins: Record<string, string>; botOf: Record<string, string> } {
     const runs = this.rooms.get(conversationId)?.log.runs ?? {};
@@ -227,9 +235,9 @@ export class RoomEngine {
   }
 
   /** Wakes members of a channel for a bot that posted there (post_to_room); queued behind a running round. */
-  async wake(channelId: string, botIds: string[], fromId: string, text: string, conversationId?: string): Promise<void> {
+  async wake(channelId: string, botIds: string[], fromId: string, text: string, conversationId?: string, tasks?: Record<string, string>): Promise<void> {
     const room = await this.room(channelId, conversationId);
-    const job: Job = { kind: "wake", botIds, fromId, text };
+    const job: Job = { kind: "wake", botIds, fromId, text, ...(tasks ? { tasks } : {}) };
     if (room.working) { room.jobs.push(job); return; }
     room.working = true;
     void this.drain(room, job);
@@ -391,8 +399,9 @@ export class RoomEngine {
     for (const botId of job.botIds) {
       if (generation !== room.generation) return;
       room.waiting = room.waiting.filter((id) => id !== botId);
-      const result = await this.member(room, channel, { botId, origin: "post", fromId: job.fromId, hop: 1, brief: job.text,
-        prompt: `${from?.name ?? "A teammate"} posted in "${channel.name}" and mentioned you: ${job.text}` });
+      const task = job.tasks?.[botId];
+      const result = await this.member(room, channel, { botId, origin: "post", fromId: job.fromId, hop: 1, brief: task ?? job.text,
+        prompt: task ? `${from?.name ?? "A teammate"} handed you this in "${channel.name}": ${task}` : `${from?.name ?? "A teammate"} posted in "${channel.name}" and mentioned you: ${job.text}` });
       spoken.add(botId);
       await this.follow(room, channel, botId, result, 2, spoken, generation);
     }
@@ -512,6 +521,7 @@ export class RoomEngine {
     const timer = setTimeout(() => { timedOut = true; void this.host.stop(room.conversationId).catch(() => {}); }, limit * 60_000);
     const status = await this.waitEnd(runId);
     clearTimeout(timer);
+    room.log.runs[runId]!.ended = status;
     const turnEvents = (await this.host.history(room.conversationId)).find((entry) => entry.id === runId)?.events ?? [];
     const text = turnEvents.flatMap((event) => event.type === "text" ? [event.delta] : []).join("");
     const delegated = turnEvents.some((event) => event.type === "tool_start" && event.name === "subagent");
@@ -587,8 +597,8 @@ export class RoomEngine {
   }
 
   /** A line a bot posted here from another channel. */
-  async postRow(channelId: string, text: string, botId: string): Promise<void> {
-    this.row(await this.room(channelId), "posted", text, botId);
+  async postRow(channelId: string, text: string, botId: string, conversationId?: string): Promise<void> {
+    this.row(await this.room(channelId, conversationId), "posted", text, botId);
   }
 
   async unqueue(channelId: string, id: string, conversationId?: string): Promise<void> {

@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
+import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
 import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
 
 export type { CrewRunPlan, CrewTurnRequest };
@@ -42,6 +42,8 @@ export interface CrewFeatureContext {
   deleteConversation(conversationId: string): Promise<void>;
   /** Creates (id null) or changes a channel, with the roster's own checks. */
   saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
+  /** Creates (id null) or changes a bot, with the roster's own checks. */
+  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

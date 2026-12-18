@@ -4,6 +4,7 @@ import { ID } from "../crew-roster.js";
 import { DEFAULT_ROUTING, ROOMS_FEATURE, type RoomSettings, type RoomsApi, type RoomThread, type RoutingSettings } from "../../crew-rooms.js";
 import { RoomEngine, type Availability, type RoomHost, type RoomLog } from "../crew/rooms.js";
 import { PostBudget, roomTools } from "../crew/room-tools.js";
+import { teamTools } from "../crew/team-tools.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 const checkedId = (value: unknown, what = "a channel") => {
@@ -165,7 +166,7 @@ export const rooms = defineCrewFeature<RoomsApi>({
     const channelId = roomsOf(ctx).threads.owner(conversationId);
     return channelId ? { kind: "channel", id: channelId, thread: conversationId } : null;
   },
-  tools: (plan, ctx) => roomTools(plan, ctx, roomsOf(ctx), budget),
+  tools: (plan, ctx) => [...roomTools(plan, ctx, roomsOf(ctx), budget), ...teamTools(plan, ctx, roomsOf(ctx))],
   onReady: async (ctx) => {
     const ids = ctx.roster().channels.map((channel) => channel.id);
     await roomsOf(ctx).threads.preload(ids);
