@@ -19,6 +19,7 @@ import { CREW_DATA_ENV, CrewControlClient, CrewControlError, crewShareDir, readC
 import { CREW_EXIT, UsageError } from "./crew-args.js";
 import { saveLogin } from "./crew-auth.js";
 import { call, type Context, printJson, type VerbAction } from "./crew-context.js";
+import { osSecretsRefused } from "../auth/os-secrets.js";
 
 export const DESKTOP_EXECUTABLE_ENV = "EXP_CODE_DESKTOP_EXECUTABLE";
 /** For a source checkout: the app folder passed to the Electron binary. */
@@ -59,6 +60,11 @@ export async function findDesktop(env: NodeJS.ProcessEnv): Promise<{ command: st
     "not_found",
     `Could not find the exp-code desktop app. Install it (${process.platform === "darwin" ? "into /Applications" : "the Debian package, or an AppImage in ~/Applications"}), or set ${DESKTOP_EXECUTABLE_ENV} to its executable.`
   );
+}
+
+/** In a test or headless run the app's Chromium uses a mock keychain, never the computer's (auth/os-secrets.ts). */
+function testSwitches(ctx: Context): string[] {
+  return osSecretsRefused(ctx.env) ? ["--use-mock-keychain"] : [];
 }
 
 function appEnv(ctx: Context, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -127,7 +133,7 @@ export const serveVerbs: Record<string, VerbAction> = {
     await mkdir(share, { recursive: true, mode: 0o700 });
     const logPath = join(share, LOG_FILE);
     const log = await open(logPath, "a", 0o600);
-    const args = [...desktop.args, HEADLESS_SWITCH, ...(process.platform === "linux" && !ctx.env.DISPLAY && !ctx.env.WAYLAND_DISPLAY ? ["--ozone-platform=headless"] : [])];
+    const args = [...desktop.args, HEADLESS_SWITCH, ...testSwitches(ctx), ...(process.platform === "linux" && !ctx.env.DISPLAY && !ctx.env.WAYLAND_DISPLAY ? ["--ozone-platform=headless"] : [])];
     let child: ChildProcess;
     try {
       child = spawn(desktop.command, args, { env: appEnv(ctx, { [SERVE_KEY_ENV]: `${id}:${hash}` }), detached: !wait, stdio: ["ignore", log.fd, wait ? "inherit" : log.fd] });
@@ -170,7 +176,7 @@ export const serveVerbs: Record<string, VerbAction> = {
 
   async open(ctx) {
     const desktop = await findDesktop(ctx.env);
-    const child = spawn(desktop.command, desktop.args, { env: appEnv(ctx), detached: true, stdio: "ignore" });
+    const child = spawn(desktop.command, [...desktop.args, ...testSwitches(ctx)], { env: appEnv(ctx), detached: true, stdio: "ignore" });
     child.unref();
     if (!ctx.quiet && !ctx.json) ctx.io.stdout.write("Opening Crew.\n");
     if (ctx.json) printJson(ctx, { opened: true });
