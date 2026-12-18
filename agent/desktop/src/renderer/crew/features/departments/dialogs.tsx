@@ -12,20 +12,20 @@ const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle
 
 /** A modal form in Crew's dialog style. `guard` asks before closing with unsaved changes. */
 export function Dialog({ title, action, submit, children, disabled, danger, guard }: {
-  title: string; action: string; submit: () => Promise<void>; children: ReactNode; disabled?: boolean; danger?: boolean; guard?: () => boolean;
+  title: string; action: string; submit: () => Promise<void>; children: ReactNode; disabled?: boolean; danger?: boolean; guard?: () => boolean | Promise<boolean>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  const close = () => { if (!guard || guard()) dialog.current?.close(); };
+  const close = () => void Promise.resolve(guard ? guard() : true).then((leave) => { if (leave) dialog.current?.close(); });
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setProblem(""); setBusy(true);
     try { await submit(); dialog.current?.close(); } catch (error) { setProblem(message(error)); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="crew-dialog" aria-label={title} onClose={() => openDialog(null)}
-    onCancel={(event) => { if (guard && !guard()) event.preventDefault(); }}>
+    onCancel={(event) => { if (guard) { event.preventDefault(); close(); } }}>
     <form onSubmit={(event) => void onSubmit(event)}>
       <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label="Close" onClick={close}><X size={16} /></button></header>
       <div className="crew-fields">
@@ -84,11 +84,11 @@ function Members({ view, list, department }: { view: CrewView; list: Department[
   </Dialog>;
 }
 
-function Instructions({ department }: { department: Department }) {
+function Instructions({ view, department }: { view: CrewView; department: Department }) {
   const [text, setText] = useState(department.instructions);
   const bytes = byteLength(text), over = bytes > MAX_DEPARTMENT_INSTRUCTIONS, dirty = text !== department.instructions;
   return <Dialog title={`${department.name} shared instructions`} action="Save shared instructions" disabled={!dirty || over}
-    guard={() => !dirty || window.confirm("Discard unsaved changes to these shared instructions?")}
+    guard={() => !dirty || view.confirm({ title: "Discard unsaved changes?", body: "Your changes to these shared instructions are not saved.", action: "Discard", danger: true })}
     submit={async () => { await api.setInstructions(department.id, text); await reload(); }}>
     <label className="crew-field">Instructions
       <span className="crew-field-hint">Every bot in this department reads these at the start of each turn.</span>
@@ -191,7 +191,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
   switch (dialog.kind) {
     case "create": return <Create view={view} list={list} preset={dialog.botIds} />;
     case "members": return department ? <Members key={department.id} view={view} list={list} department={department} /> : null;
-    case "instructions": return department ? <Instructions department={department} /> : null;
+    case "instructions": return department ? <Instructions view={view} department={department} /> : null;
     case "defaults": return department ? <Defaults view={view} department={department} /> : null;
     case "rename": return department ? <Rename department={department} /> : null;
     case "delete": return department ? <Delete department={department} /> : null;

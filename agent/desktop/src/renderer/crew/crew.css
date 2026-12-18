@@ -226,3 +226,7 @@
 .crew-confirm { width: min(420px, calc(100% - 48px)); }
 .button.danger { background: var(--color-danger); color: var(--color-on-accent); border-color: var(--color-danger); padding: 11px 16px; font-size: 13px; }
 .button.danger:hover { filter: brightness(.94); }
+/* departments: map card actions, pause, hand-offs */
+.crew-map-card { cursor: pointer; }
+.crew-map-model { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--color-muted); }
+.crew-map-model:hover, .crew-map-model:focus-visible { background: var(--color-hover); color: var(--color-ink); outline: none; }

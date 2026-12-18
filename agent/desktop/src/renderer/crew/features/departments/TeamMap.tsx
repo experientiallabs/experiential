@@ -21,17 +21,17 @@ function savedGeneral(): Point | null {
   try { const value = JSON.parse(localStorage.getItem(GENERAL_POSITION) ?? "null") as Point | null; return value && Number.isFinite(value.x) ? value : null; } catch { return null; }
 }
 
-function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onPointerDown, arrange }: {
+function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onPointerDown, arrange, open }: {
   bot: CrewBot; department: Department | null; chief: boolean; view: CrewView; ringed: boolean; flashing: boolean; dragging: boolean;
-  onPointerDown: (event: ReactPointerEvent) => void; arrange: (delta: number) => void;
+  onPointerDown: (event: ReactPointerEvent) => void; arrange: (delta: number) => void; open: () => void;
 }) {
   const modelName = useModelName();
   const activity = view.activity({ kind: "bot", id: bot.id });
   const status = activity.awaitingApproval ? { text: "Waiting for you", tone: "approval" } : activity.working ? { text: "Working", tone: "working" } : activity.queued ? { text: "Queued", tone: "" } : null;
   return <div className="crew-map-card" data-bot-id={bot.id} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
     tabIndex={0} aria-label={`${bot.name}${chief ? ", Chief of Staff" : ""}${status ? `, ${status.text}` : ""}. Drag to arrange or move. Alt+Up or Down reorders.`}
-    onPointerDown={onPointerDown}
-    onKeyDown={(event) => { if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
+    onPointerDown={onPointerDown} onClick={open}
+    onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
     <div className="flex items-center gap-3">
       <BotAvatar bot={bot} size={36} state={avatarState(activity)} />
       <div className="min-w-0 flex-1">
@@ -41,9 +41,10 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
     </div>
     <div className="crew-map-card-foot">
       <button type="button" className="icon-button" aria-label={`Open chat with ${bot.name}`} title="Open chat"
-        onPointerDown={(event) => event.stopPropagation()} onClick={() => { view.select({ kind: "bot", id: bot.id }); setMap(false); }}><MessageSquare size={14} /></button>
+        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.select({ kind: "bot", id: bot.id }); setMap(false); }}><MessageSquare size={14} /></button>
       {status && <span className="crew-map-status" data-tone={status.tone}>{status.text}</span>}
-      <span className="ml-auto truncate text-[11px] text-muted" title={bot.model}>{modelName(bot.model)}</span>
+      <button type="button" className="crew-map-model" title={`Change ${bot.name}'s model`} aria-label={`Change ${bot.name}'s model: ${modelName(bot.model)}`}
+        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.openSettings({ kind: "bot", id: bot.id }); }}>{modelName(bot.model)}</button>
     </div>
   </div>;
 }
@@ -62,6 +63,8 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
   const [adding, setAdding] = useState(false);
   const gesture = useRef<{ kind: "pan" | "tile" | "card"; id: string; start: Point; origin: Point; moved: boolean } | null>(null);
   const fitted = useRef(false);
+  /** The last pointer gesture moved something: its click is a drop, not a click on a card. */
+  const dragged = useRef(false);
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const housed = new Set(list.flatMap((entry) => entry.botIds));
@@ -124,6 +127,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
   function end() {
     const current = gesture.current;
     gesture.current = null;
+    dragged.current = current?.moved === true;
     if (!current?.moved) { setDrag(null); return; }
     if (current.kind === "tile") {
       const at = moved[current.id];
@@ -215,7 +219,8 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
             {tile.bots.length ? tile.bots.map((bot) => <BotCard key={bot.id} bot={bot} department={tile.department} chief={tile.department?.chiefId === bot.id} view={view}
               ringed={tagged.includes(bot.id)} flashing={flash.includes(bot.id)} dragging={drag?.botId === bot.id}
               onPointerDown={(event) => { begin("card", bot.id, { x: 0, y: 0 })(event); setDrag({ botId: bot.id, from: tile.id, at: { x: event.clientX, y: event.clientY }, over: tile.id }); }}
-              arrange={(delta) => arrange(tile, bot.id, delta)} />)
+              arrange={(delta) => arrange(tile, bot.id, delta)}
+              open={() => { if (!dragged.current) view.openSettings({ kind: "bot", id: bot.id }); dragged.current = false; }} />)
               : <p className="px-1 py-6 text-center text-xs leading-5 text-muted">{tile.department ? "Drag bots here, or add them from the department menu." : "Every bot belongs to a department."}</p>}
           </div>
         </section>)}
