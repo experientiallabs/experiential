@@ -1,4 +1,4 @@
-"""Verification of the documented Fireworks and Modal openai-compatible recipes."""
+"""Verification of the documented Fireworks, Modal, and Malibu openai-compatible recipes."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from exp.cli.providers.experiential_cloud import (
 )
 
 FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1"
+MALIBU_BASE_URL = "https://api.malibu.tech/v1"
 _RECIPES_DOC = Path(__file__).parents[3] / "docs" / "reference" / "openai-compatible-recipes.md"
 
 
@@ -202,6 +203,42 @@ def test_modal_recipe_reaches_readiness_with_its_deployment_base_url(
     assert json.loads(readiness.stdout)["status"] == "ready"
 
 
+def test_malibu_recipe_reaches_gateway_readiness_without_a_provider_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The documented Malibu recipe authors a servable alias as written."""
+    monkeypatch.setenv("MALIBU_API_KEY", "malibu-secret-canary")
+    _author_connection_and_alias(
+        tmp_path,
+        connection="malibu",
+        base_url=MALIBU_BASE_URL,
+        credential_env="MALIBU_API_KEY",
+        model="recipe-org/recipe-model",
+        exact_model="recipe-model",
+        alias="malibu-coding",
+        capability_flags=(
+            "--supports-tools",
+            "--supports-streaming-tool-arguments",
+            "--input-price",
+            "100000",
+            "--output-price",
+            "100000",
+            "--pricing-source",
+            "https://malibu.tech/models",
+        ),
+    )
+
+    readiness = CliRunner().invoke(
+        app,
+        ["--root", str(tmp_path), "--check", "--non-interactive", "--json"],
+    )
+
+    assert readiness.exit_code == 0, readiness.output
+    assert json.loads(readiness.stdout)["status"] == "ready"
+    assert "malibu-secret-canary" not in readiness.stdout
+
+
 def test_recipes_doc_pins_the_verified_constants_and_is_indexed() -> None:
     """The published recipe doc and this verification stay in exact agreement."""
     doc = _RECIPES_DOC.read_text(encoding="utf-8")
@@ -211,6 +248,9 @@ def test_recipes_doc_pins_the_verified_constants_and_is_indexed() -> None:
     assert "FIREWORKS_API_KEY" in doc
     assert "accounts/fireworks/models/" in doc
     assert ".modal.run" in doc
+    assert MALIBU_BASE_URL in doc
+    assert "MALIBU_API_KEY" in doc
+    assert "--deployment malibu:" in doc
     assert "exp config gateway provider add" in doc
     assert "--provider openai-compatible" in doc.replace(" \\\n  ", " ")
     assert "hosted Experiential gateway" in doc
