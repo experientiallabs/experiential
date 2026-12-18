@@ -13,6 +13,11 @@ export interface RunRecord {
   endedAt?: number;
   status?: RunEndStatus;
   credits: number;
+  /**
+   * Credits by the bot that spent them: the answering bot's own responses, and each teammate's share
+   * of the work handed to it. Absent on runs saved before the split (all of it is `botId`'s).
+   */
+  byBot?: Record<string, number>;
   /** Model responses in the run. */
   turns: number;
   /** The models that answered, as the gateway named them. */
@@ -67,17 +72,31 @@ export class SpendLedger {
     while (this.runs.length > MAX_RUNS) {
       const old = this.runs.shift()!;
       this.byRun.delete(old.runId);
-      const days = this.archived[old.botId] ??= {};
-      days[dayKey(old.startedAt)] = (days[dayKey(old.startedAt)] ?? 0) + old.credits;
+      for (const [bot, credits] of Object.entries(old.byBot ?? { [old.botId]: old.credits })) {
+        const days = this.archived[bot] ??= {};
+        days[dayKey(old.startedAt)] = (days[dayKey(old.startedAt)] ?? 0) + credits;
+      }
+      const channel = old.chat.kind === "channel" ? this.archived[`channel:${old.chat.id}`] ??= {} : null;
+      if (channel) channel[dayKey(old.startedAt)] = (channel[dayKey(old.startedAt)] ?? 0) + old.credits;
     }
   }
-  /** One model response's charge, in dollars as the gateway reports it. */
-  charge(runId: string, costUsd: number | null, model?: string): boolean {
+  /**
+   * One charge in dollars as the gateway reports it: a model response of the answering bot, or (with
+   * `botId` and `turn: false`) a teammate's delegated task.
+   */
+  charge(runId: string, costUsd: number | null, model?: string, botId?: string, turn = true): boolean {
     const run = this.byRun.get(runId);
     if (!run) return false;
-    run.turns += 1;
+    if (turn) run.turns += 1;
     if (model && !run.models.includes(model)) run.models = [...run.models, model].slice(-8);
-    if (typeof costUsd === "number" && Number.isFinite(costUsd) && costUsd > 0) run.credits = Math.round((run.credits + costUsd * 100) * 1e6) / 1e6;
+    if (typeof costUsd === "number" && Number.isFinite(costUsd) && costUsd > 0) {
+      const credits = costUsd * 100;
+      const round = (value: number) => Math.round(value * 1e6) / 1e6;
+      run.credits = round(run.credits + credits);
+      const byBot = run.byBot ??= {};
+      const bot = botId ?? run.botId;
+      byBot[bot] = round((byBot[bot] ?? 0) + credits);
+    }
     return true;
   }
   end(runId: string, status: RunEndStatus, at: number): RunRecord | undefined {
@@ -88,16 +107,31 @@ export class SpendLedger {
   run(runId: string): RunRecord | undefined { return this.byRun.get(runId); }
   recent(limit = 200): RunRecord[] { return this.runs.slice(-limit).reverse(); }
 
-  /** Credits used since `since`: by one bot, or by every bot when `botId` is null. */
+  /** Credits used since `since`: by one bot (its own share of every run), or by every bot when `botId` is null. */
   spent(botId: string | null, since: number): number {
     let total = 0;
-    for (const run of this.runs) if ((botId === null || run.botId === botId) && run.startedAt >= since) total += run.credits;
+    for (const run of this.runs) {
+      if (run.startedAt < since) continue;
+      total += botId === null ? run.credits : run.byBot ? run.byBot[botId] ?? 0 : run.botId === botId ? run.credits : 0;
+    }
     const start = dayKey(since);
     for (const [bot, days] of Object.entries(this.archived)) {
-      if (botId !== null && bot !== botId) continue;
+      if (bot.startsWith("channel:") || (botId !== null && bot !== botId)) continue;
       for (const [day, credits] of Object.entries(days)) if (since === 0 || day >= start) total += credits;
     }
     return Math.round(total * 1e4) / 1e4;
+  }
+  /** Credits a channel's runs used since `since`, every member's share included. */
+  spentInChannel(channelId: string, since: number): number {
+    let total = 0;
+    for (const run of this.runs) if (run.chat.kind === "channel" && run.chat.id === channelId && run.startedAt >= since) total += run.credits;
+    const start = dayKey(since);
+    for (const [day, credits] of Object.entries(this.archived[`channel:${channelId}`] ?? {})) if (since === 0 || day >= start) total += credits;
+    return Math.round(total * 1e4) / 1e4;
+  }
+  channelCapStatus(channelId: string, cap: SpendCap, now: number): CapStatus {
+    const spent = this.spentInChannel(channelId, periodStart(cap.period, now));
+    return { cap, spent, reached: spent >= cap.credits, ratio: Math.min(1, spent / cap.credits), resetsAt: periodEnd(cap.period, now) };
   }
   capStatus(botId: string | null, cap: SpendCap, now: number): CapStatus {
     const spent = this.spent(botId, periodStart(cap.period, now));
@@ -106,7 +140,7 @@ export class SpendLedger {
   spendByBot(botIds: string[], now: number): BotSpend[] {
     const today = periodStart("day", now), month = periodStart("month", now);
     return botIds.map((botId) => ({ botId, today: this.spent(botId, today), month: this.spent(botId, month), total: this.spent(botId, 0),
-      runs: this.runs.filter((run) => run.botId === botId).length }));
+      runs: this.runs.filter((run) => run.botId === botId || (run.byBot?.[botId] ?? 0) > 0).length }));
   }
   /** The run list as CSV, newest last, for a spreadsheet. */
   csv(names: (botId: string) => string): string {

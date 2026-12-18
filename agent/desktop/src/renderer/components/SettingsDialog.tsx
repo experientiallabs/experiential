@@ -1,5 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { Search, X } from "lucide-react";
 import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
@@ -9,8 +9,51 @@ import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SkillsSect
 
 export const settingsSections = ["general", "account", "connectors", "skills", "archived", "about"] as const;
 export type SettingsSection = typeof settingsSections[number];
-/** A section a variant adds after the app's own, such as Crew's feature settings. */
-export interface ExtraSettingsSection { id: string; label: string; render: () => ReactNode }
+/**
+ * A section a variant adds after the app's own, such as Crew's feature settings. `rows` are the
+ * titles search finds inside it; an `advanced` section is hidden while Advanced mode is off (search
+ * still finds it).
+ */
+export interface ExtraSettingsSection { id: string; label: string; render: () => ReactNode; rows?: string[]; advanced?: boolean }
+/** Words of the sheet itself, for a variant that shows another language. */
+export interface SettingsWords {
+  title: string; search: string; noMatch: (query: string) => string; clear: string; advanced: string; advancedHint: string; advancedTag: string;
+  sections: Partial<Record<SettingsSection, string>>;
+}
+const englishWords: SettingsWords = {
+  title: "Settings", search: "Search settings", noMatch: (query) => `Nothing matches "${query}"`, clear: "Clear search",
+  advanced: "Advanced mode", advancedHint: "Show every technical control on this computer.", advancedTag: "Advanced", sections: {},
+};
+/** The rows search finds in the app's own sections. */
+const builtInRows: Record<SettingsSection, string[]> = {
+  general: ["Appearance", "Light", "Dark", "Browser access", "Chrome", "Keyboard", "Open settings"],
+  account: ["Switch account", "Sign in", "Remote gateway", "Credit balance", "Credits and plan"],
+  connectors: ["Connectors", "GitHub", "Slack", "Add a connector"],
+  skills: ["Skill library", "Manage skills"],
+  archived: ["Archived conversations", "Restore", "Delete"],
+  about: ["Version", "Open-source notices"],
+};
+const ADVANCED_KEY = "exp-code.settings.advanced";
+function readAdvanced(): boolean {
+  try { return localStorage.getItem(ADVANCED_KEY) !== "off"; } catch { return true; }
+}
+/** A search hit: a section, or a row inside one. Lower scores rank first. */
+interface Hit { id: SettingsSectionId; row?: string; score: number; advanced: boolean }
+export function searchSettings(query: string, sections: Array<{ id: SettingsSectionId; label: string; rows: string[]; advanced: boolean }>): Hit[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return [];
+  const rank = (text: string) => { const value = text.toLocaleLowerCase(); return value === needle ? 0 : value.startsWith(needle) ? 1 : value.split(/\s+/).some((word) => word.startsWith(needle)) ? 2 : value.includes(needle) ? 3 : -1; };
+  const hits: Hit[] = [];
+  for (const section of sections) {
+    const own = rank(section.label);
+    if (own >= 0) hits.push({ id: section.id, score: own, advanced: section.advanced });
+    for (const row of section.rows) {
+      const score = rank(row);
+      if (score >= 0 && row.toLocaleLowerCase() !== section.label.toLocaleLowerCase()) hits.push({ id: section.id, row, score: score + 0.5, advanced: section.advanced });
+    }
+  }
+  return hits.sort((a, b) => a.score - b.score).slice(0, 30);
+}
 /** A built-in section, or the id of an extra section. */
 export type SettingsSectionId = SettingsSection | (string & {});
 const sections: Record<SettingsSection, { label: string }> = {
@@ -39,6 +82,7 @@ export interface SettingsProps {
   onRefresh: () => void;
   onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void>;
   onOpenCredits: () => void;
+  words?: SettingsWords;
 }
 
 let request: { section: SettingsSectionId; returnFocus: HTMLElement | null } | null = null;
@@ -71,8 +115,43 @@ export function SettingsHost(props: Omit<SettingsProps, "section" | "onSection" 
 /** The settings sheet: a section list on the left and the chosen section on the right. Esc, the close button, or a click outside closes it. */
 export function SettingsDialog(props: SettingsProps) {
   const { section, onSection, onClosed, conversations } = props;
-  const ids: SettingsSectionId[] = [...settingsSections, ...props.extraSections?.map(extra => extra.id) ?? []];
-  const labelOf = (id: SettingsSectionId) => (sections as Record<string, { label: string }>)[id]?.label ?? props.extraSections?.find(extra => extra.id === id)?.label ?? id;
+  const words = props.words ?? englishWords;
+  const [advanced, setAdvanced] = useState(readAdvanced);
+  const [query, setQuery] = useState("");
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const labelOf = (id: SettingsSectionId) => words.sections[id as SettingsSection] ?? (sections as Record<string, { label: string }>)[id]?.label ?? props.extraSections?.find(extra => extra.id === id)?.label ?? id;
+  const all = [...settingsSections.map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: builtInRows[id], advanced: false })),
+    ...(props.extraSections ?? []).map((extra) => ({ id: extra.id as SettingsSectionId, label: extra.label, rows: extra.rows ?? [], advanced: extra.advanced === true }))];
+  // Advanced mode off hides the technical sections, except the one open now.
+  const ids: SettingsSectionId[] = all.filter((entry) => advanced || !entry.advanced || entry.id === section).map((entry) => entry.id);
+  const hits = useMemo(() => searchSettings(query, all), [query, all.map((entry) => `${entry.id}:${entry.label}:${entry.rows.join("|")}`).join(",")]);
+  function choose(hit: Hit) {
+    setQuery("");
+    setAnchor(hit.row ?? null);
+    onSection(hit.id);
+  }
+  function toggleAdvanced(value: boolean) {
+    setAdvanced(value);
+    try { localStorage.setItem(ADVANCED_KEY, value ? "on" : "off"); } catch { /* the choice lasts this session */ }
+  }
+  // A search hit inside a section scrolls to its row and marks it for a moment, once the section has drawn it.
+  useEffect(() => {
+    if (!anchor) return;
+    let tries = 0;
+    const find = () => {
+      const node = content.current;
+      const target = node && [...node.querySelectorAll<HTMLElement>(".settings-row-title, h4, h3, label, strong")].find((element) => element.textContent?.trim().toLocaleLowerCase() === anchor.toLocaleLowerCase());
+      const row = target?.closest<HTMLElement>(".settings-row, section, li") ?? target;
+      if (!row) return false;
+      row.scrollIntoView({ block: "center" });
+      row.classList.add("settings-found");
+      // Not cleared with the effect: finding the row ends the search, and the mark must still fade.
+      setTimeout(() => row.classList.remove("settings-found"), 1600);
+      return true;
+    };
+    const timer = setInterval(() => { if (find() || ++tries > 20) { clearInterval(timer); setAnchor(null); } }, 75);
+    return () => clearInterval(timer);
+  }, [anchor, section]);
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useBackdropClose(() => dialog.current?.close());
@@ -107,8 +186,24 @@ export function SettingsDialog(props: SettingsProps) {
     // React propagates a nested dialog's close (Manage skills) through the component tree; only this dialog's own close counts.
     onClose={event => { if (event.target === event.currentTarget) onClosed(); }}>
     <nav className="settings-nav" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
-      <div role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={navigate}>
+      <h2 id="settings-title">{words.title}</h2>
+      <div className="settings-search">
+        <Search size={14} aria-hidden />
+        <input type="search" aria-label={words.search} placeholder={words.search} value={query} spellCheck={false}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && hits[0]) { event.preventDefault(); choose(hits[0]); }
+            if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); }
+          }} />
+        {query && <button type="button" className="icon-button" aria-label={words.clear} onClick={() => setQuery("")}><X size={13} /></button>}
+      </div>
+      {query.trim() ? <ul className="settings-hits" aria-label={words.search}>
+        {hits.length === 0 ? <li className="settings-empty">{words.noMatch(query.trim())}</li>
+          : hits.map((hit) => <li key={`${hit.id}:${hit.row ?? ""}`}><button type="button" onClick={() => choose(hit)}>
+            <span>{hit.row ?? labelOf(hit.id)}</span>
+            <small>{hit.row ? labelOf(hit.id) : ""}{hit.advanced && !advanced ? `${hit.row ? " · " : ""}${words.advancedTag}` : ""}</small>
+          </button></li>)}
+      </ul> : <div role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={navigate}>
         {ids.map(id => {
           const name = labelOf(id);
           return <button key={id} type="button" role="tab" id={"settings-tab-" + id} aria-controls={"settings-panel-" + id} aria-selected={section === id}
@@ -117,7 +212,11 @@ export function SettingsDialog(props: SettingsProps) {
             {id === "archived" && <span id="settings-archive-count" className="settings-nav-count" aria-hidden>{archivedCount}</span>}
           </button>;
         })}
-      </div>
+      </div>}
+      <label className="settings-advanced" title={words.advancedHint}>
+        <input type="checkbox" role="switch" className="browser-access-switch" checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
+        <span>{words.advanced}</span>
+      </label>
     </nav>
     <div className="settings-main">
       <header className="settings-main-header">

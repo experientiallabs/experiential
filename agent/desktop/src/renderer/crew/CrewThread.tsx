@@ -52,6 +52,8 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   const eventCards = turn.events.flatMap((event) => renderers.flatMap((entry) => "event" in entry && entry.event === event.type
     ? [<Fragment key={`event-${entry.id}-${event.seq}`}>{entry.render({ event, turn, running, view: crew })}</Fragment>] : []));
   const tools = view.tools.filter(([, tool]) => tool.name !== "subagent" && !toolCard(tool.name));
+  // An error a feature draws as its own card (a usage limit, for example) leaves the plain error line.
+  const replacedErrors = new Set(turn.events.flatMap((event) => event.type === "error" && renderers.some((entry) => "event" in entry && entry.event === "error" && entry.replaces?.(event)) ? [event.message] : []));
   const startedAt = turn.events[0]?.ts;
   const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
   return <article className="space-y-5" data-testid="turn">
@@ -84,7 +86,7 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {view.text && <Markdown content={view.text} />}
         {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">{t("crew.thread.thinking")}</p>}
         {view.question && <div className="crew-activity p-3"><p className="text-sm">{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
-        {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
+        {view.errors.filter((error) => !replacedErrors.has(error)).map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
         {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? t("crew.thread.aborted") : view.status === "interrupted" ? t("crew.thread.interrupted") : view.status === "limit" ? t("crew.thread.limit") : t("crew.thread.error")}</p>}
         {!running && view.cost > 0 && <p className="mt-1 text-[11px] text-muted" title={`$${view.cost.toFixed(4)}`}>{t("crew.thread.used", { credits: creditsLabel(view.cost) })}</p>}
       </div>

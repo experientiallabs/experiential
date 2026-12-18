@@ -134,7 +134,7 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    ({ app } = await launch(root, gateway));
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_TOUR: "off" } }));
     const page = await app.firstWindow();
     const dialog = page.getByRole("dialog", { name: "Welcome to Crew" });
     await expect(dialog).toBeVisible();
@@ -160,7 +160,7 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("The person you work for goes by Sam.");
     // Setup does not come back.
     await app.close(); app = undefined;
-    ({ app } = await launch(root, gateway));
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_TOUR: "off" } }));
     await expect((await app.firstWindow()).getByText("Hi Sam.")).toBeVisible();
     await expect((await app.firstWindow()).getByRole("dialog")).toHaveCount(0);
   } finally {
@@ -190,6 +190,70 @@ test("Crew shell: choosing another language changes Crew's text and stays after 
     await app.close(); app = undefined;
     ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
     await expect.poll(() => app!.firstWindow().then((next) => next.evaluate(() => document.documentElement.dir))).toBe("rtl");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew shell: settings search and Advanced mode, a bot's approval level and command allowlist, and a channel cap", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-search-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
+    const page = await app.firstWindow();
+    await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
+    const ids = await twoBots(page);
+    const channel = await page.evaluate((bots) => window.desktop.crew.saveChannel(null, { name: "Team", leadId: bots.ada, memberIds: [bots.bo] }), ids);
+    await page.reload();
+    const openSettings = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
+    await openSettings();
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    // Search finds a row inside a section and opens it there.
+    await dialog.getByRole("searchbox", { name: "Search settings" }).fill("sound");
+    await dialog.getByRole("button", { name: /Play a sound/ }).click();
+    await expect(dialog.getByRole("heading", { name: "Notifications", level: 3 })).toBeVisible();
+    await expect(dialog.locator(".settings-found")).toContainText("Play a sound");
+    await dialog.getByRole("searchbox", { name: "Search settings" }).fill("zzz");
+    await expect(dialog.getByText('Nothing matches "zzz"')).toBeVisible();
+    await dialog.getByRole("button", { name: "Clear search" }).click();
+    // Advanced mode off hides Diagnostics; search still finds it, marked.
+    await dialog.getByRole("switch", { name: "Advanced mode" }).uncheck();
+    await expect(dialog.getByRole("tab", { name: "Diagnostics" })).toHaveCount(0);
+    await dialog.getByRole("searchbox", { name: "Search settings" }).fill("diagnostics");
+    await expect(dialog.getByRole("button", { name: /Diagnostics/ }).first()).toContainText("Advanced");
+    await dialog.getByRole("button", { name: /Diagnostics/ }).first().click();
+    await expect(dialog.getByRole("heading", { name: "Diagnostics", level: 3 })).toBeVisible();
+    await dialog.getByRole("switch", { name: "Advanced mode" }).check();
+    await page.keyboard.press("Escape");
+
+    // Full access: the bot writes a file without the approval strip.
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await sidebar.getByRole("button", { name: "Ada", exact: true }).click();
+    await page.getByRole("tab", { name: "Usage" }).click();
+    await page.getByRole("combobox", { name: "Approvals for Ada" }).selectOption("full");
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "note.md", content: "hi\n" } }] }, { text: "Wrote it." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Write a note"); await input.press("Enter");
+    await expect(page.getByText("Wrote it.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
+    // An allowed command runs without asking; Ask is back for everything else.
+    await page.getByRole("combobox", { name: "Approvals for Ada" }).selectOption("ask");
+    await page.getByRole("textbox", { name: "Add a command" }).fill("echo allowed");
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Commands it may run" })).toContainText("echo allowed");
+    gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo allowed" } }] }, { text: "Ran it." }]);
+    await input.fill("Run the command"); await input.press("Enter");
+    await expect(page.getByText("Ran it.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
+
+    // A channel cap counts the channel's runs and keeps its next message.
+    await sidebar.getByRole("button", { name: "Team", exact: true }).click();
+    await page.evaluate((id) => window.desktop.crew.invoke("shell", "setChannelCap", id, { credits: 2, period: "day" }), channel.id);
+    gateway.script([{ text: "Team reply.", cost: 0.03 }]);
+    await input.fill("Plan the week"); await input.press("Enter");
+    await expect(page.getByText("Team reply.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("status", { name: "Waiting messages" })).toContainText("This channel reached its spend cap", { timeout: 15_000 });
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

@@ -25,15 +25,15 @@ function labeled<E extends { label: string }>(key: string, entry: Omit<E, "label
 overlays.register({ id: "shell-bridge", order: 0, render: (view) => <ShellBridge view={view} /> });
 overlays.register({ id: "shell-onboarding", order: 1, render: (view) => <Onboarding view={view} /> });
 
-settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", order: 10, render: (view) => <NotificationSettings view={view} /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.spending", { id: "spending", order: 11, render: (view) => <SpendingSettings view={view} /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id: "secrets", order: 12, render: (view) => <SecretsSettings view={view} /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", order: 13, render: () => <SystemSettings /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", order: 14, render: () => <LanguageSettings /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", order: 90, render: () => <DiagnosticsSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.sendTest","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat","notifications.recent"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.spending", { id: "spending", rows: () => (["spend.appCap","spend.byBot","spend.runs","spend.export"] as const).map((key) => t(key)), order: 11, render: (view) => <SpendingSettings view={view} /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id: "secrets", rows: () => (["secrets.title","secrets.import","secrets.add"] as const).map((key) => t(key)), order: 12, render: (view) => <SecretsSettings view={view} /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", rows: () => (["system.openAtLogin","system.tray","system.closeToTray","system.keepAwake","system.onBattery","system.pauseAll","system.name"] as const).map((key) => t(key)), order: 13, render: () => <SystemSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", rows: () => (["language.title"] as const).map((key) => t(key)), order: 14, render: () => <LanguageSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => (["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), order: 90, render: () => <DiagnosticsSettings /> }));
 
 profileTabs.register(labeled<ProfileTab>("tab.usage", { id: "shell-usage", order: 80, appliesTo: ["bot"], render: ({ bot }) => bot ? <BotUsageTab bot={bot} /> : null }));
-profileTabs.register(labeled<ProfileTab>("tab.alerts", { id: "shell-alerts", order: 80, appliesTo: ["channel"], render: ({ channel }) => channel ? <ChannelAlertsTab channel={channel} /> : null }));
+profileTabs.register(labeled<ProfileTab>("tab.usage", { id: "shell-alerts", order: 80, appliesTo: ["channel"], render: ({ channel }) => channel ? <ChannelAlertsTab channel={channel} /> : null }));
 
 composerAccessories.register({ id: "shell-held", order: 5, render: ({ chat, view }) => <HeldRow chat={chat} view={view} /> });
 

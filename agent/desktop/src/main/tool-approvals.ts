@@ -14,6 +14,8 @@ interface Pending {
 export class ToolApprovals {
   private grants = new Map<string, Set<string>>();
   private pending = new Map<string, Pending>();
+  /** A host rule that approves some requests without asking (Crew's approval levels and command allowlist). */
+  policy: ((conversationId: string, request: ToolRequest) => boolean) | null = null;
   constructor(private changed: () => void) {}
   /** The first waiting request, of one conversation when given. */
   current(conversationId?: string): ToolApproval | null {
@@ -27,6 +29,7 @@ export class ToolApprovals {
     const key = JSON.stringify([request.provider, connectionId, request.tool]);
     if (signal.aborted) return Promise.resolve(false);
     if (this.grants.get(chat.id)?.has(key)) return Promise.resolve(true);
+    if (this.policy?.(chat.id, request)) return Promise.resolve(true);
     const id = randomUUID();
     const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title };
     return new Promise(resolve => {

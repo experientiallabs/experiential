@@ -1,4 +1,137 @@
-import { defineCrewFeature } from "../types.js";
+import { readFile, stat } from "node:fs/promises";
+import { translate } from "../../../renderer/crew/locales/index.js";
+import { runningShell } from "../shell/index.js";
+import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
+import { checkAccelerator } from "./accelerator.js";
+import { appearancePlatform } from "./platform.js";
+import { applyPrefsChange, normalizedPrefs, type AppearancePrefs } from "./prefs.js";
+import { parseTheme, sanitizeTheme, ThemeError, type CustomTheme } from "./theme.js";
 
-/** Crew's appearance host module (filled in by its builder). */
-export const appearanceFeature = defineCrewFeature({ id: "appearance", title: "Crew" });
+export type { AppearancePrefs, CustomTheme };
+
+export interface AppearanceStatus {
+  prefs: AppearancePrefs;
+  /** The imported theme, used when `prefs.theme` is "custom". */
+  theme: CustomTheme | null;
+  /** Why the global shortcut is not working, as shown text; null when it is (or it is off). */
+  shortcutProblem: string | null;
+  platform: NodeJS.Platform;
+}
+
+/** What Crew's appearance settings call in the host. */
+export interface AppearanceApi {
+  status(): Promise<AppearanceStatus>;
+  change(change: Partial<Omit<AppearancePrefs, "globalShortcut">>): Promise<AppearanceStatus>;
+  importTheme(): Promise<AppearanceStatus | null>;
+  removeTheme(): Promise<AppearanceStatus>;
+  /** Checks, registers and saves a global shortcut; null turns it off. Throws when it cannot be used. */
+  setGlobalShortcut(accelerator: string | null): Promise<AppearanceStatus>;
+}
+
+/** Commands the app menu sends to the window. */
+export type CrewCommand = "new-bot" | "new-channel" | "previous-chat" | "next-chat" | "toggle-sidebar" | "find" | "open-chat";
+
+const PREFS = "prefs.json";
+const THEME = "theme.json";
+const MAX_THEME_FILE = 16_384;
+
+let context: CrewFeatureContext | null = null;
+let prefs: AppearancePrefs = normalizedPrefs(undefined);
+let theme: CustomTheme | null = null;
+let shortcutProblem: string | null = null;
+let writing: Promise<unknown> = Promise.resolve();
+
+const locale = () => runningShell()?.locale ?? "en";
+const text = (key: string, vars?: Record<string, string>) => translate(locale(), key, vars);
+
+/** Sends a menu command to the window. Ignored before Crew's features start. */
+export function crewCommand(name: CrewCommand, index?: number): void {
+  context?.emit("command", { name, index });
+}
+
+/** Host failures in the window's language. */
+function localized(error: unknown): Error {
+  if (error instanceof ThemeError) return new Error(text(error.key, error.vars));
+  const message = (error as Error).message;
+  return new Error(message.startsWith("appearance.") ? text(message) : message);
+}
+async function guarded<T>(action: () => Promise<T>): Promise<T> {
+  try { return await action(); } catch (error) { throw localized(error); }
+}
+function status(): AppearanceStatus {
+  return { prefs, theme, shortcutProblem, platform: process.platform };
+}
+async function save(ctx: CrewFeatureContext, next: AppearancePrefs): Promise<void> {
+  const write = writing.then(() => ctx.writeJson(PREFS, next));
+  writing = write.catch(() => {});
+  await write;
+  prefs = next;
+}
+/** Registers the saved shortcut; a refusal is remembered and shown in settings, never thrown. */
+function registerShortcut(): void {
+  const platform = appearancePlatform();
+  if (!platform) return;
+  const accelerator = prefs.globalShortcut;
+  const ok = platform.setGlobalShortcut(accelerator);
+  shortcutProblem = ok || !accelerator ? null : text("appearance.shortcut.taken", { shortcut: accelerator });
+}
+
+export const appearanceFeature = defineCrewFeature<AppearanceApi>({
+  id: "appearance",
+  title: "Crew",
+  onReady: async (ctx) => {
+    context = ctx;
+    prefs = normalizedPrefs(await ctx.readJson<unknown>(PREFS, null));
+    try { theme = sanitizeTheme(await ctx.readJson<unknown>(THEME, null)); } catch { theme = null; }
+    appearancePlatform()?.setSpellcheck(prefs.spellcheck);
+    registerShortcut();
+  },
+  handlers: {
+    status: () => status(),
+    change: (ctx, change) => guarded(async () => {
+      const next = applyPrefsChange(prefs, change);
+      if (next.theme === "custom" && !theme) throw new Error("appearance.error.noTheme");
+      const spellcheckChanged = next.spellcheck !== prefs.spellcheck;
+      await save(ctx, next);
+      if (spellcheckChanged) appearancePlatform()?.setSpellcheck(next.spellcheck);
+      return status();
+    }),
+    importTheme: (ctx) => guarded(async () => {
+      const platform = appearancePlatform();
+      if (!platform) throw new Error("appearance.error.unavailable");
+      const path = await platform.chooseThemeFile();
+      if (!path) return null;
+      if ((await stat(path)).size > MAX_THEME_FILE) throw new ThemeError("appearance.error.themeTooLarge");
+      const imported = parseTheme(await readFile(path, "utf8"));
+      await ctx.writeJson(THEME, imported);
+      theme = imported;
+      await save(ctx, { ...prefs, theme: "custom" });
+      return status();
+    }),
+    removeTheme: (ctx) => guarded(async () => {
+      await ctx.writeJson(THEME, null);
+      theme = null;
+      await save(ctx, { ...prefs, theme: prefs.theme === "custom" ? "default" : prefs.theme });
+      return status();
+    }),
+    setGlobalShortcut: (ctx, value) => guarded(async () => {
+      if (value !== null && typeof value !== "string") throw new Error("appearance.error.invalid");
+      const platform = appearancePlatform();
+      if (value === null) {
+        platform?.setGlobalShortcut(null);
+        shortcutProblem = null;
+        await save(ctx, { ...prefs, globalShortcut: null });
+        return status();
+      }
+      const result = checkAccelerator(value);
+      if ("problem" in result) throw new Error(result.problem);
+      if (platform && !platform.setGlobalShortcut(result.accelerator)) {
+        // The previous shortcut stays registered; the new one belongs to another app.
+        throw new Error(text("appearance.shortcut.taken", { shortcut: result.accelerator }));
+      }
+      shortcutProblem = null;
+      await save(ctx, { ...prefs, globalShortcut: result.accelerator });
+      return status();
+    }),
+  },
+});

@@ -19,6 +19,8 @@ export interface CrewRunPlan {
   channel?: CrewChannel;
   /** The bots the speaker may delegate to. */
   teammates: CrewBot[];
+  /** The skill the message runs, when the person chose one. */
+  skill?: SkillRef;
 }
 
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
@@ -322,7 +324,7 @@ export class CrewRosterStore {
 
   async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
-    const plan = this.plan(chat, prompt);
+    const plan: CrewRunPlan = { ...this.plan(chat, prompt), ...(skill ? { skill } : {}) };
     if (await this.hooks?.hold?.(plan)) return this.host.store.get(plan.conversationId);
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }

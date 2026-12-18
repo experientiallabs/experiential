@@ -16,6 +16,7 @@ import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
+import { attachCrewAppearance, savedWindowBounds, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
@@ -35,6 +36,7 @@ if (variant === "crew") listenForCrewLinks();
 /** A login launch (or `--hidden`) keeps Crew in the tray without showing its window. */
 const startHidden = variant === "crew" && launchedHidden(process.argv);
 let crewShell: CrewShellWiring | null = null;
+let crewAppearance: CrewAppearanceWiring | null = null;
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
 let service: DesktopService;
@@ -78,8 +80,10 @@ async function openWindow(): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
-    webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
+  // Crew reopens where it was left, on a display that still exists.
+  const bounds = variant === "crew" ? await savedWindowBounds() : {};
+  window = new BrowserWindow({ width: 1220, height: 840, ...bounds, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
+    webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: variant === "crew" },
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -89,6 +93,7 @@ async function openWindow(): Promise<void> {
     if (window && !window.isDestroyed()) window.setBackgroundColor(windowBackground());
   });
   crewShell?.window(window);
+  crewAppearance?.window(window);
   window.once("ready-to-show", () => { if (!startHidden) window?.show(); });
   await window.loadURL(`${ORIGIN}/index.html`);
 }
@@ -183,13 +188,14 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
     handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
     crewShell = attachCrewShell({ window: () => window, service, encryption, emit });
+    crewAppearance = attachCrewAppearance({ window: () => window, showWindow: () => { if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     await new CrewFeatureHost(crewFeatures, {
       root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
       handle: (channel, action) => handle(channel, action),
-      send: (chat, prompt) => {
+      send: (chat, prompt, skill) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt);
+        return crew.send(chat, prompt, skill);
       },
     }).start();
   }
@@ -290,11 +296,13 @@ if (ownsLock) void app.whenReady().then(async () => {
       if (code !== 0) throw new Error(error);
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
   });
+  const crewMenu = crewAppearance?.menu();
   const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ label: appTitle, submenu: [{ role: "about" as const, label: `About ${appTitle}` }, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const, label: `Quit ${appTitle}` }] }] : [{ label: "File", submenu: [settingsItem, { type: "separator" as const }, { role: "quit" as const }] }]),
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+    ...(crewMenu ? [crewMenu.crew] : []),
+    { label: "View", submenu: [...crewMenu?.view ?? [], { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   await openWindow();
 }).catch((error: Error) => { dialog.showErrorBox("exp-code could not open", error.message); app.quit(); });

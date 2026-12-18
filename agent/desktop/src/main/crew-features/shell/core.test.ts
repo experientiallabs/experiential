@@ -17,7 +17,7 @@ async function setup() {
   const bot: CrewBot = { id: BOT, name: "Ada", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: CONVERSATION, createdAt: 0, extensions: {} };
   const roster: CrewRoster = { bots: [bot], channels: [] };
   const emitted: Array<{ name: string; payload: unknown }> = [];
-  const sent: Array<{ chat: CrewChat; prompt: string }> = [];
+  const sent: Array<{ chat: CrewChat; prompt: string; skill?: unknown }> = [];
   const banners: string[] = [];
   const working: string[] = [];
   const stopped: string[] = [];
@@ -29,13 +29,13 @@ async function setup() {
     roster: () => structuredClone(roster), chatFor: (id) => id === CONVERSATION ? { kind: "bot", id: BOT } : null,
     setExtension: async (_chat, value) => { if (value === undefined) delete bot.extensions.shell; else bot.extensions.shell = structuredClone(value); },
     emit: (name, payload) => emitted.push({ name, payload }),
-    send: async (chat, prompt) => { sent.push({ chat, prompt }); return { id: CONVERSATION, title: "Ada", workspace: "", updatedAt: 0, runs: [] }; },
+    send: async (chat, prompt, skill) => { sent.push({ chat, prompt, ...(skill ? { skill } : {}) }); return { id: CONVERSATION, title: "Ada", workspace: "", updatedAt: 0, runs: [] }; },
   };
   const platform: ShellPlatform = {
     showNotification: (banner) => { banners.push(banner.title); return { close: () => {} }; },
     setBadge: () => {}, setTray: () => {}, loginSupported: () => false, setOpenAtLogin: () => {}, keepAwake: () => {}, onBattery: () => false, onPowerChange: () => {},
     showWindow: () => {}, windowFocused: () => false, onWindowFocus: () => {}, stop: async (id) => { stopped.push(id); }, working: () => working,
-    slots: () => ({ active: working.length, queued: 0, limit: 6 }), workingDirectory: async () => root, approvals: () => [],
+    slots: () => ({ active: working.length, queued: 0, limit: 6 }), workingDirectory: async () => root, approvals: () => [], setApprovalPolicy: () => {},
     encryption: { available: async () => true, encrypt: async (value) => Buffer.from(value), decrypt: async (value) => value.toString() },
     chooseSavePath: async () => null, chooseOpenPath: async () => null, openPath: async () => {}, openSystemNotificationSettings: async () => {}, copy: () => {},
     about: () => ({ version: "1", electron: "1", chrome: "1", node: "1", platform: "test" }), systemLocale: () => "en-US", systemUserName: () => "Sam",
@@ -115,4 +115,53 @@ it("asks for first-run setup on an empty profile only, and speaks the chosen lan
   expect(shell.status().onboarding.needed).toBe(false);
   await shell.changeSettings({ language: "de" });
   expect(shell.status().locale).toBe("de");
+});
+
+it("charges a teammate's delegated work to the teammate, caps a channel, and keeps a held message's skill", async () => {
+  const { shell, bot, banners, sent } = await setup();
+  const roster = shell.ctx.roster();
+  const orin = { ...bot, id: "55555555-5555-4555-8555-555555555555", name: "Orin", conversationId: "66666666-6666-4666-8666-666666666666", extensions: {} as Record<string, unknown> };
+  const channel = { id: "77777777-7777-4777-8777-777777777777", name: "Team", leadId: BOT, memberIds: [orin.id], instructions: "", folder: { kind: "private" as const }, responder: "lead" as const, pinned: false, unread: false, conversationId: "88888888-8888-4888-8888-888888888888", createdAt: 0, extensions: {} as Record<string, unknown> };
+  // The fake roster is read through ctx.roster(); give it the teammate and the channel.
+  (shell.ctx as { roster: () => typeof roster }).roster = () => ({ bots: [bot, orin], channels: [channel] });
+  (shell.ctx as { setExtension: (chat: CrewChat, value: unknown) => Promise<void> }).setExtension = async (chat, value) => {
+    const record = chat.kind === "bot" ? (chat.id === BOT ? bot : orin) : channel;
+    if (value === undefined) delete record.extensions.shell; else record.extensions.shell = structuredClone(value);
+  };
+  const chat = { kind: "channel" as const, id: channel.id };
+  shell.runStarted(chat, channel.conversationId, "c1");
+  shell.observe({ type: "events", conversationId: channel.conversationId, runId: "c1", index: 0, events: [
+    { seq: 1, ts: 0, type: "turn", model: "m", inputTokens: 1, cachedInputTokens: 0, outputTokens: 1, costUsd: 0.01, durationMs: 1, stopReason: "stop" },
+    { seq: 2, ts: 0, type: "tool_end", id: "t", name: "subagent", isError: false, output: "", durationMs: 1, spend: [{ agent: "orin", model: "small", costUsd: 0.04 }] },
+  ] });
+  expect(shell.status().bots[BOT]?.spend.today).toBe(1);
+  expect(shell.status().bots[orin.id]?.spend.today).toBe(4);
+  await shell.setChannelCap(channel.id, { credits: 5, period: "month" });
+  expect(shell.status().channels[channel.id]).toMatchObject({ hold: "channel-cap", cap: { spent: 5, reached: true } });
+  shell.runEnded(chat, channel.conversationId, "c1", "complete");
+  const plan: CrewRunPlan = { chat, conversationId: channel.conversationId, prompt: "run the report", speaker: bot, channel, teammates: [orin], skill: { scope: "app", name: "report" } };
+  expect(await shell.hold(plan)).toBe(true);
+  expect(shell.status().held[0]?.skill).toEqual({ scope: "app", name: "report" });
+  await shell.setChannelCap(channel.id, null);
+  expect(sent.at(-1)).toMatchObject({ prompt: "run the report", skill: { scope: "app", name: "report" } });
+  // Orin is paused: the lead is told not to hand it work.
+  await shell.setPaused(orin.id, true);
+  expect(shell.teammateNotes(plan)).toContain("orin (paused)");
+  expect(banners.some((title) => title.includes("Team"))).toBe(true);
+});
+
+it("runs a bot's tools without asking only as its level and allowlist say, and never a connector's", async () => {
+  const { shell } = await setup();
+  const local = (tool: string, args: Record<string, unknown> = {}) => ({ provider: "local", account: "", tool, arguments: args });
+  expect(shell.approves(CONVERSATION, local("write"))).toBe(false);
+  await shell.setApprovals(BOT, "edits");
+  expect(shell.approves(CONVERSATION, local("write"))).toBe(true);
+  expect(shell.approves(CONVERSATION, local("bash", { command: "npm test" }))).toBe(false);
+  await shell.setCommands(BOT, [" npm test "]);
+  expect(shell.approves(CONVERSATION, local("bash", { command: "npm test" }))).toBe(true);
+  expect(shell.approves(CONVERSATION, local("bash", { command: "npm test; rm -rf /" }))).toBe(false);
+  await shell.setApprovals(BOT, "full");
+  expect(shell.approves(CONVERSATION, local("bash", { command: "anything" }))).toBe(true);
+  expect(shell.approves(CONVERSATION, { provider: "github", account: "", tool: "create_issue", arguments: {} })).toBe(false);
+  await expect(shell.setApprovals(BOT, "yolo")).rejects.toThrow();
 });

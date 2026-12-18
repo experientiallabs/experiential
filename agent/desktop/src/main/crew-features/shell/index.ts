@@ -25,6 +25,9 @@ export interface ShellApi {
   setPaused(botId: string, paused: boolean): Promise<number>;
   setPausedAll(paused: boolean): Promise<number>;
   setCap(botId: string, cap: SpendCap | null): Promise<void>;
+  setChannelCap(channelId: string, cap: SpendCap | null): Promise<void>;
+  setApprovals(botId: string, level: "ask" | "edits" | "full"): Promise<void>;
+  setCommands(botId: string, commands: string[]): Promise<void>;
   setNotify(chat: CrewChat, rule: NotifyRule): Promise<void>;
   discardHeld(id: string): Promise<void>;
   focus(chat: CrewChat | null): Promise<void>;
@@ -43,6 +46,10 @@ export interface ShellApi {
   copyDiagnostics(): Promise<void>;
   openDataFolder(): Promise<void>;
   finishOnboarding(input: { userName?: string; notifications?: boolean; openAtLogin?: boolean; keepAwake?: boolean }): Promise<void>;
+  /** 1Password and Bitwarden: installed, signed in, unlocked. */
+  passwordManagers(): Promise<import("./password-managers.js").ManagerStatus[]>;
+  unlockBitwarden(password: string): Promise<import("./password-managers.js").ManagerStatus>;
+  lockBitwarden(): Promise<void>;
 }
 
 let instance: CrewShell | null = null;
@@ -87,6 +94,9 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     setPaused: (_ctx, botId, paused) => shell().setPaused(botId, paused),
     setPausedAll: (_ctx, paused) => shell().setPausedAll(paused),
     setCap: (_ctx, botId, cap) => shell().setBotCap(botId, cap),
+    setChannelCap: (_ctx, channelId, cap) => shell().setChannelCap(channelId, cap),
+    setApprovals: (_ctx, botId, level) => shell().setApprovals(botId, level),
+    setCommands: (_ctx, botId, commands) => shell().setCommands(botId, commands),
     setNotify: (_ctx, chat, rule) => shell().setNotifyRule(chat, rule),
     discardHeld: (_ctx, id) => shell().discardHeld(id),
     focus: (_ctx, chat) => shell().focus(chat),
@@ -114,10 +124,14 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     copyDiagnostics: async () => shell().platform.copy(JSON.stringify(await shell().diagnostics(), null, 2)),
     openDataFolder: (ctx) => shell().platform.openPath(ctx.dataDir),
     finishOnboarding: (_ctx, input) => shell().finishOnboarding(input),
+    passwordManagers: () => shell().vault.managers.status(),
+    unlockBitwarden: async (_ctx, password) => { const state = await shell().vault.managers.unlockBitwarden(password); shell().log.add("info", "vault", "Unlocked Bitwarden for 30 minutes."); return state; },
+    lockBitwarden: () => { shell().vault.managers.lockBitwarden(); },
   },
-  instructions: () => {
+  instructions: (plan) => {
     const name = instance?.settings.userName;
-    return name ? `The person you work for goes by ${name}.` : undefined;
+    const lines = [name ? `The person you work for goes by ${name}.` : "", instance?.teammateNotes(plan) ?? ""].filter(Boolean);
+    return lines.length ? lines.join("\n") : undefined;
   },
   tools: (plan) => [
     {

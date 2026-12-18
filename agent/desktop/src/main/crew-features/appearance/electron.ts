@@ -1,0 +1,132 @@
+import { app, dialog, type BrowserWindow, globalShortcut, Menu, screen, shell, type MenuItemConstructorOptions } from "electron";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { translate } from "../../../renderer/crew/locales/index.js";
+import { runningShell } from "../shell/index.js";
+import { contextMenuItems, downloadName, type ContextItem } from "./context-menu.js";
+import { crewCommand } from "./index.js";
+import { attachAppearancePlatform } from "./platform.js";
+import { clampBounds, parseWindowState, WINDOW_FILE, type WindowState } from "./window-state.js";
+
+const text = (key: string, vars?: Record<string, string>) => translate(runningShell()?.locale ?? "en", key, vars);
+
+/** `<user data>/crew/appearance/`, the feature's data folder. */
+const folder = () => join(app.getPath("userData"), "crew", "appearance");
+
+/**
+ * The saved window bounds fitted to a display that exists now, for the Crew window's constructor;
+ * empty when nothing was saved. Call after `ready`.
+ */
+export async function savedWindowBounds(): Promise<{ x?: number; y?: number; width?: number; height?: number }> {
+  let saved: WindowState | null = null;
+  try { saved = parseWindowState(JSON.parse(await readFile(join(folder(), WINDOW_FILE), "utf8"))); } catch { return {}; }
+  if (!saved) return {};
+  const area = screen.getDisplayMatching(saved).workArea;
+  return clampBounds(saved, area);
+}
+async function savedMaximized(): Promise<boolean> {
+  try { return parseWindowState(JSON.parse(await readFile(join(folder(), WINDOW_FILE), "utf8")))?.maximized === true; } catch { return false; }
+}
+
+export interface CrewAppearanceWiring {
+  /** The Crew window was made: bounds, context menu, spellcheck and downloads apply to it. */
+  window(window: BrowserWindow): void;
+  /** Crew's menus for the app menu: a "Crew" submenu and items for "View". */
+  menu(): { crew: MenuItemConstructorOptions; view: MenuItemConstructorOptions[] };
+}
+
+/** Attaches Crew's appearance feature to Electron. Call in the Crew variant before the features start. */
+export function attachCrewAppearance(options: { window: () => BrowserWindow | null; showWindow: () => void }): CrewAppearanceWiring {
+  let registered: string | null = null;
+  let spellcheck = true;
+  const session = () => { const window = options.window(); return window && !window.isDestroyed() ? window.webContents.session : null; };
+  attachAppearancePlatform({
+    chooseThemeFile: async () => {
+      const window = options.window();
+      const settings = { title: text("appearance.theme.importTitle"), properties: ["openFile" as const], filters: [{ name: text("appearance.theme.fileType"), extensions: ["json"] }] };
+      const result = window ? await dialog.showOpenDialog(window, settings) : await dialog.showOpenDialog(settings);
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
+    setSpellcheck: (on) => { spellcheck = on; session()?.setSpellCheckerEnabled(on); },
+    setGlobalShortcut: (accelerator) => {
+      if (accelerator === registered) return true;
+      if (accelerator) {
+        let ok = false;
+        try { ok = globalShortcut.register(accelerator, options.showWindow); } catch { ok = false; }
+        if (!ok) return false;
+      }
+      if (registered) globalShortcut.unregister(registered);
+      registered = accelerator;
+      return true;
+    },
+  });
+  app.on("will-quit", () => globalShortcut.unregisterAll());
+
+  return {
+    window: (window) => {
+      window.webContents.session.setSpellCheckerEnabled(spellcheck);
+      void savedMaximized().then((maximized) => {
+        if (!maximized || window.isDestroyed()) return;
+        // Maximizing a hidden window would show it; wait until it is shown.
+        if (window.isVisible()) window.maximize(); else window.once("show", () => window.maximize());
+      });
+      let timer: NodeJS.Timeout | null = null;
+      const save = () => {
+        if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
+        const bounds = window.getNormalBounds();
+        try {
+          mkdirSync(folder(), { recursive: true, mode: 0o700 });
+          writeFileSync(join(folder(), WINDOW_FILE), JSON.stringify({ ...bounds, maximized: window.isMaximized() }), { mode: 0o600 });
+        } catch {
+          // The next launch opens at the default size.
+        }
+      };
+      const later = () => { if (timer) clearTimeout(timer); timer = setTimeout(save, 400); };
+      window.on("resize", later); window.on("move", later); window.on("maximize", later); window.on("unmaximize", later);
+      window.on("close", () => { if (timer) clearTimeout(timer); save(); });
+
+      window.webContents.on("context-menu", (_event, params) => {
+        const items = contextMenuItems({ ...params, dictionarySuggestions: params.dictionarySuggestions ?? [] }, process.platform, text);
+        if (!items.length) return;
+        const toMenu = (item: ContextItem): MenuItemConstructorOptions => {
+          if (item.type === "separator") return { type: "separator" };
+          const { action } = item;
+          switch (action.kind) {
+            case "role": return { label: item.label, role: action.role, enabled: item.enabled };
+            case "replace": return { label: item.label, click: () => window.webContents.replaceMisspelling(action.word) };
+            case "learn": return { label: item.label, click: () => window.webContents.session.addWordToSpellCheckerDictionary(action.word) };
+            case "lookUp": return { label: item.label, enabled: item.enabled, click: () => window.webContents.showDefinitionForSelection() };
+          }
+        };
+        Menu.buildFromTemplate(items.map(toMenu)).popup({ window });
+      });
+
+      // Only this window's session can download; each file lands in Downloads under a free name.
+      window.webContents.session.on("will-download", (_event, item, contents) => {
+        if (contents !== window.webContents) { item.cancel(); return; }
+        const downloads = app.getPath("downloads");
+        const path = join(downloads, downloadName(item.getFilename(), (name) => existsSync(join(downloads, name))));
+        item.setSavePath(path);
+        item.once("done", (_done, state) => { if (state === "completed") shell.showItemInFolder(path); });
+      });
+    },
+    menu: () => ({
+      crew: { label: text("appearance.menu.crew"), submenu: [
+        { label: text("appearance.menu.newBot"), accelerator: "CmdOrCtrl+N", click: () => crewCommand("new-bot") },
+        { label: text("appearance.menu.newChannel"), accelerator: "CmdOrCtrl+Shift+N", click: () => crewCommand("new-channel") },
+        { type: "separator" },
+        { label: text("appearance.menu.previousChat"), accelerator: "CmdOrCtrl+Alt+Up", click: () => crewCommand("previous-chat") },
+        { label: text("appearance.menu.nextChat"), accelerator: "CmdOrCtrl+Alt+Down", click: () => crewCommand("next-chat") },
+        { label: text("appearance.menu.goTo"), submenu: Array.from({ length: 9 }, (_, index): MenuItemConstructorOptions => ({
+          label: text("appearance.menu.chatNumber", { number: String(index + 1) }), accelerator: `CmdOrCtrl+${index + 1}`, click: () => crewCommand("open-chat", index),
+        })) },
+      ] },
+      view: [
+        { label: text("appearance.menu.toggleSidebar"), accelerator: "CmdOrCtrl+Alt+S", click: () => crewCommand("toggle-sidebar") },
+        { label: text("appearance.menu.find"), accelerator: "CmdOrCtrl+F", click: () => crewCommand("find") },
+        { type: "separator" },
+      ],
+    }),
+  };
+}

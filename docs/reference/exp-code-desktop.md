@@ -235,11 +235,21 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   `notifyCrew` in `main/crew-features/shell/index.ts`.
 - **Spending, caps and pausing.** Crew counts the credits each run used (the gateway's charge on every
   model response; 1 credit = 1 cent) per bot, shown in **Settings → Spending** and a bot's **Usage**
-  tab, with a CSV export. A cap in credits per day, per month or in total, for one bot or for every bot
-  together, is checked before new work starts (a run that crosses it finishes). A bot at its cap, or
+  tab, with a CSV export. Work a lead hands to a teammate is charged to the teammate (the runner reports
+  each delegated task's cost by agent on the `subagent` tool's end event). A cap in credits per day, per
+  month or in total, for one bot, for a channel (every member's work in it, set in the channel's **Usage**
+  tab) or for every bot together, is checked before new work starts (a run that crosses it finishes); a
+  lead is told not to hand work to a paused or capped teammate. A bot at its cap, or
   paused from its menu (**Pause bot**, **Pause every bot**, or the menu bar item), keeps new messages,
-  triggers included, under the message box until it is resumed or the cap is raised; pausing also stops
-  what it is doing. Bots read their own usage with the `usage_read` tool.
+  triggers included, under the message box until it is resumed or the cap is raised (a message sent with a
+  skill keeps it); pausing also stops what it is doing. Bots read their own usage with the `usage_read` tool.
+- **Approvals.** A bot's **Usage** tab sets how it asks before using tools: ask (each tool once per chat),
+  edit files without asking, or use every local tool without asking; tools of connected accounts always
+  ask. Its command allowlist lets exact shell commands run without asking. A lead's level covers the
+  teammates it hands work to, since their work runs inside its run.
+- **Settings search and Advanced mode.** The search box above the sections finds sections and the rows in
+  them and scrolls to the row. Turning **Advanced mode** off (per computer) hides technical sections such as
+  Diagnostics; search still finds them, marked Advanced.
 - **Secrets.** **Settings → Secrets** keeps keys and tokens in the system keychain (Electron
   safeStorage), with a `.env` import and a choice of which bots may use each. Values never reach the
   window or a model: a bot lists the names with `secrets_list` and runs a command with some of them in

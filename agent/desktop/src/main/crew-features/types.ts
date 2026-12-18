@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, SkillRef } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
 export type { CrewRunPlan };
@@ -22,7 +22,7 @@ export interface CrewFeatureContext {
   /** Sends an event to the feature's renderer module (`useCrewFeatureEvent`). */
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
-  send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

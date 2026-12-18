@@ -113,3 +113,16 @@
   .custom-connector-fields { grid-template-columns: 1fr; }
 }
 @media (prefers-color-scheme: dark) { .connector-mark img.github { filter: none; } }
+.settings-search { display: flex; align-items: center; gap: 8px; margin: 0 4px; padding: 4px 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); }
+.settings-search:focus-within { border-color: var(--color-line-focus); }
+.settings-search input { flex: 1; min-width: 0; padding: 2px 0; outline: none; background: transparent; color: var(--color-ink); font-size: 12px; }
+.settings-search input::-webkit-search-cancel-button { display: none; }
+.settings-search .icon-button { width: 20px; height: 20px; padding: 0; }
+.settings-hits { display: flex; flex-direction: column; gap: 2px; }
+.settings-hits button { display: flex; width: 100%; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; text-align: start; font-size: 13px; }
+.settings-hits button:hover, .settings-hits button:focus-visible { background: var(--color-hover); outline: none; }
+.settings-hits small { color: var(--color-muted); font-size: 11px; }
+.settings-hits .settings-empty { padding: 8px; }
+.settings-advanced { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 8px; color: var(--color-muted); font-size: 12px; cursor: pointer; }
+.settings-found { background: var(--color-accent-soft); transition: background-color 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .settings-found { transition: none; } }

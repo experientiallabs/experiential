@@ -8,6 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, formatTime, problemOf, shell, SHELL, useShellStatus } from "./api.js";
 import { CapBar, CapEditor } from "./controls.js";
+import { TraceDialog } from "../insights/TraceDialog.js";
 
 function ModelName({ id }: { id: string }) { return <>{useModelName()(id)}</>; }
 
@@ -17,6 +18,7 @@ export function SpendingSettings({ view }: { view: CrewView }) {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [problem, setProblem] = useState("");
   const [exported, setExported] = useState("");
+  const [traced, setTraced] = useState<RunRecord | null>(null);
   const loadRuns = () => void shell.runs(30).then(setRuns, () => {});
   useEffect(loadRuns, []);
   useCrewFeatureEvent(SHELL, "changed", loadRuns);
@@ -60,8 +62,9 @@ export function SpendingSettings({ view }: { view: CrewView }) {
       {runs.length === 0 ? <p className="settings-empty">{t("spend.noRuns")}</p>
         : <table className="crew-shell-table">
           <thead><tr><th>{t("spend.colBot")}</th><th>{t("spend.colWhen")}</th><th>{t("spend.colModel")}</th><th>{t("spend.colStatus")}</th><th className="num">{t("spend.colCredits")}</th></tr></thead>
-          <tbody>{runs.map((run) => <tr key={run.runId}>
-            <td>{botName(run.botId)}</td>
+          <tbody>{runs.map((run) => <tr key={run.runId} className="insights-run-row" onClick={() => setTraced(run)}>
+            <td><button type="button" className="insights-row-link" aria-label={t("insights.openTrace", { name: botName(run.botId), when: formatTime(run.startedAt) })}
+              onClick={(event) => { event.stopPropagation(); setTraced(run); }}>{botName(run.botId)}</button></td>
             <td>{formatTime(run.startedAt)}</td>
             <td className="crew-shell-model">{run.models[0] ? <ModelName id={run.models[0]} /> : ""}</td>
             <td>{t(`run.${run.status ?? "running"}`)}</td>
@@ -69,5 +72,6 @@ export function SpendingSettings({ view }: { view: CrewView }) {
           </tr>)}</tbody>
         </table>}
     </section>
+    {traced && <TraceDialog run={traced} bots={view.roster.bots} close={() => setTraced(null)} />}
   </>;
 }

@@ -1,0 +1,77 @@
+/* Crew's inbox: the notifications drawer, unread pulses and dividers, the guided tour and Help. */
+
+/* The header's bell: the unread count is a plain number beside it. */
+.inbox-bell { display: flex; align-items: center; gap: 4px; }
+.inbox-bell-count { font-size: 11px; font-weight: 650; line-height: 1; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.inbox-text-button { padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--color-muted); }
+.inbox-text-button:hover, .inbox-text-button:focus-visible { background: var(--color-hover); color: var(--color-ink); outline: none; }
+
+/* The drawer: a full-height panel over the right side of the window. */
+.inbox-drawer { position: fixed; inset: 0 0 0 auto; width: min(380px, calc(100vw - 48px)); height: 100vh; max-width: none; max-height: none; margin: 0;
+  padding: 0; border: 0; background: transparent; color: var(--color-ink); overflow: visible; }
+.inbox-drawer:focus { outline: none; }
+.inbox-drawer::backdrop { background: light-dark(rgb(20 22 20 / .16), rgb(0 0 0 / .4)); }
+.inbox-drawer-panel { display: flex; flex-direction: column; height: 100%; border-left: 1px solid var(--color-line); background: var(--color-surface);
+  box-shadow: -12px 0 40px rgb(0 0 0 / .1); animation: inbox-slide 200ms cubic-bezier(.2, .8, .2, 1); }
+.inbox-drawer-panel > header { display: flex; align-items: center; gap: 4px; height: 56px; flex: none; padding: 0 12px 0 20px; border-bottom: 1px solid var(--color-line); }
+.inbox-drawer-panel > header h2 { margin-right: auto; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.inbox-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 16px; }
+.inbox-group + .inbox-group { margin-top: 12px; }
+.inbox-group h3 { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; color: var(--color-muted); }
+.inbox-group ul { display: flex; flex-direction: column; gap: 2px; }
+.inbox-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 6px; text-align: left; }
+.inbox-row:hover, .inbox-row:focus-visible { background: var(--color-hover); outline: none; }
+.inbox-row[data-unread] { background: var(--color-accent-soft); }
+.inbox-row[data-unread]:hover, .inbox-row[data-unread]:focus-visible { background: color-mix(in srgb, var(--color-accent-soft) 70%, var(--color-hover)); }
+.inbox-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.inbox-row-head { display: flex; align-items: baseline; gap: 8px; }
+.inbox-row-head strong { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.inbox-row[data-unread] .inbox-row-head strong { font-weight: 650; }
+.inbox-row-head time { flex: none; font-size: 11px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.inbox-row-body { font-size: 12px; line-height: 1.5; color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.inbox-app-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--color-surface-subtle); color: var(--color-muted); }
+.inbox-empty { padding: 32px 12px; font-size: 13px; color: var(--color-muted); text-align: center; }
+.inbox-problem { margin: 8px 20px 0; font-size: 12px; color: var(--color-danger); }
+@keyframes inbox-slide { from { transform: translateX(100%); } }
+
+/* A sidebar row's unread dot pulses twice when a reply lands, then stays. */
+.crew-unread:not([data-inbox-settled]) { animation: inbox-unread-pulse 600ms ease-in-out 2; }
+@keyframes inbox-unread-pulse { 50% { transform: scale(1.75); opacity: .55; } }
+
+/* "New" above the first unseen reply: drawn inside the reply, placed above it across the thread. */
+.crew-message:has(.inbox-divider) { position: relative; margin-top: 44px; }
+.inbox-divider { position: absolute; left: 0; right: 0; top: -32px; display: flex; align-items: center; gap: 12px; font-size: 11px; font-weight: 600; color: var(--color-accent); }
+.inbox-divider::before, .inbox-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+
+/* The guided tour: one scrim with a hole over the element, and a callout beside it. */
+.inbox-tour { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; outline: none; }
+.inbox-tour::backdrop { background: transparent; }
+.inbox-tour-hole { position: fixed; border-radius: 10px; box-shadow: 0 0 0 200vmax light-dark(rgb(10 12 10 / .45), rgb(0 0 0 / .66)); pointer-events: none;
+  transition: top 200ms ease, left 200ms ease, width 200ms ease, height 200ms ease; }
+.inbox-callout { position: fixed; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid var(--color-line);
+  border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .16); }
+.inbox-callout p { font-size: 13px; line-height: 1.5; }
+.inbox-callout-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.inbox-callout-actions .button { padding: 4px 12px; }
+.inbox-callout-count { margin-right: auto; font-size: 11px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.inbox-primary { background: var(--color-ink); color: var(--color-on-ink); border-color: var(--color-ink); }
+.inbox-primary:hover { background: var(--color-ink); opacity: .88; }
+.inbox-hint { z-index: 40; animation: inbox-fade 200ms ease-out; }
+@keyframes inbox-fade { from { opacity: 0; transform: translateY(4px); } }
+
+/* Keyboard shortcuts: in Help and in the Cmd/Ctrl+/ sheet. */
+.inbox-shortcuts > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 8px 0; font-size: 13px; }
+.inbox-shortcuts > div + div { border-top: 1px solid var(--color-line); }
+.inbox-keys { display: flex; gap: 4px; }
+.inbox-keys kbd { min-width: 24px; padding: 2px 8px; border-radius: 6px; background: var(--color-surface-subtle); font: inherit; font-size: 12px; text-align: center; color: var(--color-ink-soft); }
+.inbox-shortcuts-dialog { width: min(440px, calc(100% - 48px)); }
+.inbox-shortcuts-dialog > header, .inbox-shortcuts-dialog > footer { display: flex; align-items: center; padding: 14px 20px; }
+.inbox-shortcuts-dialog > header { border-bottom: 1px solid var(--color-line); }
+.inbox-shortcuts-dialog > header h2 { font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
+.inbox-shortcuts-dialog > footer { justify-content: flex-end; border-top: 1px solid var(--color-line); }
+.inbox-shortcuts-dialog .inbox-shortcuts { padding: 4px 20px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-drawer-panel, .crew-unread:not([data-inbox-settled]), .inbox-hint { animation: none; }
+  .inbox-tour-hole { transition: none; }
+}
