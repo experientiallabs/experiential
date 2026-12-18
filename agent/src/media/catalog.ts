@@ -159,8 +159,10 @@ export class MediaCatalog {
    * The model a call uses: the one the agent named when the listing offers it for this kind,
    * else the best listed one. Throws a message that lists the alternatives otherwise.
    */
-  async choose(kind: MediaKind, requested: string | undefined, signal?: AbortSignal): Promise<{ model: string; others: string[] }> {
-    const ranked = rankForKind(await this.models(signal), kind);
+  async choose(kind: MediaKind, requested: string | undefined, signal?: AbortSignal, preferred?: string): Promise<{ model: string; others: string[] }> {
+    const listed = rankForKind(await this.models(signal), kind);
+    // A host's default leads when the listing offers it for this kind; otherwise it is ignored.
+    const ranked = preferred !== undefined && listed.includes(preferred) ? [preferred, ...listed.filter((id) => id !== preferred)] : listed;
     if (ranked.length === 0) throw new Error(`No model for ${KIND_WORDS[kind]} is available to this key right now.`);
     const wanted = requested?.trim();
     if (wanted !== undefined && wanted !== "") {

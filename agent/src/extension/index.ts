@@ -8,6 +8,7 @@
 
 import type { BashOperations, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { GatewayConfig } from "../gateway/config.js";
+import type { RunMediaDefaults } from "../runner/protocol.js";
 import { type GatewayProviderOptions, registerGatewayProvider } from "../gateway/provider.js";
 import { createMediaTools, type MediaFileOperations } from "../media/index.js";
 import { createPlatformTools, tracesSkillDir } from "../platform/index.js";
@@ -50,6 +51,8 @@ export interface ExpCodeExtensionOptions {
   mediaFiles?: MediaFileOperations;
   /** The working directory the media tools save under; defaults to the session's. */
   mediaCwd?: string;
+  /** Default media models and voice for this run (the host's `RunSpec.media`). */
+  mediaDefaults?: RunMediaDefaults;
   /**
    * The `subagent` tool (and `/subagent-model` when `settingsDir` is set), on a gateway. Every
    * host turns it on; a subagent's own session leaves it unset, so subagents spawn none.
@@ -76,7 +79,7 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
     }
     // The platform's image, speech, transcription and video models, on a hosted gateway.
     if (options.gateway !== null) {
-      for (const tool of createMediaTools(options.gateway, { fetch: options.provider?.fetch, files: options.mediaFiles, cwd: options.mediaCwd })) pi.registerTool(tool);
+      for (const tool of createMediaTools(options.gateway, { fetch: options.provider?.fetch, files: options.mediaFiles, cwd: options.mediaCwd, defaults: options.mediaDefaults })) pi.registerTool(tool);
     }
     if (options.gateway !== null && options.subagents !== undefined) {
       const gateway = options.gateway;

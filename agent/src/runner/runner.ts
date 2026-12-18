@@ -353,6 +353,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           platformTools: options.platformTools === true,
           mediaFiles: options.account ? sandboxMediaFileOperations(options.account) : undefined,
           mediaCwd: options.workDir,
+          mediaDefaults: spec.media ?? undefined,
           // Subagents run in this process with the run's key and tools. Agent definition files are not
           // read (the working directory is the model's to write, and the runner has no user home);
           // the host's own agents arrive in the run spec.

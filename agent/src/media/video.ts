@@ -99,7 +99,7 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
       try {
         if (params.prompt.trim() === "") throw new MediaCallError("Describe the video.", 0);
         if (params.prompt.length > MAX_VIDEO_PROMPT_CHARS) throw new MediaCallError(`Video prompts are limited to ${MAX_VIDEO_PROMPT_CHARS} characters.`, 0);
-        const chosen = await deps.catalog.choose("video", params.model, signal);
+        const chosen = await deps.catalog.choose("video", params.model, signal, deps.defaults?.video);
         model = chosen.model;
         const seconds = clipSeconds(params.seconds);
         const size = params.size ?? "1280x720";

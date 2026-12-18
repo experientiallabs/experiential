@@ -62,6 +62,22 @@ export interface RunSpec {
    * here; the runner never reads agent definition files.
    */
   agents?: RunAgent[] | null;
+  /**
+   * The models and voice the media tools use when the agent names none (a desktop bot's own media
+   * settings), or null or absent to let each tool pick the best listed model. A default the
+   * gateway does not list for that kind is ignored, never called.
+   */
+  media?: RunMediaDefaults | null;
+}
+
+/** A host's default media models and speech voice for one run. */
+export interface RunMediaDefaults {
+  image?: string;
+  video?: string;
+  speech?: string;
+  transcription?: string;
+  /** The speech voice (`thalia`, `alloy`, ...). */
+  voice?: string;
 }
 
 /** One agent a run may delegate to. */

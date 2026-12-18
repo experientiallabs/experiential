@@ -3,7 +3,8 @@
  *
  * It serves `GET /v1/models` and streaming `POST /v1/chat/completions` from a queue of turns
  * (text, tool calls, reasoning, or an HTTP error), records every request body, and accepts any
- * other POST through a pluggable handler (event push and completion callback endpoints).
+ * other POST through a pluggable handler (event push and completion callback endpoints, and the
+ * media surfaces: a handler may answer raw bytes, such as `/v1/audio/speech` audio).
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -38,6 +39,9 @@ export interface RecordedRequest {
   body: unknown;
 }
 
+/** A handled request's answer: JSON `body`, or `raw` bytes with their `contentType`. */
+export interface PostAnswer { status: number; body?: unknown; raw?: Uint8Array; contentType?: string }
+
 export interface FakeGateway {
   /** OpenAI-compatible root, `http://127.0.0.1:<port>/v1`. */
   baseUrl: string;
@@ -54,7 +58,7 @@ export interface FakeGateway {
   /** Replace the queued turns. */
   script: (turns: FakeTurn[]) => void;
   /** Handle POSTs to any path other than chat completions. */
-  onPost: (handler: (request: RecordedRequest) => { status: number; body?: unknown }) => void;
+  onPost: (handler: (request: RecordedRequest) => PostAnswer) => void;
   close: () => Promise<void>;
 }
 
@@ -122,7 +126,7 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
   const reads = new Map<string, { body: unknown; status: number }>();
   let served = 0;
   const requests: RecordedRequest[] = [];
-  let postHandler: (request: RecordedRequest) => { status: number; body?: unknown } = () => ({ status: 200, body: {} });
+  let postHandler: (request: RecordedRequest) => PostAnswer = () => ({ status: 200, body: {} });
   const sockets = new Set<import("node:net").Socket>();
 
   const server: Server = createServer(async (request, response) => {
@@ -173,6 +177,11 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
       return;
     }
     const answer = postHandler(recorded);
+    if (answer.raw !== undefined) {
+      response.writeHead(answer.status, { "content-type": answer.contentType ?? "application/octet-stream", "content-length": String(answer.raw.byteLength) });
+      response.end(Buffer.from(answer.raw));
+      return;
+    }
     response.writeHead(answer.status, { "content-type": "application/json" });
     response.end(JSON.stringify(answer.body ?? {}));
   });

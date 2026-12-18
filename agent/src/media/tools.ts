@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { literalUnion } from "../platform/format.js";
-import type { ToolMedia } from "../runner/protocol.js";
+import type { RunMediaDefaults, ToolMedia } from "../runner/protocol.js";
 import type { MediaCatalog } from "./catalog.js";
 import { FileTooLargeError, fileStem, type MediaFileOperations, saveOutput, slugFromPrompt, sniffMime, workspacePath } from "./files.js";
 import { MEDIA_CALL_TIMEOUT_MS, MediaCallError, type MediaGateway, readBounded } from "./gateway.js";
@@ -35,6 +35,8 @@ export interface MediaToolDeps {
   /** The working directory outputs are saved under; defaults to the session's. */
   cwd?: string;
   fetch?: typeof globalThis.fetch;
+  /** The host's default models and voice, used when the agent names none and the listing offers them. */
+  defaults?: RunMediaDefaults;
 }
 
 /** The details every media tool returns: the model used and the files it produced. */
@@ -134,7 +136,7 @@ export function createGenerateImageTool(deps: MediaToolDeps) {
     async execute(_id, params, signal, _onUpdate, ctx) {
       let model: string | null = null;
       try {
-        const chosen = await deps.catalog.choose("image", params.model, signal);
+        const chosen = await deps.catalog.choose("image", params.model, signal, deps.defaults?.image);
         model = chosen.model;
         const n = Math.min(MAX_IMAGES, Math.max(1, Math.round(params.n ?? 1)));
         const size = params.size ?? "1024x1024";
@@ -174,7 +176,7 @@ export function createEditImageTool(deps: MediaToolDeps) {
         if (sniffed === null || !["image/png", "image/jpeg", "image/webp"].includes(sniffed.mime)) {
           throw new MediaCallError(`${input.relative} is not a PNG, JPEG or WebP picture.`, 0);
         }
-        const chosen = await deps.catalog.choose("image_edit", params.model, signal);
+        const chosen = await deps.catalog.choose("image_edit", params.model, signal, deps.defaults?.image);
         model = chosen.model;
         const form = new FormData();
         form.set("model", model);
@@ -212,9 +214,10 @@ export function createSpeakTool(deps: MediaToolDeps) {
       try {
         if (params.text.trim() === "") throw new MediaCallError("Give the words to say.", 0);
         if (params.text.length > MAX_SPEECH_CHARS) throw new MediaCallError(`Speech is limited to ${MAX_SPEECH_CHARS} characters per call; split the text.`, 0);
-        const chosen = await deps.catalog.choose("speech", params.model, signal);
+        const chosen = await deps.catalog.choose("speech", params.model, signal, deps.defaults?.speech);
         model = chosen.model;
-        const voice = params.voice?.trim() || "alloy";
+        // The host's voice belongs to its speech model; another model keeps the OpenAI default.
+        const voice = params.voice?.trim() || (model === deps.defaults?.speech ? deps.defaults.voice : undefined) || "alloy";
         const body: Record<string, unknown> = { model, input: params.text, voice, response_format: "mp3" };
         if (params.instructions !== undefined && params.instructions.trim() !== "") body.instructions = params.instructions;
         const answer = await deps.gateway.bytes("/audio/speech", body, signal);
@@ -250,7 +253,7 @@ export function createTranscribeTool(deps: MediaToolDeps) {
         const input = await readInput(deps, cwd, params.path, "audio file");
         const sniffed = sniffMime(input.bytes);
         if (sniffed !== null && sniffed.mime.startsWith("image/")) throw new MediaCallError(`${input.relative} is a picture, not audio.`, 0);
-        const chosen = await deps.catalog.choose("transcription", params.model, signal);
+        const chosen = await deps.catalog.choose("transcription", params.model, signal, deps.defaults?.transcription);
         model = chosen.model;
         const name = basename(input.relative);
         const form = new FormData();
