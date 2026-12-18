@@ -1,13 +1,12 @@
 /** The Schedule editor's form, to and from a `Schedule`. Pure. */
 import type { Schedule } from "../../../main/crew/automations/types.js";
+import { t } from "../locales/use-locale.js";
 import { checkedSchedule, nextOccurrence, wallClock, zonedEpoch } from "../../../main/crew/automations/schedule.js";
 
 export type Repeat = "once" | "interval" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly" | "cron";
-export const REPEATS: { value: Repeat; label: string }[] = [
-  { value: "once", label: "Does not repeat" }, { value: "interval", label: "Every few minutes" }, { value: "daily", label: "Daily" },
-  { value: "weekdays", label: "Every weekday" }, { value: "weekly", label: "Weekly" }, { value: "monthly", label: "Monthly" },
-  { value: "yearly", label: "Yearly" }, { value: "cron", label: "Custom (cron)" },
-];
+/** The Repeat choices in menu order; `repeatLabel` names one in the window's language. */
+export const REPEATS: readonly Repeat[] = ["once", "interval", "daily", "weekdays", "weekly", "monthly", "yearly", "cron"];
+export const repeatLabel = (repeat: Repeat): string => t(`automations.repeat.${repeat}`);
 
 export interface ScheduleForm {
   repeat: Repeat;
@@ -45,12 +44,12 @@ export function formFor(schedule: Schedule | undefined, timeZone: string, now: n
 
 function dateParts(date: string): [number, number, number] {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!match) throw new Error("Choose a date.");
+  if (!match) throw new Error(t("automations.repeat.chooseDate"));
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 function clock(time: string): [number, number] {
   const match = /^(\d{1,2}):(\d{2})$/.exec(time);
-  if (!match) throw new Error("Choose a time like 09:00.");
+  if (!match) throw new Error(t("automations.repeat.chooseTime"));
   return [Number(match[1]), Number(match[2])];
 }
 

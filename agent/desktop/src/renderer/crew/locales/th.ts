@@ -9,6 +9,7 @@ import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const th: Messages = {
   ...autoChatPacks["th"],
@@ -20,6 +21,7 @@ export const th: Messages = {
   ...dedupePacks["th"],
   ...knowledgePanesPacks["th"],
   ...knowledgePacks["th"],
+  ...automationsPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",

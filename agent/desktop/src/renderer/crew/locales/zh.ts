@@ -9,6 +9,7 @@ import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const zh: Messages = {
   ...autoChatPacks["zh"],
@@ -20,6 +21,7 @@ export const zh: Messages = {
   ...dedupePacks["zh"],
   ...knowledgePanesPacks["zh"],
   ...knowledgePacks["zh"],
+  ...automationsPacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",

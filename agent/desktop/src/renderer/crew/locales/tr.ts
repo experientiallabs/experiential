@@ -9,6 +9,7 @@ import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const tr: Messages = {
   ...autoChatPacks["tr"],
@@ -20,6 +21,7 @@ export const tr: Messages = {
   ...dedupePacks["tr"],
   ...knowledgePanesPacks["tr"],
   ...knowledgePacks["tr"],
+  ...automationsPacks["tr"],
   "common.back": "Geri",
   "common.cancel": "İptal",
   "common.continue": "Devam",

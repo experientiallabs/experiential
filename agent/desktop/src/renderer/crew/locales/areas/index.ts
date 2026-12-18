@@ -1,5 +1,6 @@
 import { appearanceEn } from "./appearance.js";
 import { autoChatEn } from "./auto-chat.js";
+import { automationsEn } from "./automations.js";
 import { chatSlotsEn } from "./chat-slots.js";
 import { dedupeEn } from "./dedupe.js";
 import { inboxEn } from "./inbox.js";
@@ -15,4 +16,4 @@ import { knowledgePanesEn } from "./knowledge-panes.js";
 import { knowledgeEn } from "./knowledge.js";
 import { browserEn } from "./browser.js";
 import { voiceEn } from "./voice.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn } as const;
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn } as const;

@@ -36,19 +36,25 @@ export function rangeDays(anchor: number, mode: "day" | "week", timeZone: string
   const monday = addDays(day, -((wallClock(day, timeZone).weekday + 6) % 7), timeZone);
   return Array.from({ length: 7 }, (_, index) => addDays(monday, index, timeZone));
 }
-/** "Dec 14 - 20, 2026", "Dec 28, 2026 - Jan 3, 2027" or "Thursday, Dec 17, 2026". */
-export function rangeTitle(days: number[], timeZone: string): string {
-  const format = (epoch: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone, ...options }).format(epoch);
+/**
+ * "Dec 14 - 20, 2026", "Dec 28, 2026 - Jan 3, 2027" or "Thursday, Dec 17, 2026" in English; another
+ * language gets its own range format, with a plain hyphen.
+ */
+export function rangeTitle(days: number[], timeZone: string, locale = "en"): string {
+  // The grid counts Gregorian days, so the title does too (fa would otherwise name the solar month).
+  const tag = locale === "en" ? "en-US" : `${locale}-u-ca-gregory`;
+  const format = (epoch: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(tag, { timeZone, ...options }).format(epoch);
   const first = days[0]!, last = days.at(-1)!;
   if (days.length === 1) return format(first, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
+  if (tag !== "en-US") return new Intl.DateTimeFormat(tag, { timeZone, month: "short", day: "numeric", year: "numeric" }).formatRange(first, last).replace(/\s*[\u2013\u2014]\s*/g, " - ");
   const [a, b] = [wallClock(first, timeZone), wallClock(last, timeZone)];
   if (a.year !== b.year) return `${format(first, { month: "short", day: "numeric", year: "numeric" })} - ${format(last, { month: "short", day: "numeric", year: "numeric" })}`;
   if (a.month !== b.month) return `${format(first, { month: "short", day: "numeric" })} - ${format(last, { month: "short", day: "numeric" })}, ${b.year}`;
   return `${format(first, { month: "short", day: "numeric" })} - ${b.day}, ${b.year}`;
 }
 /** "GMT-5". */
-export function zoneLabel(timeZone: string, at: number): string {
-  const part = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortOffset" }).formatToParts(at).find((entry) => entry.type === "timeZoneName");
+export function zoneLabel(timeZone: string, at: number, locale = "en"): string {
+  const part = new Intl.DateTimeFormat(locale === "en" ? "en-US" : locale, { timeZone, timeZoneName: "shortOffset" }).formatToParts(at).find((entry) => entry.type === "timeZoneName");
   return part?.value ?? timeZone;
 }
 
