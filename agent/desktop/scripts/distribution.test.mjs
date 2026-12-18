@@ -15,7 +15,7 @@ test("release signing fails closed before building, and previews never select an
   assert.throws(() => buildConfiguration(options), /APPLE_API_ISSUER/);
   const preview = buildConfiguration({ ...options, release: false });
   assert.equal(preview.mac.identity, null);
-  assert.match(preview.mac.extendInfo.NSMicrophoneUsageDescription, /dictation and calls/);
+  assert.match(preview.mac.extendInfo.NSMicrophoneUsageDescription, /dictation, calls and show-and-tell/);
   assert.match(preview.mac.entitlements, /entitlements\.mac\.plist$/);
   assert.equal(preview.mac.notarize, false);
   // macOS shows these when it asks for the permissions computer use and voice need.
