@@ -10,6 +10,7 @@ import { defineCrewFeature, type CrewFeature } from "../crew-features/types.js";
 import type { DesktopService } from "../service.js";
 import { checkedId, checkedText, writeJson } from "../storage.js";
 import { AttachmentStaging } from "./chat/attachments.js";
+import { activityPart, type ActivityDeps } from "./chat/activity.js";
 import { cardsPart, type CardDeps } from "./chat/cards.js";
 import { gatewayText } from "./chat/gateway-text.js";
 import type { ChatPart } from "./chat/parts.js";
@@ -19,7 +20,7 @@ import { continueFrom, sessionLeaf } from "./chat/session-file.js";
 import { findInTurns, latestContext, runWords, transcriptMarkdown } from "./chat/transcript.js";
 
 /** The parts of the app the chat actions drive. Injected so they can be tested without Electron. */
-export interface ChatActionsDeps extends WebDeps, CardDeps {
+export interface ChatActionsDeps extends WebDeps, CardDeps, ActivityDeps {
   service: Pick<DesktopService, "steer" | "stop" | "isWorking" | "listen" | "activeState" | "gatewayConnection" | "store" | "changeConversation">;
   crew: Pick<CrewRosterStore, "roster" | "send" | "chatFor">;
   /** `<app data>/crew/chat`. */
@@ -415,7 +416,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     return transcriptMarkdown(bot?.name ?? channel?.name ?? conversation.title, selected, () => bot?.name ?? lead?.name ?? "Bot");
   }
 
-  const parts: ChatPart[] = [webPart(deps), cardsPart(deps)];
+  const parts: ChatPart[] = [webPart(deps), cardsPart(deps), activityPart({ ...deps, root: join(deps.root, "activity") })];
   const all = { ...handlers } as Record<string, unknown>;
   for (const part of parts) {
     for (const [name, handler] of Object.entries(part.handlers)) {
