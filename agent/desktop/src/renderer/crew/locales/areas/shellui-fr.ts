@@ -450,7 +450,7 @@ export const shelluiFr: ShelluiPack = {
   "shellui.threads.unarchive": "Désarchiver",
   "shellui.threads.moreFor": "Plus pour {name}",
   "shellui.threads.running": "En cours",
-  "shellui.threads.search": "Rechercher dans les fils",
+  "shellui.threads.search": "Rechercher",
   "shellui.threads.searchNamed": "Rechercher dans les fils de {name}",
   "shellui.threads.pick": "Choisir des fils",
   "shellui.threads.selectAll": "Tout sélectionner",
