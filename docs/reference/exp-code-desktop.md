@@ -239,8 +239,8 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   an app or a web page, wait. Each kind of action asks once per chat, naming what it touches; **Deny**
   skips it. Each action returns a fresh picture to the model; a picture taken while you take the screen is
   dropped. Pictures are kept per chat (the latest 120) under `crew/computer/frames/` and fold into one
-  card of steps under the turn; select one to step through the chat's pictures. The Screen tab warns
-  when the bot's model can't take pictures (from the catalog's input modalities). One bot uses the
+  card of steps under the turn; select one to step through the chat's pictures. A bot whose model the
+  catalog says takes no pictures gets no screen tools (the Screen tab can allow it for one chat). One bot uses the
   screen at a time. **Take control** (Screen tab, full-screen watch or the menu-bar item) holds every
   tool of a This-Mac bot, its shell and files included, until **Hand back**; an action that waited is not
   run, and the bot is told to look again. A bot can ask you to take over for a sign-in, a check, a
@@ -254,8 +254,13 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   who works where, and the saved steps.
 - **From any app.** With **Point and ask from any app** on, hold **⌃⌥** over something (move while
   holding for a trail): the display under the pointer is captured, the element under it named, and a box
-  beside the pointer asks the bot open in the app. With **Show and tell** on, triple-tap **⌃** to record a
-  picture a second of what you do, again to stop, then say what the bot should do with it.
+  beside the pointer asks the bot open in the app; the same box shows the reply as it streams, with Open in
+  app and Stop. With **Show and tell** on, triple-tap **⌃** (or press **Record** in the Screen tab) to
+  record a video and a picture a second of what you do, again to stop, then say what the bot should do
+  with it. **With my voice** also records the microphone and transcribes it through the gateway's
+  speech-to-text model; the video is kept per chat and plays from the Screen tab.
+- **Local apps.** The shell records each command's process group, so the Screen tab lists servers a bot
+  started that still listen (`localhost:<port>`) with Open and Stop.
 - **Saved steps.** A turn's card can save its successful computer actions under a name; the Screen tab
   runs them again without the model, bots run them with `computer_run_steps`, and a step that no longer
   fits hands the task to the bot. **Repeat computer tasks without the model** in Settings turns this off.
@@ -266,13 +271,15 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   model through the gateway. On Linux, This computer works in an X11 session with `xdotool` installed and
   refuses on Wayland. `EXP_CODE_DESKTOP_COMPUTER=stub` replaces the screen with a simulated one (tests);
   `EXP_CODE_DESKTOP_NATIVE_HELPER=off` turns the helper off.
-- **Private sandbox.** With Docker Desktop or Podman running, a bot set to **Private sandbox** gets its own
+- **Private sandbox.** With Docker Desktop, Podman or Apple's `container` running, a bot set to **Private sandbox** gets its own
   Debian desktop (created from its Screen tab, mounting its own folder at `/work` plus any folders you
   share). It runs commands there with `sandbox_exec` (in the background for servers, checked with
   `sandbox_exec_status`) and uses the same screen tools on its desktop. **Open desktop** shows it in a
   viewer window. Crew installs no runtime and uses no hosted computer.
-- **Browser tab.** A bot's **Browser** tab shows whether browser access is on and whether this chat has
-  a Chrome tab group, with **Take control** to end the chat's access.
+- **Bot browser.** A bot's **Browser** tab shows its own local Chromium live (or, with **Show pages
+  natively**, the front tab's address in a native view), with tabs, an address bar, Take control, page
+  cards, profiles, signed-in sites and sign-in import from Chrome, Edge, Brave, Firefox and Safari. Pop out
+  opens it in an always-on-top window. The user's own Chrome stays reachable through browser access.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 
