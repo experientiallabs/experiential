@@ -93,7 +93,7 @@
 @media (max-width: 860px) { .crew-shell-bot-spend .crew-cap { flex-basis: 100%; } .crew-onboarding-choice { grid-template-columns: 1fr; } }
 /* Right to left: the sidebar headings pull toward the start edge, so their inset moves to that side too. */
 [dir="rtl"] .crew-section .sidebar-group-heading h2 { padding-left: 0; padding-right: 8px; }
-.crew-shell-hint-after { margin-top: 8px; margin-bottom: 0; }
+.crew-shell-hint-after { margin-top: 8px; margin-bottom: 16px; }
 .crew-shell-commands { margin-bottom: 8px; }
 .crew-shell-commands li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .crew-shell-commands li + li { border-top: 1px solid var(--color-line); }
