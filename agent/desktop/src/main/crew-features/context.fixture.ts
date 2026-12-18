@@ -1,3 +1,4 @@
+import { missingServices } from "./services.js";
 import type { CrewFeatureContext } from "./types.js";
 
 /**
@@ -10,6 +11,7 @@ export function unusedContext(): Omit<CrewFeatureContext, "id" | "dataDir" | "re
     runTurn: unused("runTurn"), history: async () => [], stop: async () => {}, working: () => false, gateway: async () => null,
     newConversation: unused("newConversation"), forkConversation: unused("forkConversation"), deleteConversation: async () => {},
     saveChannel: unused("saveChannel"), saveBot: unused("saveBot"), removeBot: unused("removeBot"),
+    app: missingServices,
     connectorSessions: async () => [], workspace: async () => ({ path: "/tmp", private: true, updatedAt: 0 }),
   };
 }

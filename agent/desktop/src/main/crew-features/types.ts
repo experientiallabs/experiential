@@ -1,9 +1,10 @@
-import type { RunEndStatus, RunEvent } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, RunEvent, ToolPolicy } from "../../../../src/runner/protocol.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
 import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
+import type { CrewAppServices } from "./services.js";
 
-export type { CrewRunPlan, CrewTurnRequest };
+export type { CrewRunPlan, CrewTurnRequest, ToolPolicy };
 /** The signed-in gateway: its OpenAI-compatible root and the user's key. */
 export interface CrewGateway { baseUrl: string; apiKey: string }
 
@@ -54,6 +55,8 @@ export interface CrewFeatureContext {
   connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
   /** Where a conversation works: its folder, whether the app owns it (a private folder), and its last activity. */
   workspace(conversationId: string): Promise<CrewWorkspace>;
+  /** The app beyond the roster: skills, connectors, models, history, runs and dialogs (`services.ts`). */
+  readonly app: CrewAppServices;
 }
 
 export interface CrewWorkspace { path: string; private: boolean; updatedAt: number }
@@ -110,6 +113,13 @@ export interface CrewFeature {
    * with `ctx.send`): a paused or capped bot, for example. The send then returns the unchanged conversation.
    */
   holdSend?(plan: CrewRunPlan, ctx: CrewFeatureContext): boolean | Promise<boolean>;
+  /**
+   * Which tools this run may list and call (`allow`, `deny`, `scopes`) and its tool-call limit
+   * (`maxToolCalls`), for the run's own tools, connectors and every feature's tools. All features'
+   * policies merge: allow lists intersect, deny lists and scopes add up, the lowest limit wins.
+   * A thrown error stops the message from starting, with that error.
+   */
+  toolPolicy?(plan: CrewRunPlan, ctx: CrewFeatureContext): ToolPolicy | undefined;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */
   migrateExtension?(value: unknown, kind: CrewChatKind): unknown;
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;

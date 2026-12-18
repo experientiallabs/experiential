@@ -2,10 +2,11 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CrewFlags, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
-import { DesktopConnectors } from "./connectors.js";
+import { addUrlServer, DesktopConnectors } from "./connectors.js";
+import { useEnvironmentProxy } from "./connector-proxy.js";
 import { readSkillFile } from "./skills.js";
 import { HostBrowserAccess } from "./host-browser-access.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
@@ -19,10 +20,16 @@ import { HtmlPreviews } from "./crew/chat/web.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
 import { attachCrewAppearance, savedWindowBounds, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
+import { closeShareControl } from "./crew-features/share.js";
+import { closeBotApi } from "./crew-features/botapi.js";
+import { crewBotIdFor, crewHeadless, quitOnSignals } from "./crew/headless.js";
+import { applyStagedRestore } from "./crew/backup-restore.js";
+import { localAppSchemePrivileges, serveLocalAppFrames } from "./crew/local-apps-electron.js";
+import { configureChatApps } from "./crew/local-apps-mcp.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
-protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }, localAppSchemePrivileges]);
 // Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
 // An invalid variant falls back to the classic app; the error is shown once the app is ready.
@@ -40,10 +47,13 @@ const startHidden = variant === "crew" && launchedHidden(process.argv);
 let crewShell: CrewShellWiring | null = null;
 let crewAppearance: CrewAppearanceWiring | null = null;
 if (!ownsLock) app.quit();
+// `exp-code crew serve`: no window, the control socket only (crew/headless.ts).
+let headless = false;
 let window: BrowserWindow | null = null;
 const htmlPreviews = new HtmlPreviews();
 let service: DesktopService;
 let connectors: DesktopConnectors;
+let stopConnectorHealth: () => void = () => {};
 let loginController: AbortController | null = null;
 let quitting = false;
 let savingAppearance: Promise<void> = Promise.resolve();
@@ -81,7 +91,8 @@ async function openWindow(): Promise<void> {
     if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
       "content-type": asset[1],
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://preview",
+      // HTML previews of a reply (exp-code://preview) and, in Crew, pages the bots build in sandboxed frames of their own scheme (local-apps-electron.ts).
+      "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://preview${variant === "crew" ? " crew-app:" : ""}`,
       "X-Content-Type-Options": "nosniff",
     } });
   });
@@ -93,6 +104,7 @@ async function openWindow(): Promise<void> {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  if (variant === "crew") serveLocalAppFrames(isolated, window.webContents);
   window.on("close", () => isolated.flushStorageData());
   nativeTheme.on("updated", () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(windowBackground());
@@ -104,6 +116,8 @@ async function openWindow(): Promise<void> {
 }
 if (ownsLock) void app.whenReady().then(async () => {
   if (variantProblem) throw variantProblem;
+  headless = crewHeadless(app.commandLine, variant);
+  if (headless) { app.dock?.hide(); quitOnSignals(() => app.quit()); }
   if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("exp-code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
   if (!["darwin", "linux"].includes(process.platform)) throw new Error("exp-code desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
@@ -122,6 +136,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     crewShell?.observe(event);
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   };
+  useEnvironmentProxy();
   connectors = new DesktopConnectors({
     directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
     clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
@@ -138,7 +153,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:connector-add", (name: unknown, url: unknown) => {
     if (loginController) throw new Error("Finish signing in to exp-code first.");
-    return connectors.addCustom(name, url);
+    return addUrlServer(connectors, name, url);
   });
   handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
   handle("desktop:connector-disconnect", (id: ConnectorId) => {
@@ -147,6 +162,26 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
   handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
+  const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to exp-code first."); };
+  handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
+    signedInFirst();
+    const { enabled, test, preset } = (options ?? {}) as { enabled?: unknown; test?: unknown; preset?: unknown };
+    if (typeof enabled !== "boolean") throw new Error("Say whether the server starts on or off.");
+    return connectors.addCustomServer(spec as CustomServerSpec, { enabled, test: test === true, ...(typeof preset === "string" ? { preset } : {}) });
+  });
+  handle("desktop:connector-update-server", (id: unknown, spec: unknown, options: unknown) => { signedInFirst(); return connectors.updateCustomServer(id, spec as CustomServerSpec, (options ?? {}) as object); });
+  handle("desktop:connector-test", (id: unknown) => { signedInFirst(); return connectors.test(id); });
+  handle("desktop:connector-enabled", (id: unknown, enabled: unknown) => { signedInFirst(); return connectors.setEnabled(id, enabled); });
+  handle("desktop:connector-options", (id: unknown, options: unknown) => connectors.setOptions(id, (options ?? {}) as object));
+  handle("desktop:connector-add-account", (id: unknown, label: unknown) => { signedInFirst(); return connectors.addAccount(id, label); });
+  handle("desktop:connector-disconnect-account", (id: unknown, connectionId: unknown) => connectors.disconnectAccount(id, connectionId));
+  handle("desktop:connector-reopen-sign-in", (id: unknown) => connectors.reopenSignIn(id));
+  handle("desktop:connector-complete-sign-in", (id: unknown, url: unknown) => connectors.completeSignIn(id, url));
+  handle("desktop:tool-grants", (filter: unknown) => {
+    const { conversationId, provider } = (filter ?? {}) as { conversationId?: unknown; provider?: unknown };
+    return service.approvals.savedGrants({ conversationId: typeof conversationId === "string" ? conversationId : undefined, provider: typeof provider === "string" ? provider : undefined });
+  });
+  handle("desktop:tool-grant-remove", (id: unknown) => service.approvals.removeGrant(id));
   const browser = new HostBrowserAccess(join(app.getPath("userData"), "browser-access.json"), async (title, signal) => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
     const result = await dialog.showMessageBox(window, {
@@ -161,14 +196,22 @@ if (ownsLock) void app.whenReady().then(async () => {
   await browser.initialize();
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
+  // A Crew backup restore staged in the last session swaps in before anything reads the profile.
+  if (variant === "crew") await applyStagedRestore(app.getPath("userData"));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   await service.initialize();
+  // "Always allow" grants are kept per conversation; in Crew a bot's conversation is the bot.
+  await service.approvals.persistTo(join(app.getPath("userData"), "tool-grants.json"), variant === "crew" ? "bot" : "conversation")
+    .catch((error: Error) => emit({ type: "error", message: error.message }));
+  service.listen({ deleted: (id) => void service.approvals.forget(id) });
+  stopConnectorHealth = connectors.startHealthChecks();
   if (variant === "crew") {
     const crew = new CrewRosterStore(join(app.getPath("userData"), "crew"), {
       store: service.store,
       send: (target, prompt, model, skill, additions) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return service.send(target, prompt, model, skill, additions);
+        const crewBotId = crewBotIdFor(crew.chatFor(target));
+        return service.send(target, prompt, model, skill, crewBotId ? { ...additions, crewBotId } : additions);
       },
       deleteConversation: (id) => service.changeConversation(id, "delete"),
       connectedAccounts: () => connectors.connectedAccounts(),
@@ -194,6 +237,11 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
     crewShell = attachCrewShell({ window: () => window, service, encryption, emit });
     crewAppearance = attachCrewAppearance({ window: () => window, showWindow: () => { if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
+    // Connector apps in chat open the conversation's own connector sessions, for connectors whose apps the user turned on.
+    configureChatApps({
+      sessions: (selected, signal) => connectors.sessions(selected, signal),
+      showsApps: async (id) => (await connectors.statuses()).some((status) => status.id === id && "showAppsInChat" in status && status.showAppsInChat === true),
+    });
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     // The chat surface's actions need the service itself (steer, branches), so they join the registry here.
     const chat = conversationActions({ service, crew, root: join(app.getPath("userData"), "crew", "chat"),
@@ -237,6 +285,61 @@ if (ownsLock) void app.whenReady().then(async () => {
     });
     await new CrewFeatureHost([...crewFeatures, chat], {
       root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
+      services: {
+        version: app.getVersion(), roster: crew, conversation: (id) => service.store.get(id),
+        skills: {
+          list: (id) => service.skills.list(id), read: (id, ref) => service.skills.read(id, ref),
+          add: (id, draft) => service.skills.save(id, "chat", draft, true),
+          remove: (id, name) => service.skills.remove(id, { scope: "chat", name }),
+        },
+        connectors: () => connectors.statuses(), models: async () => (await service.state()).models,
+        history: (id) => service.store.history(id), activeRuns: () => service.activeState(),
+        workingDirectory: (id) => service.store.workingDirectory(id),
+        approvals: (id) => service.approvals.list().filter((entry) => entry.conversationId === id),
+        stop: (id) => service.stop(id), listen: (listener) => service.listen(listener),
+        accountUsage: () => service.accountUsage(), encryption,
+        dialogs: {
+          open: async ({ title, folder, filters }) => {
+            const result = await dialog.showOpenDialog(window!, { title, filters, properties: folder ? ["openDirectory"] : ["openFile"] });
+            return result.canceled ? null : result.filePaths[0] ?? null;
+          },
+          save: async ({ title, defaultName, filters }) => {
+            const result = await dialog.showSaveDialog(window!, { title, defaultPath: join(app.getPath("documents"), defaultName), filters, properties: ["createDirectory", "showOverwriteConfirmation"] });
+            return result.canceled ? null : result.filePath ?? null;
+          },
+        },
+        addCustomServer: (spec, options) => connectors.addCustomServer(spec, options),
+        callConnectorTool: async (id, tool, args, signal) => {
+          const account = (await connectors.connectedAccounts()).find((entry) => entry.id === id);
+          if (!account) throw new Error("Connect this app in Settings, Connectors first.");
+          const local = new AbortController();
+          const active = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
+          const [session] = await connectors.sessions([account], active);
+          if (!session) throw new Error("This app could not be reached. Reconnect it in Settings, Connectors.");
+          // The user started this action in the window, so it needs no second approval.
+          try { const output = await session.call(tool, args, active, async () => true); return typeof output === "string" ? output : output.text; }
+          finally { local.abort(); await session.close(); }
+        },
+        openGitHub: async (url) => {
+          if (!/^https:\/\/github\.com\/[^\s]*$/.test(url)) throw new Error("Only github.com pages open from here.");
+          await shell.openExternal(url);
+        },
+        appSkills: {
+          list: async () => (await service.skills.list(null)).filter((skill) => skill.scope === "app"),
+          read: (name) => service.skills.read(null, { scope: "app", name }),
+          add: (draft) => service.skills.save(null, "app", draft, true),
+          remove: (name) => service.skills.remove(null, { scope: "app", name }),
+        },
+        restart: () => { app.relaunch(); app.quit(); },
+        headless,
+        ask: async ({ message, detail, allow }, signal) => {
+          if (headless || !window || window.isDestroyed() || quitting) return false;
+          window.show();
+          const result = await dialog.showMessageBox(window, { type: "question", buttons: ["Deny", allow], defaultId: 0, cancelId: 0, message, detail, ...(signal ? { signal } : {}) });
+          return result.response === 1;
+        },
+        reloadRoster: async () => { await crew.load(); emit({ type: "crew-roster" }); },
+      },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
@@ -373,8 +476,11 @@ if (ownsLock) void app.whenReady().then(async () => {
     ...(crewMenu ? [crewMenu.crew] : []),
     { label: "View", submenu: [...crewMenu?.view ?? [], { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
-  await openWindow();
-}).catch((error: Error) => { dialog.showErrorBox("exp-code could not open", error.message); app.quit(); });
+  if (!headless) await openWindow();
+}).catch((error: Error) => {
+  if (headless) { process.stderr.write(`exp-code Crew could not start: ${error.message}\n`); app.exit(1); return; }
+  dialog.showErrorBox("exp-code could not open", error.message); app.quit();
+});
 app.on("second-instance", (_event, argv) => {
   if (crewShell?.secondInstance(argv)) return;
   window?.show(); window?.focus();
@@ -385,5 +491,6 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   quitting = true;
   loginController?.abort();
-  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance]).then(() => app.quit());
+  stopConnectorHealth();
+  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance, closeShareControl(), closeBotApi()]).then(() => app.quit());
 });

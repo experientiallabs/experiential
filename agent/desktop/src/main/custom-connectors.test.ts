@@ -1,0 +1,144 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { closeServers, startServer } from "./connector-fake-server.js";
+import { DesktopConnectors } from "./connectors.js";
+import { ToolApprovals } from "./tool-approvals.js";
+
+const fixtureServer = join(import.meta.dirname, "../../tests/fixtures/stdio-mcp-server.mjs");
+const stdio = (name: string, env?: Record<string, string>) => ({ name, transport: "stdio" as const, command: process.execPath, args: [fixtureServer], ...(env ? { env } : {}) });
+let root = "";
+afterEach(async () => {
+  await closeServers();
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+async function fixture() {
+  root = await mkdtemp(join(tmpdir(), "exp-custom-connector-test-"));
+  const secrets = new Map<string, string>();
+  const connectors = new DesktopConnectors({
+    directory: root, account: async () => "first", clientIds: {}, changed: () => {},
+    encryption: { available: async () => true, encrypt: async value => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async value => secrets.get(value.toString())! },
+    open: async href => {
+      const authorize = new URL(href);
+      const { code } = await (await fetch(authorize)).json() as { code: string };
+      const callback = new URL(authorize.searchParams.get("redirect_uri")!);
+      callback.searchParams.set("code", code);
+      callback.searchParams.set("state", authorize.searchParams.get("state")!);
+      expect((await fetch(callback)).ok).toBe(true);
+    },
+  });
+  return { connectors, secrets };
+}
+
+it("adds a command server that turns on once it answers, switches off and on, and keeps a saved secret left blank on edit", async () => {
+  const { connectors, secrets } = await fixture();
+  const added = await connectors.addCustomServer(stdio("Notes", { FIXTURE_REQUIRE: "NOTES_KEY", NOTES_KEY: "k-123456" }), { enabled: true, test: true });
+  expect(added).toMatchObject({ name: "Notes", enabled: true, toolCount: 6, server: { transport: "stdio", envNames: ["FIXTURE_REQUIRE", "NOTES_KEY"] } });
+  expect(JSON.stringify(added)).not.toContain("k-123456");
+  expect([...secrets.values()].some(value => value.includes("k-123456"))).toBe(true);
+  const [session] = await connectors.sessions(await connectors.connectedAccounts(), new AbortController().signal);
+  expect(session!.tools).toHaveLength(6);
+  await session!.close();
+
+  const off = await connectors.setEnabled(added.id, false);
+  expect(off).toMatchObject({ enabled: false, accounts: [] });
+  expect(await connectors.connectedAccounts()).toEqual([]);
+  expect(await connectors.sessions([{ id: added.id, connectionId: added.connectionId! }], new AbortController().signal)).toEqual([]);
+  expect(await connectors.setEnabled(added.id, true)).toMatchObject({ enabled: true });
+
+  const edited = await connectors.updateCustomServer(added.id, { ...stdio("Notes 2", { FIXTURE_REQUIRE: "NOTES_KEY", NOTES_KEY: "" }), timeoutMs: 120_000 });
+  expect(edited).toMatchObject({ name: "Notes 2", enabled: true, server: { timeoutMs: 120_000 } });
+  await expect(connectors.addCustomServer(stdio("Same"), { enabled: false })).rejects.toThrow("already added");
+});
+
+it("saves a server whose test fails as off with the reason, and one added off without testing it", async () => {
+  const { connectors } = await fixture();
+  const failed = await connectors.addCustomServer(stdio("Mail", { FIXTURE_REQUIRE: "IMAP_PASSWORD" }), { enabled: true, test: true });
+  expect(failed).toMatchObject({ enabled: false, offReason: expect.stringContaining("stopped before it answered") });
+  const parked = await connectors.addCustomServer({ ...stdio("Parked"), args: [fixtureServer, "--parked"] }, { enabled: false });
+  expect(parked).toMatchObject({ enabled: false });
+  expect(parked.offReason).toBeUndefined();
+  expect(await connectors.connectedAccounts()).toEqual([]);
+});
+
+it("names refused keys, lets them be fixed, and reports a server that stops starting", async () => {
+  const { connectors } = await fixture();
+  const server = await startServer(false, { apiKey: "good-key-1" });
+  const refused = await connectors.addCustomServer({ name: "Keys", transport: "http", url: server.base + "/mcp", headers: { "X-Api-Key": "bad-key-1" } }, { enabled: true, test: true });
+  expect(refused).toMatchObject({ enabled: false, keysRefused: { status: 401, names: ["X-Api-Key"] } });
+  expect(refused.offReason).toContain("didn't accept the keys");
+  const fixed = await connectors.updateCustomServer(refused.id, { name: "Keys", transport: "http", url: server.base + "/mcp", headers: { "X-Api-Key": "good-key-1" } });
+  expect(fixed).toMatchObject({ enabled: true, toolCount: 2 });
+  expect(fixed.keysRefused).toBeUndefined();
+
+  const broken = await connectors.addCustomServer(stdio("Broken", { FIXTURE_REQUIRE: "MISSING" }), { enabled: true });
+  expect(broken.enabled).toBe(true);
+  await connectors.checkHealth(true);
+  expect((await connectors.statuses()).find(row => row.id === broken.id)?.problem).toMatch(/^Doesn't start: .*checked again on its own/);
+});
+
+it("holds several accounts of one server under unique labels, with their own tool names, and revokes on sign-out", async () => {
+  const { connectors } = await fixture();
+  const server = await startServer(true);
+  const first = await connectors.addCustomServer({ name: "Tracker", transport: "http", url: server.base + "/mcp" }, { enabled: true, test: true });
+  expect(first.enabled).toBe(true);
+  await connectors.addAccount(first.id, "Work");
+  await expect(connectors.addAccount(first.id, "work")).rejects.toThrow("already called work");
+  const row = (await connectors.statuses()).find(item => item.id === first.id)!;
+  expect(row.accounts!.map(account => [account.label, account.slot])).toEqual([[first.label, ""], ["Work", "work"]]);
+  const sessions = await connectors.sessions(await connectors.connectedAccounts(), new AbortController().signal);
+  const names = sessions.flatMap(session => session.tools.map(tool => tool.name));
+  expect(names).toContain(`mcp__${first.id.replace("-", "_")}__search_issues`);
+  expect(names).toContain(`mcp__${first.id.replace("-", "_")}_work__search_issues`);
+  await Promise.all(sessions.map(session => session.close()));
+
+  await connectors.disconnectAccount(first.id, row.accounts![1]!.connectionId);
+  expect(server.revoked.length).toBeGreaterThan(0);
+  expect((await connectors.statuses()).find(item => item.id === first.id)!.accounts).toHaveLength(1);
+});
+
+it("drops retired directory entries on load", async () => {
+  const { connectors } = await fixture();
+  await mkdir(join(root, "first"), { recursive: true });
+  await writeFile(join(root, "first", "retired-app.enc"), "x");
+  await connectors.statuses();
+  expect(await readdir(join(root, "first"))).not.toContain("retired-app.enc");
+});
+
+it("remembers Always allow per conversation until the server's settings change, and removes it on request", async () => {
+  root = await mkdtemp(join(tmpdir(), "exp-grants-test-"));
+  const file = join(root, "tool-grants.json");
+  const approvals = new ToolApprovals(() => {});
+  await approvals.persistTo(file, "bot");
+  const request = { provider: "custom-0000000000000000", providerName: "Notes", account: "notes", tool: "echo", arguments: {}, connectionId: "c1", configHash: "hash-1" };
+  const first = approvals.confirm({ id: "bot-a", title: "Ada" }, request, new AbortController().signal);
+  expect(approvals.current()).toMatchObject({ alwaysAllow: "bot" });
+  approvals.decide(approvals.current()!.id, "allow-always");
+  await expect(first).resolves.toBe(true);
+
+  const reloaded = new ToolApprovals(() => {});
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await reloaded.persistTo(file, "bot");
+  await expect(reloaded.confirm({ id: "bot-a", title: "Ada" }, request, new AbortController().signal)).resolves.toBe(true);
+  const other = reloaded.confirm({ id: "bot-b", title: "Bo" }, request, new AbortController().signal);
+  expect(reloaded.current("bot-b")).not.toBeNull();
+  reloaded.decide(reloaded.current("bot-b")!.id, "deny");
+  await expect(other).resolves.toBe(false);
+  const changed = reloaded.confirm({ id: "bot-a", title: "Ada" }, { ...request, configHash: "hash-2" }, new AbortController().signal);
+  expect(reloaded.current("bot-a")).not.toBeNull();
+  reloaded.decide(reloaded.current("bot-a")!.id, "allow-once");
+  await changed;
+  const [grant] = reloaded.savedGrants({ conversationId: "bot-a" });
+  expect(grant).toMatchObject({ provider: "custom-0000000000000000", tool: "echo", providerName: "Notes" });
+  await reloaded.removeGrant(grant!.id);
+  expect(reloaded.savedGrants()).toEqual([]);
+  // A local tool can never be always allowed.
+  const local = reloaded.confirm({ id: "bot-a", title: "Ada" }, { provider: "local", account: "/w", tool: "bash", arguments: {} }, new AbortController().signal);
+  expect(reloaded.current("bot-a")!.alwaysAllow).toBeUndefined();
+  expect(() => reloaded.decide(reloaded.current("bot-a")!.id, "allow-always")).toThrow("only be allowed for this chat");
+  reloaded.decide(reloaded.current("bot-a")!.id, "deny");
+  await local;
+});

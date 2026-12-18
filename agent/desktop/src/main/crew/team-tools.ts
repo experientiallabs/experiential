@@ -259,7 +259,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
     },
     {
       name: "coordinate_bots",
-      description: "Hands concrete work to 1 to 4 members of this channel. They answer in this thread after your turn, one at a time. Check progress with assignment_status.",
+      description: "Hands concrete work to 1 to 4 members of this channel. They answer in this thread after your turn, one at a time. Check progress with coordination_status.",
       parameters: { type: "object", required: ["assignments"], properties: {
         assignments: { type: "array", minItems: 1, maxItems: 4, items: { type: "object", required: ["bot", "task"], properties: { bot: { type: "string" }, task: { type: "string" } } } },
       } },
@@ -279,7 +279,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       },
     },
     {
-      name: "assignment_status", readOnly: true, approval: "never",
+      name: "coordination_status", readOnly: true, approval: "never",
       description: "Shows the work you handed out in this thread: waiting, working, done or failed, with each answer's start.",
       parameters: { type: "object", properties: {} },
       run: async () => {

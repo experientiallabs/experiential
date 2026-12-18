@@ -1,7 +1,20 @@
 import type { RunEvent } from "../../../../shared.js";
 import type { Delegation } from "../../crew-events.js";
 
-export type HandoffState = "working" | "waiting" | "done" | "failed" | "stopped";
+/** `waiting`: the lead's call waits for your approval. `asking` / `answer`: the teammate asked a question (the lead decides, or it waits for your answer). */
+export type HandoffState = "queued" | "working" | "waiting" | "asking" | "answer" | "done" | "failed" | "stopped";
+/** A recorded hand-off's state (the assignments feature's record), when there is one. */
+export function recordState(status: "queued" | "working" | "needs_input" | "waiting" | "done" | "failed" | "cancelled", approvalPending: boolean): HandoffState {
+  switch (status) {
+    case "queued": return "queued";
+    case "working": return approvalPending ? "waiting" : "working";
+    case "needs_input": return "asking";
+    case "waiting": return "answer";
+    case "done": return "done";
+    case "failed": return "failed";
+    case "cancelled": return "stopped";
+  }
+}
 /** A hand-off's chip: what the teammate is doing, as the lead's run stands. */
 export function handoffState(item: Delegation, running: boolean, approvalPending: boolean): HandoffState {
   if (item.status === "done") return "done";
@@ -11,8 +24,11 @@ export function handoffState(item: Delegation, running: boolean, approvalPending
 }
 export function chipText(state: HandoffState, problem?: string): string {
   switch (state) {
+    case "queued": return "queued";
     case "working": return "working";
     case "waiting": return "waiting on you";
+    case "asking": return "has a question";
+    case "answer": return "waiting for you";
     case "done": return "done";
     case "failed": return problem ? `failed: ${problem.replace(/^\d{3} \([^)]*\):\s*/, "")}` : "could not finish";
     case "stopped": return "stopped";

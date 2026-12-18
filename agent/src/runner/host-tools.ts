@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 
-export interface HostTool { name: string; description: string; schema: Record<string, unknown>; readOnly: boolean }
+export interface HostTool {
+  name: string; description: string; schema: Record<string, unknown>; readOnly: boolean;
+  /** How long one call may take before the runner stops waiting (default five minutes). */
+  timeoutMs?: number;
+}
+/** A call's result: text, or text with images (a model without vision gets a note in their place). */
+type HostResult = string | { text: string; images?: { data: string; mimeType: string }[] };
 export type HostRequest =
   | { kind: "tools-list"; id: string }
   | { kind: "tools-call"; id: string; name: string; args: Record<string, unknown> }
@@ -10,10 +16,10 @@ export type HostRequest =
   | { kind: "tools-cancel"; id: string };
 
 /** The desktop host supplies only descriptors and results over its private parent IPC pipe. */
-function requestHost(payload: HostRequest, signal?: AbortSignal): Promise<unknown> {
+function requestHost(payload: HostRequest, signal?: AbortSignal, timeoutMs = 5 * 60_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
     if (!process.connected || !process.send) { reject(new Error("The connection to exp-code closed.")); return; }
-    const stop = AbortSignal.any([AbortSignal.timeout(payload.kind === "tools-list" ? 20_000 : 5 * 60_000), ...(signal ? [signal] : [])]);
+    const stop = AbortSignal.any([AbortSignal.timeout(payload.kind === "tools-list" ? 20_000 : timeoutMs), ...(signal ? [signal] : [])]);
     const cleanup = () => {
       process.off("message", receive);
       process.off("disconnect", disconnected);
@@ -47,12 +53,18 @@ export async function confirmLocalTool(name: string, args: Record<string, unknow
 
 export async function loadHostTools(): Promise<ToolDefinition[]> {
   const descriptors = await requestHost({ kind: "tools-list", id: randomUUID() }) as HostTool[];
-  return descriptors.map(({ name, description, schema, readOnly }) => ({
+  return descriptors.map(({ name, description, schema, readOnly, timeoutMs }) => ({
     name, label: name.replaceAll("_", " "), description, parameters: schema as TSchema, annotations: { readOnlyHint: readOnly },
     execute: async (_callId, args, signal) => {
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Invalid connector arguments.");
-      const text = await requestHost({ kind: "tools-call", id: randomUUID(), name, args: args as Record<string, unknown> }, signal);
-      return { content: [{ type: "text" as const, text: String(text) }], details: {} };
+      // The host enforces the tool's own limit; the runner also allows time for the person's approval.
+      const wait = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs + 5 * 60_000 : undefined;
+      const result = await requestHost({ kind: "tools-call", id: randomUUID(), name, args: args as Record<string, unknown> }, signal, wait) as HostResult;
+      if (result && typeof result === "object") {
+        const images = (result.images ?? []).map(({ data, mimeType }) => ({ type: "image" as const, data, mimeType }));
+        return { content: [{ type: "text" as const, text: String(result.text) }, ...images], details: {} };
+      }
+      return { content: [{ type: "text" as const, text: String(result) }], details: {} };
     },
   }));
 }

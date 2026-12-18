@@ -12,5 +12,13 @@ import "./rooms/index.js";
 import "./departments/index.js";
 import "./automations.js";
 import "./workflows.js";
+import "./share/index.js";
+import "./connect/index.js";
+import "./botapi/index.js";
+import "./assignments/index.js";
+import "./tools/index.js";
+import "./plugins/index.js";
+import "./backup/index.js";
+import "./localapps/index.js";
 
 export {};

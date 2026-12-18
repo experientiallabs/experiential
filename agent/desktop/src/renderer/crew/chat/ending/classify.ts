@@ -130,8 +130,9 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
     case "interrupted":
       return info("interrupted", "Interrupted", "This turn was interrupted when the app restarted. Review its work before continuing.", { tone: "quiet", details: raw });
     case "limit": {
-      const ran = errors.find((error) => error.code === "run_limit");
-      return ran || !raw ? info("run_limit", "Reached its limit", "{name} reached its step limit for one message. Send a message to continue.", { tone: "quiet", retryable: false })
+      const ran = errors.find((error) => error.code === "run_limit" || error.code === "tool_call_limit");
+      // The runner's own words name the limit it hit (steps, or a bot's tool-call limit); fall back to the step limit.
+      return ran || !raw ? info("run_limit", "Reached its limit", ran?.message.trim() || "{name} reached its step limit for one message. Send a message to continue.", { tone: "quiet", retryable: false })
         : info("run_limit", "Reached its limit", "{name} ran out of time for this message. Send a message to continue.", { tone: "quiet", retryable: false, details: raw });
     }
     case "error": {

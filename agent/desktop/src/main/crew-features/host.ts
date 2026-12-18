@@ -1,11 +1,13 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
+import { checkedToolPolicy, mergeToolPolicies, type ToolPolicy } from "../../../../src/runner/tool-policy.js";
 import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef, type Turn } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
+import { missingServices, type CrewAppServices } from "./services.js";
 import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewGateway, CrewTool, CrewWorkspace } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
@@ -25,15 +27,17 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
-  stop(conversationId: string): Promise<void>;
-  working(conversationId: string): boolean;
-  connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
-  workspace(conversationId: string): Promise<CrewWorkspace>;
+  stop?(conversationId: string): Promise<void>;
+  working?(conversationId: string): boolean;
+  connectorSessions?(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
+  workspace?(conversationId: string): Promise<CrewWorkspace>;
   history?(conversationId: string): Promise<Turn[]>;
   gateway?(): Promise<CrewGateway | null>;
   newConversation?(project?: string): Promise<Conversation>;
   forkConversation?(conversationId: string): Promise<Conversation>;
   deleteConversation?(conversationId: string): Promise<void>;
+  /** What features reach beyond the roster (`ctx.app`). */
+  services?: CrewAppServices;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -49,7 +53,7 @@ export function checkFeatures(features: readonly CrewFeature[]): void {
   }
 }
 
-function toolProblem(name: string): string | null {
+export function toolProblem(name: string): string | null {
   if (!TOOL_NAME.test(name)) return "must be lowercase letters, digits and underscores";
   if (RESERVED_TOOL_NAMES.has(name) || RESERVED_PREFIXES.some((prefix) => name.startsWith(prefix))) return "is one of exp-code's own tools";
   return null;
@@ -91,10 +95,10 @@ export class CrewFeatureHost implements CrewHooks {
         return { conversationId: conversation.id, runId };
       },
       history: async (id) => this.app.history ? this.app.history(id) : [],
-      stop: (id) => this.app.stop(id),
-      working: (id) => this.app.working(id),
-      connectorSessions: (id, signal) => this.app.connectorSessions(id, signal),
-      workspace: (id) => this.app.workspace(id),
+      stop: async (id) => { await this.app.stop?.(id); },
+      working: (id) => this.app.working?.(id) ?? false,
+      connectorSessions: async (id, signal) => this.app.connectorSessions ? this.app.connectorSessions(id, signal) : [],
+      workspace: (id) => { if (!this.app.workspace) throw new Error("Conversations are unavailable."); return this.app.workspace(id); },
       gateway: async () => this.app.gateway ? this.app.gateway() : null,
       newConversation: (project) => { if (!this.app.newConversation) throw new Error("Conversations are unavailable."); return this.app.newConversation(project); },
       forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
@@ -102,6 +106,7 @@ export class CrewFeatureHost implements CrewHooks {
       saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
       saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
       removeBot: (id) => this.app.roster.removeBot(id),
+      app: this.app.services ?? missingServices,
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -178,6 +183,7 @@ export class CrewFeatureHost implements CrewHooks {
     const instructions: string[] = [];
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
+    const policies: ToolPolicy[] = [];
     for (const feature of this.features) {
       const ctx = this.context(feature);
       const text = feature.instructions?.(plan, ctx)?.trim();
@@ -189,8 +195,14 @@ export class CrewFeatureHost implements CrewHooks {
         names.add(tool.name);
       }
       if (offered.length) tools.push(toolSession(feature, offered, plan));
+      const policy = feature.toolPolicy?.(plan, ctx);
+      if (policy) {
+        try { policies.push(checkedToolPolicy(policy)); }
+        catch (error) { throw new Error(`${feature.title}: ${(error as Error).message}`); }
+      }
     }
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}) };
+    const toolPolicy = mergeToolPolicies(policies);
+    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(toolPolicy ? { toolPolicy } : {}) };
   }
 }
 

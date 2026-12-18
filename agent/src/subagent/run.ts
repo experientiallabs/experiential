@@ -47,9 +47,29 @@ export const SUBAGENT_PROMPT = [
   "## Subagent",
   "",
   "You are a subagent: another agent gave you one task and reads only your final message.",
-  "Work on the task with your tools, without asking questions (nobody can answer them).",
-  "End with a complete, self-contained answer: what you found or did, with file paths and details the other agent needs."
+  "Work on the task with your tools. You cannot talk to the user.",
+  "End with a complete, self-contained answer: what you found or did, with file paths and details the other agent needs.",
+  "If you cannot finish without an answer only the user can give, stop, say what you did so far, and end your final message with one line `NEEDS INPUT: <your question>`, then, when a sensible default exists, a line `Default: <the answer you would use>`. The other agent asks the user and hands the task back with the answer."
 ].join("\n");
+
+/** The line a subagent's final answer ends with when it needs the user's answer to finish. */
+export const NEEDS_INPUT_MARKER = "NEEDS INPUT:";
+
+/** The question a final answer ends with (`NEEDS INPUT: ...`, then an optional `Default: ...`), if any. */
+export function parseNeedsInput(answer: string): { question: string; defaultAnswer?: string } | undefined {
+  const lines = answer.trimEnd().split("\n").map((line) => line.trim());
+  let end = lines.length - 1;
+  let defaultAnswer: string | undefined;
+  if (lines[end]?.startsWith("Default:")) {
+    defaultAnswer = lines[end]!.slice("Default:".length).trim() || undefined;
+    end -= 1;
+  }
+  const line = lines[end];
+  if (line === undefined || !line.startsWith(NEEDS_INPUT_MARKER)) return undefined;
+  const question = line.slice(NEEDS_INPUT_MARKER.length).trim();
+  if (question === "") return undefined;
+  return { question: question.slice(0, 2000), ...(defaultAnswer === undefined ? {} : { defaultAnswer: defaultAnswer.slice(0, 2000) }) };
+}
 
 /** What the host gives every subagent of a session. */
 export interface SubagentHost {
@@ -103,7 +123,8 @@ export interface SubagentUsage {
   turns: number;
 }
 
-export type SubagentStatus = "pending" | "running" | "done" | "error" | "aborted" | "limit";
+/** `needs_input`: it stopped to ask the user something (its answer ends with `NEEDS INPUT:`). */
+export type SubagentStatus = "pending" | "running" | "done" | "needs_input" | "error" | "aborted" | "limit";
 
 /** A subagent's progress or outcome. */
 export interface SubagentProgress {
@@ -116,6 +137,9 @@ export interface SubagentProgress {
   error?: string;
   /** The question it asked its lead with `ask_lead`, which ended its run. */
   question?: LeadQuestion;
+  /** With `needs_input`: the question for the user (its answer ended with `NEEDS INPUT:`), and the answer it would use by default. */
+  userQuestion?: string;
+  defaultAnswer?: string;
 }
 
 export function emptyUsage(): SubagentUsage {
@@ -256,6 +280,8 @@ export async function runSubagent(
     if (stopped === "limit") return { ...progress, status: "limit", output: answer, error: `Stopped after ${host.maxTurns} model calls.` };
     if (stopped === "aborted") return { ...progress, status: "aborted", output: answer, error: "Stopped." };
     if (progress.error !== undefined) return { ...progress, status: "error", output: answer };
+    const asked = parseNeedsInput(answer);
+    if (asked !== undefined) return { ...progress, status: "needs_input", output: answer, userQuestion: asked.question, ...(asked.defaultAnswer === undefined ? {} : { defaultAnswer: asked.defaultAnswer }) };
     return { ...progress, status: "done", output: answer };
   } catch (error) {
     if (stopped !== undefined) return { ...progress, status: stopped, error: stopped === "limit" ? `Stopped after ${host.maxTurns} model calls.` : "Stopped." };

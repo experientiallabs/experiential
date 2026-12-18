@@ -1,37 +1,49 @@
-import { Check, ChevronDown, LoaderCircle, Square, X } from "lucide-react";
+import { Check, ChevronDown, CircleHelp, Clock, LoaderCircle, Square, X } from "lucide-react";
 import { useState } from "react";
 import { crewAgentName, type CrewBot } from "../../../../shared.js";
 import { Markdown } from "../../../components/Markdown.js";
 import { BotAvatar } from "../../Avatar.js";
 import { delegations, type Delegation } from "../../crew-events.js";
 import type { ComposerAddonProps, CrewView } from "../../slots/types.js";
-import { chipText, doneWhen, exchangeLine, filesIn, handoffState, type HandoffState } from "./handoff-model.js";
+import { chipText, doneWhen, exchangeLine, filesIn, handoffState, recordState, type HandoffState } from "./handoff-model.js";
+import { handOffItems, Question, useAssignmentRecords, type HandOffItem } from "../assignments/HandOffCard.js";
 
 const byAgent = (bots: readonly CrewBot[], agent: string) => bots.find((bot) => crewAgentName(bot) === agent.toLowerCase());
 const icon = (state: HandoffState) => state === "working" ? <LoaderCircle size={12} className="animate-spin" />
-  : state === "done" ? <Check size={12} /> : state === "waiting" ? <span className="crew-chip-dot" aria-hidden="true" /> : <X size={12} />;
+  : state === "done" ? <Check size={12} /> : state === "waiting" ? <span className="crew-chip-dot" aria-hidden="true" />
+  : state === "queued" ? <Clock size={12} /> : state === "asking" || state === "answer" ? <CircleHelp size={12} /> : <X size={12} />;
 
-/** One task a lead handed a teammate: who, the status chip, the task, and the teammate's reply. */
-function HandoffCard({ item, view, running, conversationId, lead }: { item: Delegation; view: CrewView; running: boolean; conversationId: string; lead?: CrewBot }) {
+/**
+ * One task a lead handed a teammate: who, the status chip, the task, and the teammate's reply. The
+ * assignments feature's record (when there is one) gives the exact state, the outcome and the
+ * teammate's question with its answer box.
+ */
+function HandoffCard({ item, record, view, running, conversationId, lead }: { item: Delegation; record?: HandOffItem; view: CrewView; running: boolean; conversationId: string; lead?: CrewBot }) {
   const [open, setOpen] = useState(false);
   const teammate = byAgent(view.roster.bots, item.agent);
   const name = teammate?.name ?? item.agent;
   const pending = view.reviews.some((review) => review.conversationId === conversationId);
-  const state = handoffState(item, running, pending);
+  const state = record?.record ? recordState(record.status, pending) : handoffState(item, running, pending);
   const criteria = doneWhen(item.task);
-  const files = filesIn(item.answer);
-  const answer = item.answer.trim() === "(no answer)" ? "" : item.answer;
+  const reply = record?.record ? record.answer : item.answer;
+  const files = filesIn(reply);
+  const answer = reply.trim() === "(no answer)" ? "" : reply;
+  const problem = record?.problem ?? item.problem;
+  // A stop with a reason (the team was cancelled, a limit) says it instead of "stopped".
+  const chip = state === "stopped" && record?.outcome && record.outcome !== "stopped" ? record.outcome : chipText(state, problem);
+  const busy = view.state.active.some((run) => run.conversationId === conversationId);
   return <section className="crew-handoff" data-status={item.status} data-state={state} aria-label={`Handed to ${name}`}>
     <div className="flex items-center gap-2 text-[13px]">
       {teammate ? <BotAvatar bot={teammate} size={22} state={state === "working" ? "working" : undefined} /> : null}
       <strong>{name}</strong>
       {teammate?.role && <span className="text-xs text-muted">{teammate.role}</span>}
-      <span className="crew-chip ml-auto" data-state={state}>{icon(state)}{chipText(state, item.problem)}</span>
+      <span className="crew-chip ml-auto" data-state={state} title={record?.record ? `Assignment ${record.record.id}` : undefined}>{icon(state)}{chip}</span>
     </div>
     <p className="crew-handoff-task" data-open={open ? "" : undefined} title={item.task}>{item.task.replace(/^\s*done when:.*$/im, "").trim()}</p>
     {criteria && <p className="text-[11px] text-muted">Done when: {criteria}</p>}
     {answer && <div className={`text-sm ${open ? "" : "crew-handoff-clip"}`}><Markdown content={answer} /></div>}
     {files.length > 0 && <p className="text-[11px] text-muted">Files: {files.join(", ")}</p>}
+    {record?.question && record.record && <Question item={record} view={view} busy={busy} />}
     {state === "stopped" && <p className="text-[11px] text-muted">Stopped here: {name} had not finished. Send a message to pick it up again.</p>}
     {(item.answer.length > 400 || item.task.length > 200) && <button type="button" className="crew-room-link -ml-2 mt-1 inline-flex items-center gap-1" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? `Back to ${lead?.name ?? "the lead"}` : `Open the exchange with ${name}`}<ChevronDown size={12} className={open ? "rotate-180" : ""} />
@@ -40,11 +52,12 @@ function HandoffCard({ item, view, running, conversationId, lead }: { item: Dele
 }
 
 /** The subagent tool, drawn as one card per task it handed out. */
-export function SubagentCards({ toolId, turn, running, view }: { toolId: string; turn: { id: string; events: Parameters<typeof delegations>[0] }; running: boolean; view: CrewView }) {
+export function SubagentCards({ toolId, turn, running, view }: { toolId: string; turn: Parameters<typeof handOffItems>[0]; running: boolean; view: CrewView }) {
   const items = delegations(turn.events).filter((item) => item.callId === toolId);
+  const records = handOffItems(turn, toolId, useAssignmentRecords(view.conversationId), running);
   const conversationId = view.conversationId ?? "";
   const lead = view.roster.bots.find((bot) => bot.id === view.channel?.leadId);
-  return <>{items.map((item, index) => <HandoffCard key={`${toolId}-${index}`} item={item} view={view} running={running} conversationId={conversationId} lead={lead} />)}</>;
+  return <>{items.map((item, index) => <HandoffCard key={`${toolId}-${index}`} item={item} record={records[index]} view={view} running={running} conversationId={conversationId} lead={lead} />)}</>;
 }
 
 /** A hand_off tool call (a bot handing work to a bot in another department), or its refusal. */

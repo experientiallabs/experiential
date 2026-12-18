@@ -8,6 +8,14 @@ import { departments } from "./departments.js";
 import { rooms } from "./rooms.js";
 import { automations } from "./automations.js";
 import { workflows } from "./workflows.js";
+import { share } from "./share.js";
+import { connect } from "./connect.js";
+import { botapi } from "./botapi.js";
+import { tools } from "./tools.js";
+import { assignments } from "./assignments.js";
+import { plugins } from "./plugins.js";
+import { backup } from "./backup.js";
+import { localapps } from "./localapps.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -24,4 +32,12 @@ export const crewFeatures: readonly CrewFeature[] = [
   rooms,
   automations,
   workflows,
+  share,
+  connect,
+  botapi,
+  tools,
+  assignments,
+  plugins,
+  backup,
+  localapps,
 ];

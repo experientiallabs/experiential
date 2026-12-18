@@ -6,7 +6,7 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
-import type { RunAgent, RunEndStatus, RunEvent } from "../../../src/runner/protocol.js";
+import type { RunAgent, RunEndStatus, RunEvent, ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
 import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
@@ -20,6 +20,7 @@ import { ToolApprovals } from "./tool-approvals.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
+import { applyToolPolicy, capHostTools } from "./tool-policy.js";
 
 /** Give tools an ordinary local environment without inheriting unrelated application secrets. */
 export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.ProcessEnv {
@@ -40,6 +41,14 @@ export interface RunAdditions {
   tools?: ConnectorSession[];
   /** Files the user attached, relative to the conversation's working folder. */
   attachments?: string[];
+  /** Which tools the run may list and call, and its tool-call limit: applied to the host tools here and to the runner's own in the runner. */
+  toolPolicy?: ToolPolicy;
+  /**
+   * Set only for Crew runs: the bot (or `channel:<id>`) the run speaks for. The runner gets it as
+   * EXP_CODE_CREW_BOT_ID with EXP_CODE_CREW_RUN_ID, so `exp-code crew` in the bot's shell refuses
+   * the user's saved key and asks the app for a run-scoped one instead.
+   */
+  crewBotId?: string;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
@@ -54,6 +63,10 @@ export interface RunListener {
    * reported and never blocks the tool.
    */
   beforeTool?(conversationId: string, runId: string, request: ToolRequest): void | Promise<void>;
+  /** A run's new events, as they are read from its log. */
+  events?(run: ActiveRunRef, events: RunEvent[]): void;
+  /** A local tool call (the runner's own tools, such as subagent) before the user reviews it. Throw to refuse it with that message. */
+  review?(run: ActiveRunRef, request: { tool: string; arguments: Record<string, unknown> }): void | Promise<void>;
 }
 /** How long a `beforeTool` listener may hold a local tool request. */
 export const BEFORE_TOOL_MS = 10_000;
@@ -300,6 +313,7 @@ export class DesktopService {
       const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
+        ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;
@@ -313,6 +327,7 @@ export class DesktopService {
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
+        if (additions?.crewBotId) { env.EXP_CODE_CREW_BOT_ID = additions.crewBotId; env.EXP_CODE_CREW_RUN_ID = runId; }
         const args = [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace];
         if (platformToolsEnabled(this.env)) args.push("--platform-tools");
         for (const path of skills) args.push("--skill", path);
@@ -328,10 +343,16 @@ export class DesktopService {
       }
       let done!: () => void;
       const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
-      serveDesktopTools(child, sessions, workspace, async (request, signal) => {
-        if (request.provider === "local") await this.beforeTool(id, runId, request);
+      // A bot that chose its tools by name gets exactly those; otherwise big connectors are reached through search (connector-menu.ts).
+      const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
+      const served = applyToolPolicy(sessions, additions?.toolPolicy);
+      serveDesktopTools(child, explicitToolSelection ? capHostTools(served) : served, workspace, async (request, signal) => {
+        if (request.provider === "local") {
+          await this.beforeTool(id, runId, request);
+          for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
+        }
         return this.approvals.confirm(conversation, request, signal);
-      }, toolsAbort.signal);
+      }, toolsAbort.signal, { spillDir: directory, explicitToolSelection });
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));

@@ -245,7 +245,7 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   profile or model (applied when you allow the tool request), and talk to another bot
   (`talk_to_bot`), which opens a channel of the two that you can read and reply into. In a channel,
   bots can start, list, rename and post to threads, close the thread when done, and hand work to
-  members (`coordinate_bots`, then `assignment_status`); a lead can also retry a failed thread, create
+  members (`coordinate_bots`, then `coordination_status`); a lead can also retry a failed thread, create
   bots and create or change the channels it leads.
 - **Departments and the team map.** A department groups bots (each bot in at most one) with a color, a
   Chief of Staff, shared instructions every member reads, and defaults for new bots. Manage them from the
@@ -389,6 +389,51 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it). **Settings → Diagnostics** copies or saves a bug-report
   file (versions, settings, recent runs and the log; no messages, files, names or secrets) and opens
   Crew's data folder. `EXP_CODE_DESKTOP_NOTIFICATIONS=record` keeps banners in the app for tests.
+- **Sharing and templates.** A bot, a channel or the whole team travels as one *Crew file*: Markdown
+  with YAML frontmatter (`format: exp-crew`, `version: 1`, `kind: bot | channel | team`) holding names,
+  roles, personalities, colors, models, skills, the connector ids each bot uses, and channel structure
+  (lead, members, who answers, instructions). Ids, conversations, memory, files, pictures, project
+  folders, feature data, accounts and keys are never written, and credential-shaped text is replaced
+  and counted. Export from a bot's or channel's menu, its profile's **Sharing** tab, or Settings →
+  Sharing (**Export everything**). **Import** (the sidebar's Library **+**) reads a file, a folder of
+  Crew files, or a public GitHub link (a file, a folder or a repository), then shows a review of what
+  will be added. An import always adds new bots and channels (renamed on a clash), gives them no
+  connector access, uses the account's default model when a file's model is unavailable, and keeps
+  their skills off until you turn them on in the bot's **Sharing** tab. **Templates** lists ready-made
+  teams and bots bundled with the app and the ones you saved with **Save as template**; choosing one
+  goes through the same review. **Apps** shows each connected app and which bots may use it.
+  **Export conversation** saves a chat as Markdown.
+- **Publishing and chat exports.** A bot asked to export itself, its channel or the team answers with a
+  card holding the file's details and its actions: save the file, keep it as a template, update or
+  delete what was saved, and publish to your own GitHub repository through your GitHub connector (on a
+  new branch with a pull request, or straight to a branch; a file that had credential-like text is
+  refused until the source is fixed; "Upload by hand" opens GitHub's upload page instead). Importing a
+  GitHub link from a private repository reads it through the same connector. A new bot can start from
+  a **Starting role** (the bundled and saved bot templates); an import that fails part way removes
+  everything it created and restores what it changed. The starter crew on the empty screen is the
+  bundled "Launch team" template.
+- **Asking for an app.** A bot that needs an app it does not have calls `request_connector`; the chat
+  shows a card that connects the app with its usual flow, gives that bot access, and continues the
+  conversation. The bot never sees a sign-in or a key.
+- **Scripts and MCP clients.** Crew listens on a Unix socket readable only by you (its path is in
+  `crew/share/control.json` of the app's data folder). Every program has its own key: `exp-code crew
+  login` asks the app, which shows an Allow/Deny question naming the program (its process and the
+  command that started it, as the program reports them), and on Allow returns a key once; the app keeps
+  only its SHA-256 (`crew/share/tokens.json`). Keys are `read` or `control`, last at most 180 days,
+  and are listed, made and revoked in Settings → Sharing or with `exp-code crew token`. Runs of bots
+  get `EXP_CODE_CREW_BOT_ID` and `EXP_CODE_CREW_RUN_ID`; there the CLI and MCP server use no saved key
+  and get a key for that run only, for a bot allowed with `bots allow-control`, after the app asks once
+  per run. `exp-code crew serve` starts the app without a window (`--crew-headless`): pairing is off,
+  tool requests wait (callers see needs_input), and the CLI that started it holds the only key.
+  `exp-code crew help` lists the verbs (`status`, `bots`, `channels`, `new-bot`, `new-channel`,
+  `set-model`, `send`, `wait`, `run`, `interrupt`, `events`, `search`, `doctor`, `config backups|restore`
+  and more) and exit codes: 0 done, 1 failed or stopped, 2 usage, 3 waits for your input, 4 log in
+  again or timed out, 5 not allowed or not reachable, 6 busy, 7 not found, 8 `doctor --data` found a
+  problem, 130 interrupted. A paused bot or channel starts no run from anywhere until resumed. The
+  roster is backed up to `crew/backups/` after every change (the newest 20). `exp-code crew mcp` is a
+  stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send, wait,
+  interrupt, search, create and edit bots and channels, set a model, export); Settings → Sharing shows
+  its configuration. `--data-dir` (or `EXP_CODE_DESKTOP_DATA`) picks the app's profile.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 
@@ -396,9 +441,22 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 
 Open your account menu and choose **Settings → Connectors**. The directory lists GitHub, Slack, and the hosted MCP servers of services such as Linear, Notion, Sentry, Atlassian, Stripe, Supabase, Cloudflare, and GitLab. Search by name or filter by category, then choose **Connect** and authorize exp-code in your browser. GitHub shows a short device code in Settings. When you return, the connector moves to **Connected** and shows your GitHub login, your Slack workspace and user, or the server it signed in to. A few documentation servers, such as DeepWiki and Microsoft Learn, need no sign-in and connect at once.
 
-To use a server that is not listed, choose **Add custom connector** and enter a name and its remote MCP server URL (Streamable HTTP, `https://`, or `http://localhost` for a server on this computer). If the server asks for a sign-in, exp-code registers itself with the server's authorization service (MCP OAuth with dynamic client registration and PKCE) and opens your browser. Servers that admit only approved clients or need an OAuth app you create first cannot be added this way. A custom connector is saved only after the connection works; **Manage → Remove** deletes it.
+### Your MCP servers
 
-Every tool of a remote MCP connector goes through the same per-chat approval as GitHub and Slack, and the approval strip names the connector. Tools marked read-only by the server are offered as reads; exp-code still asks before the first use of each one.
+Under **Your MCP servers**, choose **Add custom connector** and paste what the server's guide gives you: its URL, a `claude mcp add` or `add-json` line, an `npx`, `uvx`, `docker run` or `node` command, or an `mcpServers` (or VS Code `servers`) block, including several servers at once. **Edit details** shows every field: a name, **Run a command** (command, arguments one per line, environment variables) or **Connect to a URL** (Streamable HTTP or the older SSE, plus headers), a call time limit of 1 to 60 minutes (one minute unless set), a result size limit (40,000 characters unless set; 0 never trims), and an optional sign-in app (client ID, secret, scopes, redirect URI) for servers that do not allow dynamic registration.
+
+- A command server starts with only the variables you give it plus a minimal `PATH` and `HOME`; the app's own settings and gateway key never reach it, and names starting with `EXP_`, `AGENT_` or `ELECTRON_` are refused. Its error output is never shown.
+- Header and variable values are stored encrypted and never shown again; a saved one left blank on **Edit** is kept. `$VARIABLE`, `<token>` and `YOUR_API_KEY` placeholders are never saved as written.
+- A new server is tested (started or connected, tools listed) and turns on once it answers, showing its tool count. If the test fails it stays **saved but off** with the reason and **Try again**; a 401 or 403 to its keys offers **Fix the keys**. The switch on each row turns a server off (it is never started) or on (tested first). Command servers that are on are checked again in the background (failed ones every 30 minutes, all every 6 hours).
+- A server that signs you in through the browser shows **Open sign-in page** while it waits and accepts a pasted redirect address when the browser runs on another computer. **Disconnect** revokes its tokens where the server offers revocation.
+- **On this computer** lists presets for local mail (`imap-mcp`, IMAP and SMTP), calendars (`caldav-mcp`, CalDAV) and passwords (`@bitwarden/mcp-server`); each opens the form with the command filled in and empty rows for your account details. Gmail works through the IMAP preset with an app password; Google offers no hosted Gmail or Calendar MCP server that any client may use.
+
+A connector that signs in (GitHub, Slack, a directory server, or a custom server with a sign-in) can hold several accounts: **Add account** asks for a label unique for that connector. An added account's tools carry its label in their names (`mcp__linear_work__...`, `github_...__work`), so a bot can use one account and not another. Tool calls are checked against each tool's schema before they leave the app; a long result is saved to a file in the run's folder and the model reads its start and the file's path. Images in results reach models that accept images. The app's own requests honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; loopback addresses always go direct.
+
+When a server offers more than 40 tools (or very long descriptions), or the connected tools would pass the model's limit of 128, its tools are reached through three tools instead: `search_tools`, `describe_tool` and `call_tool`. Tools that send something (messages, mail, posts) stay listed. This is off for a bot that chose its tools by name.
+
+
+Every tool of a remote MCP connector goes through the same per-chat approval as GitHub and Slack, and the approval strip names the connector. Tools marked read-only by the server are offered as reads; exp-code still asks before the first use of each one. The approval menu also offers **Always allow in this conversation** (in Crew, **Always allow for this bot**): the choice is saved and holds until the server's address, command, arguments, or the names of its headers or variables change. Saved choices are listed under each connector in Settings, and in Crew in each bot's profile, with **Remove**.
 
 New chats and forks automatically use the accounts connected in Settings. Adding a connector keeps existing chats’ tool lists stable for prompt caching. To add it to an existing chat, open the **…** beside its name in the sidebar and choose **Refresh connectors**. Disconnecting an account removes access immediately. If a service is unavailable, the chat continues with the other tools and retries the connection on the next turn.
 

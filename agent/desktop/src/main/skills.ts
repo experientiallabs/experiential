@@ -149,3 +149,14 @@ export class DesktopSkills {
     return [...paths.values()];
   }
 }
+
+/** A SKILL.md text already in memory (a plugin's or another app's), checked like an imported file. */
+export function parseSkillMarkdown(source: string): SkillDraft {
+  if (Buffer.byteLength(source) > MAX_BYTES) throw new Error("The skill is larger than 96 KB.");
+  const text = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
+  if (!match) throw new Error("The SKILL.md file needs name and description fields in its frontmatter.");
+  const metadata = parse(match[1]!, { maxAliasCount: 0 });
+  return validate({ name: metadata?.name, description: metadata?.description, instructions: text.slice(match[0].length), category: metadata?.metadata?.category,
+    ...(metadata?.["disable-model-invocation"] === true ? { manualOnly: true } : {}) });
+}

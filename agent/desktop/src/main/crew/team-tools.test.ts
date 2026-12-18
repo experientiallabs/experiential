@@ -29,7 +29,7 @@ describe("team tools", () => {
       .toBe("These run one at a time in this channel, not in parallel: Ben (1 of 2, next), Cy (2 of 2).");
     expect(team.engine.wake).toHaveBeenCalledWith(id(10), [id(2), id(3)], id(1), "draft\ncheck", id(20), { [id(2)]: "draft", [id(3)]: "check" });
     await expect(team.run("coordinate_bots", { assignments: [{ bot: "Zed", task: "x" }] })).rejects.toThrow(/^Couldn't reach Zed/);
-    expect(await team.run("assignment_status", {})).toBe("- Ben: done, task: draft\n- Cy: waiting its turn, task: check");
+    expect(await team.run("coordination_status", {})).toBe("- Ben: done, task: draft\n- Cy: waiting its turn, task: check");
   });
   it("gives a lead create_bot and manage_room, and applies a reviewed model proposal", async () => {
     const team = setup();

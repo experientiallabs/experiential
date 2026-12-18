@@ -208,13 +208,14 @@ export class CrewRosterStore {
     });
   }
 
-  async removeBot(id: string): Promise<boolean> {
+  /** Removes a bot. `confirmed` skips the question, for undoing what the app itself just created (an import). */
+  async removeBot(id: string, confirmed = false): Promise<boolean> {
     // Features hear of a removal after the roster saved it, so their hooks may change the roster too.
     const removed = await this.change(async () => {
       const bot = this.bot(checkedId(id));
       const leads = this.channels.filter((channel) => channel.leadId === bot.id);
       if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead or remove the channel first.`);
-      if (!await this.host.confirm(`Remove ${bot.name}?`, "This permanently deletes the bot, its conversation, its skills and the files in its folder.", "Remove bot")) return false;
+      if (!confirmed && !await this.host.confirm(`Remove ${bot.name}?`, "This permanently deletes the bot, its conversation, its skills and the files in its folder.", "Remove bot")) return false;
       await this.host.deleteConversation(bot.conversationId);
       await this.persist(this.bots.filter((entry) => entry.id !== bot.id),
         this.channels.map((channel) => ({ ...channel, memberIds: channel.memberIds.filter((member) => member !== bot.id) })));
@@ -262,11 +263,11 @@ export class CrewRosterStore {
     });
   }
 
-  async removeChannel(id: string): Promise<boolean> {
+  async removeChannel(id: string, confirmed = false): Promise<boolean> {
     const removed = await this.change(async () => {
       const channel = this.channel(checkedId(id));
       const files = channel.folder.kind === "project" ? "Your project files are kept." : "This deletes its private folder.";
-      if (!await this.host.confirm(`Remove the channel “${channel.name}”?`, `This deletes the channel's group chat. ${files} Its bots and their own conversations are kept.`, "Remove channel")) return false;
+      if (!confirmed && !await this.host.confirm(`Remove the channel “${channel.name}”?`, `This deletes the channel's group chat. ${files} Its bots and their own conversations are kept.`, "Remove channel")) return false;
       await this.host.deleteConversation(channel.conversationId);
       await this.persist(this.bots, this.channels.filter((entry) => entry.id !== channel.id));
       delete this.speakerLog[channel.conversationId];
@@ -337,11 +338,16 @@ export class CrewRosterStore {
   }
 
   /** The connected accounts whose tools this bot may use, by connector. */
+  /**
+   * The connected accounts whose tools this bot may use. Each entry is a connector id (every account
+   * of it) or `<connector id>/<connection id>` (that one account).
+   */
   async setConnectors(botId: string, ids: unknown): Promise<Conversation> {
     const bot = this.bot(checkedId(botId));
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && CONNECTOR_ID.test(id))) throw new Error("Unknown connector.");
+    const valid = (id: unknown) => typeof id === "string" && CONNECTOR_ID.test(id.split("/")[0]!) && id.split("/").length <= 2;
+    if (!Array.isArray(ids) || !ids.every(valid)) throw new Error("Unknown connector.");
     const accounts = await this.host.connectedAccounts();
-    return this.host.store.setConnectors(bot.conversationId, accounts.filter((account) => ids.includes(account.id)));
+    return this.host.store.setConnectors(bot.conversationId, accounts.filter((account) => ids.includes(account.id) || ids.includes(`${account.id}/${account.connectionId}`)));
   }
 
   /** `id` when it is a fork (or a fork of a fork) of `root`; forks keep the bot's instructions and tools. */
@@ -385,7 +391,7 @@ export class CrewRosterStore {
       if (await this.hooks.dispatch(channel, prompt, skill, thread)) return this.host.store.get(thread ?? channel.conversationId);
     }
     const base: RunAdditions = plan.channel
-      ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
+      ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates, plan.speaker) }
       : { instructions: botInstructions(plan.speaker) };
     return (await this.start(plan, base, skill, options)).conversation;
   }
@@ -405,14 +411,14 @@ export class CrewRosterStore {
     const conversationId = request.conversationId === undefined ? channel.conversationId : checkedId(request.conversationId);
     if (conversationId !== channel.conversationId && this.chatFor(conversationId)?.id !== channel.id) throw new Error("This thread no longer exists.");
     const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id, ...(conversationId === channel.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt: request.prompt, speaker, channel, teammates };
-    return this.start(plan, { instructions: request.instructions, ...(request.delegate ? { agents: channelAgents(channel, teammates) } : {}) }, request.skill);
+    return this.start(plan, { instructions: request.instructions, ...(request.delegate ? { agents: channelAgents(channel, teammates, speaker) } : {}) }, request.skill);
   }
 
   private async start(plan: CrewRunPlan, base: RunAdditions, skill?: SkillRef, options: CrewSendOptions = {}): Promise<{ conversation: Conversation; runId: string }> {
     if (plan.channel) {
       // The speaker's run lends its tools to its teammates, so the channel gets every member's accounts.
-      const chosen = new Map<ConnectorId, ConnectorSelection>();
-      for (const bot of [plan.speaker, ...plan.teammates]) for (const account of this.host.store.get(bot.conversationId).connectors ?? []) chosen.set(account.id, account);
+      const chosen = new Map<string, ConnectorSelection>();
+      for (const bot of [plan.speaker, ...plan.teammates]) for (const account of this.host.store.get(bot.conversationId).connectors ?? []) chosen.set(`${account.id}/${account.connectionId}`, account);
       await this.host.store.setConnectors(plan.conversationId, [...chosen.values()]);
     }
     const extra = await this.hooks?.extend(plan) ?? {};
@@ -421,6 +427,7 @@ export class CrewRosterStore {
       ...(options.attachments?.length ? { attachments: options.attachments } : {}),
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
+      ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),
     };
     const conversation = await this.host.send(plan.conversationId, plan.prompt, options.model ?? plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1) ?? "";

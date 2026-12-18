@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Plus, Users } from "lucide-react";
+import { Download, LayoutGrid, Plus, Users } from "lucide-react";
 import type { CrewChat, DesktopModel } from "../../shared.js";
 import { BrandMark } from "../components/BrandMark.js";
 import { BotAvatar } from "./Avatar.js";
 import { starterBots, starterChannel } from "./starters.js";
 import { useT } from "./locales/use-locale.js";
+import { openShare } from "./features/share/store.js";
 
 /** The first screen of an empty roster: start from a ready-made crew or make a bot from scratch. */
 export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newBot }: {
@@ -20,7 +21,7 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
       const bots = [];
       for (const bot of starterBots) bots.push(await window.desktop.crew.saveBot(null, { ...bot, model: defaultModel }));
       const lead = bots.find((bot) => bot.name === starterChannel.lead)!;
-      const channel = await window.desktop.crew.saveChannel(null, { name: starterChannel.name, leadId: lead.id, memberIds: bots.filter((bot) => bot.id !== lead.id).map((bot) => bot.id) });
+      const channel = await window.desktop.crew.saveChannel(null, { name: starterChannel.name, instructions: starterChannel.instructions, leadId: lead.id, memberIds: bots.filter((bot) => bot.id !== lead.id).map((bot) => bot.id) });
       created({ kind: "channel", id: channel.id });
     } catch (error) { failed((error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
     finally { setWorking(false); }
@@ -38,6 +39,8 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
         <div className="flex flex-wrap gap-2">
           <button className="button primary" disabled={working || !models.length} onClick={() => void starterCrew()}><Users size={15} />{working ? t("crew.empty.creating") : t("crew.empty.createCrew")}</button>
           <button className="button" onClick={newBot}><Plus size={15} />{t("crew.sidebar.newBot")}</button>
+          <button className="button" onClick={() => openShare({ kind: "gallery" })}><LayoutGrid size={15} />Templates</button>
+          <button className="button" onClick={() => openShare({ kind: "import" })}><Download size={15} />Import…</button>
         </div>
         <p className="mt-4 text-xs leading-5 text-muted">{t("crew.empty.footnote")}</p>
       </>}

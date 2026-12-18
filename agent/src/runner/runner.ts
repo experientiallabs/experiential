@@ -51,6 +51,7 @@ import { EventPusher } from "./push.js";
 import { repairDanglingToolCalls, RESUME_NOTE } from "./recovery.js";
 import { type SandboxAccount, sandboxBashOperations, sandboxEditOperations, sandboxMediaFileOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
 import { freshState, loadState, saveState } from "./state.js";
+import { checkedToolPolicy, permitsTool, toolCallLimitMessage, type ToolPolicy } from "./tool-policy.js";
 import { expCodeUserAgent } from "../user-agent.js";
 
 const HEARTBEAT_MS = 5_000;
@@ -278,6 +279,14 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }
 
+  let policy: ToolPolicy | undefined;
+  try {
+    policy = spec.toolPolicy ? checkedToolPolicy(spec.toolPolicy) : undefined;
+  } catch (error) {
+    emit({ type: "error", message: (error as Error).message, code: "invalid_run_spec" });
+    return finish("error");
+  }
+
   // Every call this run makes (each model turn, and web search's own call) names its conversation and run.
   const gateway: GatewayConfig = {
     kind: "hosted",
@@ -287,6 +296,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   };
   const tools = runnerTools(spec, options, gateway);
   const remoteTools = new Set(options.hostTools?.map(tool => tool.name));
+  // A policy's read-only scopes judge host tools by the flag their host gave them.
+  const hostReadOnly = new Map(options.hostTools?.map((tool) => [tool.name, tool.annotations?.readOnlyHint === true]));
+  const policyTool = (name: string) => ({ name, readOnly: hostReadOnly.get(name) });
+  let toolCalls = 0;
+  let toolLimitReached = false;
+  let stopForToolLimit: (() => void) | undefined;
   const beforeTool = options.confirmLocalTool;
   const checkLocalTool = beforeTool && (async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
     if (!remoteTools.has(name)) await beforeTool(name, args, signal);
@@ -312,6 +327,19 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   // The run's tools, which its subagents get too: the desktop host's approval check, its
   // connectors, and the sandbox account's file and shell tools in place of Pi's own.
   const runnerToolsExtension: ExtensionFactory = (pi) => {
+    // First, so a tool the policy removed or a call past the limit never reaches an approval.
+    if (policy) {
+      const limit = policy.maxToolCalls;
+      pi.on("tool_call", (event) => {
+        if (!permitsTool(policy, policyTool(event.toolName))) return { block: true, reason: `The tool ${event.toolName} is turned off for this conversation.` };
+        if (limit === undefined) return undefined;
+        toolCalls += 1;
+        if (toolCalls <= limit) return undefined;
+        toolLimitReached = true;
+        stopForToolLimit?.();
+        return { block: true, reason: toolCallLimitMessage(limit) };
+      });
+    }
     if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
     for (const tool of options.hostTools ?? []) pi.registerTool(tool);
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
@@ -399,7 +427,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       settingsManager,
       resourceLoader,
       thinkingLevel: "off",
-      excludeTools: spec.webSearch ? [] : ["web_search"]
+      excludeTools: [...(spec.webSearch ? [] : ["web_search"]), ...(policy?.deny ?? [])]
     }));
     // A resumed transcript can remember a tool disappearing during a connector outage.
     // Restore tools the desktop host made available again for this turn.
@@ -407,10 +435,26 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       const active = session.getActiveToolNames();
       if ([...remoteTools].some(name => !active.includes(name))) session.setActiveToolsByName([...active, ...remoteTools]);
     }
+    // The policy's allow list and scopes, in the order the tools were declared, so the list stays stable.
+    if (policy) {
+      const active = session.getActiveToolNames();
+      const kept = active.filter((name) => permitsTool(policy, policyTool(name)));
+      if (kept.length !== active.length) session.setActiveToolsByName(kept);
+    }
   } catch (error) {
     emit({ type: "error", message: `The agent could not start: ${(error as Error).message}` });
     return finish("error");
   }
+
+  // What the model was offered, for a host's tool budget readout.
+  emit({
+    type: "tools",
+    tools: session.getActiveToolNames().map((name) => {
+      const definition = session.getToolDefinition(name);
+      const chars = JSON.stringify({ name, description: definition?.description ?? "", parameters: definition?.parameters ?? {} }).length;
+      return { name, chars, ...(remoteTools.has(name) ? { host: true } : {}) };
+    })
+  });
 
   let endStatus = "complete" as RunEndStatus;
   let pendingError: { message: string; code?: string } | undefined;
@@ -427,6 +471,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (endStatus === "complete") endStatus = reason;
     void session.abort();
   };
+  stopForToolLimit = () => stop("limit");
 
   const onEvent = (event: AgentSessionEvent) => {
     switch (event.type) {
@@ -615,7 +660,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   session.dispose();
   await filesUpdate;
   emit({ type: "files", files: await listWorkFiles(options.workDir) });
-  if (endStatus === "limit") emit({ type: "error", message: RUN_LIMIT_MESSAGE, code: "run_limit" });
+  if (endStatus === "limit") {
+    emit(toolLimitReached && policy?.maxToolCalls !== undefined
+      ? { type: "error", message: toolCallLimitMessage(policy.maxToolCalls), code: "tool_call_limit" }
+      : { type: "error", message: RUN_LIMIT_MESSAGE, code: "run_limit" });
+  }
   return finish(endStatus);
 }
 

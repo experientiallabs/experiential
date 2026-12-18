@@ -100,3 +100,30 @@ export function checkedConnectorName(value: unknown): string {
   if (!name || name.length > 60) throw new Error("Enter a name of up to 60 characters.");
   return name;
 }
+
+/**
+ * "On this computer": MCP servers that run locally as a command, for mail, calendars and passwords.
+ * Each was checked on npm to exist and be maintained (December 2026); a preset opens the add form with
+ * the command filled in and empty rows for the account details, which stay on this computer.
+ * Gmail and Google Calendar offer no hosted MCP server any client may use; Gmail works through the
+ * IMAP preset with an app password.
+ */
+export interface LocalPreset {
+  id: string;
+  name: string;
+  description: string;
+  command: string;
+  args: string[];
+  /** Variables the person fills in; values are never preset. */
+  env: string[];
+  /** Where the server documents its settings. */
+  docs: string;
+}
+export const localPresets: readonly LocalPreset[] = [
+  { id: "imap-mail", name: "Email (IMAP and SMTP)", description: "Search, read, draft and send mail in any IMAP mailbox. Set SMTP_HOST to send.",
+    command: "npx", args: ["-y", "imap-mcp"], env: ["IMAP_HOST", "IMAP_USERNAME", "IMAP_PASSWORD", "SMTP_HOST"], docs: "https://www.npmjs.com/package/imap-mcp" },
+  { id: "caldav-calendar", name: "Calendar (CalDAV)", description: "Events and tasks of iCloud, Fastmail, Nextcloud and other CalDAV calendars.",
+    command: "npx", args: ["-y", "caldav-mcp"], env: ["CALDAV_BASE_URL", "CALDAV_USERNAME", "CALDAV_PASSWORD"], docs: "https://www.npmjs.com/package/caldav-mcp" },
+  { id: "bitwarden", name: "Bitwarden", description: "Look up and manage items in your Bitwarden vault through the Bitwarden CLI.",
+    command: "npx", args: ["-y", "@bitwarden/mcp-server"], env: ["BW_SESSION"], docs: "https://www.npmjs.com/package/@bitwarden/mcp-server" },
+];

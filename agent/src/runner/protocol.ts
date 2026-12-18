@@ -13,6 +13,10 @@
  *   runs/<runId>/runner.json    The runner's own recovery state (restart count, inbox cursor)
  */
 
+import type { ToolPolicy } from "./tool-policy.js";
+
+export type { ToolPolicy };
+
 export const SESSION_DIR = "/opt/agent/session";
 export const WORK_DIR = "/home/user/work";
 export const RUNNER_PATH = "/opt/agent/runner.mjs";
@@ -62,6 +66,11 @@ export interface RunSpec {
    * here; the runner never reads agent definition files.
    */
   agents?: RunAgent[] | null;
+  /**
+   * Which tools the run may list and call, and how many calls it may make (`tool-policy.ts`), or
+   * null or absent for every tool without a call limit.
+   */
+  toolPolicy?: ToolPolicy | null;
 }
 
 /** One agent a run may delegate to. */
@@ -176,6 +185,12 @@ export type RunEventBody =
       durationMs: number;
       stopReason: string;
     }
+  /**
+   * The tools the run declared to the model when it started, in order, each with the size of its
+   * definition (name, description and parameter schema as JSON) in characters. `host` marks a
+   * tool the host serves (a connector's or a Crew feature's).
+   */
+  | { type: "tools"; tools: { name: string; chars: number; host?: boolean }[] }
   /** The working directory changed (emitted after tool batches and at the end). */
   | { type: "files"; files: AgentFile[] }
   | { type: "error"; message: string; code?: string }

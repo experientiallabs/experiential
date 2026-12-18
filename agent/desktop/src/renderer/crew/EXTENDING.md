@@ -21,6 +21,7 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
 | `holdSend(plan, ctx)` | Return true to keep a message instead of running it (the shell does this for paused or capped bots); send it later with `ctx.send`. |
+| `toolPolicy(plan, ctx)` | Which tools the run may list and call: `{ allow?, deny?, scopes?, maxToolCalls? }` (names or `prefix*`; `src/runner/tool-policy.ts`). Covers the runner's own tools, connectors and every feature's tools. Features merge: allow lists intersect, deny lists add up, the lowest `maxToolCalls` wins; `{ allow: [] }` lists no tools. A thrown error stops the message. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |

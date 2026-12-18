@@ -25,6 +25,7 @@ export function approvalStatusLine(decision: ApprovalOutcome): string {
   switch (decision) {
     case "allow-once": return "Approved once";
     case "allow-chat": return "Approved for this chat";
+    case "allow-always": return "Always allowed";
     case "deny": return "Declined";
     case "expired": return "Expired. No answer in time, so it did not run.";
     case "cancelled": return "Cancelled. The turn stopped before an answer.";
@@ -33,7 +34,7 @@ export function approvalStatusLine(decision: ApprovalOutcome): string {
 
 /** A one-line record of an approval that was answered, for the transcript. */
 export function ResolvedApproval({ title, decision }: { title: string; decision: ApprovalOutcome }) {
-  const allowed = decision === "allow-once" || decision === "allow-chat";
+  const allowed = decision === "allow-once" || decision === "allow-chat" || decision === "allow-always";
   return <div className="crew-card-resolved" data-decision={decision}>
     {allowed ? <Check size={13} aria-hidden /> : decision === "deny" ? <X size={13} aria-hidden /> : <Clock size={13} aria-hidden />}
     <span className="text-ink-soft">{title}</span>
@@ -101,6 +102,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
       <button type="button" className="button" disabled={deciding} onClick={() => void choose("deny")}>Decline</button>
       <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-once")}>Allow once</button>
       <button type="button" className="button primary" disabled={deciding} onClick={() => void choose("allow-chat")}>Allow for this chat</button>
+      {review.alwaysAllow && <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-always")}>{review.alwaysAllow === "bot" ? "Always allow for this bot" : "Always allow in this conversation"}</button>}
     </div>
     <div id={detailsId} hidden={!expanded}>
       {expanded && <>

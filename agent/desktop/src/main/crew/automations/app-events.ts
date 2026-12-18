@@ -64,7 +64,9 @@ export class AppEventPoller {
         const tool = entry.session.tools.find((candidate) => candidate.name === app.tool);
         if (!tool?.readOnly) throw new Error(`${app.connectorName} no longer offers ${app.tool} as a read-only tool.`);
         // Polling only reads, and the user chose this tool when setting the automation up.
-        return entry.session.call(app.tool, app.args, this.abort.signal, async () => true);
+        const answer = await entry.session.call(app.tool, app.args, this.abort.signal, async () => true);
+        // A connector answer may carry pictures beside its text; the poll compares the text.
+        return typeof answer === "string" ? answer : answer.text;
       });
       const digest = createHash("sha256").update(output).digest("hex");
       const previous = app.lastDigest;

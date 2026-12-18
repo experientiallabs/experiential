@@ -467,6 +467,30 @@ Set `EXP_CODE_PLATFORM_TOOLS=0` in the environment that launches either app to t
 A headless host can enable them with `--platform-tools` when using a hosted gateway.
 Local `exp` gateways do not expose the platform API.
 
+## Drive the Crew desktop app
+
+`exp-code crew` talks to a running Crew desktop app (`exp-code crew open`, or `exp-code crew serve` for
+one without a window) over a socket only you can open, so scripts and CI can use your bots. Each program
+needs its own key: `exp-code crew login` asks the app, which shows you an Allow/Deny question naming the
+program, and saves the key in `~/.exp-code/crew-logins.json` (owner-only). Scripts can use a key from
+`exp-code crew token create NAME --out FILE` with `--token-file FILE` or `EXP_CODE_CREW_TOKEN`.
+
+```bash
+exp-code crew login
+exp-code crew list
+exp-code crew send Nova "Summarize today's PRs" --wait --timeout 10m
+exp-code crew apply team.crew.md --check    # exit 6 when the app differs from the file
+exp-code crew run "Launch team" "Plan the release" --out release.md
+exp-code crew results Nova --out artifacts/    # transcript plus the files Nova wrote
+exp-code crew apply team.crew.md --prune --yes  # also remove bots and channels the file does not name
+```
+
+Inside a bot's run (`EXP_CODE_CREW_BOT_ID` is set) the command never uses a saved key; it works only
+for a bot you allowed with `exp-code crew bots allow-control BOT`, and the app asks you once per run.
+`exp-code crew mcp` serves the same bounded control plane to MCP clients over stdio, with the same key. `exp-code crew help`
+lists every verb, flag and exit code; the Crew section of `docs/reference/exp-code-desktop.md` covers the
+Crew file format.
+
 ## Headless runner
 
 `npm run bundle` writes `dist/runner.mjs`, one self-contained file (the skills are embedded) to

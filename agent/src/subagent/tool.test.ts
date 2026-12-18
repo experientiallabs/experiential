@@ -211,6 +211,16 @@ describe("subagent", () => {
     expect(gateway.completions()).toHaveLength(1);
   });
 
+  it("returns a teammate's question as needs_input, with its default, and tells the parent to ask the user", async () => {
+    gateway.script([{ text: "I drafted two names.\nNEEDS INPUT: Which name should the launch use?\nDefault: Comet" }]);
+    const outcome = await run({ tasks: [{ task: "Name the launch", model: "neon" }] });
+    expect(outcome.isError).toBeUndefined();
+    expect(outcome.details.results[0]).toMatchObject({ status: "needs_input", userQuestion: "Which name should the launch use?", defaultAnswer: "Comet" });
+    expect(text(outcome)).toMatch(/## Subagent 1: task 1 \(gemini-4-neon, needs_input\)\nUsage: [^\n]*\nQuestion: Which name should the launch use\?\nDefault: Comet/);
+    expect(text(outcome)).toContain("ask the user with ask_user");
+    expect(JSON.stringify((gateway.completions()[0] as { messages: { content: unknown }[] }).messages[0]!.content)).toContain("NEEDS INPUT: <your question>");
+  });
+
   it("says why when the gateway's models cannot be read", async () => {
     const outcome = await run({ tasks: [{ task: "x" }] }, { extra: { listModels: async () => Promise.reject(new Error("offline")) } });
     expect(outcome.isError).toBe(true);

@@ -100,7 +100,7 @@ describe("Crew roster", () => {
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id], instructions: "Ship in March." });
     await store.send({ kind: "channel", id: channel.id }, "Plan the launch");
     expect(host.send).toHaveBeenLastCalledWith(channel.conversationId, "Plan the launch", "experiential-large", undefined,
-      { instructions: channelInstructions(channel, nova, [orin]), agents: channelAgents(channel, [orin]) });
+      { instructions: channelInstructions(channel, nova, [orin]), agents: channelAgents(channel, [orin], nova) });
     expect(channelInstructions(channel, nova, [orin])).toContain('You lead the channel "Launch"');
     expect(channelInstructions(channel, nova, [orin])).toContain("Ship in March.");
     // The channel lends the speaker's run every member's accounts.
