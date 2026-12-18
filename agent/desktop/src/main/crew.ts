@@ -335,6 +335,7 @@ export class CrewRosterStore {
       ...base,
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
+      ...(extra.media ? { media: extra.media } : {}),
     };
     const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1);

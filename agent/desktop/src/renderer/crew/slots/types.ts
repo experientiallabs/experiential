@@ -49,6 +49,10 @@ export interface ProfileTab {
 }
 /** A control beside the model name under the message box, such as a microphone. */
 export interface ComposerAccessory { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
+/** A strip above the message box for the open chat (above any tool review); return null to show nothing. */
+export interface ComposerBanner { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
+/** Under one reply, after its text: `text` is the reply as written. */
+export interface MessageFooter { id: string; order?: number; render(props: { turn: Turn; text: string; running: boolean; speaker?: CrewBot; view: CrewView }): ReactNode }
 /** A control in the window's header, right of the chat's name. */
 export interface HeaderAction { id: string; order?: number; render(view: CrewView): ReactNode }
 /** A section of Settings, after the app's own. */

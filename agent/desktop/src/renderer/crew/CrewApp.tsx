@@ -19,7 +19,7 @@ import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
-import { composerAccessories } from "./slots/composer.js";
+import { composerAccessories, composerBanners } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
 import { settingsSections } from "./slots/settings.js";
@@ -232,7 +232,8 @@ export function CrewApp() {
               <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send()} running={running || queued}
                 onStop={() => { if (conversationId) void window.desktop.stop(conversationId).catch((failure) => setError(message(failure))); }}
                 sendDisabled={!prompt.trim() || !canSend} placeholder={bot ? `Message ${bot.name}...` : `Message ${channel?.name ?? "the channel"}...`}
-                above={review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
+                above={<>{composerBanners.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
+                  {review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}</>}
                 tools={<span className="flex min-w-0 items-center gap-1">
                   {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
                   <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>

@@ -1,4 +1,5 @@
-import type { RunEndStatus } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, RunMediaDefaults } from "../../../../src/runner/protocol.js";
+import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
@@ -23,6 +24,10 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** The signed-in gateway (base URL, key, trace headers) for host-side model calls. Throws when signed out. */
+  gateway(): Promise<GatewayConfig>;
+  /** A conversation's working folder (the bot's or channel's files). */
+  workingDirectory(conversationId: string): Promise<string>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -67,6 +72,8 @@ export interface CrewFeature {
   handlers?: Record<string, CrewHandler>;
   /** Tools this run's bots may call. */
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
+  /** Default media models and speech voice for this run's media tools (later features win per field). */
+  media?(plan: CrewRunPlan, ctx: CrewFeatureContext): RunMediaDefaults | undefined | Promise<RunMediaDefaults | undefined>;
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */

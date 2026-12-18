@@ -1,11 +1,13 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
+import type { RunMediaDefaults } from "../../../../src/runner/protocol.js";
 import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
+import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import type { CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
@@ -25,6 +27,10 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** The signed-in gateway, for host-side model calls (voice, images). Throws when signed out. */
+  gateway(): Promise<GatewayConfig>;
+  /** A conversation's working folder. */
+  workingDirectory(conversationId: string): Promise<string>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -77,6 +83,8 @@ export class CrewFeatureHost implements CrewHooks {
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt) => this.app.send(chat, prompt),
+      gateway: () => this.app.gateway(),
+      workingDirectory: (conversationId) => this.app.workingDirectory(conversationId),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -130,8 +138,11 @@ export class CrewFeatureHost implements CrewHooks {
     const instructions: string[] = [];
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
+    let media: RunMediaDefaults | undefined;
     for (const feature of this.features) {
       const ctx = this.context(feature);
+      const defaults = await feature.media?.(plan, ctx);
+      if (defaults) media = { ...media, ...defaults };
       const text = feature.instructions?.(plan, ctx)?.trim();
       if (text) instructions.push(text);
       const offered = feature.tools?.(plan, ctx) ?? [];
@@ -142,7 +153,7 @@ export class CrewFeatureHost implements CrewHooks {
       }
       if (offered.length) tools.push(toolSession(feature, offered, plan));
     }
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}) };
+    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(media ? { media } : {}) };
   }
 }
 

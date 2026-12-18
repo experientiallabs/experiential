@@ -7,7 +7,7 @@ import { BotAvatar } from "./Avatar.js";
 import { delegations, type Delegation } from "./crew-events.js";
 import { useModelName } from "../components/ModelPicker.js";
 import { creditsLabel } from "../components/TurnView.js";
-import { messageRenderers } from "./slots/messages.js";
+import { messageFooters, messageRenderers } from "./slots/messages.js";
 import { useCrewView } from "./view.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -79,6 +79,7 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {eventCards}
         {handoffs.map((item, index) => <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} />)}
         {view.text && <Markdown content={view.text} />}
+        {messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: view.text, running, speaker, view: crew })}</Fragment>)}
         {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">Thinking...</p>}
         {view.question && <div className="crew-activity p-3"><p className="text-sm">{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
         {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}

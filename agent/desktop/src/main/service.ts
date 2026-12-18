@@ -6,7 +6,7 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
-import type { RunAgent, RunEndStatus, RunEvent } from "../../../src/runner/protocol.js";
+import type { RunAgent, RunEndStatus, RunEvent, RunMediaDefaults } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
 import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
@@ -34,7 +34,7 @@ const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chr
  * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
  * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
  */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[] }
+export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[]; media?: RunMediaDefaults }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;
@@ -180,6 +180,10 @@ export class DesktopService {
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
     return gateway;
   }
+  /** The signed-in gateway (base URL, key, trace headers), for host-side calls such as Crew's voice. */
+  async gatewayConfig() {
+    return this.gateway();
+  }
   async accountUsage() {
     return readAccountUsage(await this.gateway(), this.credits);
   }
@@ -282,6 +286,7 @@ export class DesktopService {
       const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
+        ...(additions?.media ? { media: additions.media } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;
