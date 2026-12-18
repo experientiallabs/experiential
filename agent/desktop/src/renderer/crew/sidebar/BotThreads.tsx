@@ -8,7 +8,9 @@ import { folderMarks, groupThreads, isSnoozed, loadCollapsed, metaOf, nextWake, 
 import { threadChat, threadMenu, type FolderDeps } from "./menus.js";
 import type { ThreadEntry } from "./model.js";
 import { menuAt, ThreadRow } from "./Rows.js";
-import { draggingThread, endThreadDrag, startThreadDrag, threadDropAccepts } from "./thread-drag.js";
+import { draggingFolder, draggingThread, endFolderDrag, endThreadDrag, folderMoveBy, startFolderDrag, startThreadDrag, threadDropAccepts } from "./thread-drag.js";
+import { dropEdge } from "./model.js";
+import { useT } from "../locales/use-locale.js";
 
 export interface BotThreadsProps {
   bot: CrewBot;
@@ -36,6 +38,9 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
   const [, wake] = useState(0);
   const [over, setOver] = useState<string | null>(null);
   const [dragged, setDragged] = useState<{ folder: string | null } | null>(null);
+  const [folderDrop, setFolderDrop] = useState<{ id: string; edge: "before" | "after" } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const t = useT();
     const selected = view.selected;
   const now = Date.now();
   const isOpen = (entry: ThreadEntry) => sameChat(selected, threadChat(bot, entry));
@@ -86,6 +91,37 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     };
   }
 
+  /** A folder row's drag handlers: it moves among its bot's folders, with an accent line where it lands (N-152). */
+  function folderDrag(folder: CrewThreadFolder) {
+    const accepts = () => { const source = draggingFolder(); return !searching && !!source && source.botId === bot.id && source.folderId !== folder.id; };
+    return {
+      draggable: !searching,
+      onDragStart: (event: DragEvent) => { if (searching) return event.preventDefault(); startFolderDrag(event, { botId: bot.id, folderId: folder.id }); },
+      onDragEnd: () => { endFolderDrag(); setFolderDrop(null); },
+      onDragOver: (event: DragEvent) => {
+        if (!accepts()) return;
+        event.preventDefault(); event.stopPropagation();
+        const box = event.currentTarget.getBoundingClientRect();
+        const edge = dropEdge(box.top, box.height, event.clientY);
+        setFolderDrop((current) => current?.id === folder.id && current.edge === edge ? current : { id: folder.id, edge });
+      },
+      onDragLeave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFolderDrop((current) => current?.id === folder.id ? null : current); },
+      onDrop: (event: DragEvent) => {
+        const source = draggingFolder();
+        const edge = folderDrop?.id === folder.id ? folderDrop.edge : "before";
+        setFolderDrop(null);
+        if (!source || !accepts()) return;
+        event.preventDefault(); event.stopPropagation();
+        const by = folderMoveBy(bot.folders.map((entry) => entry.id), source.folderId, folder.id, edge);
+        if (by) saveOrder(source.folderId, by);
+      },
+    };
+  }
+
+  function saveOrder(folderId: string, by: number) {
+    void shell.run(() => window.desktop.crew.moveFolder(bot.id, folderId, by)).then(() => setAnnouncement(t("rosterCross.folderOrderSaved")));
+  }
+
   function row(entry: ThreadEntry) {
     const target = threadChat(bot, entry);
     const folder = metaOf(bot, entry.id).folder ?? null;
@@ -101,7 +137,7 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
 
   function folderMenu(folder: CrewThreadFolder, threads: ThreadEntry[], index: number): MenuAction[] {
     const unread = threads.map((entry) => threadChat(bot, entry)).filter((chat) => shell.status(chat).unread);
-    const move = (by: -1 | 1) => () => void shell.run(() => window.desktop.crew.moveFolder(bot.id, folder.id, by));
+    const move = (by: -1 | 1) => () => saveOrder(folder.id, by);
     return [
       { id: "settings", label: "Folder settings", run: () => folders.editFolder(bot, folder) },
       { id: "read", label: "Mark folder as read", run: () => void shell.run(async () => { for (const chat of unread) await window.desktop.crew.markRead(chat); }) },
@@ -119,7 +155,19 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     });
   }
 
+  /** A folder row takes a dragged thread (into the folder) and a dragged folder (a new place). */
+  function folderDropProps(folder: CrewThreadFolder) {
+    const threads = dropTarget(folder.id), folders = folderDrag(folder);
+    return {
+      draggable: folders.draggable, onDragStart: folders.onDragStart, onDragEnd: folders.onDragEnd,
+      onDragOver: (event: DragEvent) => { threads.onDragOver(event); folders.onDragOver(event); },
+      onDragLeave: (event: DragEvent) => { threads.onDragLeave(event); folders.onDragLeave(event); },
+      onDrop: (event: DragEvent) => { threads.onDrop(event); folders.onDrop(event); },
+    };
+  }
+
   return <div className="crew-sb-threads" role="group" aria-label={`Threads of ${bot.name}`}>
+    <p className="sr-only" aria-live="polite">{announcement}</p>
     {loose.map(row)}
     {dragged?.folder && <div className="crew-sb-unfile" data-over={over === "" ? "" : undefined} {...dropTarget(null)}>Remove from folder</div>}
     {groups.map(({ folder, threads }, index) => {
@@ -128,7 +176,8 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
       const marks = folderMarks(threads.map((entry) => shell.status(threadChat(bot, entry))));
       const menu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); openMenu(`${folder.name} actions`, folderMenu(folder, threads, index))(menuAt(event, event.currentTarget as HTMLElement)); };
       return <div key={folder.id} className="crew-sb-folder-group">
-        <div className="crew-row-wrap crew-sb-folder relative" data-over={over === folder.id ? "" : undefined} {...dropTarget(folder.id)} onContextMenu={menu}>
+        <div className="crew-row-wrap crew-sb-folder relative" data-over={over === folder.id ? "" : undefined} data-drop={folderDrop?.id === folder.id ? folderDrop.edge : undefined}
+          {...folderDropProps(folder)} onContextMenu={menu}>
           <button type="button" className="crew-sb-folder-button" aria-expanded={open} aria-label={`${folder.name}, ${threads.length} ${threads.length === 1 ? "thread" : "threads"}${open ? "" : marksSuffix(marks)}`}
             onClick={() => setFolderOpen(folder, !open)} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) menu(event); }}>
             <span className="crew-sb-folder-icon" aria-hidden="true">{folder.icon}</span>

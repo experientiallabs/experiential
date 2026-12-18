@@ -1,7 +1,8 @@
+import { STARTERS_FEATURE, type StartersApi } from "../../../crew-starters.js";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
 import { BotAvatar } from "../Avatar.js";
-import { useCrewView } from "../view.js";
+import { crewFeature, useCrewView } from "../view.js";
 import { filterTemplates, nextFreeName, templateCategories, type BotTemplate, type TemplateCategory } from "./templates.js";
 
 const tabs = ["All", ...templateCategories] as const;
@@ -32,6 +33,7 @@ export function BotGallery({ close }: { close(): void }) {
         name: nextFreeName(template.name, view.roster.bots), role: template.role, personality: template.personality,
         color: template.color, model, settings: { replyStyle: template.replyStyle },
       });
+      if (template.asks) await crewFeature<StartersApi>(STARTERS_FEATURE).setStarters(bot.id, template.asks);
       await view.refresh();
       view.select({ kind: "bot", id: bot.id });
       dialog.current?.close();

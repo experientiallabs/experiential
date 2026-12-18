@@ -33,6 +33,8 @@ import { sandboxDesktop } from "./sandbox-desktop.js";
  * Adding a feature is one line here (and one in `renderer/crew/features/index.ts`).
  * See `renderer/crew/EXTENDING.md`.
  */
+import { starters } from "./starters.js";
+
 export const crewFeatures: readonly CrewFeature[] = [
   shellFeature,
   updatesFeature,
@@ -62,4 +64,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   computer,
   botBrowser,
   sandboxDesktop,
+  starters,
 ];

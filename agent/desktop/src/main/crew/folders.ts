@@ -54,14 +54,17 @@ export class CrewFolders {
       for (const meta of Object.values(bot.threadMeta)) if (meta.folder === folderId) delete meta.folder;
     });
   }
+  /** Moves a folder `by` places (Move up/down is one; a drag moves it to where it was dropped), clamped to the list. */
   async moveFolder(botId: string, folderId: unknown, by: unknown): Promise<void> {
-    if (by !== -1 && by !== 1) throw new Error("Invalid move.");
+    if (typeof by !== "number" || !Number.isInteger(by) || by === 0 || Math.abs(by) > 1000) throw new Error("Invalid move.");
     await this.host.roster.updateBot(botId, (bot) => {
       const at = bot.folders.findIndex((folder) => folder.id === folderId);
-      const to = at + by;
-      if (at < 0 || to < 0 || to >= bot.folders.length) return;
+      if (at < 0) return;
+      const to = Math.max(0, Math.min(bot.folders.length - 1, at + by));
+      if (to === at) return;
       const folders = [...bot.folders];
-      [folders[at], folders[to]] = [folders[to]!, folders[at]!];
+      const [moved] = folders.splice(at, 1);
+      folders.splice(to, 0, moved!);
       bot.folders = folders;
     });
   }

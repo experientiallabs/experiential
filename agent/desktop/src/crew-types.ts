@@ -332,7 +332,8 @@ export interface CrewApi {
   search(query: string, options?: { limit?: number; conversationId?: string }): Promise<CrewSearchResult>;
   saveFolder(botId: string, folder: { id?: string; name: string; icon: string }): Promise<CrewThreadFolder>;
   removeFolder(botId: string, folderId: string): Promise<void>;
-  moveFolder(botId: string, folderId: string, by: -1 | 1): Promise<void>;
+  /** Moves a folder `by` places (negative: up), clamped to the bot's folder list. */
+  moveFolder(botId: string, folderId: string, by: number): Promise<void>;
   /** Files a thread in a folder (null: no folder) and snoozes it (null: stop snoozing). */
   setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null }): Promise<void>;
   archiveThreads(chats: CrewChat[]): Promise<number>;

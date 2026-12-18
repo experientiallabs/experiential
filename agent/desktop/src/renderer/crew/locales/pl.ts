@@ -1,12 +1,14 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterCrossPacks } from "./areas/roster-cross.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const pl: Messages = {
   ...autoChatPacks["pl"],
   ...queuePacks["pl"],
+  ...rosterCrossPacks["pl"],
   ...chatSlotsPacks["pl"],
   "common.back": "Wstecz",
   "common.cancel": "Anuluj",
