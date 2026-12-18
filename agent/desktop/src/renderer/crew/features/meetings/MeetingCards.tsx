@@ -51,14 +51,13 @@ export function MeetingNotesCard({ tool }: { tool: ToolView }) {
   </section>;
 }
 
-/** A note a bot read: its title, length, speakers and the start of its transcript. */
+/** A note a bot read: one line with its title, date, length and speakers. */
 export function MeetingReadCard({ tool }: { tool: ToolView }) {
   const note = useNote(tool.args.note_id);
   if (!note) return null;
-  return <section className="meetings-card" aria-label="Meeting note">
+  return <section className="meetings-card" data-compact="" aria-label="Meeting note">
     <header><strong>{note.title}</strong><span className="meetings-meta">{[shortDate(note.date), clock(note.durationMs), note.speakers.join(", ")].filter(Boolean).join(" · ")}</span></header>
-    {note.excerpt && <p className="meetings-card-excerpt">{note.excerpt}</p>}
-    <footer><OpenNote id={note.id} /></footer>
+    <OpenNote id={note.id} />
   </section>;
 }
 

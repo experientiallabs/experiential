@@ -103,7 +103,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
     await page.getByRole("button", { name: "Write" }).click();
     await page.getByRole("textbox", { name: "Plan" }).fill("# Launch\n\n- Ship the beta");
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("Version 1 · You")).toBeVisible();
+    await expect(page.getByText("v1 · You")).toBeVisible();
     await expect(page.getByLabel("Plan", { exact: true }).getByRole("listitem")).toHaveText("Ship the beta");
     expect(errors).toEqual([]);
   } finally {

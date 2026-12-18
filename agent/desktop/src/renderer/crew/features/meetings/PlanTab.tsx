@@ -30,7 +30,7 @@ export function PlanTab({ channelId }: { channelId: string }) {
   if (!plan) return <p className="meetings-meta">{problem ?? "Loading..."}</p>;
   return <div className="meetings-plan" aria-label="Plan">
     <div className="meetings-plan-bar">
-      <span className="meetings-meta">{current ? `Version ${current.version} · ${current.by} · ${when(current.savedAt)}` : "No plan yet"}</span>
+      <span className="meetings-meta">{current ? `v${current.version} · ${current.by} · ${when(current.savedAt)}` : "No plan yet"}</span>
       {!editing && <span className="ml-auto flex gap-1">
         {plan.versions.length > 1 && <button type="button" className="button" aria-expanded={history} onClick={() => setHistory(!history)}>History</button>}
         <button type="button" className="button" onClick={() => setEditing(true)}>{current ? "Edit" : "Write"}</button>

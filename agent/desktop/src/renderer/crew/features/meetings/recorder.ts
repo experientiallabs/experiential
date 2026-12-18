@@ -16,6 +16,7 @@ export const MAX_RECORDING_MS = 4 * 60 * 60_000;
 /** Below this level (RMS of the waveform, 0..1) the room counts as quiet. */
 export const QUIET_LEVEL = 0.012;
 const TICK_MS = 250;
+const MIC_WAIT_MS = 10_000;
 
 export type RecorderPhase = "idle" | "starting" | "recording" | "saving";
 export type StopReason = Exclude<EndReason, "imported">;
@@ -83,7 +84,16 @@ class MeetingRecorder {
     this.failed = null;
     this.set({ ...IDLE, phase: "starting" });
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const asking = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      // A permission request that never settles counts as denied; a late grant is released at once.
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        if (settled) return;
+        reject(new Error("timeout"));
+        void asking.then((late) => late.getTracks().forEach((track) => track.stop()), () => {});
+      }, MIC_WAIT_MS); });
+      try { this.stream = await Promise.race([asking, timeout]); } finally { settled = true; clearTimeout(timer); }
     } catch {
       this.set({ ...IDLE, problem: MIC_DENIED });
       return;

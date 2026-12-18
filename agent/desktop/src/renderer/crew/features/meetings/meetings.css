@@ -25,7 +25,7 @@
 
 .meetings-detail { display: flex; flex: 1; min-width: 0; flex-direction: column; min-height: 0; }
 .meetings-detail-head { display: flex; align-items: flex-start; gap: 8px; padding: 20px 24px 12px; }
-.meetings-detail-back { display: none; }
+.meetings-detail .meetings-detail-back { display: none; }
 .meetings-detail-title { overflow-wrap: anywhere; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
 .meetings-title-input { width: 100%; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 4px 8px; font: inherit; font-size: 17px; font-weight: 600; color: var(--color-ink); }
 .meetings-title-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
@@ -36,9 +36,13 @@
 .meetings-notes h3 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; }
 .meetings-notes h3:first-child { margin-top: 0; }
 .meetings-notes ul { padding-left: 20px; list-style: disc; }
+.meetings-notes [data-testid="markdown"], .meetings-plan-text [data-testid="markdown"] { font-size: 13px; line-height: 1.6; }
+.meetings-notes li:has(> input[type="checkbox"]) { margin-left: -20px; list-style: none; }
+.meetings-notes li > input[type="checkbox"] { margin-right: 8px; vertical-align: -1px; accent-color: var(--color-accent); }
+.meetings-notes p:last-child > em:only-child { font-style: normal; font-size: 12px; color: var(--color-muted); }
 .meetings-section-title { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
 .meetings-transcript { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.meetings-transcript li { display: grid; grid-template-columns: 56px 1fr; gap: 12px; font-size: 13px; line-height: 1.55; }
+.meetings-transcript li { display: grid; grid-template-columns: 48px 1fr; gap: 12px; font-size: 13px; line-height: 1.55; }
 .meetings-transcript time { padding-top: 1px; font-family: var(--font-mono); font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .meetings-transcript strong { margin-right: 6px; font-weight: 600; }
 
@@ -58,7 +62,7 @@
   .meetings-page[data-detail] .meetings-list { display: none; }
   .meetings-page:not([data-detail]) .meetings-detail { display: none; }
   .meetings-list { flex: 1; border-right: 0; }
-  .meetings-detail-back { display: grid; margin: -2px 0 0 -8px; }
+  .meetings-detail .meetings-detail-back { display: grid; margin: -2px 0 0 -8px; }
   .meetings-page-head, .meetings-detail-head { padding-inline: 16px; }
   .meetings-detail-body { padding-inline: 16px; }
   .meetings-page-head .button svg + * { display: none; }
@@ -82,6 +86,8 @@
 
 /* Chat cards. */
 .meetings-card { margin: 8px 0; padding: 12px 16px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 13px; line-height: 1.55; }
+.meetings-card :is(p, li, strong, span, h4) { font-size: inherit; }
+.meetings-card .meetings-meta, .meetings-card-part h4, .meetings-card-excerpt { font-size: 12px; }
 .meetings-card > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .meetings-card > header strong { font-weight: 600; }
 .meetings-card > header .meetings-meta { margin: 0; }
@@ -92,6 +98,10 @@
 .meetings-card-part li strong { margin-right: 6px; font-weight: 600; }
 .meetings-card-excerpt { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-line); font-size: 12px; color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meetings-card > footer { display: flex; gap: 8px; margin-top: 12px; }
+
+.meetings-card[data-compact] { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 16px; }
+.meetings-card[data-compact] > header { flex: 1; min-width: 0; }
+.meetings-card[data-compact] .button { padding: 4px 10px; }
 
 /* The channel plan tab. */
 .meetings-plan { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
