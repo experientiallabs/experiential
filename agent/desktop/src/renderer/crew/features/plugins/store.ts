@@ -18,5 +18,3 @@ export function openPlugins(screen: PluginsScreen | null): void {
 export function usePluginsScreen(): PluginsScreen | null {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => current);
 }
-
-export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;

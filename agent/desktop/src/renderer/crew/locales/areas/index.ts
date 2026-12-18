@@ -16,4 +16,5 @@ import { knowledgePanesEn } from "./knowledge-panes.js";
 import { knowledgeEn } from "./knowledge.js";
 import { browserEn } from "./browser.js";
 import { voiceEn } from "./voice.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn } as const;
+import { sharingEn } from "./sharing.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn } as const;

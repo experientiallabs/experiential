@@ -4,6 +4,7 @@ import { queuePacks } from "./areas/queue.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
+import { sharingPacks } from "./areas/sharing-packs.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -17,6 +18,7 @@ export const it: Messages = {
   ...p6MediaPacks["it"],
   ...browserPacks["it"],
   ...voicePacks["it"],
+  ...sharingPacks["it"],
   ...chatSlotsPacks["it"],
   ...dedupePacks["it"],
   ...knowledgePanesPacks["it"],
