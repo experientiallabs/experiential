@@ -175,7 +175,7 @@ const list = (items: string[]) => items.length > 1 ? `${items.slice(0, -1).join(
 /** A schedule in a short sentence fragment: "Every weekday at 9 AM". */
 export function describeSchedule(schedule: Schedule, timeZone: string): string {
   switch (schedule.kind) {
-    case "once": return `Once, ${formatInstant(schedule.at, timeZone)}`;
+    case "once": return `Once on ${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(schedule.at)} at ${new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(schedule.at)}`;
     case "interval": {
       const minutes = schedule.everyMinutes;
       return minutes % 1440 === 0 ? `Every ${minutes / 1440 === 1 ? "day" : `${minutes / 1440} days`}`

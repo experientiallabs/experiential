@@ -1,0 +1,50 @@
+import type { SecretBox } from "./store.js";
+
+/** The parts of Electron automations use. Absent in unit tests, where every call is a no-op. */
+export interface AutomationSystem {
+  box: SecretBox | null;
+  /** Keeps the computer from sleeping while `on`. */
+  keepAwake(on: boolean): void;
+  /** Calls `listener` when the computer wakes from sleep or the screen unlocks. */
+  onWake(listener: () => void): void;
+  /** A system notification, unless the app window has focus. Clicking it calls `opened`. */
+  notify(title: string, body: string, opened: () => void): void;
+}
+
+const none: AutomationSystem = { box: null, keepAwake: () => {}, onWake: () => {}, notify: () => {} };
+
+/** Electron's power, notification and encryption APIs, loaded only inside the app. */
+export async function loadSystem(): Promise<AutomationSystem> {
+  let electron: typeof import("electron");
+  try { electron = await import("electron"); } catch { return none; }
+  // Outside Electron the package exports the binary's path, not the API.
+  if (!electron || typeof electron !== "object" || !electron.powerSaveBlocker) return none;
+  const { app, BrowserWindow, Notification, powerMonitor, powerSaveBlocker, safeStorage } = electron;
+  let blocker: number | null = null;
+  const box: SecretBox | null = safeStorage.isEncryptionAvailable() ? {
+    seal: (value) => `os:${safeStorage.encryptString(value).toString("base64")}`,
+    open: (value) => value.startsWith("os:") ? safeStorage.decryptString(Buffer.from(value.slice(3), "base64")) : value.replace(/^plain:/, ""),
+  } : null;
+  return {
+    box,
+    keepAwake(on) {
+      if (on && blocker === null) blocker = powerSaveBlocker.start("prevent-app-suspension");
+      else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+    },
+    onWake(listener) {
+      powerMonitor.on("resume", listener);
+      powerMonitor.on("unlock-screen", listener);
+    },
+    notify(title, body, opened) {
+      if (!Notification.isSupported() || BrowserWindow.getFocusedWindow()) return;
+      const notice = new Notification({ title: title.slice(0, 120), body: body.replace(/\s+/g, " ").slice(0, 240), silent: false });
+      notice.on("click", () => {
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); }
+        app.focus({ steal: true });
+        opened();
+      });
+      notice.show();
+    },
+  };
+}

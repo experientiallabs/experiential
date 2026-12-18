@@ -1,0 +1,174 @@
+import { AppEventPoller } from "../crew/automations/app-events.js";
+import { AutomationEngine } from "../crew/automations/engine.js";
+import { AutomationStore, plainBox } from "../crew/automations/store.js";
+import { loadSystem, type AutomationSystem } from "../crew/automations/system.js";
+import { automationInstructions, automationTools, type ToolHost } from "../crew/automations/tools.js";
+import { AUTOMATION_EVENTS, AUTOMATIONS_FEATURE, type Automation, type AutomationDraft, type AutomationSettings, type AutomationsApi } from "../crew/automations/types.js";
+import { WaitWatcher } from "../crew/automations/waits.js";
+import { WebhookListener } from "../crew/automations/webhooks.js";
+import type { CrewChat } from "../../crew-types.js";
+import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
+
+/** Test builds move the automations clock forward instead of waiting (`EXP_CODE_CREW_TEST_CLOCK=1`). */
+export interface AutomationsTestApi { testAdvanceClock(ms: number): Promise<number> }
+
+interface Running {
+  store: AutomationStore; engine: AutomationEngine; webhooks: WebhookListener; waits: WaitWatcher; apps: AppEventPoller;
+  tools: ToolHost; system: AutomationSystem; offset: number;
+}
+let running: Running | null = null;
+let starting: Promise<Running> | null = null;
+
+function state(): Running {
+  if (!running) throw new Error("Automations are still starting. Try again in a moment.");
+  return running;
+}
+
+async function start(ctx: CrewFeatureContext): Promise<Running> {
+  const system = await loadSystem();
+  const store = new AutomationStore(ctx, system.box ?? plainBox);
+  await store.load();
+  const self = { offset: 0 } as Running;
+  const now = () => Date.now() + self.offset;
+  const changed = () => ctx.emit(AUTOMATION_EVENTS.changed);
+  const report = (problem: string) => ctx.emit("problem", problem);
+  const roster = () => ctx.roster();
+  const engine = new AutomationEngine(store, {
+    now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt), stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
+    notify: (title, body, chat) => { if (store.settings.notify) system.notify(title, body, () => ctx.emit("open-chat", chat)); },
+    keepAwake: (on) => system.keepAwake(on),
+  });
+  const webhooks = new WebhookListener(store, engine, now, changed);
+  const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report });
+  const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
+  const afterChange = async () => { changed(); await engine.tick(); };
+  const tools: ToolHost = {
+    now, roster, engine, waits, webhookBase: () => webhooks.base,
+    changed: afterChange,
+    remove: async (id) => {
+      await engine.dropPending(id, "Removed when the automation was deleted.");
+      const token = await store.remove(id);
+      await afterChange();
+      return token;
+    },
+    runNow: async (automation) => { await engine.fire(automation, "manual", now()); },
+  };
+  Object.assign(self, { store, engine, webhooks, waits, apps, tools, system });
+  if (!store.problem) {
+    await webhooks.start();
+    await engine.start();
+    waits.start();
+    apps.start();
+    system.onWake(() => { void engine.tick(); void waits.tick(); void apps.tick(); });
+  }
+  return self;
+}
+
+const checkedChat = (value: unknown): CrewChat => {
+  const chat = value as CrewChat | undefined;
+  if (!chat || (chat.kind !== "bot" && chat.kind !== "channel") || typeof chat.id !== "string") throw new Error("Choose a bot or a channel.");
+  return { kind: chat.kind, id: chat.id };
+};
+const checkedIds = (value: unknown): string[] => {
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) throw new Error("Choose automations.");
+  return value as string[];
+};
+
+export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi>({
+  id: AUTOMATIONS_FEATURE,
+  title: "Automations",
+  async onReady(ctx) {
+    starting ??= start(ctx);
+    running = await starting;
+  },
+  handlers: {
+    snapshot: () => {
+      const { engine, webhooks } = state();
+      return engine.snapshot({ webhookBase: webhooks.base, webhookProblem: webhooks.problem });
+    },
+    save: async (ctx, id, draft) => {
+      const { store, tools } = state();
+      const now = tools.now();
+      const result = id === null ? await store.create(draft as AutomationDraft, ctx.roster(), "user", now) : await store.update(String(id), draft as AutomationDraft, ctx.roster(), now);
+      await tools.changed(result.automation);
+      return result.automation;
+    },
+    setEnabled: async (ctx, id, enabled) => {
+      if (typeof enabled !== "boolean") throw new Error("Invalid switch value.");
+      const { store, engine, tools } = state();
+      const { automation } = await store.update(String(id), { enabled }, ctx.roster(), tools.now());
+      if (!enabled) await engine.dropPending(automation.id, "Removed when the automation was paused.");
+      await tools.changed();
+    },
+    setAllEnabled: async (ctx, ids, enabled) => {
+      if (typeof enabled !== "boolean") throw new Error("Invalid switch value.");
+      const { store, engine, tools } = state();
+      for (const id of checkedIds(ids)) {
+        await store.update(id, { enabled }, ctx.roster(), tools.now());
+        if (!enabled) await engine.dropPending(id, "Removed when the automation was paused.");
+      }
+      await tools.changed();
+    },
+    runNow: async (_ctx, id) => {
+      const { store, engine, tools } = state();
+      const automation = store.get(id);
+      if (automation.needs) { delete automation.needs; automation.failures = 0; await store.saveAutomations(); }
+      return engine.fire(automation, "manual", tools.now());
+    },
+    remove: (_ctx, id) => state().tools.remove(String(id)),
+    undo: async (_ctx, token) => { await state().store.undo(token); await state().tools.changed(); },
+    rotateSecret: async (_ctx, id) => { const secret = await state().store.rotateSecret(String(id)); state().tools.changed(); return secret; },
+    secret: (_ctx, id) => state().store.secret(String(id)),
+    testWebhook: (_ctx, id) => { const { store, webhooks } = state(); return webhooks.test(store.get(id)); },
+    calls: (_ctx, id) => state().store.calls.filter((call) => call.automationId === id).reverse(),
+    stopRun: (_ctx, id) => state().engine.stopRun(String(id)),
+    cancelWait: async (_ctx, id) => { await state().waits.cancel(id); },
+    setSettings: async (_ctx, value) => {
+      const { store, webhooks, engine } = state();
+      const input = (value ?? {}) as Partial<AutomationSettings>;
+      const next: AutomationSettings = { ...store.settings };
+      if (input.keepAwake !== undefined) { if (typeof input.keepAwake !== "boolean") throw new Error("Invalid switch value."); next.keepAwake = input.keepAwake; }
+      if (input.notify !== undefined) { if (typeof input.notify !== "boolean") throw new Error("Invalid switch value."); next.notify = input.notify; }
+      if (input.webhookPort !== undefined) {
+        if (!Number.isInteger(input.webhookPort) || input.webhookPort < 1024 || input.webhookPort > 65535) throw new Error("Choose a port from 1024 to 65535.");
+        next.webhookPort = input.webhookPort;
+      }
+      const portChanged = next.webhookPort !== store.settings.webhookPort;
+      store.settings = next;
+      await store.saveAutomations();
+      if (portChanged) await webhooks.restart();
+      await engine.tick();
+      return store.settings;
+    },
+    appSources: (_ctx, chat) => state().apps.sources(checkedChat(chat)),
+    dismissMissed: async () => { const { store, tools } = state(); store.missed = 0; await store.saveAutomations(); await tools.changed(); },
+    testAdvanceClock: async (_ctx, ms) => {
+      if (process.env.EXP_CODE_CREW_TEST_CLOCK !== "1") throw new Error("The test clock is off.");
+      if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) throw new Error("Move the clock forward.");
+      const current = state();
+      current.offset += ms;
+      await current.engine.tick();
+      await current.waits.tick();
+      await current.apps.tick();
+      return Date.now() + current.offset;
+    },
+  },
+  tools: (plan) => running && !running.store.problem ? automationTools(plan, running.store, running.tools) : [],
+  instructions: (plan) => running && !running.store.problem ? automationInstructions(plan, running.store, running.tools) : undefined,
+  onRunStart: (run) => { running?.engine.runStarted(run.conversationId, run.runId); },
+  onRunEvents: (run, events) => { running?.engine.runEvents(run.conversationId, run.runId, events); },
+  onRunEnd: async (run) => {
+    await running?.engine.runEnded(run.conversationId, run.runId, run.status);
+    void running?.waits.tick();
+  },
+  async onRemoved(kind, record, ctx) {
+    if (!running) return;
+    const { store, engine } = running;
+    const gone = (chat: CrewChat) => chat.kind === kind && chat.id === record.id;
+    const removed: Automation[] = store.automations.filter((automation) => gone(automation.chat));
+    for (const automation of removed) { await engine.dropPending(automation.id, "Its bot was removed."); await store.remove(automation.id); }
+    const waits = store.waits.filter((wait) => gone(wait.chat) || wait.botId === record.id);
+    if (waits.length) { store.waits = store.waits.filter((wait) => !waits.includes(wait)); await store.saveWaits(); }
+    if (removed.length || waits.length) ctx.emit(AUTOMATION_EVENTS.changed);
+  },
+});

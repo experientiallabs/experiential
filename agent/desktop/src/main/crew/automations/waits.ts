@@ -1,0 +1,178 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import type { CrewChat, CrewRoster } from "../../../crew-types.js";
+import { conversationOf, type AutomationEngine } from "./engine.js";
+import { formatInstant } from "./schedule.js";
+import type { AutomationStore } from "./store.js";
+import { WAIT_LIMITS, type Wait, type WaitCondition } from "./types.js";
+
+/** How each wait kind is checked. Injected for tests. */
+export interface WaitProbes {
+  url(url: string, text: string | undefined, signal: AbortSignal): Promise<boolean>;
+  file(path: string): Promise<boolean>;
+  /** Whether a process is still running, by pid or by name. */
+  process(pid: number | undefined, name: string | undefined): Promise<boolean>;
+}
+
+export const localProbes: WaitProbes = {
+  async url(url, text, signal) {
+    const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), redirect: "follow" });
+    if (!response.ok) return false;
+    return !text || (await response.text()).slice(0, 2_000_000).includes(text);
+  },
+  async file(path) {
+    try { await stat(path); return true; } catch { return false; }
+  },
+  async process(pid, name) {
+    if (pid !== undefined) {
+      try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+    }
+    const list = await new Promise<string>((resolve, reject) => execFile("ps", ["-A", "-o", "comm="], { timeout: 5000, maxBuffer: 4_000_000 }, (error, out) => error ? reject(new Error("Process waits need the ps command, which is unavailable here.")) : resolve(out)));
+    return list.split("\n").some((line) => line.trim().split("/").at(-1) === name);
+  },
+};
+
+const HOUR = 60 * 60_000;
+/** URLs are checked at most every two minutes; files, processes and conversations every 30 seconds. */
+const SLOW_MS = 2 * 60_000;
+
+/** Checks a wait from a tool call, or throws a readable error. */
+export function checkedCondition(input: Record<string, unknown>, roster: CrewRoster): WaitCondition {
+  switch (input.kind) {
+    case "url": {
+      const url = typeof input.url === "string" ? input.url.trim() : "";
+      let parsed: URL;
+      try { parsed = new URL(url); } catch { throw new Error("Give the http or https address to watch."); }
+      if (!/^https?:$/.test(parsed.protocol)) throw new Error("Only http and https addresses can be watched.");
+      const text = typeof input.text === "string" && input.text.trim() ? input.text.trim().slice(0, 200) : undefined;
+      return { kind: "url", url: parsed.href, ...(text ? { text } : {}) };
+    }
+    case "file": {
+      if (typeof input.path !== "string" || !isAbsolute(input.path)) throw new Error("Give the full path of the file to wait for.");
+      return { kind: "file", path: input.path };
+    }
+    case "process": {
+      const pid = typeof input.pid === "number" && Number.isInteger(input.pid) && input.pid > 1 ? input.pid : undefined;
+      const name = typeof input.process === "string" && /^[\w .+-]{1,64}$/.test(input.process) ? input.process : undefined;
+      if (!pid && !name) throw new Error("Give the process id or its name.");
+      return { kind: "process", ...(pid ? { pid } : {}), ...(name ? { name } : {}) };
+    }
+    case "conversation": {
+      const bot = roster.bots.find((entry) => entry.id === input.bot || entry.name.toLowerCase() === String(input.bot ?? "").toLowerCase());
+      if (!bot) throw new Error("Name the bot whose current work to wait for.");
+      return { kind: "conversation", botId: bot.id };
+    }
+    default: throw new Error("Choose what to wait for: url, file, process or conversation.");
+  }
+}
+
+export function describeCondition(condition: WaitCondition, roster: CrewRoster): string {
+  switch (condition.kind) {
+    case "time": return "the time comes";
+    case "url": return condition.text ? `${condition.url} shows "${condition.text}"` : `${condition.url} answers`;
+    case "file": return `${condition.path} exists`;
+    case "process": return `process ${condition.pid ?? condition.name} ends`;
+    case "conversation": return `${roster.bots.find((bot) => bot.id === condition.botId)?.name ?? "the bot"} finishes its current work`;
+  }
+}
+
+/** Check-backs and waits: no model call happens until a condition holds or the wait times out. */
+export class WaitWatcher {
+  private readonly lastChecked = new Map<string, number>();
+  private readonly checking = new Set<string>();
+  private readonly abort = new AbortController();
+  private timer?: ReturnType<typeof setInterval>;
+
+  constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly host: {
+    now(): number; roster(): CrewRoster; working(conversationId: string): boolean; changed(): void; report(problem: string): void;
+  }, private readonly probes: WaitProbes = localProbes) {}
+
+  start(): void {
+    this.timer = setInterval(() => void this.tick(), 15_000);
+    this.timer.unref?.();
+    void this.tick();
+  }
+  close(): void { clearInterval(this.timer); this.abort.abort(); }
+
+  async add(input: { chat: CrewChat; botId: string; label: string; condition: WaitCondition; followUp: string; hours: number }): Promise<Wait> {
+    const label = input.label.trim().slice(0, 120);
+    if (!label) throw new Error("Name what you are waiting for.");
+    if (!(input.hours >= WAIT_LIMITS.minHours && input.hours <= WAIT_LIMITS.maxHours)) throw new Error(`A wait lasts from one minute to ${WAIT_LIMITS.maxHours} hours.`);
+    if (this.store.waits.filter((wait) => wait.botId === input.botId).length >= WAIT_LIMITS.perBot) throw new Error(`This bot already has ${WAIT_LIMITS.perBot} open waits. Cancel one first.`);
+    if (this.store.waits.length >= WAIT_LIMITS.total) throw new Error(`There are already ${WAIT_LIMITS.total} open waits. Cancel one first.`);
+    const now = this.host.now();
+    const endsAt = input.condition.kind === "time" ? input.condition.at : now + Math.round(input.hours * HOUR);
+    if (input.condition.kind === "time" && (endsAt <= now || endsAt > now + WAIT_LIMITS.maxHours * HOUR)) throw new Error(`Check back between one minute and ${WAIT_LIMITS.maxHours} hours from now.`);
+    const wait: Wait = { id: randomUUID(), chat: input.chat, botId: input.botId, label, condition: input.condition, followUp: input.followUp.trim().slice(0, 2000), createdAt: now, endsAt, checks: 0 };
+    this.store.waits.push(wait);
+    await this.store.saveWaits();
+    this.host.changed();
+    return wait;
+  }
+
+  async cancel(id: unknown): Promise<Wait> {
+    const wait = this.store.waits.find((entry) => entry.id === id);
+    if (!wait) throw new Error("This wait has already ended.");
+    this.store.waits = this.store.waits.filter((entry) => entry !== wait);
+    await this.store.saveWaits();
+    this.host.changed();
+    return wait;
+  }
+
+  private async holds(wait: Wait, now: number): Promise<boolean> {
+    const condition = wait.condition;
+    switch (condition.kind) {
+      case "time": return condition.at <= now;
+      case "url": return this.probes.url(condition.url, condition.text, this.abort.signal);
+      case "file": return this.probes.file(condition.path);
+      case "process": return !(await this.probes.process(condition.pid, condition.name));
+      case "conversation": {
+        const id = conversationOf(this.host.roster(), { kind: "bot", id: condition.botId });
+        return !id || !this.host.working(id);
+      }
+    }
+  }
+
+  /** Checks each open wait that is due for a check, and starts the follow-up of those that hold or ended. */
+  async tick(): Promise<void> {
+    const now = this.host.now();
+    let changed = false;
+    await Promise.all(this.store.waits.map(async (wait) => {
+      if (this.checking.has(wait.id)) return;
+      const spacing = wait.condition.kind === "url" ? SLOW_MS : 0;
+      if (wait.condition.kind !== "time" && now - (this.lastChecked.get(wait.id) ?? 0) < spacing) return;
+      this.checking.add(wait.id);
+      try {
+        let held = false;
+        try {
+          held = await this.holds(wait, now);
+          if (wait.problem) { delete wait.problem; changed = true; }
+        } catch (error) {
+          wait.problem = (error as Error).message.slice(0, 200);
+          changed = true;
+        }
+        this.lastChecked.set(wait.id, now);
+        if (wait.condition.kind !== "time") { wait.checks += 1; changed = true; }
+        const timedOut = !held && now >= wait.endsAt;
+        if (held || timedOut) { await this.finish(wait, held, now); changed = true; }
+      } finally { this.checking.delete(wait.id); }
+    }));
+    if (changed) { await this.store.saveWaits(); this.host.changed(); }
+  }
+
+  private async finish(wait: Wait, held: boolean, now: number): Promise<void> {
+    const roster = this.host.roster();
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const check = wait.condition.kind === "time";
+    const head = check
+      ? `You asked to check back now (${formatInstant(now, zone, now)}): ${wait.label}.`
+      : held ? `The wait "${wait.label}" is over: ${describeCondition(wait.condition, roster)}.`
+        : `The wait "${wait.label}" timed out after ${Math.round((wait.endsAt - wait.createdAt) / HOUR)} hours without ${describeCondition(wait.condition, roster)}.`;
+    const prompt = [head, wait.followUp ? `Your note: ${wait.followUp}` : "", "Nobody is watching this turn. Tell the user what changed, or reply only NOTHING NEW."].filter(Boolean).join("\n\n");
+    this.store.waits = this.store.waits.filter((entry) => entry.id !== wait.id);
+    const run = await this.engine.followUp({ id: wait.id, name: wait.label, chat: wait.chat, cause: check ? "check-back" : "wait", dueAt: now, prompt });
+    if (!run) this.host.report(`The follow-up for "${wait.label}" could not start: its bot no longer exists.`);
+  }
+}
