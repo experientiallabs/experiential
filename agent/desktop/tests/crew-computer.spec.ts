@@ -284,3 +284,34 @@ test("Local apps: a server the bot's shell started is listed in its Screen tab a
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Show and tell: record from the Screen tab with narration; the bot gets the pictures, the video and what was said", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-computer-"));
+  const gateway = await startFakeGateway([], [...MODELS, { id: "deepgram/nova-3", object: "model", created: 0, owned_by: "exp" }]);
+  gateway.onPost((request) => request.path === "/v1/audio/transcriptions" ? { status: 200, body: { text: "Click send for every row." } } : { status: 404, body: {} });
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    await letNovaUseTheMac(page);
+    const section = page.getByRole("region", { name: "Show and tell" });
+    await section.getByRole("checkbox", { name: "With my voice" }).check();
+    await section.getByRole("button", { name: "Record" }).click();
+    await expect(section.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    await page.waitForTimeout(2500);
+    gateway.script([{ text: "I'll do that for every row." }]);
+    await section.getByRole("textbox", { name: "What should the bot do with this recording" }).fill("Do this for the other rows");
+    await section.getByRole("button", { name: "Stop recording" }).click();
+    await expect(page.getByText("I'll do that for every row.")).toBeVisible({ timeout: 30_000 });
+    const prompt = JSON.stringify(gateway.completions().at(-1)!.messages);
+    expect(prompt).toContain("Do this for the other rows");
+    expect(prompt).toContain("I recorded what I did, one picture a second");
+    expect(prompt).toContain('While recording I said: \\"Click send for every row.\\"');
+    expect(prompt).toMatch(/The video is saved at [^"]+recording-[a-z0-9]+\.webm/);
+    expect(gateway.requests.some((request) => request.path === "/v1/audio/transcriptions")).toBe(true);
+    await expect(section.getByRole("button", { name: /^Play recording-/ })).toBeVisible();
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});

@@ -4,7 +4,8 @@ import type { CrewBot, CrewChat } from "../../shared.js";
 import type { ComputerApi, ComputerExtension, ComputerOverview, ComputerSettings, PointRegion } from "../crew/computer/api.js";
 import { ComputerControl, type ActivityEntry, type ComputerControlState } from "../crew/computer/control.js";
 import { FrameStore, isFrameId, type FrameRecord } from "../crew/computer/frames.js";
-import { PointAnywhere, type FocusedChat } from "../crew/computer/point-anywhere.js";
+import { NO_HELPER, PointAnywhere, type FocusedChat } from "../crew/computer/point-anywhere.js";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { StepsStore, type SavedSteps } from "../crew/computer/steps.js";
 import { Pins, surfaceFor, type Pin, type Surface } from "../crew/computer/places.js";
 import type { CrewRunPlan, CrewTool } from "./types.js";
@@ -19,7 +20,7 @@ import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./
 export const STOP_SHORTCUT = "CommandOrControl+Shift+Escape";
 const STOP_SHORTCUT_LABEL = process.platform === "darwin" ? "⌘⇧Esc" : "Ctrl+Shift+Esc";
 const PREVIEW_WIDTH = 960;
-const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true, pointAnywhere: false, showAndTell: false, savedSteps: true };
+const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true, pointAnywhere: false, showAndTell: false, savedSteps: true, narration: false };
 
 export const displayOf = (bot: CrewBot | undefined): string | undefined => (bot?.extensions.computer as ComputerExtension | undefined)?.display;
 const extensionOf = (bot: CrewBot | undefined): ComputerExtension | undefined => bot?.extensions.computer as ComputerExtension | undefined;
@@ -198,9 +199,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       platform = await (options.platform ?? (async () => (await import("../crew/computer/electron-platform.js")).electronPlatform(process.env)))();
       applyShortcut();
       const os = platform;
-      if (os.helper) {
+      {
         pointer = new PointAnywhere({
-          helper: os.helper, driver: () => os.driver, focused, pointerBox: (request) => os.pointerBox(request),
+          helper: os.helper ?? NO_HELPER, driver: () => os.driver, focused, pointerBox: (request) => os.pointerBox(request),
           follow: (target, box) => {
             following.set(target.conversationId, { box, text: "" });
             const actions: [string, string][] = [["Open in app", "open"], ["Stop", "stop"]];
@@ -216,7 +217,24 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
             return record;
           },
           ask: (target, frame, region, question, details) => askAbout(ctx, target.chat, frame, region, question, details),
-          sendRecording: async (target, list, request) => { await ctx.send(target.chat, `${request}\n\n(I recorded what I did, one picture a second, oldest first: ${list.map((frame) => frame.id).join(", ")}. See them with computer_view_frame.)`); },
+          ...(os.recordScreen ? { startVideo: (displayId: string | undefined) => os.recordScreen!({ ...(displayId ? { displayId } : {}), narration: settings.narration }) } : {}),
+          sendRecording: async (target, list, request, media) => {
+            let extra = "";
+            if (media?.video.length) {
+              const folder = join(ctx.dataDir, "recordings", target.conversationId.replace(/[^A-Za-z0-9-]/g, ""));
+              await mkdir(folder, { recursive: true, mode: 0o700 });
+              const file = join(folder, `recording-${Date.now().toString(36)}.webm`);
+              await writeFile(file, media.video, { mode: 0o600 });
+              ctx.emit("recordings", null);
+              extra += ` The video is saved at ${file}.`;
+            }
+            if (media?.audio?.length) {
+              // Narration goes through the gateway's speech-to-text; a failure keeps the pictures.
+              const said = await ctx.transcribe(media.audio, "audio/webm").catch((error: Error) => { ctx.emit("problem", `Narration was not transcribed: ${error.message}`); return ""; });
+              if (said) extra += ` While recording I said: "${said.slice(0, 4000)}"`;
+            }
+            await ctx.send(target.chat, `${request}\n\n(I recorded what I did, one picture a second, oldest first: ${list.map((frame) => frame.id).join(", ")}. See them with computer_view_frame.${extra})`);
+          },
           recordingChanged: (on) => { recording = on; os.indicator(indicatorFor(control.state())); ctx.emit("recording", on); },
           report: (problem) => ctx.emit("problem", problem),
         });
@@ -332,7 +350,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       async setSettings(ctx, change) {
         if (!change || typeof change !== "object") throw new Error("Invalid settings.");
         const next = { ...settings };
-        for (const key of ["enabled", "keepAwake", "pointAnywhere", "showAndTell", "savedSteps"] as const) {
+        for (const key of ["enabled", "keepAwake", "pointAnywhere", "showAndTell", "savedSteps", "narration"] as const) {
           const value = (change as Record<string, unknown>)[key];
           if (value === undefined) continue;
           if (typeof value !== "boolean") throw new Error("Invalid settings.");
@@ -463,6 +481,24 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
           }
           throw error;
         }
+      },
+      async startRecording() {
+        if (!pointer) throw new Error("Computer use is still starting.");
+        if (!settings.enabled) throw new Error("Turn on computer use in Settings first.");
+        await screenAllowed();
+        pointer.startRecording();
+        if (!pointer.isRecording) throw new Error("Open a bot in exp-code, then record.");
+      },
+      stopRecording: async (_ctx, request) => { await pointer?.stopRecording(typeof request === "string" ? request.slice(0, 4000) : undefined); },
+      recording: async () => pointer?.isRecording === true,
+      async recordings(ctx, conversationId) {
+        const folder = join(ctx.dataDir, "recordings", conversationOf(ctx, conversationId).replace(/[^A-Za-z0-9-]/g, ""));
+        const names = await readdir(folder).catch(() => [] as string[]);
+        return names.filter((name) => name.endsWith(".webm")).sort().reverse().map((name) => ({ name, path: join(folder, name) }));
+      },
+      async openRecording(ctx, conversationId, name) {
+        if (typeof name !== "string" || !/^recording-[a-z0-9]+\.webm$/.test(name)) throw new Error("No such recording.");
+        await need().platform.openPath(join(ctx.dataDir, "recordings", conversationOf(ctx, conversationId).replace(/[^A-Za-z0-9-]/g, ""), name));
       },
       focus: async (_ctx, chat) => { focusedChat = chat && typeof chat === "object" ? chat as CrewChat : null; },
       helper: async () => helperState(),

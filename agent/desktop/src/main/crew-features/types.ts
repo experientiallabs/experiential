@@ -31,6 +31,8 @@ export interface CrewFeatureContext {
   /** Servers a conversation's shell commands started that still listen (local apps), and stopping one. */
   localApps(conversationId: string): Promise<LocalApp[]>;
   stopLocalApp(conversationId: string, group: number): Promise<void>;
+  /** Speech to text through the signed-in gateway (its own transcription model). */
+  transcribe(audio: Buffer, mimeType: string): Promise<string>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

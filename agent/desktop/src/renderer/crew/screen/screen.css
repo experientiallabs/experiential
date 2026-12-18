@@ -96,3 +96,7 @@ button.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); }
 .screen-computers { display: flex; flex-direction: column; padding: 8px 0; }
 .screen-computer { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 12px; }
 .screen-computer + .screen-computer { border-top: 1px solid var(--color-line); }
+.screen-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-ink-soft); cursor: pointer; }
+.screen-check input { accent-color: var(--color-accent); }
+.screen-request { width: 100%; margin-top: 8px; box-sizing: border-box; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 6px 10px; font: inherit; font-size: 12px; color: var(--color-ink); }
+.screen-request:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }

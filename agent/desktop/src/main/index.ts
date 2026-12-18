@@ -15,6 +15,7 @@ import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
+import { transcribe } from "./transcription.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
@@ -186,6 +187,11 @@ if (ownsLock) void app.whenReady().then(async () => {
       models: () => service.knownModels(),
       localApps: (conversationId) => service.localApps(conversationId),
       stopLocalApp: (conversationId, group) => service.stopLocalApp(conversationId, group),
+      transcribe: async (audio, mimeType) => {
+        const gateway = desktopGateway(process.env, await credentials.read());
+        if (!gateway) throw new Error("Sign in with Experiential to transcribe narration.");
+        return transcribe(gateway, audio, mimeType);
+      },
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

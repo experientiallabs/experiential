@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, Menu, nativeImage, powerSaveBlocker, screen, shell, systemPreferences, Tray } from "electron";
 import { join } from "node:path";
 import { nativeHelper } from "../native/index.js";
+import { recordScreen } from "./electron-recorder.js";
 import { LinuxComputerDriver } from "./linux-driver.js";
 import { MacComputerDriver, openCommand, osascript } from "./mac-driver.js";
 import { execProgram } from "./sandbox.js";
@@ -70,8 +71,9 @@ function pointerBox({ at, title, placeholder, note }: { at: { x: number; y: numb
 /** The real platform: Electron's main-process APIs. The only computer module that imports Electron. */
 export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
   const stub = stubDriverFor(env);
-  // A stub screen never registers a real global shortcut or holds the display awake.
-  if (stub) return memoryPlatform(stub);
+  // A stub screen never registers a real global shortcut or holds the display awake, and records a
+  // drawn picture and a tone instead of the screen and the microphone.
+  if (stub) return { ...memoryPlatform(stub), recordScreen: (options) => recordScreen({ ...options, synthetic: true }) };
   const helper = process.platform === "darwin" ? nativeHelper() : null;
   const driver = process.platform === "darwin" ? new MacComputerDriver({
     desktopCapturer, systemPreferences, screen, clipboard,
@@ -86,6 +88,7 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
   return {
     driver, helper,
     pointerBox: (options) => pointerBox(options),
+    recordScreen: (options) => recordScreen({ ...options, synthetic: false }),
     focusApp: () => { const main = BrowserWindow.getAllWindows().find((entry) => entry.getTitle().startsWith("exp-code")); if (main) { if (main.isMinimized()) main.restore(); main.show(); main.focus(); } },
     registerShortcut: (accelerator, action) => globalShortcut.register(accelerator, action),
     unregisterShortcut: (accelerator) => globalShortcut.unregister(accelerator),

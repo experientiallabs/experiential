@@ -31,6 +31,7 @@ export interface CrewFeatureApp {
   models?(): DesktopModel[];
   localApps?(conversationId: string): Promise<LocalApp[]>;
   stopLocalApp?(conversationId: string, group: number): Promise<void>;
+  transcribe?(audio: Buffer, mimeType: string): Promise<string>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -86,6 +87,7 @@ export class CrewFeatureHost implements CrewHooks {
       stop: (conversationId) => this.app.stop(conversationId),
       model: (id) => this.app.models?.().find((entry) => entry.id === id),
       localApps: async (conversationId) => this.app.localApps?.(conversationId) ?? [],
+      transcribe: async (audio, mimeType) => { if (!this.app.transcribe) throw new Error("Transcription is unavailable."); return this.app.transcribe(audio, mimeType); },
       stopLocalApp: async (conversationId, group) => { if (!this.app.stopLocalApp) throw new Error("Local apps are unavailable."); await this.app.stopLocalApp(conversationId, group); },
     };
     this.contexts.set(feature.id, context);

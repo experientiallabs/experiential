@@ -17,7 +17,7 @@ const SPOT_POINTS = 12;
 
 /** The chat a capture goes to: the one open in the app. */
 export interface FocusedChat { chat: CrewChat; conversationId: string; name: string }
-import type { PointerBox, PointerBoxOptions } from "./platform.js";
+import type { PointerBox, PointerBoxOptions, ScreenRecording } from "./platform.js";
 
 export interface PointAnywhereDeps {
   helper: Pick<NativeHelper, "onFlags" | "start" | "pointer" | "element" | "permissions">;
@@ -29,8 +29,10 @@ export interface PointAnywhereDeps {
   save(conversationId: string, frame: CapturedFrame, caption: string): Promise<FrameRecord>;
   /** Sends the question about a frame (and an area of it) to the chat. */
   ask(target: FocusedChat, frame: FrameRecord, region: { x: number; y: number; width: number; height: number } | null, question: string, details: string): Promise<void>;
-  /** Sends a recording's pictures to the chat with what to do with them. */
-  sendRecording(target: FocusedChat, frames: FrameRecord[], request: string): Promise<void>;
+  /** Sends a recording's pictures (and its video and narration, when recorded) to the chat with what to do with them. */
+  sendRecording(target: FocusedChat, frames: FrameRecord[], request: string, media: { video: Buffer; audio: Buffer | null } | null): Promise<void>;
+  /** Starts the video (and narration) of a recording, where this computer can. */
+  startVideo?(displayId: string | undefined): Promise<ScreenRecording>;
   recordingChanged(on: boolean): void;
   report(problem: string): void;
 }
@@ -56,7 +58,7 @@ export class PointAnywhere {
   private trail: Point[] = [];
   private trailTimer: ReturnType<typeof setInterval> | null = null;
   private capture: Promise<{ frame: CapturedFrame; display: DisplayInfo } | null> | null = null;
-  private recording: { target: FocusedChat; frames: FrameRecord[]; timer: ReturnType<typeof setInterval>; busy: boolean } | null = null;
+  private recording: { target: FocusedChat; frames: FrameRecord[]; timer: ReturnType<typeof setInterval>; busy: boolean; video: Promise<ScreenRecording | null> } | null = null;
   constructor(private readonly deps: PointAnywhereDeps) {}
 
   get isRecording(): boolean { return this.recording !== null; }
@@ -126,7 +128,8 @@ export class PointAnywhere {
     if (this.recording) return;
     const target = this.deps.focused();
     if (!target) { this.deps.report("Open a bot in exp-code, then record."); return; }
-    const recording = { target, frames: [] as FrameRecord[], busy: false, timer: setInterval(() => void this.snap(), RECORD_EVERY_MS) };
+    const video = this.deps.startVideo ? this.deps.startVideo(undefined).catch((error: Error) => { this.deps.report(error.message); return null; }) : Promise.resolve(null);
+    const recording = { target, frames: [] as FrameRecord[], busy: false, timer: setInterval(() => void this.snap(), RECORD_EVERY_MS), video };
     this.recording = recording;
     this.deps.recordingChanged(true);
     void this.snap();
@@ -147,22 +150,37 @@ export class PointAnywhere {
     } catch (error) { this.deps.report((error as Error).message); void this.stopRecording(); }
     finally { recording.busy = false; }
   }
-  async stopRecording(): Promise<void> {
+  /** Stops; with `request` (asked in the app) it sends at once, else a box beside the pointer asks. */
+  async stopRecording(request?: string): Promise<void> {
     const recording = this.recording;
     if (!recording) return;
     clearInterval(recording.timer);
     this.recording = null;
     this.deps.recordingChanged(false);
+    const media = await (await recording.video)?.stop().catch((error: Error) => { this.deps.report(error.message); return null; }) ?? null;
     if (!recording.frames.length) return;
+    if (request?.trim()) {
+      await this.deps.sendRecording(recording.target, recording.frames, request.trim(), media).catch((error: Error) => this.deps.report(error.message));
+      return;
+    }
     const at = await this.deps.helper.pointer().catch(() => ({ x: 0, y: 0 }));
     const box = this.deps.pointerBox({ at, title: `What should ${recording.target.name} do with this?`, placeholder: "Do what I did for every row", note: `${recording.frames.length} pictures` });
-    const request = await box.answer;
-    if (!request?.trim()) { box.close(); return; }
+    const asked = await box.answer;
+    if (!asked?.trim()) { box.close(); return; }
     box.update({ status: "Sending", text: "" });
     try {
-      await this.deps.sendRecording(recording.target, recording.frames, request.trim());
+      await this.deps.sendRecording(recording.target, recording.frames, asked.trim(), media);
       this.deps.follow(recording.target, box);
     } catch (error) { box.update({ status: (error as Error).message, done: true, actions: [["Close", "close"]] }); }
   }
   stop(): void { this.setPointing(false); this.setShowAndTell(false); }
 }
+
+/** Stands in for the native helper where there is none: no held keys, no pointer. Recording still works. */
+export const NO_HELPER: PointAnywhereDeps["helper"] = {
+  onFlags: () => () => {},
+  start: async () => { throw new Error("This computer has no native helper."); },
+  pointer: async () => { throw new Error("This computer has no native helper."); },
+  element: async () => ({}),
+  permissions: async () => ({ accessibility: false, screen: false }),
+};

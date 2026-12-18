@@ -18,6 +18,9 @@ export interface PointerBox {
   close(): void;
 }
 
+/** A screen recording in progress: stop() ends it and returns its WebM video and narration. */
+export interface ScreenRecording { stop(): Promise<{ video: Buffer; audio: Buffer | null }> }
+
 /** A part of a picture, in its pixels. */
 export interface CropRect { x: number; y: number; width: number; height: number }
 
@@ -44,6 +47,8 @@ export interface ComputerPlatform {
   pointerBox(options: PointerBoxOptions): PointerBox;
   /** Brings the app's window forward. */
   focusApp(): void;
+  /** Records a display as video (and the microphone for narration) until stopped; absent where it cannot. */
+  recordScreen?(options: { displayId?: string; narration: boolean }): Promise<ScreenRecording>;
   /** Marks where a bot just pointed, for a moment, over every app (screen points). */
   showPointer(at: { x: number; y: number }, label: string): void;
 }

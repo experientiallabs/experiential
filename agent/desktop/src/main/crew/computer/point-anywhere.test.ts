@@ -83,7 +83,7 @@ it("a triple tap of ⌃ records pictures until the next one, then sends them wit
   await triple();
   await tick(20);
   expect(pointing.isRecording).toBe(false);
-  expect(d.sendRecording).toHaveBeenCalledWith(expect.objectContaining({ name: "Nova" }), expect.arrayContaining([expect.objectContaining({ caption: "Recording, step 1" })]), "Do this for every row");
+  expect(d.sendRecording).toHaveBeenCalledWith(expect.objectContaining({ name: "Nova" }), expect.arrayContaining([expect.objectContaining({ caption: "Recording, step 1" })]), "Do this for every row", null);
   pointing.stop();
 });
 

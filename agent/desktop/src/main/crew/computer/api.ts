@@ -28,6 +28,8 @@ export interface ComputerSettings {
   showAndTell: boolean;
   /** Save a turn's computer steps and run them again without the model. */
   savedSteps: boolean;
+  /** Record the microphone with show and tell, transcribed through the gateway. */
+  narration: boolean;
 }
 
 export interface ComputerOverview {
@@ -62,6 +64,13 @@ export interface ComputerApi {
   localApps(botId: string): Promise<LocalApp[]>;
   stopLocalApp(botId: string, group: number): Promise<LocalApp[]>;
   openLocalApp(url: string): Promise<void>;
+  /** Show and tell from the app: start or stop recording for the chat open now. */
+  startRecording(): Promise<void>;
+  /** Stops; `request` says what the bot should do with the recording. */
+  stopRecording(request?: string): Promise<void>;
+  recording(): Promise<boolean>;
+  recordings(conversationId: string): Promise<{ name: string; path: string }[]>;
+  openRecording(conversationId: string, name: string): Promise<void>;
   /** Opens the computer settings file in the default editor. */
   openSettingsFile(): Promise<void>;
   /** This chat's pin: where it works regardless of the bot's setting (null: follow the bot). */
