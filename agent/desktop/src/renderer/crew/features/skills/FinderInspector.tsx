@@ -48,7 +48,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
   return <aside className="skill-finder-inspector" style={{ width }} aria-label={`${item.name} details`}>
     <div className="skill-finder-resize" role="separator" aria-orientation="vertical" aria-label="Resize preview" onPointerDown={resize} />
     <header className="skill-finder-inspector-head">
-      <div className="min-w-0 flex-1"><h2 className="truncate">{item.name}</h2><p className="truncate text-xs text-muted" title={item.source}>{folder?.label ?? ""} · {origin.label}</p></div>
+      <div className="min-w-0 flex-1"><h2 className="truncate">{item.name}</h2><p className="truncate text-xs text-muted" title={item.source}>{[folder?.label, origin.label].filter((part, index, all) => part && all.indexOf(part) === index).join(" · ")}</p></div>
       {!item.readOnly && <SkillSwitch on={item.on} label={`${item.on ? "Disable" : "Enable"} ${item.name}${item.forLocation ? " here" : ""}`} toggle={(on) => {
         if (on && !item.reviewed && !item.forLocation) return void dialogs.view(item, true);
         void run(skillsApi.setOn(item.key, on, item.forLocation ? { forLocation: item.forLocation } : {}));

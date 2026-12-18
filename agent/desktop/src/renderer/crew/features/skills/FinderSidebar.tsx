@@ -21,7 +21,7 @@ export function FinderSidebar({ folders, location, go, drop, unlink, link }: {
       const entries = folders.filter((folder) => folder.group === group.id);
       if (!entries.length && group.id !== "locations") return null;
       return <section key={group.id} aria-label={group.title}>
-        <h2 className="skill-finder-group">{group.title}{group.id === "locations" && <button type="button" className="icon-button ml-auto" aria-label="Link local folder" title="Link local folder" onClick={link}><Plus size={13} /></button>}</h2>
+        {group.id !== "library" && <h2 className="skill-finder-group">{group.title}{group.id === "locations" && <button type="button" className="icon-button ml-auto" aria-label="Link local folder" title="Link local folder" onClick={link}><Plus size={13} /></button>}</h2>}
         {entries.map((folder) => <div key={folder.location} className="skill-finder-place-wrap group">
           <button type="button" className="skill-finder-place" aria-current={location === folder.location ? "page" : undefined} data-over={over === folder.location ? "" : undefined}
             title={folder.path} onClick={() => go(folder.location)}
