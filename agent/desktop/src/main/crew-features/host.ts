@@ -125,6 +125,14 @@ export class CrewFeatureHost implements CrewHooks {
     }));
   }
 
+  /** Whether a feature keeps this message instead of running it now. */
+  async hold(plan: CrewRunPlan): Promise<boolean> {
+    for (const feature of this.features) {
+      if (await feature.holdSend?.(plan, this.context(feature))) return true;
+    }
+    return false;
+  }
+
   /** The instructions and tools every feature adds to this run. */
   async extend(plan: CrewRunPlan): Promise<RunAdditions> {
     const instructions: string[] = [];

@@ -69,6 +69,11 @@ export interface CrewFeature {
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
+  /**
+   * Called before a message runs. Return true to keep the message instead (the feature sends it later
+   * with `ctx.send`): a paused or capped bot, for example. The send then returns the unchanged conversation.
+   */
+  holdSend?(plan: CrewRunPlan, ctx: CrewFeatureContext): boolean | Promise<boolean>;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */
   migrateExtension?(value: unknown, kind: CrewChatKind): unknown;
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;

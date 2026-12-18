@@ -1,4 +1,5 @@
 /* Crew: a team of bots in a chat app. Built from the app's own tokens; colors only tell bots apart. */
+@import "./features/shell/shell.css";
 .crew-avatar {
   --avatar: light-dark(#168a49, #b6f7c8);
   --avatar-ink: light-dark(#ffffff, #0a0a0a);

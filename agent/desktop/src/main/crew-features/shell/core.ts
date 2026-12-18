@@ -1,0 +1,531 @@
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
+import type { CrewBot, CrewChannel, CrewChat, DesktopEvent } from "../../../shared.js";
+import { resolveLocale, translate, type LocaleCode, type MessageKey, type Vars } from "../../../renderer/crew/locales/index.js";
+import type { CrewFeatureContext, CrewRunPlan } from "../types.js";
+import { linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
+import { diagnosticsBundle, ShellLog } from "./diagnostics.js";
+import { periodStart, SpendLedger, type BotSpend, type CapStatus, type RunRecord } from "./ledger.js";
+import { CrewNotifier, type CrewNotice, type FeedEntry } from "./notifications.js";
+import type { ShellPlatform } from "./platform.js";
+import { KeepAwake } from "./power.js";
+import { applyChange, checkedCap, extensionOf, normalizedSettings, notifyRules, type NotifyRule, type ShellExtension, type ShellSettings, type SpendCap } from "./settings.js";
+import { trayMenu, trayTooltip, type TrayAction } from "./tray.js";
+import { SecretVault } from "./vault.js";
+
+/** Why a message waits instead of running. */
+export type HoldReason = "all-paused" | "paused" | "cap" | "app-cap";
+/** A message sent to a paused or capped bot, kept until the bot may work again. */
+export interface HeldMessage { id: string; chat: CrewChat; botId: string; prompt: string; at: number; reason: HoldReason }
+export interface BotStatus { paused: boolean; hold: HoldReason | null; cap: CapStatus | null; notify: NotifyRule; spend: BotSpend }
+/** Everything the renderer shows of the shell, in one read. */
+export interface ShellStatus {
+  settings: ShellSettings;
+  locale: LocaleCode;
+  systemLocale: string;
+  bots: Record<string, BotStatus>;
+  channels: Record<string, { notify: NotifyRule }>;
+  appCap: CapStatus | null;
+  appSpend: { today: number; month: number; total: number };
+  held: HeldMessage[];
+  feedUnread: number;
+  keepingAwake: boolean;
+  onBattery: boolean;
+  loginSupported: boolean;
+  onboarding: { needed: boolean; suggestedName: string };
+}
+
+const keyOf = (chat: CrewChat) => `${chat.kind}:${chat.id}`;
+const same = (a: CrewChat | null, b: CrewChat) => !!a && a.kind === b.kind && a.id === b.id;
+const LINK_WAIT_MS = 120_000;
+const RECHECK_MS = 60_000;
+
+/** Crew's app shell: notifications, badge, tray, keep-awake, pausing, spend caps, links, secrets and diagnostics. */
+export class CrewShell {
+  settings: ShellSettings = normalizedSettings(null);
+  readonly ledger = new SpendLedger();
+  readonly log: ShellLog;
+  readonly notifier: CrewNotifier;
+  readonly vault: SecretVault;
+  private readonly keepAwake: KeepAwake;
+  private held: HeldMessage[] = [];
+  /** Caps already announced, by `bot:<id>:<window start>` or `app:<window start>`: one notice per cap and window. */
+  private announced = new Set<string>();
+  /** Who answers each conversation's current run. */
+  private readonly speakers = new Map<string, string>();
+  private readonly runText = new Map<string, string>();
+  private readonly asked = new Set<string>();
+  private readonly seenApprovals = new Set<string>();
+  private readonly releasing = new Set<string>();
+  private visibleChat: CrewChat | null = null;
+  private rendererReady = false;
+  private pendingLinks: Array<{ url: string; at: number }> = [];
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private recheck: ReturnType<typeof setInterval> | null = null;
+
+  constructor(readonly ctx: CrewFeatureContext, readonly platform: ShellPlatform) {
+    this.log = new ShellLog(() => this.save("log.json", () => this.log.list()));
+    this.notifier = new CrewNotifier({
+      settings: () => this.settings,
+      rule: (chat) => this.extension(chat).notify ?? "all",
+      visible: (chat) => this.platform.windowFocused() && same(this.visibleChat, chat),
+      show: (banner, onClick) => this.platform.showNotification(banner, onClick),
+      open: (chat) => this.openChat(chat),
+      changed: () => { this.save("feed.json", () => this.notifier.feed().reverse()); this.changed(); },
+    });
+    this.vault = new SecretVault(join(ctx.dataDir, "vault.json"), platform.encryption);
+    this.keepAwake = new KeepAwake((on) => { platform.keepAwake(on); this.log.add("info", "power", on ? "Keeping the computer awake while bots work." : "Released the keep-awake hold."); });
+  }
+
+  // ---- Lifecycle ----
+
+  async start(): Promise<void> {
+    this.settings = normalizedSettings(await this.ctx.readJson("settings.json", null));
+    this.ledger.load(await this.ctx.readJson("ledger.json", null));
+    this.notifier.load(await this.ctx.readJson("feed.json", []));
+    this.log.load(await this.ctx.readJson("log.json", []));
+    const held = await this.ctx.readJson<HeldMessage[]>("held.json", []);
+    this.held = Array.isArray(held) ? held.filter((entry) => entry && typeof entry.prompt === "string" && entry.chat) : [];
+    this.announced = new Set(await this.ctx.readJson<string[]>("caps.json", []));
+    // Existing crews skip first-run setup.
+    if (this.settings.onboardedAt === null && (this.ctx.roster().bots.length > 0 || this.platform.onboardingOff)) await this.saveSettings({ ...this.settings, onboardedAt: Date.now() });
+    this.platform.onPowerChange(() => { this.updatePower(); this.changed(); });
+    this.platform.onWindowFocus(() => { if (this.visibleChat) this.notifier.markRead(this.visibleChat); });
+    if (this.platform.loginSupported()) this.platform.setOpenAtLogin(this.settings.startup.openAtLogin);
+    this.recheck = setInterval(() => { void this.release(); this.refreshShell(); }, RECHECK_MS);
+    this.recheck.unref?.();
+    this.refreshShell();
+    this.log.add("info", "app", `Crew started (${this.platform.about().version}).`);
+  }
+  stop(): void {
+    if (this.recheck) clearInterval(this.recheck);
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.notifier.closeAll();
+    this.platform.setTray(null, () => {});
+    this.platform.keepAwake(false);
+  }
+
+  // ---- Text ----
+
+  get locale(): LocaleCode { return resolveLocale(this.settings.language, this.platform.systemLocale()); }
+  t(key: string, vars?: Vars): string { return translate(this.locale, key, vars); }
+
+  // ---- Persistence ----
+
+  private save(file: string, value: () => unknown, delay = 400): void {
+    clearTimeout(this.timers.get(file));
+    this.timers.set(file, setTimeout(() => {
+      this.timers.delete(file);
+      void this.ctx.writeJson(file, value()).catch((error: Error) => this.ctx.emit("problem", error.message));
+    }, delay));
+  }
+  private async saveSettings(next: ShellSettings): Promise<void> {
+    await this.ctx.writeJson("settings.json", next);
+    this.settings = next;
+  }
+  private saveHeld(): void { this.save("held.json", () => this.held, 0); }
+  /** Tells the renderer to read the status again, and redraws the tray. */
+  changed(): void {
+    this.ctx.emit("changed");
+    this.refreshShell();
+  }
+
+  // ---- Roster helpers ----
+
+  private record(chat: CrewChat): CrewBot | CrewChannel | undefined {
+    const roster = this.ctx.roster();
+    return chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : roster.channels.find((channel) => channel.id === chat.id);
+  }
+  extension(chat: CrewChat): ShellExtension { return extensionOf(this.record(chat)?.extensions.shell); }
+  private async setExtension(chat: CrewChat, change: (value: ShellExtension) => ShellExtension): Promise<void> {
+    if (!this.record(chat)) throw new Error(chat.kind === "bot" ? "This bot no longer exists." : "This channel no longer exists.");
+    const next = change(this.extension(chat));
+    await this.ctx.setExtension(chat, Object.keys(next).length ? next : undefined);
+  }
+  private nameOf(chat: CrewChat): string { return this.record(chat)?.name ?? this.t("shell.someone"); }
+  private botName(id: string): string { return this.ctx.roster().bots.find((bot) => bot.id === id)?.name ?? this.t("shell.removedBot"); }
+
+  // ---- Pausing, caps and held messages ----
+
+  /** Why the bot may not start new work now, or null. */
+  holdReasonFor(botId: string, now = Date.now()): HoldReason | null {
+    if (this.settings.pausedAll) return "all-paused";
+    if (this.extension({ kind: "bot", id: botId }).paused) return "paused";
+    const cap = this.extension({ kind: "bot", id: botId }).cap;
+    if (cap && this.ledger.capStatus(botId, cap, now).reached) return "cap";
+    if (this.settings.appCap && this.ledger.capStatus(null, this.settings.appCap, now).reached) return "app-cap";
+    return null;
+  }
+  /** Keeps a message for a paused or capped bot instead of running it. True when it was kept. */
+  async hold(plan: CrewRunPlan): Promise<boolean> {
+    const reason = this.holdReasonFor(plan.speaker.id);
+    const key = keyOf(plan.chat);
+    if (!reason) {
+      this.speakers.set(plan.conversationId, plan.speaker.id);
+      return false;
+    }
+    const entry: HeldMessage = { id: randomUUID(), chat: { kind: plan.chat.kind, id: plan.chat.id }, botId: plan.speaker.id, prompt: plan.prompt.slice(0, 100_000), at: Date.now(), reason };
+    // A message let go by `release` that has to wait again goes back to the front.
+    this.held = this.releasing.has(key) ? [entry, ...this.held] : [...this.held, entry];
+    this.saveHeld();
+    this.log.add("info", "hold", `A message to ${plan.chat.kind} ${plan.chat.id} waits (${reason}).`);
+    this.changed();
+    return true;
+  }
+  /** Sends the first waiting message of each chat whose bot may work again and that is not working now. */
+  async release(): Promise<number> {
+    const working = new Set(this.platform.working());
+    const sent = new Set<string>();
+    let released = 0;
+    for (const entry of [...this.held]) {
+      const key = keyOf(entry.chat);
+      const record = this.record(entry.chat);
+      if (!record) { this.held = this.held.filter((candidate) => candidate.id !== entry.id); this.saveHeld(); continue; }
+      if (sent.has(key) || working.has(record.conversationId) || this.releasing.has(key)) { sent.add(key); continue; }
+      sent.add(key);
+      // The bot that would have answered still may not work; the send decides again for a channel.
+      if (this.holdReasonFor(entry.botId)) continue;
+      this.held = this.held.filter((candidate) => candidate.id !== entry.id);
+      this.saveHeld();
+      this.releasing.add(key);
+      try {
+        await this.ctx.send(entry.chat, entry.prompt);
+        released += 1;
+      } catch (error) {
+        // Still busy or unavailable: keep it first in line for the next try.
+        if (!this.held.some((candidate) => candidate.prompt === entry.prompt && keyOf(candidate.chat) === key)) this.held = [entry, ...this.held];
+        this.saveHeld();
+        this.log.add("warn", "hold", (error as Error).message);
+      } finally { this.releasing.delete(key); }
+    }
+    if (released) this.changed();
+    return released;
+  }
+  async discardHeld(id: unknown): Promise<void> {
+    if (typeof id !== "string") throw new Error("Choose a waiting message.");
+    this.held = this.held.filter((entry) => entry.id !== id);
+    this.saveHeld();
+    this.changed();
+  }
+  private async stopBot(botId: string): Promise<number> {
+    const roster = this.ctx.roster();
+    const conversations = new Set<string>();
+    const bot = roster.bots.find((entry) => entry.id === botId);
+    if (bot) conversations.add(bot.conversationId);
+    for (const [conversation, speaker] of this.speakers) if (speaker === botId) conversations.add(conversation);
+    const working = this.platform.working().filter((id) => conversations.has(id));
+    await Promise.all(working.map((id) => this.platform.stop(id)));
+    return working.length;
+  }
+  /** Pauses a bot: stops what it is doing and keeps new messages until it is resumed. */
+  async setPaused(botId: unknown, paused: unknown): Promise<number> {
+    if (typeof botId !== "string" || typeof paused !== "boolean") throw new Error("Choose a bot to pause or resume.");
+    await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (paused) next.paused = true; else delete next.paused; return next; });
+    this.log.add("info", "pause", `${paused ? "Paused" : "Resumed"} bot ${botId}.`);
+    const stopped = paused ? await this.stopBot(botId) : 0;
+    if (!paused) await this.release();
+    this.changed();
+    return stopped;
+  }
+  async setPausedAll(paused: unknown): Promise<number> {
+    if (typeof paused !== "boolean") throw new Error("Invalid pause.");
+    await this.saveSettings({ ...this.settings, pausedAll: paused });
+    this.log.add("info", "pause", paused ? "Paused every bot." : "Resumed every bot.");
+    let stopped = 0;
+    if (paused) {
+      const crew = new Set([...this.ctx.roster().bots.map((bot) => bot.conversationId), ...this.ctx.roster().channels.map((channel) => channel.conversationId)]);
+      const working = this.platform.working().filter((id) => crew.has(id));
+      await Promise.all(working.map((id) => this.platform.stop(id)));
+      stopped = working.length;
+    } else await this.release();
+    this.changed();
+    return stopped;
+  }
+  async setBotCap(botId: unknown, cap: unknown): Promise<void> {
+    if (typeof botId !== "string") throw new Error("Choose a bot.");
+    const checked = checkedCap(cap);
+    await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (checked) next.cap = checked; else delete next.cap; return next; });
+    this.log.add("info", "cap", checked ? `Bot ${botId} cap set to ${checked.credits} credits a ${checked.period}.` : `Bot ${botId} cap removed.`);
+    await this.release();
+    this.changed();
+  }
+  async setNotifyRule(chat: unknown, rule: unknown): Promise<void> {
+    const target = chat as CrewChat;
+    if (!target || (target.kind !== "bot" && target.kind !== "channel") || typeof target.id !== "string") throw new Error("Choose a bot or a channel.");
+    if (!notifyRules.includes(rule as NotifyRule)) throw new Error("Choose when it notifies you.");
+    await this.setExtension(target, (value) => { const next = { ...value }; if (rule === "all") delete next.notify; else next.notify = rule as NotifyRule; return next; });
+    this.changed();
+  }
+  async changeSettings(change: unknown): Promise<ShellSettings> {
+    const before = this.settings;
+    const next = applyChange(before, change);
+    if ((change as Record<string, unknown>).pausedAll !== undefined) { await this.setPausedAll(next.pausedAll); return this.settings; }
+    await this.saveSettings(next);
+    if (next.startup.openAtLogin !== before.startup.openAtLogin && this.platform.loginSupported()) this.platform.setOpenAtLogin(next.startup.openAtLogin);
+    if (JSON.stringify(next.appCap) !== JSON.stringify(before.appCap)) await this.release();
+    this.changed();
+    return this.settings;
+  }
+
+  /** A spend cap was crossed by this charge: tell the person once per cap and window. */
+  private checkCaps(botId: string): void {
+    const now = Date.now();
+    const announce = (key: string, notice: CrewNotice, line: string) => {
+      if (this.announced.has(key)) return;
+      this.announced.add(key);
+      this.save("caps.json", () => [...this.announced].slice(-500));
+      this.log.add("warn", "cap", line);
+      this.notifier.notify(notice);
+    };
+    const cap = this.extension({ kind: "bot", id: botId }).cap;
+    if (cap) {
+      const status = this.ledger.capStatus(botId, cap, now);
+      if (status.reached) announce(`bot:${botId}:${cap.period}:${status.resetsAt ?? 0}:${cap.credits}`, { kind: "spend", chat: { kind: "bot", id: botId }, title: this.t("notice.capTitle", { name: this.botName(botId) }), body: this.capLine(cap) }, `Bot ${botId} reached its cap.`);
+    }
+    const app = this.settings.appCap;
+    if (app) {
+      const status = this.ledger.capStatus(null, app, now);
+      if (status.reached) announce(`app:${app.period}:${status.resetsAt ?? 0}:${app.credits}`, { kind: "spend", title: this.t("notice.appCapTitle"), body: this.capLine(app) }, "Every bot reached the app's cap.");
+    }
+  }
+  private capLine(cap: SpendCap): string {
+    return this.t(`notice.capBody.${cap.period}`, { credits: cap.credits });
+  }
+
+  // ---- Runs ----
+
+  /** Every app event passes here first (index.ts taps the window's event stream). */
+  observe(event: DesktopEvent): void {
+    switch (event.type) {
+      case "events": this.runEvents(event.conversationId, event.runId, event.events); break;
+      case "tool-review": this.approvalsChanged(); break;
+      case "state": this.updatePower(); this.refreshShell(); break;
+      case "crew-roster": this.refreshShell(); break;
+      case "error": this.log.add("error", "app", event.message); break;
+      default: break;
+    }
+  }
+  runStarted(chat: CrewChat, conversationId: string, runId: string): void {
+    const botId = this.speakers.get(conversationId) ?? (chat.kind === "bot" ? chat.id : (this.record(chat) as CrewChannel | undefined)?.leadId ?? chat.id);
+    this.speakers.set(conversationId, botId);
+    this.ledger.begin({ runId, conversationId, chat, botId, startedAt: Date.now() });
+    this.save("ledger.json", () => this.ledger.data());
+    this.updatePower();
+  }
+  private runEvents(conversationId: string, runId: string, events: RunEvent[]): void {
+    let charged = false;
+    for (const event of events) {
+      if (event.type === "text") this.runText.set(runId, `${this.runText.get(runId) ?? ""}${event.delta}`.slice(-600));
+      else if (event.type === "tool_start") this.runText.delete(runId);
+      else if (event.type === "turn") charged = this.ledger.charge(runId, event.costUsd, event.model) || charged;
+      else if (event.type === "question") {
+        this.asked.add(runId);
+        const chat = this.ctx.chatFor(conversationId);
+        if (chat) this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.questionTitle", { name: this.speakerName(chat, conversationId) }), body: event.question });
+      }
+    }
+    if (charged) {
+      const run = this.ledger.run(runId);
+      if (run) this.checkCaps(run.botId);
+      this.save("ledger.json", () => this.ledger.data());
+      this.ctx.emit("changed");
+    }
+  }
+  private speakerName(chat: CrewChat, conversationId: string): string {
+    if (chat.kind === "bot") return this.nameOf(chat);
+    const speaker = this.speakers.get(conversationId);
+    return speaker ? `${this.nameOf(chat)} · ${this.botName(speaker)}` : this.nameOf(chat);
+  }
+  runEnded(chat: CrewChat, conversationId: string, runId: string, status: RunEndStatus): void {
+    const record: RunRecord | undefined = this.ledger.end(runId, status, Date.now());
+    this.save("ledger.json", () => this.ledger.data());
+    const summary = (this.runText.get(runId) ?? "").trim();
+    const asked = this.asked.has(runId);
+    this.runText.delete(runId); this.asked.delete(runId);
+    const title = this.speakerName(chat, conversationId);
+    if (status === "complete" && !asked) this.notifier.notify({ kind: "done", chat, title, body: summary });
+    else if (status === "error" || status === "limit") this.notifier.notify({ kind: "failed", chat, title: this.t("notice.failedTitle", { name: title }), body: this.t(status === "limit" ? "notice.limitBody" : "notice.failedBody") });
+    if (status === "error") this.log.add("error", "run", `Run ${runId} of ${chat.kind} ${chat.id} ended with an error.`);
+    if (record) this.checkCaps(record.botId);
+    this.updatePower();
+    // The next waiting message of this chat may go now.
+    setTimeout(() => void this.release(), 50);
+    this.refreshShell();
+  }
+  private approvalsChanged(): void {
+    const approvals = this.platform.approvals();
+    for (const approval of approvals) {
+      if (this.seenApprovals.has(approval.id)) continue;
+      this.seenApprovals.add(approval.id);
+      const chat = this.ctx.chatFor(approval.conversationId);
+      if (chat) this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.approvalTitle", { name: this.speakerName(chat, approval.conversationId) }), body: this.t("notice.approvalBody", { tool: approval.providerName ? `${approval.providerName} ${approval.tool}` : approval.tool }) });
+    }
+    const live = new Set(approvals.map((approval) => approval.id));
+    for (const id of this.seenApprovals) if (!live.has(id)) this.seenApprovals.delete(id);
+    this.refreshShell();
+  }
+  private updatePower(): void {
+    const crew = new Set([...this.ctx.roster().bots.map((bot) => bot.conversationId), ...this.ctx.roster().channels.map((channel) => channel.conversationId)]);
+    this.keepAwake.update({ working: this.platform.working().filter((id) => crew.has(id)).length, enabled: this.settings.power.keepAwake, onBattery: this.platform.onBattery(), allowOnBattery: this.settings.power.onBattery });
+  }
+
+  // ---- Window, badge, tray ----
+
+  /** The renderer shows this chat (or none). */
+  focus(chat: unknown): void {
+    const value = chat as CrewChat | null;
+    this.visibleChat = value && (value.kind === "bot" || value.kind === "channel") && typeof value.id === "string" ? { kind: value.kind, id: value.id } : null;
+    if (this.visibleChat && this.platform.windowFocused()) this.notifier.markRead(this.visibleChat);
+    this.refreshShell();
+  }
+  unreadCount(): number {
+    const roster = this.ctx.roster();
+    return roster.bots.filter((bot) => bot.unread && !bot.hidden).length + roster.channels.filter((channel) => channel.unread).length;
+  }
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Redraws the badge and the tray, at most every 150 ms. */
+  refreshShell(): void {
+    if (this.refreshTimer) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      this.platform.setBadge(this.unreadCount());
+      this.drawTray();
+    }, 150);
+  }
+  private drawTray(): void {
+    if (!this.settings.startup.tray) { this.platform.setTray(null, () => {}); return; }
+    const roster = this.ctx.roster();
+    const chats: Array<{ chat: CrewChat; name: string; conversationId: string; unread: boolean }> = [
+      ...roster.bots.map((bot) => ({ chat: { kind: "bot" as const, id: bot.id }, name: bot.name, conversationId: bot.conversationId, unread: bot.unread && !bot.hidden })),
+      ...roster.channels.map((channel) => ({ chat: { kind: "channel" as const, id: channel.id }, name: channel.name, conversationId: channel.conversationId, unread: channel.unread })),
+    ];
+    const working = new Set(this.platform.working());
+    const needsYou = new Set(this.platform.approvals().map((approval) => approval.conversationId));
+    const model = {
+      working: chats.filter((entry) => working.has(entry.conversationId)), unread: chats.filter((entry) => entry.unread),
+      needsYou: chats.filter((entry) => needsYou.has(entry.conversationId)).length, pausedAll: this.settings.pausedAll,
+      keepAwake: this.settings.power.keepAwake, openAtLogin: this.settings.startup.openAtLogin, loginSupported: this.platform.loginSupported(),
+    };
+    const t = (key: string, vars?: Vars) => this.t(key, vars);
+    this.platform.setTray({ items: trayMenu(model, t), tooltip: trayTooltip(model, t), attention: model.needsYou > 0 || model.unread.length > 0 }, (action) => void this.trayAction(action));
+  }
+  async trayAction(action: TrayAction): Promise<void> {
+    try {
+      switch (action.kind) {
+        case "open": this.platform.showWindow(); break;
+        case "chat": this.openChat(action.chat); break;
+        case "pause-all": await this.setPausedAll(action.paused); break;
+        case "keep-awake": await this.changeSettings({ power: { keepAwake: action.on } }); this.updatePower(); break;
+        case "open-at-login": await this.changeSettings({ startup: { openAtLogin: action.on } }); break;
+        case "settings": this.platform.showWindow(); this.platform.emit({ type: "open-settings" }); break;
+        case "quit": this.platform.quit(); break;
+      }
+    } catch (error) { this.log.add("error", "tray", (error as Error).message); }
+  }
+  /** Brings the window forward and opens a chat in it. */
+  openChat(chat: CrewChat | null): void {
+    this.platform.showWindow();
+    if (chat) this.ctx.emit("open", chat);
+  }
+
+  // ---- Links ----
+
+  /** A link from the system: opened now when the window is ready, else when it is (up to two minutes). */
+  openLink(url: string): void {
+    if (!parseCrewLink(url)) { this.log.add("warn", "link", "Ignored a link Crew does not understand."); return; }
+    this.platform.showWindow();
+    if (this.rendererReady) this.followLink(url);
+    else this.pendingLinks.push({ url, at: Date.now() });
+  }
+  /** The window has loaded its bots: open the links that arrived before. */
+  ready(): void {
+    this.rendererReady = true;
+    const now = Date.now();
+    for (const link of this.pendingLinks.splice(0)) if (now - link.at <= LINK_WAIT_MS) this.followLink(link.url);
+  }
+  private followLink(url: string): void {
+    const link = parseCrewLink(url);
+    if (!link) return;
+    const target = resolveCrewLink(link, this.ctx.roster());
+    this.log.add("info", "link", `Opened a ${link.kind} link.`);
+    if ("open" in target) this.ctx.emit("open", target.open);
+    else if ("settings" in target) this.ctx.emit("settings", target.settings ?? null);
+    else {
+      if (target.fallback) this.ctx.emit("open", target.fallback);
+      this.ctx.emit("notice", this.t(target.fallback ? "link.threadGoneFallback" : target.problem, { name: target.fallback ? this.nameOf(target.fallback) : "" }));
+    }
+  }
+  copyLink(chat: unknown): string {
+    const value = chat as CrewChat;
+    if (!value || (value.kind !== "bot" && value.kind !== "channel") || !this.record(value)) throw new Error("Choose a bot or a channel.");
+    const link = linkFor(value);
+    this.platform.copy(link);
+    return link;
+  }
+
+  // ---- Status for the renderer ----
+
+  status(): ShellStatus {
+    const now = Date.now();
+    const roster = this.ctx.roster();
+    const spend = new Map(this.ledger.spendByBot(roster.bots.map((bot) => bot.id), now).map((entry) => [entry.botId, entry]));
+    const bots: ShellStatus["bots"] = {};
+    for (const bot of roster.bots) {
+      const extension = this.extension({ kind: "bot", id: bot.id });
+      bots[bot.id] = { paused: extension.paused === true, hold: this.holdReasonFor(bot.id, now), cap: extension.cap ? this.ledger.capStatus(bot.id, extension.cap, now) : null,
+        notify: extension.notify ?? "all", spend: spend.get(bot.id)! };
+    }
+    const channels: ShellStatus["channels"] = {};
+    for (const channel of roster.channels) channels[channel.id] = { notify: this.extension({ kind: "channel", id: channel.id }).notify ?? "all" };
+    return {
+      settings: this.settings, locale: this.locale, systemLocale: this.platform.systemLocale(), bots, channels,
+      appCap: this.settings.appCap ? this.ledger.capStatus(null, this.settings.appCap, now) : null,
+      appSpend: { today: this.ledger.spent(null, periodStart("day", now)), month: this.ledger.spent(null, periodStart("month", now)), total: this.ledger.spent(null, 0) },
+      held: this.held.map((entry) => ({ ...entry })), feedUnread: this.notifier.unreadCount(),
+      keepingAwake: this.keepAwake.active, onBattery: this.platform.onBattery(), loginSupported: this.platform.loginSupported(),
+      onboarding: { needed: this.settings.onboardedAt === null && roster.bots.length === 0 && !this.platform.onboardingOff, suggestedName: this.platform.systemUserName() },
+    };
+  }
+  feed(): FeedEntry[] { return this.notifier.feed(); }
+
+  async finishOnboarding(value: unknown): Promise<void> {
+    const input = (value ?? {}) as { userName?: unknown; notifications?: unknown; openAtLogin?: unknown; keepAwake?: unknown };
+    const change: Record<string, unknown> = {};
+    if (typeof input.userName === "string") change.userName = input.userName;
+    if (typeof input.notifications === "boolean") change.notifications = { enabled: input.notifications };
+    if (typeof input.openAtLogin === "boolean") change.startup = { openAtLogin: input.openAtLogin };
+    if (typeof input.keepAwake === "boolean") change.power = { keepAwake: input.keepAwake };
+    const next = applyChange(this.settings, change);
+    await this.saveSettings({ ...next, onboardedAt: Date.now() });
+    if (this.platform.loginSupported()) this.platform.setOpenAtLogin(next.startup.openAtLogin);
+    this.log.add("info", "onboarding", "First-run setup finished.");
+    this.changed();
+  }
+
+  // ---- Diagnostics ----
+
+  async diagnostics(): Promise<Record<string, unknown>> {
+    const slots = this.platform.slots();
+    return diagnosticsBundle({
+      app: { ...this.platform.about(), locale: this.locale }, settings: this.settings, roster: this.ctx.roster(), runs: this.ledger.recent(200), slots,
+      held: this.held.length, secrets: (await this.vault.list()).length, log: this.log.list(), power: { keepingAwake: this.keepAwake.active, onBattery: this.platform.onBattery() },
+    });
+  }
+  async exportDiagnostics(): Promise<string | null> {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const path = await this.platform.chooseSavePath(`crew-diagnostics-${stamp}.json`, [{ name: "JSON", extensions: ["json"] }]);
+    if (!path) return null;
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path, `${JSON.stringify(await this.diagnostics(), null, 2)}\n`, { mode: 0o600 });
+    this.log.add("info", "diagnostics", "Exported a diagnostics file.");
+    return path;
+  }
+  async exportSpend(): Promise<string | null> {
+    const path = await this.platform.chooseSavePath("crew-spending.csv", [{ name: "CSV", extensions: ["csv"] }]);
+    if (!path) return null;
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path, this.ledger.csv((id) => this.botName(id)), { mode: 0o600 });
+    return path;
+  }
+}

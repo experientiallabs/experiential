@@ -1,0 +1,91 @@
+/* Crew's shell: settings pages, the Usage tab, the waiting-message row and first-run setup. App tokens only. */
+.crew-shell-select { max-width: 220px; padding: 6px 28px 6px 10px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: 12px; }
+.crew-shell-select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-shell-select:disabled { opacity: .55; }
+
+.crew-cap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crew-cap input { width: 96px; padding: 6px 10px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.crew-cap input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-cap-problem { flex-basis: 100%; color: var(--color-danger); font-size: 12px; }
+.crew-cap-bar { display: inline-block; flex: none; width: 64px; height: 4px; overflow: hidden; background: var(--color-surface-subtle); }
+.crew-cap-bar > i { display: block; height: 100%; background: var(--color-accent); transition: width .2s cubic-bezier(.22, 1, .36, 1); }
+.crew-cap-bar[data-state="near"] > i { background: light-dark(#a35d00, #ffd28a); }
+.crew-cap-bar[data-state="reached"] > i { background: var(--color-danger); }
+
+.crew-shell-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.crew-shell-heading h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.crew-shell-actions { display: flex; align-items: center; gap: 12px; }
+.crew-shell-link { color: var(--color-muted); font-size: 12px; }
+.crew-shell-link:hover, .crew-shell-link:focus-visible { color: var(--color-ink); }
+.crew-shell-warn { color: light-dark(#a35d00, #ffd28a); }
+
+.crew-shell-chat-row { justify-content: flex-start; gap: 12px; min-height: 48px; }
+.crew-shell-chat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.crew-shell-bot-spend { justify-content: flex-start; flex-wrap: wrap; gap: 12px; }
+.crew-shell-bot-spend .settings-row-copy { min-width: 160px; }
+
+.crew-shell-list > li + li { border-top: 1px solid var(--color-line); }
+.crew-shell-feed { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px; margin: 4px 0; border-radius: 6px; text-align: left; }
+.crew-shell-feed:hover, .crew-shell-feed:focus-visible { background: var(--color-hover); outline: none; }
+.crew-shell-feed[data-unread] { background: var(--color-accent-soft); }
+.crew-shell-feed-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.crew-shell-feed-copy strong { font-size: 13px; font-weight: 500; }
+.crew-shell-feed-copy span { overflow: hidden; color: var(--color-muted); font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.crew-shell-feed time, .crew-shell-log time { flex: none; color: var(--color-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.crew-shell-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 12px 0; }
+.crew-shell-totals small { display: block; color: var(--color-muted); font-size: 12px; }
+.crew-shell-totals strong { display: block; margin-top: 4px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+.crew-shell-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.crew-shell-table th { padding: 8px 8px 8px 0; color: var(--color-muted); font-weight: 500; text-align: left; }
+.crew-shell-table td { padding: 8px 8px 8px 0; border-top: 1px solid var(--color-line); font-variant-numeric: tabular-nums; }
+.crew-shell-table .num { padding-right: 0; text-align: right; }
+.crew-shell-model { max-width: 180px; overflow: hidden; color: var(--color-ink-soft); text-overflow: ellipsis; white-space: nowrap; }
+
+.crew-shell-form { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; border-top: 1px solid var(--color-line); border-bottom: 1px solid var(--color-line); }
+.crew-shell-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; font-weight: 400; }
+.crew-shell-bot-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 16px; padding-left: 24px; }
+.crew-shell-secret { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.crew-shell-secret strong { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
+.crew-shell-secret p { margin-top: 4px; overflow: hidden; color: var(--color-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.crew-shell-log { font-size: 12px; }
+.crew-shell-log li { display: flex; gap: 12px; padding: 4px 0; line-height: 1.5; }
+.crew-shell-log li + li { border-top: 1px solid var(--color-line); }
+.crew-shell-log-source { flex: none; width: 88px; color: var(--color-muted); }
+.crew-shell-log li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.crew-shell-log li[data-level="error"] > span:last-child { color: var(--color-danger); }
+
+.crew-shell-tab { display: flex; flex-direction: column; gap: 20px; }
+.crew-shell-tab h3 { margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+.crew-shell-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.crew-shell-stats dt { color: var(--color-muted); font-size: 11px; }
+.crew-shell-stats dd { margin-top: 2px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.crew-shell-unit { margin-top: -12px; margin-bottom: 8px; color: var(--color-muted); font-size: 11px; line-height: 1.5; }
+.crew-shell-capline { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--color-muted); font-size: 11px; }
+.crew-shell-tab .crew-cap input { width: 80px; }
+
+.crew-shell-held { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: 11px; }
+.crew-shell-held-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: light-dark(#a35d00, #ffd28a); }
+.crew-shell-held .crew-shell-link { flex: none; font-size: 11px; }
+
+.crew-onboarding { width: min(520px, calc(100% - 48px)); }
+.crew-onboarding[open] { animation: crew-shell-sheet .26s cubic-bezier(.22, 1, .36, 1); }
+.crew-onboarding-body { display: flex; flex-direction: column; gap: 16px; padding: 24px 24px 8px; }
+.crew-onboarding-top { display: flex; align-items: center; justify-content: space-between; }
+.crew-onboarding-step { color: var(--color-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.crew-onboarding h2 { font-size: 22px; font-weight: 600; letter-spacing: -.03em; }
+.crew-onboarding-body > p { margin-top: -8px; color: var(--color-muted); font-size: 13px; line-height: 1.6; }
+.crew-onboarding-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.crew-onboarding-choice label { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--color-line-strong); border-radius: 10px; cursor: pointer; }
+.crew-onboarding-choice label[data-checked] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.crew-onboarding-choice input { margin-top: 2px; accent-color: var(--color-accent); }
+.crew-onboarding-choice strong { display: block; font-size: 13px; }
+.crew-onboarding-choice small { display: block; margin-top: 2px; color: var(--color-muted); font-size: 12px; line-height: 1.5; }
+.crew-onboarding-fields { padding: 0; }
+.crew-onboarding-switches .settings-row { padding: 8px 0; min-height: 48px; }
+.crew-onboarding form > footer { padding: 16px 24px; border-top: 0; }
+@keyframes crew-shell-sheet { from { opacity: 0; transform: translateY(16px); } }
+@media (prefers-reduced-motion: reduce) { .crew-onboarding[open] { animation: none; } .crew-cap-bar > i { transition: none; } }
+@media (max-width: 860px) { .crew-shell-bot-spend .crew-cap { flex-basis: 100%; } .crew-onboarding-choice { grid-template-columns: 1fr; } }

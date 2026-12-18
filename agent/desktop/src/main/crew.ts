@@ -44,6 +44,8 @@ export interface CrewHooks {
   /** Instructions and tools features add to one run. */
   extend(plan: CrewRunPlan): Promise<RunAdditions>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
+  /** True when a feature keeps this message instead of running it now (a paused bot, for example). */
+  hold?(plan: CrewRunPlan): Promise<boolean>;
 }
 
 const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
@@ -321,6 +323,7 @@ export class CrewRosterStore {
   async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
     const plan = this.plan(chat, prompt);
+    if (await this.hooks?.hold?.(plan)) return this.host.store.get(plan.conversationId);
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
       : { instructions: botInstructions(plan.speaker) };

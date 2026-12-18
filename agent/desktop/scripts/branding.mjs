@@ -17,6 +17,11 @@ export async function buildBranding(root, dist) {
     header.write(kind); header.writeUInt32BE(png.length + 8, 4);
     chunks.push(header, png);
   }
+  // The tray and menu bar item: the mark alone, as a template image macOS tints for light and dark bars.
+  const tray = mark.replace(/fill="#[0-9a-fA-F]{3,6}"/g, 'fill="#000000"');
+  for (const [name, size] of [["trayTemplate.png", 16], ["trayTemplate@2x.png", 32]]) {
+    await writeFile(join(directory, name), new Resvg(tray, { fitTo: { mode: "width", value: size }, font: { loadSystemFonts: false } }).render().asPng());
+  }
   const header = Buffer.alloc(8);
   header.write("icns"); header.writeUInt32BE(8 + chunks.reduce((size, chunk) => size + chunk.length, 0), 4);
   await writeFile(join(directory, "experiential.icns"), Buffer.concat([header, ...chunks]));
