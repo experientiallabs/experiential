@@ -13,7 +13,7 @@ import { WaitWatcher } from "../crew/automations/waits.js";
 import { WebhookListener } from "../crew/automations/webhooks.js";
 import type { CrewChat } from "../../crew-types.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
-import { notifyCrew, runningShell } from "./shell/index.js";
+import { crewHoldFor, notifyCrew, runningShell } from "./shell/index.js";
 
 /**
  * Test builds move the automations clock forward instead of waiting (`EXP_CODE_CREW_TEST_CLOCK=1`;
@@ -55,6 +55,11 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt), stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind),
     keepAwake: (on) => system.keepAwake(on),
+    // A-1124: a bot the Crew shell pauses or caps skips its due runs instead of piling them up.
+    hold: (chat) => {
+      const hold = crewHoldFor(chat);
+      return hold ? { reason: hold.reason, ...(hold.cap ? { credits: hold.cap.credits, period: hold.cap.period, resetsAt: hold.cap.resetsAt } : {}) } : null;
+    },
     prepare: async (automation, run, conversationId) => prepareRun(ctx.dataDir, automation, run, (await ctx.workspace(conversationId)).path),
     startGoal: async (automation, run, prompt) => {
       await goals.start(automation.chat, automation.instructions, automation.goal, { automationId: automation.id, runId: run.id, prompt });
@@ -178,6 +183,11 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
     dismissMissed: async () => { const { store, tools } = state(); store.missed = 0; await store.saveAutomations(); await tools.changed(); },
     startGoal: (_ctx, chat, goal, budget) => state().goals.start(checkedChat(chat), goal, (budget ?? undefined) as Partial<GoalBudget> | undefined),
     stopGoal: (_ctx, id) => state().goals.stop(id),
+    dismissGoal: async (_ctx, id, dismissed) => {
+      if (typeof dismissed !== "boolean") throw new Error("Invalid switch value.");
+      await state().goals.dismiss(id, dismissed);
+    },
+    payload: (_ctx, runId) => state().engine.payload(String(runId)),
     approveScript: async (_ctx, id) => { const { store, tools } = state(); await store.approveScript(String(id), tools.now()); await tools.changed(); },
     testScript: async (ctx, id) => {
       const { store } = state();

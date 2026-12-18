@@ -1,7 +1,6 @@
-/** Goals: "work until done" in a chat. The starter, the header strip, the turn strip and the list. */
-import { useEffect, useRef, useState } from "react";
+/** Goals: "work until done" in a chat. The header strip, the turn strip and the list; the message box starts them (`composerGoals`). */
 import { Target } from "lucide-react";
-import type { CrewChat, Turn } from "../../../shared.js";
+import type { Turn } from "../../../shared.js";
 import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, type GoalBudget, type GoalRun } from "../../../main/crew/automations/types.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import type { CrewView } from "../slots/types.js";
@@ -29,50 +28,6 @@ export function BudgetFields({ value, onChange }: { value: GoalBudget; onChange:
         <input type="number" min={1} max={GOAL_LIMITS[key]} value={value[key]} onChange={(event) => onChange({ ...value, [key]: Number(event.target.value) })} />
       </label>)}</div>
   </fieldset>;
-}
-
-/** A-1150: the composer's "Work until done" button and its popover. */
-export function GoalStarter({ chat, view }: { chat: CrewChat; view: CrewView }) {
-  const [open, setOpen] = useState(false);
-  const [goal, setGoal] = useState("");
-  const [budget, setBudget] = useState<GoalBudget>(DEFAULT_GOAL_BUDGET);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  const box = useRef<HTMLDivElement>(null);
-  const { snapshot } = useAutomations();
-  const working = snapshot?.goals.find((entry) => entry.status === "working" && sameChat(entry.chat, chat));
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } };
-    window.addEventListener("mousedown", away); window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", key); };
-  }, [open]);
-  async function submit() {
-    if (!goal.trim() || busy) return;
-    setBusy(true); setProblem("");
-    try { await act(() => api.startGoal(chat, goal.trim(), boundedBudget(budget))); setOpen(false); setGoal(""); }
-    catch (error) { setProblem(problemText(error)); } finally { setBusy(false); }
-  }
-  return <div ref={box} className="relative">
-    <button type="button" className="icon-button" aria-label="Work until done" title={working ? "A goal is already working here" : "Work until done"} aria-haspopup="dialog" aria-expanded={open}
-      disabled={!!working} onClick={() => setOpen(!open)}><Target size={14} /></button>
-    {/* Not a form: the composer around it is one, and a nested submit would send the composer. */}
-    {open && <div role="dialog" aria-label="Work until done"
-      className="absolute bottom-full left-0 z-20 mb-2 flex w-[min(360px,calc(100vw-48px))] flex-col gap-3 rounded-[10px] border border-line-strong bg-surface p-4 shadow-[0_12px_38px_rgb(0_0_0/.12)]">
-      <label className="crew-field">Work until done
-        <textarea autoFocus required className="min-h-[72px]!" maxLength={2000} value={goal} placeholder={`What should ${chatName(view.roster, chat)} finish?`}
-          onChange={(event) => setGoal(event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} />
-      </label>
-      <BudgetFields value={budget} onChange={setBudget} />
-      {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className="button" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="button" className="button primary" disabled={busy || !goal.trim()} onClick={() => void submit()}>Start</button>
-      </div>
-    </div>}
-  </div>;
 }
 
 /** A-1153: the open chat's working goal, in the window header. */

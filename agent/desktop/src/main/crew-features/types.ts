@@ -65,7 +65,11 @@ export interface CrewFeatureContext {
 export interface CrewWorkspace { path: string; private: boolean; updatedAt: number }
 
 /** One connector's tools, opened for a feature (an app-event poll, for example). */
-export interface CrewConnectorSession { id: string; name: string; session: ConnectorSession }
+export interface CrewConnectorSession {
+  id: string; name: string; session: ConnectorSession;
+  /** Which signed-in account of the connector this session is, when the host knows it (a connector can hold several). */
+  account?: { connectionId: string; label: string };
+}
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
 export interface CrewRunEvent { chat: CrewChat; conversationId: string; runId: string }

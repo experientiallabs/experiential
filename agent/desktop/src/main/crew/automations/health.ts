@@ -1,3 +1,4 @@
+import { heldSummary } from "./holds.js";
 import { formatInstant } from "./schedule.js";
 import type { AutomationsSnapshot, AutomationHealth, HealthReport } from "./types.js";
 
@@ -23,6 +24,9 @@ export function healthReport(snapshot: AutomationsSnapshot): HealthReport {
     const notes: string[] = [];
     let level: AutomationHealth["level"] = "ok";
     if (entry.needs) { level = "problem"; notes.push(`Needs you: ${entry.needs.detail}`); }
+    // A-1124: runs the app kept from starting (a paused bot, a usage cap), counted since the last real run.
+    const held = heldSummary(snapshot.runs.filter((run) => run.automationId === entry.id), entry.timeZone, now);
+    if (held) { if (level === "ok") level = "warning"; notes.push(held); }
     if (entry.retryAt) { level = level === "problem" ? level : "warning"; notes.push(`Retrying at ${at(entry.retryAt)} after ${count(entry.failures, "failure")}.`); }
     if (failed.length) { if (level === "ok") level = "warning"; notes.push(`${count(failed.length, "run")} of ${runs.length} failed this week; last: ${failed.at(-1)!.detail ?? failed.at(-1)!.status}.`); }
     const missed = runs.filter((run) => run.status === "missed").length;

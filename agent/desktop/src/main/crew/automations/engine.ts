@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
 import type { Conversation, CrewChat, CrewRoster } from "../../../shared.js";
+import { holdText, sentenceOf } from "./holds.js";
 import { formatInstant, nextOccurrence, occurrences } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
-import { CATCH_UP_WINDOW_MS, UNATTENDED_LIMITS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause } from "./types.js";
+import { CATCH_UP_WINDOW_MS, UNATTENDED_LIMITS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause, type RunHold } from "./types.js";
 
 /** What the engine drives. Injected so it can be tested with a fake clock and no Electron. */
 export interface EngineHost {
@@ -25,6 +26,11 @@ export interface EngineHost {
   prepare?(automation: Automation, run: AutomationRun, conversationId: string): Promise<{ note?: string; skip?: string }>;
   /** An automation with a goal budget fires as a goal; the host starts it and reports back through `finishGoalRun`. */
   startGoal?(automation: Automation, run: AutomationRun, prompt: string): Promise<void>;
+  /**
+   * A-1124: why the app would keep this chat's bot from working now (paused, or over a usage cap),
+   * or null. A run due then is recorded as skipped instead of waiting silently behind the hold.
+   */
+  hold?(chat: CrewChat): RunHold | null;
 }
 
 /** How a run the engine watched ended, for whoever queued it. */
@@ -40,6 +46,8 @@ interface Watched {
   limit?: string; lost?: boolean; timer?: ReturnType<typeof setTimeout>; onEnd?: (outcome: RunOutcome) => void; budget?: RunBudget;
 }
 
+/** The most of an event a run keeps for its task bubble's "View event payload" (C-080). */
+export const PAYLOAD_TEXT = 4000;
 /** A run started within this much of its time is on time; later it is late. */
 const LATE_MS = 2 * 60_000;
 const NOTHING_NEW = "NOTHING NEW";
@@ -91,7 +99,7 @@ export class AutomationEngine {
     for (const run of this.store.runs) {
       if (run.status !== "running" && run.status !== "queued") continue;
       cut = true;
-      run.status = "failed"; run.endedAt = run.endedAt ?? now; run.detail = "The app closed during this run.";
+      run.status = "failed"; run.endedAt = run.endedAt ?? now; run.detail = "The app closed during this run."; run.cutOff = "restart";
       const automation = this.store.automations.find((entry) => entry.id === run.automationId);
       if (automation?.enabled && !automation.retryAt) automation.retryAt = now + 60_000;
     }
@@ -180,6 +188,21 @@ export class AutomationEngine {
     return run;
   }
 
+  /** Who sent a webhook or app-event run, and the event itself, for its task bubble in the chat. */
+  private describe(automation: Automation, run: AutomationRun, event?: string): void {
+    if (automation.kind === "app" && automation.app) run.source = automation.app.connectorName;
+    if (event && (run.cause === "webhook" || run.cause === "app")) run.payload = event.slice(0, PAYLOAD_TEXT);
+  }
+
+  /** A-1124: records a due run as skipped when the app would hold its bot (paused or over a cap). */
+  private holdRecord(automation: Automation, cause: RunCause, dueAt: number): AutomationRun | null {
+    const hold = this.host.hold?.(automation.chat);
+    if (!hold) return null;
+    const run = this.record({ automation, cause, dueAt, status: "skipped", detail: sentenceOf(holdText(hold, automation.chat.kind, automation.timeZone, this.host.now())) });
+    run.hold = hold;
+    return run;
+  }
+
   private prompt(automation: Automation, cause: RunCause, dueAt: number, event?: string): string {
     const lines = [`Automation "${automation.name}" (${causeText[cause]}, due ${formatInstant(dueAt, automation.timeZone, this.host.now())}).`, "", automation.instructions];
     if (automation.continuity) {
@@ -204,11 +227,14 @@ export class AutomationEngine {
     const waiting = cause === "app" && event ? queue.find((entry) => entry.run.automationId === automation.id && entry.run.cause === "app") : undefined;
     if (waiting && event) {
       waiting.run.events = (waiting.run.events ?? 1) + 1;
+      waiting.run.payload = `${waiting.run.payload ?? ""}\n\n${event}`.slice(0, PAYLOAD_TEXT);
       waiting.prompt = waiting.prompt.replace("</event>", `</event>\n<event>\n${event}\n</event>`);
       await this.store.saveRuns();
       this.host.changed();
       return waiting.run;
     }
+    const held = this.holdRecord(automation, cause, dueAt);
+    if (held) { await this.store.saveRuns(); this.host.changed(); return held; }
     const own = queue.filter((entry) => entry.run.automationId === automation.id).length;
     const busy = this.host.working(conversationId) || queue.length > 0;
     if (busy && automation.overlap === "skip" && cause !== "manual" && cause !== "webhook" && cause !== "app") {
@@ -219,8 +245,11 @@ export class AutomationEngine {
     }
     const limit = automation.kind === "webhook" ? automation.webhook?.maxPending ?? 3 : MAX_PENDING;
     if (busy && own >= limit) throw Object.assign(new Error("Too many runs are waiting for this bot."), { code: "too-many" });
+    const previous = cause === "retry" ? this.store.runs.findLast((entry) => entry.automationId === automation.id && entry.status !== "missed") : undefined;
     const run = this.record({ automation, cause, dueAt, status: "queued", ...(busy ? { detail: "Waiting for the bot to finish its current work." } : {}) });
     if (cause === "app" && event) run.events = 1;
+    if (previous?.cutOff) run.pickedUp = previous.cutOff;
+    this.describe(automation, run, event);
     if (automation.goal && this.host.startGoal) {
       run.status = "running";
       run.startedAt = this.host.now();
@@ -262,6 +291,11 @@ export class AutomationEngine {
     return null;
   }
 
+  /** The event a webhook or app-event run started from (C-080), or null. */
+  payload(runId: string): string | null {
+    return this.store.runs.find((run) => run.id === runId)?.payload ?? null;
+  }
+
   pendingFor(automationId: string): number {
     return [...this.pending.values(), this.held].flat().filter((entry) => entry.run.automationId === automationId).length;
   }
@@ -290,6 +324,16 @@ export class AutomationEngine {
     delete run.detail;
     run.conversationId = conversationId;
     try {
+      // A run that waited behind the bot may find it paused or capped by now: skip it, as at fire time.
+      const hold = automation && !onEnd && run.automationId === automation.id ? this.host.hold?.(run.chat) : null;
+      if (automation && hold) {
+        this.launching.delete(conversationId);
+        run.status = "skipped"; run.endedAt = this.host.now(); run.hold = hold;
+        run.detail = sentenceOf(holdText(hold, run.chat.kind, automation.timeZone, this.host.now()));
+        delete run.startedAt;
+        this.drain(conversationId);
+        return;
+      }
       if (automation && this.host.prepare) {
         const prepared = await this.host.prepare(automation, run, conversationId);
         if (prepared.skip !== undefined) {
@@ -402,7 +446,7 @@ export class AutomationEngine {
       run.summary = reply === NOTHING_NEW ? "Nothing new." : reply.replace(/\s+/g, " ").slice(0, 400) || undefined;
       if (!run.summary) delete run.summary;
       run.credits = Math.round(watched.credits * 100) / 100;
-      if (watched.lost) { run.status = "failed"; run.detail = watched.limit; }
+      if (watched.lost) { run.status = "failed"; run.detail = watched.limit; run.cutOff = "lost"; }
       else if (watched.limit) { run.status = "limit"; run.detail = watched.limit; }
       else if (status === "complete") run.status = "done";
       else if (status === "aborted") { run.status = "stopped"; run.detail = "Stopped."; }
@@ -491,7 +535,7 @@ export class AutomationEngine {
         ...automation, nextAt: this.nextAt(automation, now), pending: this.pendingFor(automation.id),
         ...(() => { const lastRun = this.store.runs.findLast((run) => run.automationId === automation.id && run.status !== "missed"); return lastRun ? { lastRun } : {}; })(),
       })),
-      runs: this.store.runs.slice(-300), waits: this.store.waits, settings: this.store.settings, missed: this.store.missed,
+      runs: this.store.runs.slice(-300).map(({ payload, ...run }) => payload ? { ...run, hasPayload: true } : run), waits: this.store.waits, settings: this.store.settings, missed: this.store.missed,
       goals: this.store.goals.slice(-50), appEvents: this.store.appEvents.slice(-300), reclaim: this.store.reclaim,
       problem: this.store.problem, now, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...extra,
     };

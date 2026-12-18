@@ -10,6 +10,7 @@ import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Tr
 import { AttachmentTray, QueueList, SuggestList, type Suggestion } from "./pieces.js";
 import { builtinCommands, type CommandContext } from "./commands.js";
 import { chatPreferences } from "../chat/preferences.js";
+import { t } from "../locales/use-locale.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -35,6 +36,8 @@ export interface CrewComposerProps {
   queue: ConversationQueue;
   context: { percent: number | null; tokens: number; window: number | null };
   send(text: string, options: ChatSendOptions): Promise<void>;
+  /** Starts a goal ("Work until done") through the feature that runs goals for this chat; absent, the goal is sent as a message. */
+  startGoal?(text: string): Promise<void>;
   stop(): void;
   editLast(): boolean;
   command: CommandContext;
@@ -133,6 +136,13 @@ export function CrewComposer(props: CrewComposerProps) {
   async function dispatch(text: string, mode: SendMode, skill?: { scope: SkillSummary["scope"]; name: string }) {
     const sent: Draft = draft;
     const body = sent.reply ? `${sent.reply.trim().split("\n").slice(0, 6).map((line) => `> ${line}`).join("\n")}\n\n${text}` : text;
+    if (sent.goal && props.startGoal) {
+      // A goal a feature runs starts from the text alone; attached files go in a message first.
+      if (sent.attachments.length) { setProblem(t("autoChat.goalNoAttachments")); return; }
+      setDraft(() => emptyDraft()); setTrigger(null); setProblem(null);
+      try { await props.startGoal(body); } catch (error) { setDraft((current) => current.text ? current : sent); setProblem(problemText(error)); }
+      return;
+    }
     const goal = sent.goal ? `${body}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)` : body;
     setDraft(() => emptyDraft()); setTrigger(null); setProblem(null);
     try {

@@ -4,6 +4,7 @@ import type { CrewChat, CrewRoster } from "../../../shared.js";
 import { DEFAULT_GOAL_BUDGET, type AppEventSource, type Automation, type AutomationDraft, type AutomationKind, type GoalBudget, type OverlapPolicy } from "../../../main/crew/automations/types.js";
 import { WEEKDAY_NAMES, describeSchedule, formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useModelName } from "../../components/ModelPicker.js";
+import { useT } from "../locales/use-locale.js";
 import { Attachments, ScriptFields, scriptForm, type ScriptForm } from "./Extras.js";
 import { BudgetFields, boundedBudget } from "./Goals.js";
 import { chatChoices, parseArgs, problemText, runnerOf } from "./logic.js";
@@ -47,7 +48,23 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
   </>;
 }
 
-function AppFields({ chat, source, set }: { chat: CrewChat | null; source: { connectorId: string; tool: string; args: string; everyMinutes: number }; set: (change: Partial<typeof source>) => void }) {
+interface AppForm { connectorId: string; tool: string; args: string; everyMinutes: number; connectionId: string; accountLabel: string }
+
+/** A-1082: which account of the app the routine checks, when the bot holds several (or the chosen one left). */
+function AccountField({ connector, source, set }: { connector: AppEventSource; source: AppForm; set: (change: Partial<AppForm>) => void }) {
+  const t = useT();
+  const gone = source.connectionId !== "" && !connector.accounts.some((entry) => entry.connectionId === source.connectionId);
+  if (connector.accounts.length < 2 && !gone) return null;
+  return <Field label={t("autoChat.account")} hint={t("autoChat.accountHint", { app: connector.connectorName })}>
+    <select aria-label={t("autoChat.account")} value={source.connectionId} onChange={(event) => set({ connectionId: event.target.value,
+      accountLabel: connector.accounts.find((entry) => entry.connectionId === event.target.value)?.label ?? "" })}>
+      <option value="">{connector.accounts[0] ? t("autoChat.accountAutomaticNamed", { label: connector.accounts[0].label }) : t("autoChat.accountAutomatic")}</option>
+      {connector.accounts.map((entry) => <option key={entry.connectionId} value={entry.connectionId}>{entry.label}</option>)}
+      {gone && <option value={source.connectionId}>{t("autoChat.accountMissing", { label: source.accountLabel || source.connectionId })}</option>}
+    </select></Field>;
+}
+
+function AppFields({ chat, source, set }: { chat: CrewChat | null; source: AppForm; set: (change: Partial<AppForm>) => void }) {
   const [sources, setSources] = useState<AppEventSource[] | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -66,11 +83,12 @@ function AppFields({ chat, source, set }: { chat: CrewChat | null; source: { con
   if (!sources.length) return <p className="text-xs text-muted">This bot has no connected app it can check. Turn one on in its profile under Connectors.</p>;
   return <>
     <div className="flex flex-wrap gap-3">
-      <Field label="App"><select value={source.connectorId} onChange={(event) => set({ connectorId: event.target.value, tool: sources.find((entry) => entry.connectorId === event.target.value)?.tools[0]?.name ?? "" })}>
+      <Field label="App"><select value={source.connectorId} onChange={(event) => set({ connectorId: event.target.value, tool: sources.find((entry) => entry.connectorId === event.target.value)?.tools[0]?.name ?? "", connectionId: "", accountLabel: "" })}>
         {sources.map((entry) => <option key={entry.connectorId} value={entry.connectorId}>{entry.connectorName}</option>)}</select></Field>
       <Field label="What to check"><select value={source.tool} onChange={(event) => set({ tool: event.target.value })}>
         {connector?.tools.map((tool) => <option key={tool.name} value={tool.name} title={tool.description}>{tool.name}</option>)}</select></Field>
       <Field label="Every (minutes)"><input type="number" min={15} max={1440} value={source.everyMinutes} onChange={(event) => set({ everyMinutes: Number(event.target.value) })} /></Field>
+      {connector && <AccountField connector={connector} source={source} set={set} />}
     </div>
     <Field label="Arguments (JSON)" hint={connector?.tools.find((tool) => tool.name === source.tool)?.description}>
       <textarea className="min-h-[72px]! font-mono!" spellCheck={false} value={source.args} onChange={(event) => set({ args: event.target.value })} /></Field>
@@ -93,7 +111,8 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
   const [hook, setHook] = useState({ eventTypes: automation?.webhook?.eventTypes.join(", ") ?? "", path: automation?.webhook?.payloadFilter?.path ?? "",
     equals: automation?.webhook?.payloadFilter?.equals ?? "", maxPending: automation?.webhook?.maxPending ?? 5 });
   const [app, setApp] = useState({ connectorId: automation?.app?.connectorId ?? "", tool: automation?.app?.tool ?? "",
-    args: JSON.stringify(automation?.app?.args ?? {}, null, 2), everyMinutes: automation?.app?.everyMinutes ?? 15 });
+    args: JSON.stringify(automation?.app?.args ?? {}, null, 2), everyMinutes: automation?.app?.everyMinutes ?? 15,
+    connectionId: automation?.app?.connectionId ?? "", accountLabel: automation?.app?.accountLabel ?? "" });
   const [overlap, setOverlap] = useState<OverlapPolicy>(automation?.overlap ?? "skip");
   const [continuity, setContinuity] = useState(automation?.continuity ?? false);
   const [runOnStartup, setRunOnStartup] = useState(automation?.runOnStartup ?? false);
@@ -119,7 +138,8 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
       try { args = JSON.parse(app.args || "{}") as Record<string, unknown>; } catch { throw new Error("The arguments are not valid JSON."); }
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("The arguments must be a JSON object.");
       if (!app.connectorId || !app.tool) throw new Error("Choose an app and what to check.");
-      draft.app = { connectorId: app.connectorId, tool: app.tool, args, everyMinutes: Math.max(15, app.everyMinutes) };
+      draft.app = { connectorId: app.connectorId, tool: app.tool, args, everyMinutes: Math.max(15, app.everyMinutes),
+        connectionId: app.connectionId || null, ...(app.connectionId && app.accountLabel ? { accountLabel: app.accountLabel } : {}) };
     }
     setBusy(true);
     try {

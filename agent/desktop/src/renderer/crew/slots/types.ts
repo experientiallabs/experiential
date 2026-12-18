@@ -94,6 +94,11 @@ export interface TurnDecoration {
 }
 /** Rows of the open chat's transcript that belong to no turn (a skipped member, a queued message), placed by time. */
 export interface TimelineSource { id: string; order?: number; rows(view: CrewView): readonly { key: string; at: number; node: ReactNode }[] }
+/**
+ * Runs a goal ("Work until done", `/goal`) for a chat: one goal concept, whoever owns it. `applies`
+ * picks the chats it owns; `start` gets the goal as the person wrote it.
+ */
+export interface ComposerGoal { id: string; order?: number; applies(props: { chat: CrewChat; view: CrewView }): boolean; start(text: string, props: { chat: CrewChat; view: CrewView }): Promise<void> }
 /** A strip above the message box for the open chat (above any tool review); return null to show nothing. */
 export interface ComposerBanner { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
 /** Under one reply, after its text: `text` is the reply as written. */

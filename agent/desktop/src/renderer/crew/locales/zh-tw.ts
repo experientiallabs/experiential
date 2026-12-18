@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { autoChatPacks } from "./areas/auto-chat.js";
 
 export const zhTw: Messages = {
+  ...autoChatPacks["zh-tw"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "繼續",

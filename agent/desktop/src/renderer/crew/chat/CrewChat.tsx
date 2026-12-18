@@ -3,7 +3,7 @@ import { crewAgentName, type CrewBot, type CrewChat as CrewChatRef, type SkillSu
 import type { ChatSendOptions } from "../../../crew-chat-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { messageRenderers } from "../slots/messages.js";
-import { composerAccessories, composerAddons, composerBanners } from "../slots/composer.js";
+import { composerAccessories, composerAddons, composerBanners, composerGoals } from "../slots/composer.js";
 import { useCrewView } from "../view.js";
 import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
@@ -139,6 +139,9 @@ export function CrewChat(props: CrewChatProps) {
     return () => window.removeEventListener("keydown", keys);
   });
 
+  // One goal concept: a feature that runs goals for this chat (automations, for a bot) takes them.
+  const goalOwner = composerGoals.entries().find((entry) => entry.applies({ chat, view }));
+  const startGoal = goalOwner ? (text: string) => goalOwner.start(text, { chat, view }) : undefined;
   const latestReply = [...path].reverse().find((id) => turns.find((turn) => turn.id === id)?.events.some((event) => event.type === "text"));
   const command: CommandContext = {
     busy: working,
@@ -157,6 +160,7 @@ export function CrewChat(props: CrewChatProps) {
       if (!text.trim()) throw new Error("Describe the goal after /goal.");
       // A channel's members finish a goal together: its rounds read the /goal message themselves.
       if (chat.kind === "channel") { await send(`/goal ${text}`, {}); return; }
+      if (startGoal) { await startGoal(text.trim()); return; }
       await send(`${text}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)`, {});
     },
     prompt: async (kind, text) => { await send(preparedPrompt(kind, text, name), {}); },
@@ -243,7 +247,7 @@ export function CrewChat(props: CrewChatProps) {
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running}
           blocked={review ? APPROVAL_BLOCKED_PLACEHOLDER : null} queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
-          send={send} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
+          send={send} startGoal={startGoal} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
           above={<>{composerBanners.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
             {review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}

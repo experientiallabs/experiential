@@ -141,6 +141,15 @@ export class GoalManager {
     this.host.changed();
   }
 
+  /** Hides a goal's card in the chat's Goals panel (or shows it again); a working goal stays working. */
+  async dismiss(id: unknown, dismissed: boolean): Promise<void> {
+    const goal = this.store.goals.find((entry) => entry.id === id);
+    if (!goal) throw new Error("This goal is gone.");
+    if (dismissed) goal.dismissed = true; else delete goal.dismissed;
+    await this.store.saveGoals();
+    this.host.changed();
+  }
+
   async stop(id: unknown): Promise<void> {
     const goal = this.store.goals.find((entry) => entry.id === id);
     if (!goal || goal.status !== "working") throw new Error("This goal is not working.");

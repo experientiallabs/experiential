@@ -16,6 +16,8 @@ import { SecretVault } from "./vault.js";
 
 /** Why a message waits instead of running. */
 export type HoldReason = "all-paused" | "paused" | "cap" | "app-cap" | "channel-cap";
+/** Why a chat would hold a new message now, and the cap behind it (see `CrewShell.holdFor`). */
+export interface ChatHold { reason: HoldReason; cap?: { credits: number; period: SpendCap["period"]; resetsAt: number | null } }
 /** A message sent to a paused or capped bot, kept until the bot may work again. */
 export interface HeldMessage { id: string; chat: CrewChat; botId: string; prompt: string; at: number; reason: HoldReason; skill?: SkillRef }
 export interface BotStatus { paused: boolean; hold: HoldReason | null; cap: CapStatus | null; notify: NotifyRule; spend: BotSpend; approvals: ApprovalLevel; commands: string[] }
@@ -166,6 +168,22 @@ export class CrewShell {
   /** Why this message may not run now: the answering bot's reason, else its channel's cap. */
   private planHoldReason(chat: CrewChat, botId: string): HoldReason | null {
     return this.holdReasonFor(botId) ?? (chat.kind === "channel" ? this.channelHoldReason(chat.id) : null);
+  }
+  /**
+   * Why a new message to this bot or channel would be held now, with the cap behind it: what other
+   * features (automations) read to skip a due run instead of queueing it behind the hold.
+   */
+  holdFor(chat: CrewChat, now = Date.now()): ChatHold | null {
+    const record = this.record(chat);
+    if (!record) return null;
+    const botId = chat.kind === "bot" ? chat.id : (record as CrewChannel).leadId;
+    const reason = this.holdReasonFor(botId, now) ?? (chat.kind === "channel" ? this.channelHoldReason(chat.id, now) : null);
+    if (!reason) return null;
+    const cap = reason === "cap" ? this.extension({ kind: "bot", id: botId }).cap
+      : reason === "app-cap" ? this.settings.appCap : reason === "channel-cap" ? this.extension(chat).cap : null;
+    if (!cap) return { reason };
+    const status = reason === "channel-cap" ? this.ledger.channelCapStatus(chat.id, cap, now) : this.ledger.capStatus(reason === "cap" ? botId : null, cap, now);
+    return { reason, cap: { credits: cap.credits, period: cap.period, resetsAt: status.resetsAt } };
   }
   /** Keeps a message for a paused or capped bot instead of running it. True when it was kept. */
   async hold(plan: CrewRunPlan): Promise<boolean> {
