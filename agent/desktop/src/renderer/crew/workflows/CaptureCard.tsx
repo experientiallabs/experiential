@@ -1,7 +1,7 @@
 /**
- * The save offer under a turn: a compact pill that counts the run's steps while the bot works and
- * offers "Save" once a finished run is worth saving; it unfolds into the step list, with the
- * summary editable in place and a full review in a dialog.
+ * The save offer under a turn: a compact row that counts the run's steps while the bot works and
+ * offers "Save" once a finished run is worth saving; it unfolds into one card (title, steps,
+ * "Review steps · Save"), the summary editable in place and a full review in a dialog.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
@@ -14,6 +14,7 @@ import { countLine, DraftDialog } from "./DraftDialog.js";
 import { api, countClose, offerResting, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
 import { useT } from "../locales/use-locale.js";
 import { JudgementTag, LinkButton, Marks, StateIcon, stepsText, type Mark } from "./ui.js";
+import { Button, IconButton } from "../../ui/index.js";
 
 const closed = new Set<string>();
 const markOf = (step: Pick<Step, "kind"> & { app?: string }): Mark => ({ kind: step.kind, ...(step.kind === "app" && step.app ? { app: step.app } : {}) });
@@ -112,47 +113,49 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
     : (draft?.steps.map((item) => ({ id: item.step.id, label: item.step.label, state: "done" as const, judged: !!item.step.judgement }))
       ?? steps.map((item) => ({ id: item.call.id, label: item.classified.step.label ?? "", state: "done" as const, judged: !!item.classified.step.judgement })));
 
+  // One card: closed it is the compact row; open it is the title row, the steps and the footer (no second Save).
   return <div className="my-2 flex flex-col items-end gap-1.5" aria-label={t("automations.workflows.saveAs")}>
-    {open && <section className="w-full max-w-[560px] rounded-[10px] bg-surface-subtle px-4 py-3">
-      <div className="flex items-start gap-2">
+    {open ? <section className="w-full max-w-[560px] rounded-[10px] bg-surface-subtle px-3 py-2.5">
+      <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           {editing ? <input ref={editor} aria-label={t("automations.workflows.summary")} value={line} maxLength={LIMITS.summaryLength}
-            className="w-full rounded-[6px] border border-line-focus bg-surface px-2 py-1 text-[13px] font-semibold outline-none"
+            className="h-7 w-full rounded-[6px] bg-transparent px-1.5 text-[13px] font-semibold outline-2 outline-accent"
             onChange={(change) => setSummary(change.target.value)} onKeyDown={editKeys} onBlur={() => setEditing(false)} />
             : <button type="button" disabled={!!isSaved || running} title={isSaved ? undefined : t("automations.workflows.editSummary")}
-              className="block w-full truncate rounded-[6px] px-2 py-1 text-left text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
+              className="block h-7 w-full truncate rounded-[6px] px-1.5 text-start text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
               onClick={() => { before.current = line; setEditing(true); }}>{line}</button>}
-          <p className="px-2 text-[11px] text-muted">{countLine(listed.map((item) => ({ judgement: item.judged })))}</p>
         </div>
-        <button type="button" className="icon-button" aria-label={t("automations.close")} title={t("automations.close")} onClick={close}><X size={14} /></button>
+        <IconButton size={24} label={t("automations.workflows.hideSteps")} aria-expanded icon={<ChevronDown size={14} className="rotate-180" />} onClick={() => setOpen(false)} />
+        <IconButton size={24} label={t("automations.close")} icon={<X size={14} />} onClick={close} />
       </div>
-      <ol className="mt-2 max-h-56 overflow-auto px-2">
+      <p className={`px-1.5 text-xs ${failed ? "text-danger" : "text-muted"}`}>{running ? label : countLine(listed.map((item) => ({ judgement: item.judged })))}</p>
+      <ol className="mt-1.5 max-h-56 overflow-auto px-1.5">
         {listed.map((item) => <li key={item.id} className="flex items-center gap-2 py-1 text-[13px]">
           <StateIcon state={item.state} />
           <span className={`min-w-0 flex-1 truncate ${item.state === "running" ? "animate-pulse motion-reduce:animate-none" : ""} ${item.judged ? "text-ink-soft" : ""}`}>{item.label}</span>
           {item.judged && <JudgementTag />}
         </li>)}
       </ol>
-      {!running && <div className="mt-2 flex items-center gap-2 border-t border-line px-2 pt-2">
-        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">{t("automations.workflows.savedAs", { name: saved.name })}</span><span className="ml-auto" /><LinkButton onClick={() => void undo()}>{t("automations.undo")}</LinkButton></>
+      {!running && <div className="mt-1.5 flex items-center gap-2 border-t border-line px-1.5 pt-2">
+        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">{t("automations.workflows.savedAs", { name: saved.name })}</span><span className="ms-auto" /><LinkButton onClick={() => void undo()}>{t("automations.undo")}</LinkButton></>
           : <><LinkButton disabled={busy} onClick={() => void getDraft().then(() => setReviewing(true), (error) => setProblem(problemText(error)))}>{t("automations.workflows.reviewSteps")}</LinkButton>
-            <span className="ml-auto" /><button type="button" className="button px-3! py-1!" disabled={busy} onClick={() => void save()}>{t("common.save")}</button></>}
+            <span className="ms-auto" /><Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>{t("common.save")}</Button></>}
       </div>}
-      {status && <p role="status" className="px-2 pt-2 text-xs text-muted">{status}</p>}
-      {problem && <p role="alert" className="px-2 pt-2 text-xs text-danger">{problem}</p>}
-    </section>}
-    <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 pl-2 pr-1">
+      {status && <p role="status" className="px-1.5 pt-2 text-xs text-muted">{status}</p>}
+      {problem && <p role="alert" className="px-1.5 pt-2 text-xs text-danger">{problem}</p>}
+    </section>
+    : <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 ps-2 pe-1">
       <Marks marks={marks} size={18} />
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} title={t(open ? "automations.workflows.hideSteps" : "automations.workflows.showSteps")}
+      <button type="button" aria-expanded={false} onClick={() => setOpen(true)} title={t("automations.workflows.showSteps")}
         className={`flex items-center gap-1 rounded-[6px] px-1.5 py-1 text-xs hover:bg-hover ${failed ? "text-danger" : "text-ink-soft"}`}>
         <span aria-live="polite" className={running ? "animate-pulse motion-reduce:animate-none" : ""}>{label}</span>
-        <span className="sr-only">{t(open ? "automations.workflows.hideSteps" : "automations.workflows.showSteps")}</span>
-        <ChevronDown size={12} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+        <span className="sr-only">{t("automations.workflows.showSteps")}</span>
+        <ChevronDown size={12} />
       </button>
       {isSaved ? <span className="flex items-center gap-1 px-1.5 text-xs text-accent"><Check size={12} />{t("automations.workflows.saved")}</span>
         : <button type="button" disabled={running || busy} title={running ? t("automations.workflows.saveWhenDone") : undefined}
-          className="rounded-[6px] px-2 py-1 text-xs font-semibold text-ink hover:bg-hover" onClick={() => void save()}>{t("automations.workflows.saveAs")}</button>}
-    </div>
+          className="rounded-[6px] px-2 py-1 text-xs font-semibold text-ink hover:bg-hover disabled:text-muted-2" onClick={() => void save()}>{t("automations.workflows.saveAs")}</button>}
+    </div>}
     {!open && problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
     {reviewing && draft && <DraftDialog draft={draft} summary={line} close={() => setReviewing(false)} save={save} />}
   </div>;

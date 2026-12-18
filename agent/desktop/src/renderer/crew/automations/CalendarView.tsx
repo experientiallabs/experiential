@@ -11,6 +11,7 @@ import { HOUR_PX, MIN_BLOCK_PX, addDays, layoutDay, monthGrid, project, rangeDay
 import { chatChoices, chatName, chatKey, durationText, problemText, runStatusWord, sameChat, statusWord, type Entry } from "./logic.js";
 import { act, api, closePage, setPage } from "./store.js";
 import { LinkButton, Segmented } from "./ui.js";
+import { Button, IconButton } from "../../ui/index.js";
 
 const CHAT_TYPE = "application/x-crew-chat";
 const ITEM_TYPE = "application/x-crew-automation";
@@ -29,8 +30,8 @@ function MiniMonth({ anchor, timeZone, now, pick }: { anchor: number; timeZone: 
   const title = new Intl.DateTimeFormat(`${currentLocale()}-u-ca-gregory`, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(month.year, month.month - 1, 1));
   return <div className="text-xs">
     <div className="mb-2 flex items-center"><span className="flex-1 font-semibold">{title}</span>
-      <button type="button" className="icon-button" aria-label={t("automations.calendar.previousMonth")} onClick={() => shift(-1)}><ChevronLeft size={14} /></button>
-      <button type="button" className="icon-button" aria-label={t("automations.calendar.nextMonth")} onClick={() => shift(1)}><ChevronRight size={14} /></button></div>
+      <IconButton size={24} label={t("automations.calendar.previousMonth")} icon={<ChevronLeft size={14} className="rtl:-scale-x-100" />} onClick={() => shift(-1)} />
+      <IconButton size={24} label={t("automations.calendar.nextMonth")} icon={<ChevronRight size={14} className="rtl:-scale-x-100" />} onClick={() => shift(1)} /></div>
     <div className="grid grid-cols-7 text-center">
       {weekLetters().map((day, index) => <span key={index} className="py-1 text-[10px] text-muted">{day}</span>)}
       {monthGrid(month.year, month.month).map((cell) => {
@@ -38,7 +39,7 @@ function MiniMonth({ anchor, timeZone, now, pick }: { anchor: number; timeZone: 
         const isToday = cell.year === today.year && cell.month === today.month && cell.day === today.day;
         return <button key={`${cell.month}-${cell.day}`} type="button" onClick={() => pick(zonedEpoch(cell.year, cell.month, cell.day, 12, 0, timeZone))}
           aria-current={selected ? "date" : undefined}
-          className={`mx-auto grid size-7 place-items-center rounded-full ${selected ? "bg-accent text-on-accent" : isToday ? "font-semibold text-accent" : cell.inMonth ? "hover:bg-hover" : "text-muted-2 hover:bg-hover"}`}>{cell.day}</button>;
+          className={`mx-auto grid size-6 place-items-center rounded-[6px] tabular-nums ${selected ? "bg-accent-soft font-semibold text-accent" : isToday ? "font-semibold text-accent hover:bg-hover" : cell.inMonth ? "hover:bg-hover" : "text-muted-2 hover:bg-hover"}`}>{cell.day}</button>;
       })}
     </div>
   </div>;
@@ -68,13 +69,13 @@ function Block({ item, entry, style, height, timeZone, open, resize }: {
   return <div style={shown} className={`group absolute overflow-hidden rounded-md ${tone}`} onClick={(event) => event.stopPropagation()}>
     <button type="button" draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
       onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
-      onClick={open} className="block size-full px-1.5 py-[3px] text-left align-top text-[11px] leading-4 hover:brightness-95">
+      onClick={open} className="block size-full min-w-0 px-1.5 py-[3px] text-start align-top text-[12px] leading-4 hover:brightness-95">
       <span className="block truncate"><span className="font-medium">{item.title}</span><span className="opacity-75"> · {live === null ? sub : durationText(live * 60_000)}</span></span>
     </button>
     {resizable && <div role="slider" tabIndex={0} aria-label={t("automations.calendar.resize", { name: item.title })} aria-valuemin={5} aria-valuemax={240} aria-valuenow={minutes} aria-valuetext={t("automations.panel.minutes", { count: minutes })}
       onPointerDown={startResize}
       onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); resize(Math.max(5, Math.min(240, minutes + (event.key === "ArrowDown" ? 15 : -15)))); } }}
-      className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"><span className="mx-auto mt-0.5 block h-0.5 w-6 rounded-full bg-current opacity-50" /></div>}
+      className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"><span className="mx-auto mt-0.5 block h-0.5 w-6 bg-current opacity-50" /></div>}
   </div>;
 }
 
@@ -128,18 +129,18 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
 
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-2">
-      <button type="button" className="icon-button" aria-label={t(mode === "week" ? "automations.calendar.previousWeek" : "automations.calendar.previousDay")} onClick={() => step(-1)}><ChevronLeft size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t(mode === "week" ? "automations.calendar.nextWeek" : "automations.calendar.nextDay")} onClick={() => step(1)}><ChevronRight size={16} /></button>
-      <h2 className="text-sm font-semibold" aria-live="polite">{rangeTitle(days, timeZone, currentLocale())}</h2>
-      <button type="button" className="button px-2! py-1!" onClick={() => setAnchor(now)}>{t("automations.calendar.today")}</button>
+      <IconButton label={t(mode === "week" ? "automations.calendar.previousWeek" : "automations.calendar.previousDay")} icon={<ChevronLeft size={16} className="rtl:-scale-x-100" />} onClick={() => step(-1)} />
+      <IconButton label={t(mode === "week" ? "automations.calendar.nextWeek" : "automations.calendar.nextDay")} icon={<ChevronRight size={16} className="rtl:-scale-x-100" />} onClick={() => step(1)} />
+      <h2 className="min-w-0 truncate text-sm font-semibold" aria-live="polite">{rangeTitle(days, timeZone, currentLocale())}</h2>
+      <Button size="sm" onClick={() => setAnchor(now)}>{t("automations.calendar.today")}</Button>
       {confirm && <p className="flex items-center gap-1 text-xs">{t("automations.calendar.moveConfirm", { name: confirm.entry.name, time: timeOf(confirm.at) })}
         <LinkButton tone="accent" onClick={() => void move(confirm.entry, confirm.at)}>{t("automations.calendar.move")}</LinkButton><LinkButton onClick={() => setConfirm(null)}>{t("common.cancel")}</LinkButton></p>}
       {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-      <span className="ml-auto" />
-      <Segmented label={t("automations.calendar.range")} value={mode} options={[{ value: "day", label: t("automations.calendar.day") }, { value: "week", label: t("automations.calendar.week") }]} onChange={setMode} />
+      <span className="ms-auto" />
+      <Segmented<"day" | "week"> label={t("automations.calendar.range")} value={mode} options={[{ value: "day", label: t("automations.calendar.day") }, { value: "week", label: t("automations.calendar.week") }]} onChange={setMode} />
     </div>
     <div className="flex min-h-0 flex-1">
-      <aside className="flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line p-4 max-[1000px]:hidden" aria-label={t("automations.calendar.tools")}>
+      <aside className="flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-e border-line p-4 max-[1000px]:hidden" aria-label={t("automations.calendar.tools")}>
         <MiniMonth anchor={anchor} timeZone={timeZone} now={now} pick={setAnchor} />
         <section aria-label={t("automations.calendar.dragBot")} className="flex flex-col gap-0.5">
           <h3 className="mb-1 text-xs font-semibold text-muted">{t("automations.calendar.dragOnto")}</h3>
@@ -153,21 +154,26 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 border-b border-line">
-          <span className="w-14 shrink-0 self-end pb-1 pr-2 text-right text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
+          <span className="w-14 shrink-0 self-end pb-1 pe-2 text-end text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
           {days.map((day) => {
             const isToday = day === today;
             return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-l border-line py-1.5">
               <span className={`text-[10px] font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
-              <span className={`grid size-7 place-items-center rounded-full text-sm ${isToday ? "bg-accent text-on-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
+              <span className={`grid size-6 place-items-center rounded-[6px] text-[13px] tabular-nums ${isToday ? "bg-accent-soft font-semibold text-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
             </div>;
           })}
         </div>
-        {bands.length > 0 && <div className="flex shrink-0 border-b border-line">
-          <span className="w-14 shrink-0" />
-          {days.map((day) => <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-line p-0.5">
-            {bands.filter((band) => band.day === day).map((band) => <button key={band.key} type="button" title={band.title} onClick={() => setPage({ panel: band.automationId })}
-              className={`truncate rounded-md px-1.5 py-0.5 text-left text-[11px] ${band.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft"}`}>{band.title}</button>)}
-          </div>)}
+        {bands.length > 0 && <div className="flex shrink-0 flex-col gap-0.5 border-b border-line py-1">
+          {/* A rule that fires more than hourly is one all-day row across the range, not a chip per day. */}
+          {[...new Map(bands.map((band) => [band.automationId, band])).values()].map((band) => {
+            const entry = byId.get(band.automationId);
+            const label = entry?.schedule ? `${entry.name} · ${describeSchedule(entry.schedule, entry.timeZone)}` : band.title;
+            return <div key={band.automationId} className="flex">
+              <span className="w-14 shrink-0" />
+              <button type="button" title={label} onClick={() => setPage({ panel: band.automationId })}
+                className={`mx-0.5 min-w-0 flex-1 truncate rounded-[6px] px-2 py-0.5 text-start text-[12px] leading-4 ${band.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft text-ink"}`}>{label}</button>
+            </div>;
+          })}
         </div>}
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="flex" style={{ height: 24 * HOUR_PX }}>

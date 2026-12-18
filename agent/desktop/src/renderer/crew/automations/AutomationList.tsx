@@ -9,6 +9,7 @@ import { GoalList } from "./Goals.js";
 import { groupByChat, problemText, runStatusWord, sentence, statusLine, statusOf, statusWord, type Entry } from "./logic.js";
 import { act, api, closePage, forgetPausedByAll, setPage } from "./store.js";
 import { LinkButton, StatusDot, Switch } from "./ui.js";
+import { Button, EmptyState, Select } from "../../ui/index.js";
 
 /** What the Fix button does for each reason; a reason the page cannot fix itself gets a hint line. */
 function fix(entry: Entry, snapshot: AutomationsSnapshot, view: CrewView, hint: (text: string) => void) {
@@ -28,13 +29,13 @@ const fixKey = { "sign-in": "automations.fix.signIn", credits: "automations.fix.
 function AutomationRow({ entry, snapshot, view, selected, readOnly, hint }: { entry: Entry; snapshot: AutomationsSnapshot; view: CrewView; selected: boolean; readOnly: boolean; hint: (text: string) => void }) {
   const t = useT();
   const status = statusOf(entry);
-  return <div role="listitem" className={`group flex items-start gap-3 rounded-md px-3 py-2.5 ${selected ? "bg-accent-soft" : "hover:bg-hover"}`}>
-    <StatusDot status={status} />
-    <button type="button" className="min-w-0 flex-1 text-left" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
-      <span className="block text-[13px] font-medium leading-snug">{sentence(entry, view.roster, snapshot.timeZone)}</span>
-      <span className={`mt-0.5 block text-xs ${status === "needs" ? "text-danger" : "text-muted"}`}>{statusLine(entry, snapshot.timeZone, snapshot.now)}</span>
+  return <div role="listitem" className={`group flex min-h-[52px] items-center gap-3 rounded-[6px] px-3 py-2 ${selected ? "bg-selected" : "hover:bg-hover"}`}>
+    <button type="button" className="min-w-0 flex-1 text-start" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
+      <span className="flex items-start gap-2"><StatusDot status={status} />
+        <span className="min-w-0"><span className="block text-[13px] font-medium leading-[18px]">{sentence(entry, view.roster, snapshot.timeZone)}</span>
+          <span className={`block text-xs ${status === "needs" ? "text-warning" : "text-muted"}`}>{statusLine(entry, snapshot.timeZone, snapshot.now)}</span></span></span>
     </button>
-    {entry.needs && <button type="button" className="button shrink-0 px-2! py-1! text-xs" onClick={() => fix(entry, snapshot, view, hint)}>{t(fixKey[entry.needs.reason])}</button>}
+    {entry.needs && <Button size="sm" className="shrink-0" onClick={() => fix(entry, snapshot, view, hint)}>{t(fixKey[entry.needs.reason])}</Button>}
     <Switch checked={entry.enabled} label={entry.name} disabled={readOnly}
       onChange={(on) => { forgetPausedByAll(entry.id); void act(() => api.setEnabled(entry.id, on)).catch((error) => view.report(problemText(error))); }} />
   </div>;
@@ -44,12 +45,9 @@ export function AutomationList({ entries, snapshot, view, grouped, panel, readOn
   entries: Entry[]; snapshot: AutomationsSnapshot; view: CrewView; grouped: boolean; panel: string | null; readOnly: boolean; filtered: boolean; hint: (text: string) => void;
 }) {
   const t = useT();
-  if (!snapshot.automations.length) return <div className="mx-auto flex max-w-[420px] flex-col items-center gap-3 pt-[14vh] text-center">
-    <Zap size={22} className="text-muted" aria-hidden="true" />
-    <p className="text-[15px] font-medium">{t("automations.list.emptyTitle")}</p>
-    <button type="button" className="text-xs text-accent" onClick={() => setPage({ editing: { kind: "new", text: t("automations.list.emptyText") } })}>{t("automations.list.emptyTry")}</button>
-  </div>;
-  if (!entries.length) return <p className="pt-10 text-center text-xs text-muted">{t(filtered ? "automations.list.noMatch" : "automations.list.nothingYet")}</p>;
+  if (!snapshot.automations.length) return <div className="pt-[14vh]"><EmptyState layout="page" icon={<Zap size={20} />}
+    action={<LinkButton tone="accent" onClick={() => setPage({ editing: { kind: "new", text: t("automations.list.emptyText") } })}>{t("automations.list.emptyTry")}</LinkButton>}>{t("automations.list.emptyTitle")}</EmptyState></div>;
+  if (!entries.length) return <EmptyState>{t(filtered ? "automations.list.noMatch" : "automations.list.nothingYet")}</EmptyState>;
   const row = (entry: Entry) => <AutomationRow key={entry.id} entry={entry} snapshot={snapshot} view={view} selected={panel === entry.id} readOnly={readOnly} hint={hint} />;
   const active = entries.filter((entry) => entry.enabled || entry.needs);
   const paused = entries.filter((entry) => !entry.enabled && !entry.needs);
@@ -60,7 +58,7 @@ export function AutomationList({ entries, snapshot, view, grouped, panel, readOn
   return <div className="flex flex-col gap-5">
     {active.length > 0 && <div role="list" className="flex flex-col">{active.map(row)}</div>}
     {paused.length > 0 && <section aria-label={statusWord("paused")}>
-      <h3 className="mb-1 px-3 text-xs font-semibold text-muted">{statusWord("paused")} <span className="font-normal">· {t("automations.list.pausedNote")}</span></h3>
+      <h3 className="mb-1 px-3 text-xs font-semibold text-muted">{statusWord("paused")}</h3>
       <div role="list" className="flex flex-col">{paused.map(row)}</div>
     </section>}
   </div>;
@@ -89,8 +87,7 @@ export function RunsView({ snapshot, view, runsOf, query }: { snapshot: Automati
       <GoalList goals={goals} view={view} now={snapshot.now} timeZone={snapshot.timeZone} />
     </section>}
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <select aria-label={t("automations.list.status")} value={status} onChange={(event) => setStatus(event.target.value as typeof status)} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-xs">
-        {STATUS_FILTERS.map((value) => <option key={value} value={value}>{filterLabel(value)}</option>)}</select>
+      <Select<StatusFilter> label={t("automations.list.status")} value={status} onChange={setStatus} options={STATUS_FILTERS.map((value) => ({ value, label: filterLabel(value) }))} />
       {only && <span className="text-muted">{t("automations.list.runsOf", { name: only })} <LinkButton tone="accent" onClick={() => setPage({ runsOf: null })}>{t("automations.list.showAll")}</LinkButton></span>}
     </div>
     {runs.length ? <div className="flex flex-col">{runs.slice(0, shown).map((run) => <div key={run.id} className="flex items-baseline gap-2">

@@ -42,7 +42,7 @@ export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; tool
   return <section className={strip} aria-label={headline}>
     <Zap size={13} className="shrink-0 text-accent" aria-hidden="true" />
     <strong className="min-w-0 flex-1 basis-[60%] font-medium">{headline}</strong>
-    <span className="flex w-full items-center gap-1 pl-5">
+    <span className="flex w-full items-center gap-1 ps-5">
       <span className="mr-auto text-muted">{done ?? (!snapshot ? "" : entry ? status : t("automations.card.deleted"))}</span>
       {entry && !done && <>
         <LinkButton onClick={() => run(() => act(() => api.setEnabled(entry.id, !entry.enabled)), entry.enabled ? t("automations.card.paused") : t("automations.card.resumed"))}>{t(entry.enabled ? "automations.pause" : "automations.resume")}</LinkButton>
@@ -51,7 +51,7 @@ export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; tool
       </>}
       {canUndo && !done && <LinkButton tone="accent" onClick={() => run(() => action === "created" ? act(() => api.remove(entry!.id)) : act(() => api.undo(result.undoToken!)), t("automations.card.undone"))}>{t("automations.undo")}</LinkButton>}
     </span>
-    {problem && <p role="alert" className="w-full pl-5 text-danger">{problem}</p>}
+    {problem && <p role="alert" className="w-full ps-5 text-danger">{problem}</p>}
   </section>;
 }
 

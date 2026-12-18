@@ -7,10 +7,15 @@ import { History, Zap } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { useT } from "../locales/use-locale.js";
 import { runPromptView } from "./chat-model.js";
+import { useGoalExpanded } from "./Goals.js";
+import { goalOfTurn } from "./logic.js";
 import { api, useAutomations } from "./store.js";
 import { LinkButton } from "./ui.js";
 
-const quietBlock = "whitespace-pre-wrap break-words rounded-[6px] bg-surface px-3 py-2 text-left text-xs leading-5 text-ink-soft";
+/** Text inside the bubble: no inner box, a hairline above it. */
+const quietBlock = "whitespace-pre-wrap break-words border-t border-line pt-2 text-left text-xs leading-5 text-ink-soft";
+/** A standalone quiet card (the note row's instructions, a goal turn's request). */
+const quietCard = "whitespace-pre-wrap break-words rounded-[10px] bg-surface-subtle px-3 py-2 text-left text-xs leading-5 text-ink-soft";
 
 /** "View event payload": loads the event a webhook or app-event run started from, on first open. */
 function PayloadDisclosure({ runId }: { runId: string }) {
@@ -34,13 +39,16 @@ export function RunPrompt({ turn, prompt, bubble }: { turn: Turn; prompt: string
   const { snapshot } = useAutomations();
   const [full, setFull] = useState(false);
   const shown = snapshot ? runPromptView(snapshot, turn.id, prompt) : null;
+  const goalOpen = useGoalExpanded(snapshot ? goalOfTurn(snapshot.goals, turn.id)?.id : undefined);
   if (!shown) return bubble;
   // A note row above the turn (AutomationNote) stands for it.
   if (shown.kind === "note") return null;
   if (shown.kind === "goal-turn") {
+    // A goal's later turns are one collapsed group (GoalStrip); expanded, each shows its request here.
+    if (!goalOpen) return null;
     return <details className="group ml-auto max-w-[560px] text-xs text-muted" aria-label={t("autoChat.automationRequest")}>
       <summary className="flex cursor-pointer list-none items-center justify-end gap-1.5 hover:text-ink-soft"><Zap size={12} aria-hidden="true" />{t("autoChat.goalTurn", { turn: shown.turn })}</summary>
-      <p className={`mt-2 ${quietBlock} bg-surface-subtle`}>{prompt}</p>
+      <p className={`mt-2 ${quietCard}`}>{prompt}</p>
     </details>;
   }
   const label = shown.key === "autoChat.taskFrom" ? t(shown.key, { source: shown.source }) : shown.key === "autoChat.routine" ? t(shown.key, { name: shown.source }) : t(shown.key);
@@ -77,7 +85,7 @@ export function AutomationNote({ turn }: { turn: Turn }) {
       <History size={12} className="shrink-0" aria-hidden="true" /><span className="truncate">{text}</span>
       {prompt && <LinkButton onClick={() => setOpen(!open)}><span aria-expanded={open}>{open ? t("autoChat.hideInstructions") : t("autoChat.showInstructions")}</span></LinkButton>}
     </span>
-    {open && <p className={`${quietBlock} max-w-[560px] bg-surface-subtle`}>{prompt}</p>}
+    {open && <p className={`${quietCard} max-w-[560px]`}>{prompt}</p>}
   </div>;
 }
 function promptText(turn: Turn): string {

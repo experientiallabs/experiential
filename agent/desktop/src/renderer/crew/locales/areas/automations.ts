@@ -1,5 +1,8 @@
 /** English text of the Automations page, its chat cards and goals, and saved workflows; packs in automations-packs-*.ts. */
-export const automationsEn = {
+import { automationsUiEn } from "./automations-ui.js";
+
+/** The keys every `automations-packs-*.ts` pack carries. */
+export const automationsBaseEn = {
   "automations.title": "Automations",
   "automations.undo": "Undo",
   "automations.close": "Close",
@@ -506,3 +509,6 @@ export const automationsEn = {
   "automations.workflows.stateFailed": "Failed",
   "automations.workflows.judgementTitle": "The bot does this with its own judgement",
 } as const;
+
+/** All of the area's English text: the base keys plus the ui-layer keys (`automations-ui.ts`). */
+export const automationsEn = { ...automationsBaseEn, ...automationsUiEn } as const;

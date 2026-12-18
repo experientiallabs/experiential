@@ -1,73 +1,93 @@
-/** Small controls shared by the Automations page, cards and tab. App tokens only. */
+/** Small controls shared by the Automations page, cards and tab, built on the shared ui layer. App tokens only. */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import type { CrewChat, CrewRoster } from "../../../shared.js";
+import { Button, Dialog as UiDialog, IconButton, Menu, Select, StatusDot as UiStatusDot, Switch as UiSwitch, useMenu, type MenuEntry, type Status as UiStatus } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { chatChoices, chatKey, problemText, type Status } from "./logic.js";
 
+export { Segmented } from "../../ui/index.js";
+
+/** The shared switch, applied at once; a click never reaches the row under it. */
 export function Switch({ checked, label, disabled, onChange }: { checked: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {
-  return <input type="checkbox" role="switch" className="browser-access-switch shrink-0" aria-label={label} checked={checked} disabled={disabled}
+  return <UiSwitch className="shrink-0" label={label} checked={checked} disabled={disabled}
     onClick={(event) => event.stopPropagation()} onChange={(event) => onChange(event.target.checked)} />;
 }
 
-const dotTone: Record<Status, string> = { needs: "bg-danger", paused: "bg-line-focus", running: "bg-accent animate-pulse", queued: "bg-muted", on: "bg-accent" };
-/** A status mark: a small filled dot, never a pill. */
+const dotStatus: Record<Status, UiStatus> = { needs: "waiting", paused: "off", running: "working", queued: "off", on: "on" };
+/** A status mark: the shared 8px dot, centered on an 18px title line. */
 export function StatusDot({ status }: { status: Status }) {
-  return <span aria-hidden="true" className={`mt-[7px] size-2 shrink-0 rounded-full ${dotTone[status]}`} />;
+  return <UiStatusDot status={dotStatus[status]} className="h-[18px] shrink-0" />;
 }
 
-export function Segmented<T extends string>({ value, options, label, onChange }: { value: T; options: readonly { value: T; label: string }[]; label: string; onChange: (value: T) => void }) {
-  return <div role="group" aria-label={label} className="flex shrink-0 gap-0.5 rounded-md border border-line bg-surface-subtle p-0.5">
-    {options.map((option) => <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)}
-      className={`rounded-[5px] px-3 py-1 text-xs ${value === option.value ? "bg-surface font-medium text-ink shadow-[0_0_0_1px_var(--color-line-strong)]" : "text-muted hover:text-ink"}`}>{option.label}</button>)}
-  </div>;
+/** One text field style for every automation form: 32px, 6px corners, tokens only. */
+export const fieldClass = "h-8 w-full min-w-0 rounded-[6px] border border-line-strong bg-surface px-2.5 text-[13px] text-ink outline-none placeholder:text-muted focus-visible:border-line-focus disabled:bg-surface-subtle disabled:text-muted-2";
+/** The multi-line field: body text, or Geist Mono 12/18 for a program or arguments. */
+export const areaClass = (mono = false) => `w-full min-w-0 resize-y rounded-[6px] border border-line-strong bg-surface px-2.5 py-1.5 text-ink outline-none placeholder:text-muted focus-visible:border-line-focus ${mono ? "font-mono text-[12px] leading-[18px]" : "text-[13px] leading-5"}`;
+
+/** A labeled form field: 12/500 label above the control, an optional muted line under it. */
+export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: ReactNode; className?: string }) {
+  return <label className={`flex min-w-0 flex-1 flex-col gap-1.5 ${className ?? ""}`}>
+    <span className="text-xs font-medium text-ink-soft">{label}</span>
+    {children}
+    {hint && <span className="text-xs text-muted">{hint}</span>}
+  </label>;
 }
 
-/** A select of every bot and channel. */
-export function ChatSelect({ roster, value, onChange, label, all }: { roster: CrewRoster; value: CrewChat | null; onChange: (chat: CrewChat | null) => void; label: string; all?: string }) {
-  const t = useT();
+/** A choice of every bot and channel (bots first), on the shared Select. */
+export function ChatSelect({ roster, value, onChange, label, all, variant }: { roster: CrewRoster; value: CrewChat | null; onChange: (chat: CrewChat | null) => void; label: string; all?: string; variant?: "field" | "chip" }) {
   const choices = chatChoices(roster);
-  const bots = choices.filter((choice) => choice.chat.kind === "bot");
-  const channels = choices.filter((choice) => choice.chat.kind === "channel");
-  return <select aria-label={label} value={value ? chatKey(value) : ""} onChange={(event) => onChange(choices.find((choice) => chatKey(choice.chat) === event.target.value)?.chat ?? null)}
-    className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-xs text-ink">
-    {all !== undefined && <option value="">{all}</option>}
-    {bots.length > 0 && <optgroup label={t("automations.bots")}>{bots.map((choice) => <option key={chatKey(choice.chat)} value={chatKey(choice.chat)}>{choice.name}</option>)}</optgroup>}
-    {channels.length > 0 && <optgroup label={t("automations.channels")}>{channels.map((choice) => <option key={chatKey(choice.chat)} value={chatKey(choice.chat)}>{choice.name}</option>)}</optgroup>}
-  </select>;
+  const ordered = [...choices.filter((choice) => choice.chat.kind === "bot"), ...choices.filter((choice) => choice.chat.kind === "channel")];
+  const options = [...(all !== undefined ? [{ value: "", label: all }] : []), ...ordered.map((choice) => ({ value: chatKey(choice.chat), label: choice.name }))];
+  return <Select label={label} variant={variant} value={value ? chatKey(value) : all !== undefined ? "" : null} options={options}
+    onChange={(key) => onChange(choices.find((choice) => chatKey(choice.chat) === key)?.chat ?? null)} />;
 }
 
-/** A modal dialog in the app's dialog style; a thrown error from `submit` shows inline. */
-export function Dialog({ title, close, submit, action, busy, wide, footer, children }: {
-  title: string; close: () => void; submit: () => Promise<void>; action: string; busy?: boolean; wide?: boolean; footer?: ReactNode; children: ReactNode;
+/** A form dialog on the shared Dialog; a thrown error from `submit` shows inline in the footer. */
+export function Dialog({ title, close, submit, action, busy, wide, footer, dirty, children }: {
+  title: string; close: () => void; submit: () => Promise<void>; action: string; busy?: boolean; wide?: boolean; footer?: ReactNode; dirty?: boolean; children: ReactNode;
 }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState("");
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function onSubmit(_event: FormEvent) {
     setProblem("");
     try { await submit(); } catch (error) { setProblem(problemText(error)); }
   }
-  return <dialog ref={dialog} className={`crew-dialog ${wide ? "w-[min(600px,calc(100%-48px))]!" : ""}`} aria-label={title} onClose={close}>
-    <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
-      <div className="crew-fields">{children}</div>
-      <footer className="sticky bottom-0 bg-surface">
-        {problem && <p role="alert" className="mr-auto min-w-0 text-xs text-danger">{problem}</p>}
-        {footer}
-        <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
-        <button type="submit" className="button primary" disabled={busy}>{action}</button>
-      </footer>
-    </form>
-  </dialog>;
+  return <UiDialog title={title} onClose={close} onSubmit={(event) => void onSubmit(event)} dirty={dirty} className={wide ? "w-[min(600px,calc(100vw-48px))]!" : undefined}
+    footer={<>
+      {problem && <p role="alert" className="mr-auto min-w-0 text-xs text-danger">{problem}</p>}
+      {footer}
+      <Button onClick={close}>{t("common.cancel")}</Button>
+      <Button type="submit" variant="primary" disabled={busy}>{action}</Button>
+    </>}>
+    <div className="flex flex-col gap-4">{children}</div>
+  </UiDialog>;
 }
 
-/** A text button in a row of actions: "Pause · Edit · Undo". */
+/** A text button in a row of actions: "Pause · Edit · Undo". Accent only for the one that undoes. */
 export function LinkButton({ children, onClick, tone, disabled, label }: { children: ReactNode; onClick: () => void; tone?: "accent" | "danger"; disabled?: boolean; label?: string }) {
   return <button type="button" aria-label={label} disabled={disabled} onClick={(event) => { event.stopPropagation(); onClick(); }}
-    className={`rounded-md px-1 text-xs disabled:opacity-50 ${tone === "accent" ? "text-accent" : tone === "danger" ? "text-danger" : "text-muted hover:text-ink"}`}>{children}</button>;
+    className={`rounded-[6px] px-1 text-xs hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 disabled:hover:no-underline ${tone === "accent" ? "text-accent" : tone === "danger" ? "text-danger" : "text-muted hover:text-ink"}`}>{children}</button>;
+}
+
+/** A "…" button that opens the shared Menu. */
+export function MoreMenu({ label, entries, size = 28, align = "end" }: { label: string; entries: MenuEntry[]; size?: 24 | 28 | 32; align?: "start" | "end" }) {
+  const menu = useMenu();
+  return <>
+    <IconButton label={label} size={size} icon={<MoreHorizontal size={16} />} aria-haspopup="menu" aria-expanded={menu.anchor !== null}
+      onClick={(event) => { event.stopPropagation(); menu.toggle(event.currentTarget); }} />
+    {menu.anchor && <Menu label={label} anchor={menu.anchor} close={menu.close} entries={entries} align={align} />}
+  </>;
+}
+
+/** One 32px row of the sidebar's Tools group: 16px icon, 13/500 label, an optional muted note at the end. */
+export function ToolRow({ icon, label, meta, current, onClick }: { icon: ReactNode; label: string; meta?: ReactNode; current: boolean; onClick: () => void }) {
+  return <button type="button" aria-current={current ? "page" : undefined} aria-label={label} onClick={onClick}
+    className="flex h-8 w-full min-w-0 items-center gap-2 rounded-[6px] px-2 text-start text-[13px] font-medium text-ink-soft hover:bg-hover aria-[current=page]:bg-selected aria-[current=page]:text-ink">
+    <span className="shrink-0 text-muted" aria-hidden="true">{icon}</span>
+    <span className="min-w-0 flex-1 truncate">{label}</span>
+    {meta && <span className="min-w-0 max-w-[55%] shrink truncate text-xs font-normal text-muted">{meta}</span>}
+  </button>;
 }
 
 /** Copies text and says so for two seconds. */

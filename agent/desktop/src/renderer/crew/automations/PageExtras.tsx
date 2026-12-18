@@ -1,13 +1,13 @@
 /** The page's low-credit line (A-1024), health report (A-1135) and idle-folder storage section (A-1157..1159). */
-import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button, Dialog, StatusDot } from "../../ui/index.js";
 import type { AutomationsSnapshot, HealthReport, ReclaimMode } from "../../../main/crew/automations/types.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { bytesText, chatName, dueSoon, problemText, type Entry } from "./logic.js";
-import { act, api, showToast } from "./store.js";
-import { LinkButton, Segmented } from "./ui.js";
+import { act, api, showToast, useAutomations } from "./store.js";
+import { fieldClass, LinkButton, Segmented } from "./ui.js";
 
 /** Below this many credits, automations due today may stop. */
 export const LOW_CREDITS = 100;
@@ -31,28 +31,40 @@ export function LowCredits({ entries, now, readOnly }: { entries: Entry[]; now: 
   </p>;
 }
 
-const levelDot = { ok: "bg-accent", warning: "bg-muted", problem: "bg-danger" } as const;
+const levelStatus = { ok: "on", warning: "waiting", problem: "error" } as const;
+const WEEK = 7 * 24 * 3_600_000;
+/** S7: four facts from the snapshot, one muted line, then each automation that has something to say. */
 export function HealthDialog({ close, open }: { close: () => void; open: (id: string) => void }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { snapshot } = useAutomations();
   const [report, setReport] = useState<HealthReport | null>(null);
   const [problem, setProblem] = useState("");
-  useEffect(() => { dialog.current?.showModal(); void api.health().then(setReport, (error) => setProblem(problemText(error))); }, []);
+  useEffect(() => { void api.health().then(setReport, (error) => setProblem(problemText(error))); }, []);
   const order = { problem: 0, warning: 1, ok: 2 } as const;
-  return <dialog ref={dialog} className="crew-dialog w-[min(600px,calc(100%-48px))]!" aria-label={t("automations.page.health")} onClose={close}>
-    <header className="flex items-center gap-2 border-b border-line px-5 py-3.5"><h2 className="text-base font-semibold tracking-[-0.03em]">{t("automations.page.health")}</h2>
-      <button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
-    <div className="flex flex-col gap-4 px-5 py-4 text-xs">
-      {problem ? <p role="alert" className="text-danger">{problem}</p> : !report ? <p className="text-muted">{t("automations.extras.checking")}</p> : <>
-        <div className="flex flex-col gap-1">{report.lines.map((line, index) => <p key={index} className={index ? "text-muted" : "font-medium"}>{line}</p>)}</div>
-        {report.automations.length > 0 && <div className="flex flex-col">{[...report.automations].sort((a, b) => order[a.level] - order[b.level]).map((item) =>
-          <button key={item.id} type="button" className="flex items-start gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-hover" onClick={() => { dialog.current?.close(); open(item.id); }}>
-            <span aria-label={t(`automations.extras.level.${item.level}`)} className={`mt-[5px] size-2 shrink-0 rounded-full ${levelDot[item.level]}`} />
-            <span className="min-w-0 flex-1"><span className="block font-medium">{item.name}</span>{item.lines.map((line, index) => <span key={index} className="block text-muted">{line}</span>)}</span>
+  const week = snapshot ? snapshot.runs.filter((run) => (run.endedAt ?? run.dueAt) >= snapshot.now - WEEK) : [];
+  const facts = snapshot ? [
+    [t("automations.health.done"), week.filter((run) => run.status === "done").length],
+    [t("automations.health.failed"), week.filter((run) => run.status === "failed" || run.status === "limit").length],
+    [t("automations.health.missed"), week.filter((run) => run.status === "missed").length],
+    [t("automations.health.waits"), snapshot.waits.length],
+  ] as const : [];
+  const on = snapshot?.automations.filter((entry) => entry.enabled).length ?? 0;
+  return <Dialog title={t("automations.page.health")} onClose={close} width="wide" className="w-[min(600px,calc(100vw-48px))]!">
+    <div className="flex flex-col gap-5 text-xs">
+      {problem ? <p role="alert" className="text-danger">{problem}</p> : !report || !snapshot ? <p className="text-muted">{t("automations.extras.checking")}</p> : <>
+        <div>
+          <dl className="grid grid-cols-4 gap-3 max-[560px]:grid-cols-2">{facts.map(([label, value]) => <div key={label} className="flex flex-col gap-0.5">
+            <dt className="text-muted">{label}</dt><dd className="text-[20px] font-semibold leading-[26px] tabular-nums">{value.toLocaleString()}</dd></div>)}</dl>
+          <p className="mt-2 text-muted">{t("automations.health.footnote", { on, paused: snapshot.automations.length - on })}</p>
+        </div>
+        {report.automations.length > 0 && <div className="flex flex-col border-t border-line pt-3">{[...report.automations].sort((a, b) => order[a.level] - order[b.level]).map((item) =>
+          <button key={item.id} type="button" className="flex items-start gap-2 rounded-[6px] px-1.5 py-1.5 text-start hover:bg-hover" onClick={() => { close(); open(item.id); }}>
+            <span aria-label={t(`automations.extras.level.${item.level}`)} className="h-[18px] shrink-0"><StatusDot status={levelStatus[item.level]} className="h-[18px]" /></span>
+            <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium leading-[18px]">{item.name}</span>{item.lines.map((line, index) => <span key={index} className="block text-muted">{line}</span>)}</span>
           </button>)}</div>}
       </>}
     </div>
-  </dialog>;
+  </Dialog>;
 }
 
 const MODES: readonly ReclaimMode[] = ["off", "report", "auto"];
@@ -66,16 +78,20 @@ export function StorageSection({ snapshot, view, readOnly }: { snapshot: Automat
   const total = report?.items.reduce((sum, item) => sum + item.bytes, 0) ?? 0;
   const run = (kind: "check" | "free") => { setBusy(kind); void act(() => api.reclaimNow(kind === "free")).catch((error) => view.report(problemText(error))).finally(() => setBusy(null)); };
   const save = (change: Parameters<typeof api.setSettings>[0]) => void act(() => api.setSettings(change)).catch((error) => view.report(problemText(error)));
-  return <section aria-label={t("automations.extras.storage")} className="mt-8 flex flex-col gap-2 border-t border-line pt-4 text-xs">
-    <h3 className="font-semibold text-muted">{t("automations.extras.storage")}</h3>
-    <div className="flex flex-wrap items-center gap-3">
-      <span>{t("automations.extras.freeSpace")}</span>
+  return <section aria-label={t("automations.extras.storage")} className="mt-8 flex flex-col gap-1 border-t border-line px-3 pt-4 text-xs">
+    <h3 className="mb-1 font-semibold text-muted">{t("automations.extras.storage")}</h3>
+    <div className="flex min-h-9 items-center justify-between gap-3 text-[13px]">
+      <span className="min-w-0">{t("automations.extras.freeSpace")}</span>
       <Segmented label={t("automations.extras.freeSpace")} value={snapshot.settings.reclaim} options={MODES.map((value) => ({ value, label: t(`automations.extras.mode.${value}`) }))} onChange={(reclaim) => !readOnly && save({ reclaim })} />
-      <label className="flex items-center gap-1.5 text-muted">{t("automations.extras.idleAfter")}
-        <input type="number" min={1} max={90} value={days} disabled={readOnly} aria-label={t("automations.extras.idleAfterDays")} onChange={(event) => setDays(Number(event.target.value))}
+    </div>
+    <div className="flex min-h-9 items-center justify-between gap-3 text-[13px]">
+      <label htmlFor="automations-idle-days" className="min-w-0">{t("automations.extras.idleAfter")}</label>
+      <span className="flex items-center gap-2 text-muted">
+        <input id="automations-idle-days" type="number" min={1} max={90} value={days} disabled={readOnly} aria-label={t("automations.extras.idleAfterDays")} onChange={(event) => setDays(Number(event.target.value))}
           onBlur={() => days !== snapshot.settings.reclaimIdleDays && save({ reclaimIdleDays: Math.max(1, Math.min(90, Math.round(days) || 1)) })}
-          className="h-7 w-14 rounded-md border border-line-strong bg-surface px-2 text-ink" />{t("automations.extras.days")}</label>
-      <LinkButton disabled={readOnly || busy !== null} onClick={() => run("check")}>{t(busy === "check" ? "automations.extras.checking" : "automations.extras.checkNow")}</LinkButton>
+          className={`${fieldClass} h-7! w-16!`} />{t("automations.extras.days")}
+        <Button size="sm" disabled={readOnly || busy !== null} onClick={() => run("check")}>{t(busy === "check" ? "automations.extras.checking" : "automations.extras.checkNow")}</Button>
+      </span>
     </div>
     {report && <div className="flex flex-col">
       <p className="mb-1 text-muted">{t("automations.panel.lastChecked", { time: formatInstant(report.at, snapshot.timeZone, snapshot.now) })}

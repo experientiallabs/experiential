@@ -9,6 +9,7 @@ import { classify, toolCalls } from "../../../main/crew/workflows/classify.js";
 import { COMPUTER_ACTION_TOOLS, RUN_HEADER, RUN_TOOL, type RunRecord, type RunStep, type Step, type Workflow } from "../../../main/crew/workflows/types.js";
 import type { ToolView } from "../../events.js";
 import type { CrewView } from "../slots/types.js";
+import { resumeText } from "./command.js";
 import { api, problemText, useRun, useWorkflows } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 import { listText } from "../automations/logic.js";
@@ -154,10 +155,10 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
       <strong className="min-w-0 flex-1 truncate text-[13px]">{run.summary}</strong>
       <span className={`shrink-0 text-xs ${stopped ? "text-danger" : "text-muted"}`}>{pill}</span>
     </div>
-    <p className="text-[11px] text-muted">/{run.name} · {status}</p>
+    <p className="text-xs text-muted">{status}</p>
     <Steps workflow={workflow} run={run} running={running} live={live} />
     <div className="mt-2 flex flex-wrap items-center gap-1">
-      {stopped && failedStep && !running && <LinkButton onClick={() => view.insert(`Go on with the run from "${failedStep.label}": resume run ${run.token}.`)}>{t("automations.workflows.goOn")}</LinkButton>}
+      {stopped && failedStep && !running && <LinkButton onClick={() => view.insert(resumeText(failedStep.label, run.token))}>{t("automations.workflows.goOn")}</LinkButton>}
       {run.unsavedCase && !running && !notice && pathSteps.length > 0 && <LinkButton onClick={() => act(() => api.addPath(run.name, run.unsavedCase!.decide, run.unsavedCase!.case, pathSteps), t("automations.workflows.pathAdded", { name: run.unsavedCase!.case }))}>{t("automations.workflows.addPath")}</LinkButton>}
       {run.recovered?.fix && !running && !notice && <LinkButton onClick={() => act(() => api.keepFix(run.token), t("automations.workflows.updatedFix"))}>{t("automations.workflows.updateFix")}</LinkButton>}
     </div>
