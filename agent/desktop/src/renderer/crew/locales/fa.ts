@@ -712,4 +712,10 @@ export const fa: Messages = {
   "approvals.removeCommand": "لغو اجازه {command}",
   "hold.channelCap": "این کانال به سقف هزینه‌اش رسید",
   "channelCap.hint": "کار همه اعضای این کانال را حساب می‌کند.",
+
+  "rooms.find.open": "جستجو در گفتگو",
+  "insights.chip.channelLabel": "اعتبار در این کانال و رشته‌هایش: امروز {today}، در مجموع {total}",
+  "insights.chip.channelScope": "اجراهای همه اعضا در این کانال و رشته‌هایش",
+  "departments.template.crewFile": "ذخیره به‌صورت فایل Crew",
+  "departments.template.gallery": "نگه‌داشتن در الگوها",
 };

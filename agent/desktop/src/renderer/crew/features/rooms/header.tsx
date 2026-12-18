@@ -9,6 +9,7 @@ import { setFeed, useFeed } from "./feed-state.js";
 import { channelMembers, faces, isDm, responderOptions, threadName, tokensLabel } from "./model.js";
 import { openThread, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
 import { threadActions } from "./thread-actions.js";
+import { FindToggle } from "./head-tools.js";
 
 /** Saves who answers; choosing another lead makes the old lead a member. */
 export async function saveResponder(view: CrewView, channel: CrewChannel, responder: CrewResponder, leadId = channel.leadId): Promise<void> {
@@ -79,6 +80,7 @@ export function RoomHeader({ view }: { view: CrewView }) {
   const dm = isDm(channel);
   return <span className="flex min-w-0 items-center gap-2">
     <Faces members={members} channel={channel} view={view} />
+    <FindToggle conversationId={thread} />
     {dm ? <span className="truncate text-xs text-muted">{members.map((bot) => bot.name).join(" and ")} are talking</span> : <>
       {!feed && <ThreadPicker view={view} channel={channel} />}
       <button type="button" className="crew-room-select crew-room-picker" aria-pressed={feed} onClick={() => { setFeed(channel.id, !feed); void view.refresh().catch(() => {}); }}

@@ -83,12 +83,19 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `composerAddons` (`composer.ts`) | `placeholder({ chat, view })`, `render({ chat, view, input, value, setValue })` | Above the message box with access to the field (an @ menu, a send mode); the first placeholder returned wins. |
 | `turnDecorations` (`turns.ts`) | `hidePrompt`, `text`, `above`, `below` (each gets `{ turn, running, view }`) | Around each turn of the transcript. |
 | `timelineSources` (`turns.ts`) | `rows(view)` returning `{ key, at, node }` | Rows of the transcript that belong to no turn, merged with the turns by time. |
+| `templateExporters` (`features/departments/templates.tsx`) | `label`, `export(template, { department, view })` | The formats of a department's "Save as template". The lowest `order` is the default: the sharing feature's Crew file (`features/share/department-exporters.ts`). |
 
 `view` (`CrewView`, also `useCrewView()`): the roster, the app state (`active`, `queued`, `limit`),
 the open chat, its turns, waiting tool reviews, `activity(chat)` (working, queued, awaiting
 approval, unread), `select`, `refresh`, `report`, `insert` (text into the message box),
 `openSettings(chat)` (a bot's or channel's editor) and `confirm({ title, body, action, danger })`
 (the app's own confirm dialog; never `window.confirm`).
+
+`renderer/crew/chat/commands-bus.ts` reaches the open chat from a header or menu: `requestChat({
+type, conversationId })` (find, close-find, reveal, toast, ...; a chat showing another conversation
+ignores a request that names one), and `useFindState(conversationId)` says whether a chat of it is on
+screen and has its find bar open. A channel's feed makes its open thread the window's selection, so
+`view.conversationId` (and every header action) follows the thread panel.
 
 `renderer/crew/view.tsx` also has `crewFeature<Api>(id)` (a typed client: each call goes through
 the one generic `window.desktop.crew.invoke(feature, name, ...args)`), `useCrewFeatureEvent(id,

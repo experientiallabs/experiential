@@ -712,4 +712,10 @@ export const ja: Messages = {
   "approvals.removeCommand": "{command} の許可をやめる",
   "hold.channelCap": "このチャンネルは利用上限に達しました",
   "channelCap.hint": "このチャンネルの全メンバーの作業を合算します。",
+
+  "rooms.find.open": "会話内を検索",
+  "insights.chip.channelLabel": "このチャンネルとスレッドのクレジット: 今日 {today}、合計 {total}",
+  "insights.chip.channelScope": "このチャンネルとスレッドでの全メンバーの実行",
+  "departments.template.crewFile": "Crewファイルとして保存",
+  "departments.template.gallery": "テンプレートに保存",
 };

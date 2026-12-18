@@ -712,4 +712,10 @@ export const hi: Messages = {
   "approvals.removeCommand": "{command} की अनुमति हटाएँ",
   "hold.channelCap": "यह चैनल अपनी खर्च सीमा पर पहुँच गया",
   "channelCap.hint": "इस चैनल में हर सदस्य का काम गिना जाता है।",
+
+  "rooms.find.open": "बातचीत में खोजें",
+  "insights.chip.channelLabel": "इस चैनल और इसके थ्रेड में क्रेडिट: आज {today}, कुल {total}",
+  "insights.chip.channelScope": "इस चैनल और इसके थ्रेड में सभी सदस्यों के रन",
+  "departments.template.crewFile": "Crew फ़ाइल सहेजें",
+  "departments.template.gallery": "टेम्पलेट में रखें",
 };

@@ -712,4 +712,10 @@ export const ko: Messages = {
   "approvals.removeCommand": "{command} 허용 중지",
   "hold.channelCap": "이 채널이 사용 한도에 도달했습니다",
   "channelCap.hint": "이 채널에 있는 모든 멤버의 작업을 합산합니다.",
+
+  "rooms.find.open": "대화에서 찾기",
+  "insights.chip.channelLabel": "이 채널과 스레드의 크레딧: 오늘 {today}, 총 {total}",
+  "insights.chip.channelScope": "이 채널과 스레드에서 모든 멤버의 실행",
+  "departments.template.crewFile": "Crew 파일로 저장",
+  "departments.template.gallery": "템플릿에 보관",
 };

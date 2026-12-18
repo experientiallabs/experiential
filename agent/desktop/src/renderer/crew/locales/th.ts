@@ -713,4 +713,10 @@ export const th: Messages = {
   "approvals.removeCommand": "หยุดอนุญาต {command}",
   "hold.channelCap": "ช่องนี้ถึงขีดจำกัดการใช้จ่ายแล้ว",
   "channelCap.hint": "นับงานของสมาชิกทุกคนในช่องนี้",
+
+  "rooms.find.open": "ค้นหาในบทสนทนา",
+  "insights.chip.channelLabel": "เครดิตในช่องนี้และเธรด: วันนี้ {today} รวม {total}",
+  "insights.chip.channelScope": "การทำงานของสมาชิกทุกคนในช่องนี้และเธรด",
+  "departments.template.crewFile": "บันทึกเป็นไฟล์ Crew",
+  "departments.template.gallery": "เก็บไว้ในเทมเพลต",
 };

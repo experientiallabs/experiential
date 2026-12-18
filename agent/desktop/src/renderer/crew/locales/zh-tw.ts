@@ -713,4 +713,10 @@ export const zhTw: Messages = {
   "approvals.removeCommand": "不再允許 {command}",
   "hold.channelCap": "此頻道已達花費上限",
   "channelCap.hint": "計入此頻道中每位成員的工作。",
+
+  "rooms.find.open": "在對話中尋找",
+  "insights.chip.channelLabel": "此頻道及其討論串的點數：今天 {today}，總計 {total}",
+  "insights.chip.channelScope": "所有成員在此頻道及其討論串中的執行",
+  "departments.template.crewFile": "儲存為 Crew 檔案",
+  "departments.template.gallery": "保留在範本中",
 };

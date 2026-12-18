@@ -712,4 +712,10 @@ export const id: Messages = {
   "approvals.removeCommand": "Berhenti mengizinkan {command}",
   "hold.channelCap": "Kanal ini mencapai batas pengeluarannya",
   "channelCap.hint": "Menghitung pekerjaan setiap anggota di kanal ini.",
+
+  "rooms.find.open": "Cari di percakapan",
+  "insights.chip.channelLabel": "Kredit di saluran ini dan utasnya: {today} hari ini, {total} total",
+  "insights.chip.channelScope": "Proses semua anggota di saluran ini dan utasnya",
+  "departments.template.crewFile": "Simpan file Crew",
+  "departments.template.gallery": "Simpan di Templat",
 };

@@ -713,4 +713,10 @@ export const tr: Messages = {
   "approvals.removeCommand": "{command} iznini kaldır",
   "hold.channelCap": "Bu kanal harcama sınırına ulaştı",
   "channelCap.hint": "Bu kanaldaki tüm üyelerin işini sayar.",
+
+  "rooms.find.open": "Konuşmada bul",
+  "insights.chip.channelLabel": "Bu kanal ve konularındaki krediler: bugün {today}, toplam {total}",
+  "insights.chip.channelScope": "Bu kanal ve konularındaki tüm üyelerin çalıştırmaları",
+  "departments.template.crewFile": "Crew dosyası olarak kaydet",
+  "departments.template.gallery": "Şablonlarda tut",
 };

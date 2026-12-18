@@ -50,7 +50,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
     catch (error) { report(error); }
   }
   const entries: MenuEntry[] = [
-    { id: "find", label: "Find in conversation", icon: <Search size={15} />, shortcut: `${MOD}F`, run: () => requestChat({ type: "find" }) },
+    { id: "find", label: "Find in conversation", icon: <Search size={15} />, shortcut: `${MOD}F`, run: () => requestChat({ type: "find", conversationId: conversationId ?? undefined }) },
     { id: "fresh", label: "Start fresh", hint: "Messages stay visible; the bot starts a new session", icon: <SquarePlus size={15} />, shortcut: `${MOD}⇧K`, disabled: working, run: () => requestChat({ type: "start-fresh" }) },
     { id: "compact", label: "Compact context", icon: <Eraser size={15} />, disabled: working || !turns.length, run: () => requestChat({ type: "compact" }) },
     { kind: "separator", id: "s1" },
@@ -87,7 +87,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
     {pill.anchor && <Menu label={`${bot?.name ?? channel?.name} menu`} anchor={pill.anchor} close={pill.close} entries={entries} />}
     {pin.anchor && meta.pinned && <Menu label="Pinned message" anchor={pin.anchor} close={pin.close} align="end" entries={[
       { kind: "heading", id: "text", label: pinnedText.replace(/\s+/g, " ").slice(0, 120) || "Pinned message" },
-      { id: "jump", label: "Jump to the pinned message", icon: <Pin size={15} />, run: () => requestChat({ type: "reveal", key: messageKey(meta.pinned!.runId, meta.pinned!.side) }) },
+      { id: "jump", label: "Jump to the pinned message", icon: <Pin size={15} />, run: () => requestChat({ type: "reveal", key: messageKey(meta.pinned!.runId, meta.pinned!.side), conversationId: conversationId ?? undefined }) },
       { id: "unpin", label: "Unpin", icon: <PinOff size={15} />, run: () => {
         const previous = meta.pinned;
         void chatApi.pin(conversationId!, null).then(() => requestChat({ type: "toast", text: "Message unpinned", undo: () => void chatApi.pin(conversationId!, previous).catch(report) }), report);

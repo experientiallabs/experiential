@@ -20,7 +20,7 @@ import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
 import { promptOf } from "./message-model.js";
 import { Transcript, type TranscriptHandle } from "./Transcript.js";
-import { useChatRequests } from "./commands-bus.js";
+import { reportFind, useChatRequests } from "./commands-bus.js";
 import { useChatPreferences } from "./preferences.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import "./cards/register.js";
@@ -115,8 +115,12 @@ export function CrewChat(props: CrewChatProps) {
     await chatApi.startFresh(conversationId);
     if (text.trim()) await send(text, {});
   };
+  useEffect(() => { reportFind(conversationId, finding); }, [conversationId, finding]);
+  useEffect(() => () => reportFind(conversationId, null), [conversationId]);
   useChatRequests((request) => {
+    if (request.conversationId && request.conversationId !== conversationId) return;
     if (request.type === "find") setFinding(true);
+    else if (request.type === "close-find") setFinding(false);
     else if (request.type === "focus") props.composerRef.current?.focus();
     else if (request.type === "start-fresh") act(() => startFresh(""));
     else if (request.type === "compact") act(() => chatApi.compact(chat));
@@ -197,7 +201,8 @@ export function CrewChat(props: CrewChatProps) {
   const review = props.review;
 
   return <div className="flex min-h-0 flex-1">
-    <div ref={column} className="crew-chat-column flex min-w-0 flex-1 flex-col" data-blank={!path.length && !working && !finding ? "" : undefined}>
+    <div ref={column} className="crew-chat-column flex min-w-0 flex-1 flex-col" data-blank={!path.length && !working && !finding ? "" : undefined}
+      data-finding={searchAll ? "" : undefined}>
       {finding && <FindBar conversationId={conversationId} root={column} close={() => { setFinding(false); props.composerRef.current?.focus(); }}
         onSearch={setSearchAll} openBranch={(runId) => act(() => chatApi.switchBranch(conversationId, runId))} />}
       <div className="px-7"><div className="mx-auto max-w-[760px]"><PendingCards conversationId={conversationId} botName={name} /></div></div>

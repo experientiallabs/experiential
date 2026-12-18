@@ -735,4 +735,10 @@ export const ru: Messages = {
   "approvals.removeCommand": "Запретить {command}",
   "hold.channelCap": "Канал достиг лимита расходов",
   "channelCap.hint": "Учитывает работу всех участников этого канала.",
+
+  "rooms.find.open": "Найти в разговоре",
+  "insights.chip.channelLabel": "Кредиты в этом канале и его тредах: сегодня {today}, всего {total}",
+  "insights.chip.channelScope": "Запуски всех участников в этом канале и его тредах",
+  "departments.template.crewFile": "Сохранить файл Crew",
+  "departments.template.gallery": "Сохранить в шаблонах",
 };
