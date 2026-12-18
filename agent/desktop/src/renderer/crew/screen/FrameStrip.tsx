@@ -1,7 +1,31 @@
+import { useState } from "react";
 import { Check, LoaderCircle, MonitorUp, X } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { turnView, type ToolView } from "../../events.js";
-import { frameIdsIn, screenOverlay, useFrameUrl } from "./state.js";
+import { computerApi, frameIdsIn, screenOverlay, useFrameUrl } from "./state.js";
+
+const REPLAYABLE = new Set(["computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait"]);
+
+/** Saves the turn's computer actions as a named routine to run again without the model. */
+function SaveSteps({ botId, tools }: { botId: string; tools: ToolView[] }) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [state, setState] = useState<{ saved?: string; problem?: string }>({});
+  if (state.saved) return <p className="screen-steps-foot text-muted">Saved as "{state.saved}"</p>;
+  if (!naming) return <div className="screen-steps-foot"><button type="button" className="screen-link" onClick={() => setNaming(true)}>Save these steps</button></div>;
+  async function save() {
+    try {
+      await computerApi.saveSteps(botId, name, tools.map((tool) => ({ tool: tool.name, args: tool.args, failed: tool.error || !tool.done })));
+      setState({ saved: name.trim() });
+    } catch (error) { setState({ problem: (error as Error).message }); }
+  }
+  return <form className="screen-steps-foot" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <input aria-label="Name for these steps" placeholder="Name, such as Send the weekly report" value={name} autoFocus onChange={(event) => setName(event.target.value)}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} />
+    <button type="submit" className="button" disabled={!name.trim()}>Save</button>
+    {state.problem && <span role="alert" className="text-danger">{state.problem}</span>}
+  </form>;
+}
 
 /** Every tool the strip folds into one card per turn. */
 export const COMPUTER_TOOLS = ["computer_screenshot", "computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type",
@@ -45,11 +69,12 @@ function Step({ conversationId, tool, running, ids }: { conversationId: string; 
  * The computer steps of one turn as one card: each step with its picture, newest last. The card is
  * drawn at the turn's first computer tool; the others draw nothing.
  */
-export function FrameStrip({ toolId, turn, running, conversationId }: { toolId: string; turn: Turn; running: boolean; conversationId: string | null }) {
+export function FrameStrip({ toolId, turn, running, conversationId, botId }: { toolId: string; turn: Turn; running: boolean; conversationId: string | null; botId?: string }) {
   const steps = turnView(turn.events).tools.filter(([, tool]) => (COMPUTER_TOOLS as readonly string[]).includes(tool.name));
   if (!conversationId || steps[0]?.[0] !== toolId) return null;
   const ids = steps.flatMap(([, tool]) => frameIdsIn(tool.output));
   return <section className="screen-steps" aria-label="Computer steps">
     <ol>{steps.map(([id, tool]) => <Step key={id} conversationId={conversationId} tool={tool} running={running} ids={ids} />)}</ol>
+    {!running && botId && steps.some(([, tool]) => REPLAYABLE.has(tool.name) && tool.done && !tool.error) && <SaveSteps key={turn.id} botId={botId} tools={steps.map(([, tool]) => tool)} />}
   </section>;
 }

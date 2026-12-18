@@ -146,3 +146,24 @@ it("shows a menu-bar item while a bot uses the screen, and marks where it clicks
   expect(platform.menus.at(-1)?.items.map((item) => item.label)).toContain("Hand back");
   await call("handBack");
 });
+
+it("saves a turn's computer steps and replays them without the model, also as a bot tool", async () => {
+  const { call, bot, app, plan, platform } = await start();
+  await call("setSettings", { enabled: true });
+  await call("setPlace", bot.id, "mac");
+  const routine = await call("saveSteps", bot.id, "Send the draft", [
+    { tool: "computer_screenshot", args: {} },
+    { tool: "computer_click", args: { x: 100, y: 50, target: "Send" } },
+    { tool: "computer_key", args: { keys: "return" } },
+  ]) as { id: string; steps: unknown[] };
+  expect(routine.steps).toHaveLength(2);
+  const driver = platform.driver as StubComputerDriver;
+  expect(await call("replaySteps", bot.id, routine.id)).toMatch(/^Ran "Send the draft": 2 steps\./);
+  expect(driver.actions.map((action) => action.kind)).toEqual(["click", "key"]);
+  const tools = (await app.extend(plan(roster.roster().bots[0]!))).tools!;
+  expect(tools[0]!.tools.map((tool) => tool.name)).toContain("computer_run_steps");
+  expect(await tools[0]!.call("computer_run_steps", { name: "send the draft" }, new AbortController().signal, async () => true)).toMatch(/Ran/);
+  expect((await call("steps", bot.id) as { runs: number }[])[0]!.runs).toBe(2);
+  await call("setPlace", bot.id, "off");
+  await expect(call("replaySteps", bot.id, routine.id)).rejects.toThrow(/may not use this Mac/);
+});

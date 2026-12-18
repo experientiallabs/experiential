@@ -20,7 +20,7 @@ import type { CrewView } from "../slots/types.js";
 profileTabs.register({ id: "screen", label: "Screen", appliesTo: ["bot"], order: 40, render: ({ bot, view }) => bot ? <ScreenTab key={bot.id} bot={bot} report={view.report} /> : null });
 for (const tool of COMPUTER_TOOLS) {
   messageRenderers.register(toolRenderer({ id: `computer-${tool.replaceAll("_", "-")}`, tool,
-    render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} /> }));
+    render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} botId={view.channel ? undefined : view.bot?.id} /> }));
 }
 headerActions.register({ id: "computer", order: 40, render: (view) => <ScreenHeader view={view} /> });
 /** Tells the host which chat is open, so a capture from another app goes to it; shows its problems. */

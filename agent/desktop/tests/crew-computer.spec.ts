@@ -104,6 +104,18 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
     await page.screenshot({ path: testInfo.outputPath("computer-transcript-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
 
+    // Save the turn's steps, then run them again from the Screen tab without the model.
+    const before = gateway.completions().length;
+    await steps.getByRole("button", { name: "Save these steps" }).click();
+    await steps.getByRole("textbox", { name: "Name for these steps" }).fill("Send and archive");
+    await steps.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(steps).toContainText('Saved as "Send and archive"');
+    const saved = page.getByRole("region", { name: "Saved steps" });
+    await saved.getByRole("button", { name: "Run Send and archive" }).click();
+    await expect(saved.getByRole("status")).toContainText('Ran "Send and archive": 2 steps');
+    expect(gateway.completions().length).toBe(before);
+    await page.screenshot({ path: testInfo.outputPath("computer-saved-steps-light.png") });
+
     // Another bot, not allowed on the Mac, gets no computer tools.
     gateway.script([{ text: "Hello from Orin." }]);
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Orin", exact: true }).click();

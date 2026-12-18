@@ -5,6 +5,8 @@ import type { ComputerApi, ComputerExtension, ComputerOverview, ComputerSettings
 import { ComputerControl, type ActivityEntry, type ComputerControlState } from "../crew/computer/control.js";
 import { FrameStore, isFrameId, type FrameRecord } from "../crew/computer/frames.js";
 import { PointAnywhere, type FocusedChat } from "../crew/computer/point-anywhere.js";
+import { StepsStore, type SavedSteps } from "../crew/computer/steps.js";
+import type { CrewRunPlan, CrewTool } from "./types.js";
 import type { ComputerPlatform, IndicatorMenu } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
 import { COMPUTER_PLACES, displaysOf, type ComputerPlace } from "../crew/computer/types.js";
@@ -48,6 +50,32 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   let pointer: PointAnywhere | null = null;
   let recording = false;
   const stopRecording = async () => { await pointer?.stopRecording(); };
+  const steps = new StepsStore(async () => context ? context.readJson<SavedSteps[]>("steps.json", []) : [], async (list) => { await context?.writeJson("steps.json", list); context?.emit("steps", null); });
+  /** The tools a bot's own run would get, for replaying its saved steps without the model. */
+  function toolsFor(ctx: CrewFeatureContext, plan: CrewRunPlan): Map<string, CrewTool> {
+    const store = need().frames;
+    return new Map(computerTools(plan, {
+      driver: () => need().platform.driver, control, frames: store, sandboxes, sandboxFolder: (botId) => sandboxFolder(ctx, botId),
+      framed: (record) => ctx.emit("frame", record), pointed: (at, name) => platform?.showPointer(at, name),
+      displayFor: (botId) => displayOf(ctx.roster().bots.find((entry) => entry.id === botId)),
+      ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
+    }, "mac").map((tool) => [tool.name, tool]));
+  }
+  /** Runs a saved routine: a fresh look first (so coordinates map to the screen as it is), then each step in order. */
+  async function replay(ctx: CrewFeatureContext, bot: CrewBot, routine: SavedSteps, signal: AbortSignal): Promise<string> {
+    if (!settings.enabled || placeOf(bot) !== "mac") throw new Error(`${bot.name} may not use this Mac. Choose This Mac in its Screen tab.`);
+    const plan: CrewRunPlan = { chat: { kind: "bot", id: bot.id }, conversationId: bot.conversationId, prompt: "", speaker: bot, teammates: [] };
+    const tools = toolsFor(ctx, plan);
+    await tools.get("computer_screenshot")!.run({}, { plan, signal });
+    let last = "";
+    for (const [index, step] of routine.steps.entries()) {
+      const result = await Promise.resolve(tools.get(step.tool)!.run(step.args, { plan, signal })).catch((error: Error) => { throw new Error(`Step ${index + 1} of "${routine.name}" failed: ${error.message}`); });
+      last = typeof result === "string" ? result : result.text;
+      if (/took control of the screen/.test(last)) return `Stopped at step ${index + 1}: you took the screen. ${last}`;
+    }
+    await steps.ran(routine.id);
+    return `Ran "${routine.name}": ${routine.steps.length} steps. ${last}`;
+  }
   const sandboxes = options.sandboxes ?? new LocalSandboxes();
   // Each private desktop is its own screen: its own lease, never the Mac's.
   const desktopControls = new Map<string, ComputerControl>();
@@ -199,7 +227,15 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         desktop: { driver: () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id), control: desktopControl(plan.speaker.id) },
       };
       const tools = [];
-      if (place === "mac" && settings.enabled) tools.push(...computerTools(plan, deps, "mac"));
+      if (place === "mac" && settings.enabled) {
+        const runSteps: CrewTool = {
+          name: "computer_run_steps",
+          description: "Run steps the user saved from an earlier task of yours, by name, without working them out again. Saved: see the Screen tab, or call with an unknown name to list them.",
+          parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false },
+          run: async (args, { signal }) => replay(ctx, plan.speaker, await steps.find(plan.speaker.id, args.name), signal),
+        };
+        tools.push(...computerTools(plan, deps, "mac"), runSteps);
+      }
       if (place === "sandbox") tools.push(...computerTools(plan, deps, "sandbox"));
       if (settings.enabled) tools.push(frameViewer(plan, store));
       return tools;
@@ -279,6 +315,14 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         const frame = isFrameId(frameId) ? await store.find(record.conversationId, frameId) : null;
         if (!frame) throw new Error("Capture the screen again, then point.");
         await askAbout(ctx, { kind: target.kind as "bot" | "channel", id: record.id }, frame, region && typeof region === "object" ? region as PointRegion : null, question.trim(), "");
+      },
+      steps: async (_ctx, botId) => steps.list(typeof botId === "string" ? botId : undefined),
+      async saveSteps(ctx, botId, name, list) { return steps.save(botOf(ctx, botId).id, name, list); },
+      renameSteps: async (_ctx, id, name) => steps.rename(id, name),
+      removeSteps: async (_ctx, id) => steps.remove(id),
+      async replaySteps(ctx, botId, id) {
+        const bot = botOf(ctx, botId);
+        return replay(ctx, bot, await steps.find(bot.id, id), AbortSignal.timeout(10 * 60_000));
       },
       focus: async (_ctx, chat) => { focusedChat = chat && typeof chat === "object" ? chat as CrewChat : null; },
       helper: async () => helperState(),

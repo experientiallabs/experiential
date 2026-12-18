@@ -1,5 +1,6 @@
 import type { CrewChat } from "../../../shared.js";
 import type { HelperState } from "../native/helper.js";
+import type { SavedSteps } from "./steps.js";
 import type { ActivityEntry, ComputerControlState } from "./control.js";
 import type { FrameRecord } from "./frames.js";
 import type { SandboxStatus } from "./sandbox.js";
@@ -56,6 +57,13 @@ export interface ComputerApi {
   pointCapture(conversationId: string, displayId?: string | null): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: PointRegion | null, question: string): Promise<void>;
   activity(): Promise<ActivityEntry[]>;
+  /** Saved routines of computer steps, of one bot or all. */
+  steps(botId?: string): Promise<SavedSteps[]>;
+  saveSteps(botId: string, name: string, steps: { tool: string; args: Record<string, unknown>; failed?: boolean }[]): Promise<SavedSteps>;
+  renameSteps(id: string, name: string): Promise<void>;
+  removeSteps(id: string): Promise<void>;
+  /** Runs a routine now, without the model; resolves with what happened. */
+  replaySteps(botId: string, id: string): Promise<string>;
   /** The chat open in the app (captures from other apps go to it), or null. */
   focus(chat: CrewChat | null): Promise<void>;
   /** The native helper's state (held keys and input on macOS). */
@@ -64,5 +72,5 @@ export interface ComputerApi {
 }
 
 /** Events the host module emits to the renderer. */
-export type ComputerEvent = "control" | "frame" | "settings" | "recording" | "problem";
-export type { HelperState };
+export type ComputerEvent = "control" | "frame" | "settings" | "recording" | "problem" | "steps";
+export type { HelperState, SavedSteps };

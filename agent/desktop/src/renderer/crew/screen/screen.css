@@ -74,3 +74,14 @@ button.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); }
 .screen-header .icon-button { padding: 5px; }
 .screen-header-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--color-accent); animation: crew-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .screen-header-dot { animation: none; } }
+.screen-steps-foot { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--color-line); font-size: 12px; }
+.screen-steps-foot input { flex: 1; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 6px 10px; font: inherit; color: var(--color-ink); }
+.screen-steps-foot input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-steps-foot .button { padding: 6px 10px; }
+.screen-routines { display: flex; flex-direction: column; }
+.screen-routine { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
+.screen-routine + .screen-routine { border-top: 1px solid var(--color-line); }
+.screen-routine .button { padding: 4px 10px; }
+.screen-routine-name { width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 2px 4px; margin-left: -4px; font: inherit; font-weight: 500; color: var(--color-ink); }
+.screen-routine-name:hover { border-color: var(--color-line-strong); }
+.screen-routine-name:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }

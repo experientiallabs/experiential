@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { ActivityEntry, ComputerOverview, HelperState } from "../../../main/crew/computer/api.js";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsSections.js";
+import { useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
+import { SavedStepsList } from "./SavedSteps.js";
 import { clock, computerApi, useComputer } from "./state.js";
 
 /** Electron's accelerator in macOS key symbols: CommandOrControl+Shift+Escape → ⌘⇧Esc. */
@@ -15,6 +17,7 @@ const outcomeWords: Record<ActivityEntry["outcome"], string> = { done: "Done", f
 /** Settings → Computer use: the app-wide switch, permissions, the stop shortcut and the activity log. */
 export function ComputerSettings() {
   const { overview, problem } = useComputer();
+  const view = useCrewView();
   const [current, setCurrent] = useState<ComputerOverview | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [error, setError] = useState("");
@@ -50,6 +53,9 @@ export function ComputerSettings() {
       {helper && helper.status !== "unavailable" && <SettingsRow title="Native helper" description={helper.problem ?? (helper.restarts ? `Restarted ${helper.restarts} times.` : undefined)}>
         <span className="settings-value">{helperWords[helper.status]}</span>
       </SettingsRow>}
+    </SettingsGroup>
+    <SettingsGroup title="Saved steps">
+      <SavedStepsList manage names={new Map(view.roster.bots.map((bot) => [bot.id, bot.name]))} report={(problem) => setError(problem)} />
     </SettingsGroup>
     <SettingsGroup title="Activity">
       {activity.length ? <ol className="screen-activity py-2">{activity.slice(0, 30).map((entry) => <li key={entry.id}>

@@ -5,6 +5,7 @@ import { useModelName } from "../../components/ModelPicker.js";
 import { extensionOf, useCrewFeatureEvent, useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { SandboxPanel } from "./SandboxPanel.js";
+import { SavedStepsList } from "./SavedSteps.js";
 import { ScreenView } from "./ScreenView.js";
 import { clock, COMPUTER, computerApi, useComputer, useFrames } from "./state.js";
 
@@ -64,6 +65,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
     {place === "sandbox" && <SandboxPanel botId={bot.id} botName={bot.name} />}
     {(place === "mac" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
       chat={{ kind: "bot", id: bot.id }} canPoint={current.settings.enabled} displayId={extensionOf<ComputerExtension>(bot, COMPUTER)?.display ?? null} report={report} />}
+    {place === "mac" && <SavedStepsList botId={bot.id} report={report} />}
     {activity.length > 0 && <section aria-label="Recent computer actions">
       <h3>Recent actions</h3>
       <ol className="screen-activity">{activity.map((entry) => <li key={entry.id}>
