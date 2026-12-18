@@ -105,8 +105,8 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       {data.entries.length ? <ul className="memory-notes" aria-label="Notes">
         {notes.map((entry) => <li key={entry.line} className="memory-note">
           <div className="min-w-0 flex-1">
-            <p className="memory-note-text">{entry.text}</p>
-            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}</p>
+            <p className="memory-note-text">{entry.text.replace(/ \(noticed\)$/, "")}</p>
+            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}{entry.text.endsWith(" (noticed)") ? " · noticed in a chat" : ""}</p>
           </div>
           <button type="button" className="memory-icon" aria-label={`Forget: ${entry.text}`} title="Forget" onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
         </li>)}

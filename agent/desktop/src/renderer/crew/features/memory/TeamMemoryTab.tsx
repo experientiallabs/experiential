@@ -27,12 +27,6 @@ function TeamNote({ entry, owner, versions, act }: { entry: MemoryEntry; owner: 
             if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(null); }
           }} />}
       <p className="memory-meta">{entry.pinned ? "Pinned · " : ""}{entry.kind ? `${KIND[entry.kind]} · ` : ""}{dayLabel(entry.date)}{entry.by ? ` · ${entry.by === "you" ? "added by you" : `from ${entry.by}`}` : ""}</p>
-      {history && <div className="memory-versions" aria-label="Previous versions">
-        {versions.map((version) => <div key={version.at} className="memory-version">
-          <p className="min-w-0 flex-1"><span className="memory-note-text">{version.text}</span><span className="memory-meta block">{when(version.at)}</span></p>
-          <button type="button" className="memory-link" onClick={() => void act(() => memoryApi.restoreVersion(owner.id, entry.line, version.text)).then(() => setHistory(false))}>Restore</button>
-        </div>)}
-      </div>}
     </div>
     <div className="memory-note-tools">
       <button type="button" className="memory-icon" aria-label={`${entry.pinned ? "Unpin" : "Pin"}: ${entry.text}`} title={entry.pinned ? "Unpin" : "Pin, so it loads first"}
@@ -41,6 +35,12 @@ function TeamNote({ entry, owner, versions, act }: { entry: MemoryEntry; owner: 
       <button type="button" className="memory-icon" aria-label={`Edit: ${entry.text}`} title="Edit" onClick={() => setEditing(entry.text)}><Pencil size={13} /></button>
       <button type="button" className="memory-icon" aria-label={`Forget: ${entry.text}`} title="Forget" onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
     </div>
+    {history && <div className="memory-versions" aria-label="Previous versions">
+        {versions.map((version) => <div key={version.at} className="memory-version">
+          <div className="min-w-0 flex-1"><p className="memory-note-text">{version.text}</p><p className="memory-meta">{when(version.at)}</p></div>
+          <button type="button" className="memory-link" onClick={() => void act(() => memoryApi.restoreVersion(owner.id, entry.line, version.text)).then(() => setHistory(false))}>Restore</button>
+        </div>)}
+      </div>}
   </li>;
 }
 
@@ -74,7 +74,7 @@ export function TeamMemoryTab({ channel }: { channel: CrewChannel }) {
         {data.entries.map((entry) => <TeamNote key={entry.line} entry={entry} owner={owner} versions={data.versions[entry.line] ?? []} act={act} />)}
       </ul> : <p className="memory-empty">Nothing shared yet. Facts saved here load for every bot in {channel.name}.</p>}
       {data.entries.length > 0 && <p className={capacity.cutLines ? "memory-problem" : "memory-meta"}>
-        {capacity.cutLines ? `${capacity.loadedLines} of ${capacity.lines} notes load; pin the essential ones.` : `All ${capacity.lines} load for every member`} · {number.format(capacity.chars)} / {number.format(capacity.maxChars)} characters
+        {capacity.cutLines ? `${capacity.loadedLines} of ${capacity.lines} notes load; pin the essential ones.` : (capacity.lines === 1 ? "It loads for every member" : `All ${capacity.lines} load for every member`)} · {number.format(capacity.chars)} / {number.format(capacity.maxChars)} characters
       </p>}
     </section>
     <WaitingProposals filter={{ target: "team", channelId: channel.id }} />
