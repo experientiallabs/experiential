@@ -117,3 +117,18 @@ it("pauses a department: its bots' own runs stop, the map send refuses them, and
   await call("setPaused", a.id, false);
   expect(await call("paused")).toEqual([]);
 });
+
+it("hands work to another bot's chat within the coordination rule and refuses outside it", async () => {
+  const [nova, orin, wren] = [await bot("Nova"), await bot("Orin"), await bot("Wren")];
+  const a = await call<Department>("create", "A", [nova.id, orin.id]);
+  await call<Department>("create", "B", [wren.id]);
+  const session = (await app.extend(plan(roster.bot(nova.id)))).tools![0]!;
+  const ask = (target: string) => session.call("hand_off", { bot: target, task: "Draft the notes." }, new AbortController().signal, async () => true);
+  expect(await ask("Wren")).toBe("Couldn't reach Wren: each department works on its own.");
+  expect(await ask("orin")).toBe("Handed to Orin. It works on it in its own chat.");
+  expect(sent.at(-1)).toEqual({ id: orin.id, prompt: "Nova handed you this task:\n\nDraft the notes." });
+  await expect(call("setCoordination", { mode: "chiefs", links: [[a.id, "x"]] })).rejects.toThrow(/Link two different/);
+  await call("setCoordination", { mode: "all", links: [] });
+  expect(await ask("Wren")).toMatch(/^Handed to Wren/);
+  expect((await call<{ toId: string }[]>("handOffs")).map((entry) => entry.toId)).toEqual([orin.id, wren.id]);
+});

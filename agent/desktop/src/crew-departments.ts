@@ -34,6 +34,29 @@ export interface Department {
   paused?: boolean;
 }
 
+/**
+ * How bots hand work to bots of other departments: `all` any bot to any bot; `chiefs` inside a
+ * department freely, across departments Chief to Chief; `chief-coordinates` only to and from a
+ * Chief, who gives the work out; `none` each department on its own.
+ */
+export const COORDINATION_MODES = ["none", "chiefs", "all", "chief-coordinates"] as const;
+export interface Coordination {
+  mode: typeof COORDINATION_MODES[number];
+  /** Department pairs that may coordinate; empty means every pair. */
+  links: [string, string][];
+}
+/** One task a bot handed another through `hand_off`. */
+export interface HandOff {
+  id: string;
+  fromId: string;
+  toId: string;
+  task: string;
+  at: number;
+  state: "working" | "done" | "failed";
+  runId?: string;
+  endedAt?: number;
+}
+
 /** The bots of every paused department. */
 export function pausedBotIds(departments: readonly Department[]): Set<string> {
   return new Set(departments.filter((entry) => entry.paused).flatMap((entry) => entry.botIds));
@@ -66,6 +89,10 @@ export interface DepartmentsApi {
   setPaused(id: string, paused: boolean): Promise<Department>;
   /** The ids of bots whose department is paused. */
   paused(): Promise<string[]>;
+  coordination(): Promise<Coordination>;
+  setCoordination(value: Coordination): Promise<Coordination>;
+  /** The latest hand-offs between bots, oldest first (at most 200). */
+  handOffs(): Promise<HandOff[]>;
   /** Sends one message to each bot's own chat, as if the user typed it there. */
   send(botIds: string[], prompt: string): Promise<number>;
 }

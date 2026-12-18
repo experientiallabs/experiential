@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from "react";
-import { MessageSquare, Minus, MoreHorizontal, Plus, X } from "lucide-react";
+import { MessageSquare, Minus, MoreHorizontal, Network, Plus, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { useModelName } from "../../../components/ModelPicker.js";
@@ -192,6 +192,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
         <p className="truncate text-xs text-muted">Your bots, their departments and who leads them.</p>
       </div>
       <div className="relative ml-auto flex items-center gap-2">
+        <button className="button" aria-haspopup="dialog" onClick={() => openDialog({ kind: "coordination" })}><Network size={14} />Coordination</button>
         <button className="button" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus size={14} />Add</button>
         {adding && <div role="menu" aria-label="Add" className="crew-menu" style={{ position: "absolute", top: "calc(100% + 4px)", right: 40 }}>
           <button type="button" role="menuitem" onClick={() => { setAdding(false); openDialog({ kind: "create" }); }}>Create department</button>

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { crewColors, type CrewColor } from "../../shared.js";
 import { byteLength, pausedBotIds, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
+import { handOffTool, readCoordination, readHandOffs, settleHandOff, writeCoordination } from "./departments-coordination.js";
 
 const FILE = "departments.json";
 const ID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/;
@@ -162,6 +163,13 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       return { ...entry, paused };
     }),
     paused: async (ctx) => [...pausedBotIds(await of(ctx).read())],
+    coordination: (ctx) => readCoordination(ctx),
+    setCoordination: async (ctx, value) => {
+      const saved = await writeCoordination(ctx, value, await of(ctx).read());
+      ctx.emit("changed");
+      return saved;
+    },
+    handOffs: (ctx) => readHandOffs(ctx),
     send: async (ctx, ids, prompt) => {
       const targets = checkedBots(ctx, ids);
       if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Write a message first.");
@@ -182,6 +190,8 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       ...(entry.instructions ? ["", `Shared instructions for the ${entry.name} department:`, entry.instructions] : []),
     ].join("\n");
   },
+  tools: (plan, ctx) => [handOffTool(plan, ctx, () => of(ctx).read())],
+  onRunEnd: (run, ctx) => settleHandOff(ctx, run.runId, run.status),
   onReady: async (ctx) => { cached.set(ctx, await of(ctx).read()); },
   // A paused department's bots take no new work in their own chats; channels skip them through the rooms engine.
   onRunStart: async (run, ctx) => {

@@ -281,3 +281,10 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-handoff-task[data-open] { display: block; -webkit-line-clamp: unset; }
 .crew-handoff-clip { max-height: 160px; overflow: hidden; }
 .crew-exchange-line { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 4px 6px 12px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 12px; color: var(--color-ink-soft); }
+.crew-room-line .crew-room-link { flex: none; white-space: nowrap; }
+.crew-dept-radios { display: flex; flex-direction: column; gap: 2px; }
+.crew-dept-radios label { display: flex; align-items: flex-start; gap: 12px; padding: 8px 4px; border-radius: 6px; font-weight: 400; }
+.crew-dept-radios label:hover { background: var(--color-hover); }
+.crew-dept-radios input { margin-top: 3px; }
+.crew-dept-radios strong { display: block; font-size: 13px; font-weight: 600; }
+.crew-dept-radios label > span > span { display: block; font-size: 12px; line-height: 1.45; color: var(--color-muted); }

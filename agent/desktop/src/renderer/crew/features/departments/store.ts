@@ -17,7 +17,8 @@ export type DepartmentDialog =
   | { kind: "delete"; id: string }
   | { kind: "move-bot"; botId: string }
   | { kind: "confirm-move"; botId: string; to: string }
-  | { kind: "new-bot"; id: string };
+  | { kind: "new-bot"; id: string }
+  | { kind: "coordination" };
 
 interface Snapshot { list: Department[]; loaded: boolean; dialog: DepartmentDialog | null; map: boolean; problem: string | null }
 let snapshot: Snapshot = { list: [], loaded: false, dialog: null, map: false, problem: null };
