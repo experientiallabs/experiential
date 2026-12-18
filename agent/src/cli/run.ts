@@ -19,6 +19,7 @@ import { createPromptStashExtension } from "../stash/extension.js";
 import { EXP_CODE_VERSION } from "../version.js";
 import { createBrandingExtension } from "./branding.js";
 import { createSupportCommandsExtension, DOCS_URL } from "./commands.js";
+import { runCrewCommand } from "./crew.js";
 import type { EarlyInput } from "./early-input.js";
 import { expCodeHome } from "./environment.js";
 import {
@@ -47,11 +48,12 @@ or EXP_GATEWAY_KEY (a local \`exp\` gateway) in the environment take precedence.
 (otherwise the model you last chose, else experiential-large when the gateway lists it), EXP_CODE_SUBAGENT_MODEL the default model of subagents when /subagent-model saved none, EXP_CODE_WIRE (completions, responses, messages) forces the wire API, and EXP_CODE_HOME moves the
 configuration directory (default ~/.exp-code), and EXP_CODE_PLATFORM_TOOLS=0 turns off the tools that read
 your organization's Experiential data (request log, usage, models, evals). Every model runs through the
-gateway. \`exp-code update\` updates exp-code. Documentation: ${DOCS_URL}
+gateway. \`exp-code update\` updates exp-code. \`exp-code crew\` drives the Crew desktop app from scripts
+(\`exp-code crew help\`). Documentation: ${DOCS_URL}
 `;
 
 /** The subcommands exp-code runs itself or hands to Pi; any other bare first word is refused. */
-export const SUBCOMMANDS: readonly string[] = ["login", "logout", "whoami", "update", "install", "remove", "list", "mcp", "help"];
+export const SUBCOMMANDS: readonly string[] = ["login", "logout", "whoami", "update", "install", "remove", "list", "mcp", "crew", "help"];
 
 /**
  * Why the arguments start with an unknown subcommand, or undefined when they do not. A first
@@ -91,6 +93,10 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   if (unknown !== undefined) {
     console.error(unknown);
     process.exitCode = 2;
+    return;
+  }
+  if (args[0] === "crew") {
+    process.exitCode = await runCrewCommand(args.slice(1), env);
     return;
   }
   const auth = parseAuthCommand(args);
