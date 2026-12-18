@@ -286,7 +286,34 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       const runId = runValue === null ? null : checkedId(runValue);
       await metas.change(id, (saved) => { saved.meta.lastSeen = runId; });
     },
-    fork: async (_ctx, chatValue, runValue) => {
+    keepFork: async (_ctx, chatValue, runValue, forkValue, titleValue) => {
+      const id = conversationOf(chatValue as CrewChat);
+      const runId = checkedId(runValue);
+      const forkId = checkedId(forkValue);
+      if (service.store.get(forkId).forkedFrom?.id !== id) throw new Error("This conversation is not a fork of this chat.");
+      const title = typeof titleValue === "string" && titleValue.trim() ? titleValue.trim().slice(0, 80) : "Fork";
+      return metas.change(id, (record) => {
+        const key = `${runId}:bot`;
+        const forks = (record.meta.forks[key] ?? []).filter((fork) => fork.conversationId !== forkId);
+        record.meta.forks[key] = [...forks, { conversationId: forkId, title }];
+        return record.meta;
+      });
+    },
+    discardFork: async (_ctx, chatValue, forkValue) => {
+      const id = conversationOf(chatValue as CrewChat);
+      const forkId = checkedId(forkValue);
+      if (service.store.get(forkId).forkedFrom?.id !== id) throw new Error("This conversation is not a fork of this chat.");
+      if (service.isWorking(forkId)) await service.stop(forkId);
+      await waitForEnd(forkId);
+      await service.changeConversation(forkId, "delete");
+      await metas.change(id, (record) => {
+        for (const [key, forks] of Object.entries(record.meta.forks)) {
+          const rest = forks.filter((fork) => fork.conversationId !== forkId);
+          if (rest.length) record.meta.forks[key] = rest; else delete record.meta.forks[key];
+        }
+      });
+    },
+    fork: async (_ctx, chatValue, runValue, optionsValue) => {
       const chat = chatValue as CrewChat;
       const id = conversationOf(chat);
       const runId = checkedId(runValue);
@@ -304,7 +331,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
         forkMeta.meta = { ...emptyMeta(), links: saved.meta.links, active: runId };
         forkMeta.session = structuredClone(saved.session);
       });
-      await metas.change(id, (record) => {
+      if ((optionsValue as { side?: unknown } | undefined)?.side !== true) await metas.change(id, (record) => {
         const key = `${runId}:bot`;
         record.meta.forks[key] = [...record.meta.forks[key] ?? [], { conversationId: fork.id, title }];
       });

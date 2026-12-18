@@ -122,7 +122,11 @@ export interface ChatApi {
   react(conversationId: string, key: string, reaction: string): Promise<ConversationMeta>;
   seen(conversationId: string, runId: string | null): Promise<void>;
   /** A copy of the conversation up to the reply of `runId`, in its own folder. */
-  fork(chat: CrewChat, runId: string): Promise<{ conversationId: string; title: string }>;
+  fork(chat: CrewChat, runId: string, options?: { side?: boolean }): Promise<{ conversationId: string; title: string }>;
+  /** Lists a side question's conversation under its message as a fork. */
+  keepFork(chat: CrewChat, runId: string, conversationId: string, title: string): Promise<ConversationMeta>;
+  /** Deletes a side question's conversation (a fork of this chat). */
+  discardFork(chat: CrewChat, conversationId: string): Promise<void>;
   find(conversationId: string, query: string): Promise<FindHit[]>;
   /** The branch on screen as Markdown (one run: only that reply). */
   markdown(conversationId: string, runId?: string): Promise<string>;

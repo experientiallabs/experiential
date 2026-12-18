@@ -5,7 +5,8 @@ import type { ConversationMeta } from "../../../crew-chat-types.js";
 import type { CrewBot, CrewChat, Turn } from "../../../shared.js";
 import { BotMessage } from "./BotMessage.js";
 import type { MenuEntry } from "./Menu.js";
-import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime } from "./message-model.js";
+import { narration } from "./activity/steps.js";
+import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
 import { UserMessage } from "./UserMessage.js";
 import { chatApi, problemText } from "./useConversation.js";
 
@@ -48,6 +49,13 @@ export interface TranscriptProps {
   markdown(text: string, streaming: boolean): ReactNode;
   empty: ReactNode;
   after?: ReactNode;
+}
+
+/** The reply as drawn: progress messages fold into the activity unless the user steered mid-turn. */
+function segmentsOf(turn: Turn): ReplySegment[] {
+  if (turn.events.some((event) => event.type === "user_message")) return replySegments(turn.events);
+  const reply = narration(turn.events).reply;
+  return reply.trim() ? [{ kind: "text", text: reply }] : [];
 }
 
 export function Transcript(props: TranscriptProps) {
@@ -190,7 +198,7 @@ export function Transcript(props: TranscriptProps) {
               react={react(userKey, runId)} openFile={props.openFile} />}
             <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               model={prompt.model}
-              running={running} segments={replySegments(turn.events)} raw={raw.has(runId)}
+              running={running} segments={segmentsOf(turn)} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               ending={props.renderEnding(turn, latest, position < shown.length - 1)} markdown={props.markdown}
               cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
