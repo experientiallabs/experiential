@@ -22,7 +22,7 @@
 .files-page-head .button { padding: 6px 10px; }
 .files-page-body { display: grid; flex: 1; min-height: 0; grid-template-columns: 200px minmax(0, 1fr); }
 .files-page-body[data-preview] { grid-template-columns: 200px minmax(240px, 0.9fr) minmax(0, 1.3fr); }
-@container files-page (max-width: 940px) {
+@container files-page (max-width: 820px) {
   .files-page-body { grid-template-columns: 164px minmax(0, 1fr); }
   .files-page-body[data-preview] { grid-template-columns: 164px minmax(0, 1fr); }
   .files-page-body[data-preview] .files-list { display: none; }

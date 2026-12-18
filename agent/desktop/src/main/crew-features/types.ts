@@ -2,7 +2,7 @@ import type { RunEndStatus, RunEvent, RunMediaDefaults, ToolPolicy } from "../..
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, DesktopModel, SkillRef, Turn } from "../../shared.js";
-import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
+import type { ChiefTeam, CrewRunPlan, CrewTurnRequest } from "../crew.js";
 import type { CrewAppServices } from "./services.js";
 import type { LocalApp } from "../local-apps.js";
 
@@ -178,6 +178,12 @@ export interface CrewFeature {
   dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef; thread?: string }, ctx: CrewFeatureContext): Promise<boolean> | boolean;
   /** The channel (and thread) a conversation the feature keeps belongs to, so its runs reach hooks and unread marks. */
   owner?(conversationId: string, ctx: CrewFeatureContext): CrewChat | null;
+  /**
+   * Who the crew's Chief of Staff hands work to, from `bots` (every other active bot): the
+   * departments feature answers with each department's chief. Null leaves every bot. The first
+   * feature that answers wins.
+   */
+  chiefTeam?(chief: CrewBot, bots: readonly CrewBot[], ctx: CrewFeatureContext): ChiefTeam | null;
   /** Any conversation was deleted, Crew's or not. */
   onConversationDeleted?(conversationId: string, ctx: CrewFeatureContext): void | Promise<void>;
 }

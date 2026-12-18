@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const tr: Messages = {
   ...autoChatPacks["tr"],
   ...queuePacks["tr"],
   ...chatSlotsPacks["tr"],
+  ...dedupePacks["tr"],
   "common.back": "Geri",
   "common.cancel": "İptal",
   "common.continue": "Devam",
@@ -580,14 +582,10 @@ export const tr: Messages = {
   "pm.itemRule": "Bitwarden öğesinin adını veya id'sini gir.",
   "pm.readAtUse": "Bir komut ihtiyaç duyduğunda her seferinde yöneticiden okunur. Burada asla kaydedilmez.",
   "inbox.title": "Bildirimler",
-  "inbox.bellUnread.one": "Bildirimler, {count} okunmamış",
-  "inbox.bellUnread.other": "Bildirimler, {count} okunmamış",
-  "inbox.markAllRead": "Tümünü okundu say",
   "inbox.clear": "Temizle",
   "inbox.close": "Kapat",
   "inbox.today": "Bugün",
   "inbox.earlier": "Daha önce",
-  "inbox.empty": "Henüz bildirim yok.",
   "inbox.new": "Yeni",
   "inbox.newReplies": "Aşağıda yeni yanıtlar var",
   "tour.label": "Crew turu",
@@ -611,15 +609,10 @@ export const tr: Messages = {
   "tour.replay": "Turu yeniden başlat",
   "tour.shortcuts": "Klavye kısayolları",
   "tour.shortcut.settings": "Ayarları aç",
-  "tour.shortcut.notifications": "Bildirimleri göster",
   "tour.shortcut.help": "Klavye kısayollarını göster",
   "tour.shortcut.send": "Mesaj gönder",
   "tour.shortcut.newline": "Yeni satır",
   "tour.shortcut.close": "Bir paneli veya iletişim kutusunu kapat",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Görünüm",
   "appearance.theme.group": "Tema",
   "appearance.theme.title": "Renkler",

@@ -32,7 +32,7 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
   const activity = view.activity({ kind: "bot", id: bot.id });
   const status = department?.paused ? { text: "Paused", tone: "paused" } : activity.awaitingApproval ? { text: "Waiting for you", tone: "approval" } : activity.working ? { text: "Working", tone: "working" } : activity.queued ? { text: "Queued", tone: "" } : null;
   return <div className="crew-map-card" data-bot-id={bot.id} data-linked={linked ? "" : undefined} onFocus={choose} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
-    tabIndex={0} aria-label={`${bot.name}${chief ? ", Chief of Staff" : ""}${status ? `, ${status.text}` : ""}. Drag to arrange or move. Alt+Up or Down reorders.`}
+    tabIndex={0} aria-label={`${bot.name}${chief ? ", department chief" : ""}${status ? `, ${status.text}` : ""}. Drag to arrange or move. Alt+Up or Down reorders.`}
     onPointerDown={onPointerDown} onClick={open}
     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
     <div className="flex items-center gap-3">
@@ -40,7 +40,7 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
         onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} state={avatarState(activity)} /></button>
       <div className="min-w-0 flex-1">
         <strong className="block truncate text-[13px] font-semibold">{bot.name}</strong>
-        <span className="block truncate text-[11px] text-muted">{chief ? `Chief of Staff${department ? ` · ${department.name}` : ""}` : bot.role || "Bot"}</span>
+        <span className="block truncate text-[11px] text-muted">{chief ? `Chief${department ? ` · ${department.name}` : ""}` : bot.role || "Bot"}</span>
       </div>
     </div>
     <div className="crew-map-card-foot">

@@ -58,7 +58,7 @@ const apps = new WeakMap<Page, ElectronApplication>();
 
 function cli(root: string, args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    const child = execFile(process.execPath, [CLI, "crew", ...args], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") }, timeout: 60_000 },
+    const child = execFile(process.execPath, [CLI, "crew", ...args], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_CREW_KEYCHAIN: "off" }, timeout: 60_000 },
       (error, stdout, stderr) => done({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr }));
     if (input !== undefined) child.stdin!.end(input);
   });
@@ -230,7 +230,7 @@ test("Crew sharing: the exp-code crew CLI and its MCP server send to a bot and r
 
     // An MCP client over stdio lists bots and sends a message; the reply comes back and shows in the app.
     const client = new McpClient({ name: "crew-e2e", version: "1" });
-    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") } }));
+    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_CREW_KEYCHAIN: "off" } }));
     try {
       const tools = (await client.listTools()).map((tool) => tool.name);
       expect(tools).toEqual(expect.arrayContaining(["list_bots", "send_bot_message", "wait_for_conversation", "get_bot_messages"]));
@@ -327,10 +327,10 @@ test("Crew sharing: a bot asks for an app in chat, exports itself as a card, and
     await starterCrew(page);
     const sidebar = page.getByRole("navigation", { name: "Crew" });
 
-    // A new bot from a starting role gets that role's profile.
+    // A new bot started from a bundled bot ("Start from": the gallery's bots, then saved templates) gets its profile.
     await page.getByRole("button", { name: "New bot" }).click();
     const editor = page.getByRole("dialog", { name: "New bot" });
-    await editor.getByLabel("Starting role").selectOption({ label: "Analyst (Quinn)" });
+    await editor.getByLabel("Start from").selectOption({ label: "Quinn (Analyst)" });
     await expect(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Quinn");
     await shots(page, testInfo, "share-starting-role");
     await editor.getByRole("button", { name: "Create bot" }).click();

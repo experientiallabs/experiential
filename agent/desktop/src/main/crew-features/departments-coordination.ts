@@ -48,16 +48,16 @@ export function reachProblem(from: string, to: string, departments: readonly Dep
     case "none": return same ? null : "each department works on its own";
     case "chiefs":
       if (same) return null;
-      if (!fromChief || !toChief) return "only Chiefs of Staff hand work to other departments";
+      if (!fromChief || !toChief) return "only department chiefs hand work to other departments";
       return linked(coordination, a!.id, b!.id) ? null : "these two departments are not linked";
     case "chief-coordinates":
       if (same && a) {
         if (fromChief || toChief) return null;
-        return "bots hand work only to their Chief of Staff, who gives it out";
+        return "bots hand work only to their department chief, who gives it out";
       }
       if (same) return null;
       if (fromChief && toChief) return linked(coordination, a!.id, b!.id) ? null : "these two departments are not linked";
-      return "bots hand work only to their Chief of Staff, who gives it out";
+      return "bots hand work only to their department chief, who gives it out";
   }
 }
 

@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import type { CrewMenuShortcut } from "../../../crew-shortcut-accelerators.js";
 import { translate } from "../../../renderer/crew/locales/index.js";
 import { runningShell } from "../shell/index.js";
 import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
@@ -34,8 +35,8 @@ export interface AppearanceApi {
   restart(): Promise<void>;
 }
 
-/** Commands the app menu sends to the window. */
-export type CrewCommand = "new-bot" | "new-channel" | "previous-chat" | "next-chat" | "toggle-sidebar" | "find" | "open-chat";
+/** Commands the app menu sends to the window: ids of the window's shortcut registry. */
+export type CrewCommand = CrewMenuShortcut;
 
 const PREFS = "prefs.json";
 const THEME = "theme.json";
@@ -50,7 +51,7 @@ let writing: Promise<unknown> = Promise.resolve();
 const locale = () => runningShell()?.locale ?? "en";
 const text = (key: string, vars?: Record<string, string>) => translate(locale(), key, vars);
 
-/** Sends a menu command to the window. Ignored before Crew's features start. */
+/** Sends a menu command to the window (`index`: the bot number for `jump`). Ignored before Crew's features start. */
 export function crewCommand(name: CrewCommand, index?: number): void {
   context?.emit("command", { name, index });
 }

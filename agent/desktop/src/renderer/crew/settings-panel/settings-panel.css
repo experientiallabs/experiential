@@ -88,15 +88,6 @@
 .crew-avatar-option:hover { background: var(--color-hover); }
 .crew-avatar-option[aria-pressed="true"] { background: var(--color-accent-soft); }
 .crew-avatar-option[data-danger] { color: var(--color-danger); }
-.crew-avatar-framing { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.crew-avatar-frame { position: relative; overflow: hidden; border-radius: 999px; background: var(--color-surface-subtle); cursor: grab; touch-action: none; user-select: none; }
-.crew-avatar-frame:active { cursor: grabbing; }
-.crew-avatar-frame:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.crew-avatar-frame img { position: absolute; max-width: none; pointer-events: none; }
-.crew-avatar-hint { font-size: 11px; color: var(--color-muted); text-align: center; }
-.crew-avatar-zoom { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 12px; }
-.crew-avatar-zoom input { flex: 1; min-width: 0; accent-color: var(--color-accent); }
-.crew-avatar-zoom span { width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .crew-avatar-actions { display: flex; justify-content: flex-end; gap: 6px; width: 100%; }
 .crew-avatar-actions .button { padding: 5px 10px; }
 

@@ -1,89 +1,12 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { crewColors, crewFaces, crewFinishes, crewInks, crewShapes, type CrewAvatar, type CrewBot, type CrewColor } from "../../../shared.js";
 import { BotAvatar } from "../Avatar.js";
 import { defaultShapeAvatar, type ShapeAvatarValue } from "../avatars/shapes.js";
 import type { CrewView } from "../slots/types.js";
 import { CrewViewContext } from "../view.js";
-import { clampPan, clampZoom, cropRect, MAX_ZOOM, MIN_ZOOM, placement, type Pan, type Size } from "./framing.js";
+import { AvatarCrop } from "../avatars/AvatarCrop.js";
 
-const PREVIEW = 168;
-const OUTPUT = 256;
-/** The host refuses avatar data URLs longer than this (about 300 KB of picture). */
-const MAX_DATA_URL = 400_000;
 const ACCEPT = "image/png,image/jpeg,image/webp";
-
-/** Draws the framed square at 256x256 and exports WebP (JPEG where WebP is unavailable) under the host's size limit. */
-function exportPicture(image: HTMLImageElement, size: Size, zoom: number, pan: Pan): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = OUTPUT;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not prepare the picture.");
-  const crop = cropRect(size, PREVIEW, zoom, pan);
-  context.imageSmoothingQuality = "high";
-  context.drawImage(image, crop.x, crop.y, crop.size, crop.size, 0, 0, OUTPUT, OUTPUT);
-  for (const quality of [0.9, 0.8, 0.65, 0.5, 0.35]) {
-    let url = canvas.toDataURL("image/webp", quality);
-    if (!url.startsWith("data:image/webp")) url = canvas.toDataURL("image/jpeg", quality);
-    if (url.length <= MAX_DATA_URL) return url;
-  }
-  throw new Error("The picture is too large. Choose a smaller one.");
-}
-
-interface Loaded { image: HTMLImageElement; size: Size; url: string }
-
-function Framing({ loaded, cancel, use }: { loaded: Loaded; cancel(): void; use(dataUrl: string): void }) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Pan>({ x: 0, y: 0 });
-  const [problem, setProblem] = useState("");
-  const drag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
-  const area = useRef<HTMLDivElement>(null);
-  const hint = useId();
-  useEffect(() => { area.current?.focus(); }, []);
-  const update = (nextZoom: number, nextPan: Pan) => {
-    const zoomed = clampZoom(nextZoom);
-    setZoom(zoomed);
-    setPan(clampPan(loaded.size, PREVIEW, zoomed, nextPan));
-  };
-  const place = placement(loaded.size, PREVIEW, zoom, pan);
-  function down(event: ReactPointerEvent<HTMLDivElement>) {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, y: event.clientY, pan };
-  }
-  function move(event: ReactPointerEvent<HTMLDivElement>) {
-    const start = drag.current;
-    if (start) update(zoom, { x: start.pan.x + event.clientX - start.x, y: start.pan.y + event.clientY - start.y });
-  }
-  function key(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.shiftKey ? 24 : 6;
-    const moves: Record<string, Pan> = { ArrowLeft: { x: -step, y: 0 }, ArrowRight: { x: step, y: 0 }, ArrowUp: { x: 0, y: -step }, ArrowDown: { x: 0, y: step } };
-    const delta = moves[event.key];
-    if (delta) { event.preventDefault(); update(zoom, { x: pan.x + delta.x, y: pan.y + delta.y }); }
-    else if (event.key === "+" || event.key === "=") { event.preventDefault(); update(zoom + 0.1, pan); }
-    else if (event.key === "-" || event.key === "_") { event.preventDefault(); update(zoom - 0.1, pan); }
-  }
-  function confirm() {
-    setProblem("");
-    try { use(exportPicture(loaded.image, loaded.size, zoom, pan)); } catch (error) { setProblem((error as Error).message); }
-  }
-  return <div className="crew-avatar-framing">
-    <div ref={area} className="crew-avatar-frame" role="img" tabIndex={0} aria-label="Picture framing" aria-describedby={hint}
-      style={{ width: PREVIEW, height: PREVIEW }} onPointerDown={down} onPointerMove={move}
-      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={key}
-      onWheel={(event) => update(zoom + (event.deltaY < 0 ? 0.08 : -0.08), pan)}>
-      <img src={loaded.url} alt="" draggable={false} style={{ left: place.left, top: place.top, width: place.width, height: place.height }} />
-    </div>
-    <p id={hint} className="crew-avatar-hint">Drag to move. Arrow keys move, + and - zoom.</p>
-    <label className="crew-avatar-zoom">Zoom
-      <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={zoom} onChange={(event) => update(Number(event.target.value), pan)} />
-      <span aria-hidden="true">{Math.round(zoom * 100)}%</span>
-    </label>
-    {problem && <p role="alert" className="crew-settings-error">{problem}</p>}
-    <div className="crew-avatar-actions">
-      <button type="button" className="button" onClick={cancel}>Cancel</button>
-      <button type="button" className="button crew-settings-primary" onClick={confirm}>Use picture</button>
-    </div>
-  </div>;
-}
 
 const label = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -150,14 +73,15 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
 
 /**
  * A bot's avatar as a button that opens a small popover: color, a shape with a face, the initial,
- * or an uploaded picture framed in a circle. `onChange` gets the new avatar, and the color when the
+ * or an uploaded picture, cropped in the window's one cropper (avatars/AvatarCrop.tsx) and drawn in
+ * the shape chosen there. `onChange` gets the new avatar, and the color when the
  * color changed. With the bot's `id` (and the Crew view), it can also give the other bots its look.
  */
 export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: number;
 }) {
   const [open, setOpen] = useState(false);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [cropping, setCropping] = useState<File | null>(null);
   const [problem, setProblem] = useState("");
   const [place, setPlace] = useState<Placement | null>(null);
   const view = useContext(CrewViewContext);
@@ -170,7 +94,6 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   const look: ShapeAvatarValue = shaped ? value : defaultShapeAvatar;
   const others = bot.id && view ? view.roster.bots.filter((other) => other.id !== bot.id && other.archivedAt == null) : [];
   const preview = (avatar: CrewAvatar, previewSize: number) => <BotAvatar bot={{ name: bot.name || "?", color: bot.color, avatar }} size={previewSize} />;
-  useEffect(() => () => { if (loaded) URL.revokeObjectURL(loaded.url); }, [loaded]);
   useEffect(() => {
     if (!open) return;
     popover.current?.querySelector<HTMLElement>("input:checked, button")?.focus();
@@ -189,7 +112,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
     return () => { observer.disconnect(); removeEventListener("resize", update); removeEventListener("scroll", update, true); };
   }, [open]);
   function dismiss(refocus = true) {
-    setOpen(false); setLoaded(null); setProblem("");
+    setOpen(false); setProblem("");
     if (refocus) trigger.current?.focus();
   }
   function choose(avatar: CrewAvatar, color?: CrewColor) { onChange(avatar, color); }
@@ -198,11 +121,9 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
     if (!chosen) return;
     setProblem("");
     if (!ACCEPT.split(",").includes(chosen.type)) { setProblem("Choose a PNG, JPEG or WebP picture."); return; }
-    const url = URL.createObjectURL(chosen);
-    const image = new Image();
-    image.onload = () => setLoaded({ image, size: { width: image.naturalWidth, height: image.naturalHeight }, url });
-    image.onerror = () => { URL.revokeObjectURL(url); setProblem("Could not read that picture."); };
-    image.src = url;
+    // The cropper takes the popover's place.
+    setOpen(false);
+    setCropping(chosen);
   }
   return <div ref={root} className="crew-avatar-picker" onKeyDown={(event) => {
     if (event.key === "Escape" && open && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); dismiss(); }
@@ -216,8 +137,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
       data-centered={place?.centered ? "" : undefined}
       style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: "hidden" }}>
       <h3 id={title} className="sr-only">Avatar</h3>
-      {loaded ? <Framing loaded={loaded} cancel={() => setLoaded(null)} use={(dataUrl) => { choose({ kind: "image", dataUrl }); dismiss(); }} />
-        : <>
+      <>
           <div className="crew-look-group">
             <span className="crew-look-label" aria-hidden="true">Color</span>
             <div role="radiogroup" aria-label="Color" className="crew-avatar-swatches">
@@ -261,7 +181,9 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
           </div>
           <input ref={file} type="file" accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1}
             onChange={(event) => { picked(event.target.files?.[0]); event.target.value = ""; }} />
-        </>}
+        </>
     </div>}
+    {cropping && <AvatarCrop file={cropping} shape={value.kind === "image" ? value.shape ?? "circle" : "circle"} close={() => { setCropping(null); trigger.current?.focus(); }}
+      save={(_png, shape, dataUrl) => { choose(shape === "circle" ? { kind: "image", dataUrl } : { kind: "image", dataUrl, shape }); setCropping(null); trigger.current?.focus(); }} />}
   </div>;
 }

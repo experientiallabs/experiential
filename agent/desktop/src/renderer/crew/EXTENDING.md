@@ -29,6 +29,7 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `teammateInstructions(plan, teammate, ctx)` | Text added to a teammate's instructions when the answering bot can delegate to it (its memory, for example). |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
+| `chiefTeam(chief, bots, ctx)` | Who the crew's Chief of Staff hands work to, from `bots` (every other active bot): `{ teammates, departments }`, where `departments` names each teammate's department and whether it is that department's chief. The departments feature answers with each department's chief; null keeps every bot. The first feature that answers wins. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
 
 `ctx.app` (`CrewAppServices`): `search(query, { limit, conversationId })` over every conversation's
@@ -116,7 +117,8 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `sidebarSections` (`sidebar.ts`) | `render(view)` | Sidebar, below Bots and Channels. `Section` from `CrewSidebar.tsx` gives the same heading. |
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
 | `promptRenderers` (`prompts.ts`) | `render({ turn, prompt, bubble, view })` | A turn's user message; return `bubble` for turns the feature does not own. |
-| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel; `openProfileTab(id)` from the same file shows the panel and opens a tab (or `"about"`). |
+| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `inLibrary?`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel; `openProfileTab(id)` from the same file shows the panel and opens a tab (or `"about"`). With `inLibrary`, a bot's entry renders at the top of the bot panel's own Library tab (above skills and connectors) instead of as a second tab. |
+| `inboxSections` (`inbox.ts`) | `render({ view, query, close })`, `useUnread?()` (a hook), `markAllRead?()` | Sections of the Inbox panel below what needs the person (the shell's notifications, for example). The Inbox is the window's one inbox and the sidebar's Inbox row its one entry point; `useUnread` counts on that row and Mark all as read reaches `markAllRead`. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
 | `composerBanners` (`composer.ts`) | `render({ chat, view })` | Strips above the message box, above any tool review (a call in progress, attached pictures). |
 | `messageFooters` (`messages.ts`) | `render({ turn, text, running, speaker, view })` | Under a reply, after its text (read aloud, a call's row). |
@@ -142,12 +144,20 @@ approval, unread), `select`, `refresh`, `report`, `insert` (text into the messag
 (the app's own confirm dialog; never `window.confirm`).
 
 `renderer/crew/chat/commands-bus.ts` reaches the open chat from a header or menu: `requestChat({
-type, conversationId })` (find, close-find, reveal, toast, ...; a chat showing another conversation
+type, conversationId })` (find, close-find, reveal, toast, ...; a toast goes to the window's one toast stack, with Undo; a chat showing another conversation
 ignores a request that names one), and `useFindState(conversationId)` says whether a chat of it is on
 screen and has its find bar open. A channel's feed makes its open thread the window's selection, so
 `view.conversationId` (and every header action) follows the thread panel.
 The `use` slots (`composerChips`, `slashCommands`) are hooks: the chat calls every entry once per
 render in registration order, so register them at the top level only.
+
+Keyboard shortcuts are one registry, `renderer/crew/palette/shortcuts.ts`: the window's key listener,
+the Cmd/Ctrl+/ sheet, Settings > Help and the app menu all read it. A feature adds one with
+`registerCrewShortcut({ id, group, label, keys, matches, run, accelerator? })` at the top level of its
+file (`label` is a locale key; `run({ event, index, view, shell })` returns false to leave the press
+alone). Never add a second window keydown listener for a shortcut. App menu items show
+`crewMenuAccelerators` (`src/crew-shortcut-accelerators.ts`) without registering them and send the
+shortcut's id, so a press runs once; a unit test checks each accelerator matches its entry.
 
 `renderer/crew/view.tsx` also has `crewFeature<Api>(id)` (a typed client: each call goes through
 the one generic `window.desktop.crew.invoke(feature, name, ...args)`), `useCrewFeatureEvent(id,

@@ -1,4 +1,5 @@
-import type { CrewChannel, CrewChannelDraft } from "../../shared.js";
+import type { CrewBot, CrewChannel, CrewChannelDraft } from "../../shared.js";
+import type { ChiefTeam } from "../crew.js";
 import type { Department } from "../../crew-departments.js";
 import type { CrewFeatureContext } from "./types.js";
 
@@ -57,4 +58,32 @@ export async function syncGroups(ctx: CrewFeatureContext, departments: readonly 
     if (bots.length < 2 || (bots[0] === channel.leadId && bots.slice(1).join() === channel.memberIds.join())) continue;
     await openGroup(ctx, key, departments);
   }
+}
+
+/**
+ * Who the crew's Chief of Staff hands work to when the crew has departments: each other active
+ * department's chief (else its first bot), every bot of the chief's own department, and the bots in
+ * none. Null without departments that hold one of `bots`, so the Chief of Staff keeps every bot.
+ */
+export function chiefTeamOf(chief: CrewBot, bots: readonly CrewBot[], departments: readonly Department[]): ChiefTeam | null {
+  const byId = new Map(bots.map((bot) => [bot.id, bot]));
+  const used = departments.filter((entry) => entry.botIds.some((id) => byId.has(id)));
+  if (!used.length) return null;
+  const roles: ChiefTeam["departments"] = {};
+  const teammates: CrewBot[] = [];
+  const add = (id: string, name: string, isChief: boolean) => {
+    const bot = byId.get(id);
+    if (!bot || roles[id]) return;
+    roles[id] = { name, chief: isChief };
+    teammates.push(bot);
+  };
+  for (const entry of used) {
+    if (entry.paused) continue;
+    if (entry.botIds.includes(chief.id)) { for (const id of entry.botIds) add(id, entry.name, false); continue; }
+    const head = entry.chiefId && byId.has(entry.chiefId) ? entry.chiefId : entry.botIds.find((id) => byId.has(id));
+    if (head) add(head, entry.name, head === entry.chiefId);
+  }
+  const housed = new Set(departments.flatMap((entry) => entry.botIds));
+  for (const bot of bots) if (!housed.has(bot.id)) teammates.push(bot);
+  return { teammates, departments: roles };
 }

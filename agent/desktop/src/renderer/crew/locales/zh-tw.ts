@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const zhTw: Messages = {
   ...autoChatPacks["zh-tw"],
   ...queuePacks["zh-tw"],
   ...chatSlotsPacks["zh-tw"],
+  ...dedupePacks["zh-tw"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "繼續",
@@ -580,14 +582,10 @@ export const zhTw: Messages = {
   "pm.itemRule": "請輸入 Bitwarden 項目的名稱或 ID。",
   "pm.readAtUse": "每次指令需要時才從管理工具讀取。絕不儲存在這裡。",
   "inbox.title": "通知",
-  "inbox.bellUnread.one": "通知，{count} 則未讀",
-  "inbox.bellUnread.other": "通知，{count} 則未讀",
-  "inbox.markAllRead": "全部標為已讀",
   "inbox.clear": "清除",
   "inbox.close": "關閉",
   "inbox.today": "今天",
   "inbox.earlier": "更早",
-  "inbox.empty": "目前沒有通知。",
   "inbox.new": "新",
   "inbox.newReplies": "下方有新回覆",
   "tour.label": "Crew 導覽",
@@ -611,15 +609,10 @@ export const zhTw: Messages = {
   "tour.replay": "重新播放導覽",
   "tour.shortcuts": "鍵盤快速鍵",
   "tour.shortcut.settings": "開啟設定",
-  "tour.shortcut.notifications": "顯示通知",
   "tour.shortcut.help": "顯示鍵盤快速鍵",
   "tour.shortcut.send": "傳送訊息",
   "tour.shortcut.newline": "換行",
   "tour.shortcut.close": "關閉面板或對話框",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "外觀",
   "appearance.theme.group": "主題",
   "appearance.theme.title": "色彩",

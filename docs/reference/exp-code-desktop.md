@@ -229,10 +229,13 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Command palette, search and shortcuts.** Cmd/Ctrl+K finds bots, channels, conversations, commands
   and message text; the sidebar's search lists matching messages under the list; Cmd/Ctrl+F finds text in
   the open conversation. Search reads a local index of every conversation, kept current as runs end.
-  Cmd/Ctrl+/ (or ?) lists every keyboard shortcut.
+  Cmd/Ctrl+/ (or ?) lists every keyboard shortcut; Settings > Help shows the same list, and the app
+  menu's items use the same keys.
 - **Home and inbox.** Home shows what needs you, what is working and recent conversations. The inbox
-  (Cmd/Ctrl+Shift+I) collects bots' questions, tool approvals, messages bots wrote to you and turns that
-  failed or finished; answer a question or approve a tool there, and it goes to that chat.
+  (the sidebar's Inbox row, or Cmd/Ctrl+Shift+I) collects bots' questions, tool approvals, messages bots
+  wrote to you and turns that failed; answer a question or approve a tool there, and it goes to that
+  chat. Below them, **Notifications** lists replies in other chats, spend caps and what features report,
+  by day; a row opens its chat. The Inbox row counts what waits and what is unread.
 - **Places.** The rail at the window's left lists the places your bots work on this computer: Private
   (each bot's own folder) and project folders you add. Choose one to list its bots, or show every place's
   bots together, grouped. A conversation keeps its folder; the composer's place button starts a thread
@@ -244,8 +247,10 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   and later reads what it missed); "@name" or "resume" brings it back, and Stop {name} stops one member
   while the channel works. Turns stop when they make no progress: a channel turn after five minutes (or
   the conversation's own limit), any silent turn after twenty (Settings > Crew turns).
-- **Chief of Staff.** One bot can coordinate the others from its own chat: it hands work to every other
-  bot that is not paused or archived.
+- **Chief of Staff.** One bot can coordinate the others from its own chat (**Make Chief of Staff** in its
+  menu): it hands work to every other bot that is not paused or archived. With departments, it
+  coordinates across them through each department's chief, who gives the work out inside the
+  department; bots in no department take work from it directly.
 - **Standing instructions, checks and cache.** A bot's standing instructions are mirrored to its SOUL.md
   (Show file in its settings); an outside edit waits for you to use the file or keep the saved version,
   and the last five changes can be undone. Check before done has another model or bot check each
@@ -290,7 +295,8 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   members (`coordinate_bots`, then `coordination_status`); a lead can also retry a failed thread, create
   bots and create or change the channels it leads.
 - **Departments and the team map.** A department groups bots (each bot in at most one) with a color, a
-  Chief of Staff, shared instructions every member reads, and defaults for new bots. Manage them from the
+  department chief (**Make department chief** in the bot's menu), shared instructions every member reads,
+  and defaults for new bots. Manage them from the
   sidebar's **Departments** section and the bot menu. The team map (the map button in that section)
   shows departments as tiles you drag and zoom; drag a bot to another department to move it, and use the
   composer at the bottom to message tagged bots, each in its own chat.
@@ -450,11 +456,12 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   Spending opens its trace, a timeline of model responses, tools and each teammate's work. A credit or
   plan limit shows as a card in the chat; the header shows the chat's credits and the message box a ring
   for the day's plan usage. A notice appears when the disk holding Crew's data is nearly full.
-- **Inbox, tour and shortcuts.** The bell in the header (or Cmd/Ctrl+Shift+Y) opens recent notifications;
-  a chat opened with replies you have not seen shows a **New** line above the first. A short tour shows
-  Crew's parts once (Settings → Help replays it; Cmd/Ctrl+/ lists the shortcuts). The Crew menu has New
-  bot (Cmd/Ctrl+N), New channel, Go to chat 1 to 9, previous and next chat, and Find in conversation
-  (Cmd/Ctrl+F); a global shortcut (Control+Option+C, or Ctrl+Alt+C on Linux) brings Crew forward.
+- **Inbox, tour and shortcuts.** Recent notifications are in the Inbox (Cmd/Ctrl+Shift+I); a chat opened
+  with replies you have not seen shows a **New** line above the first. A short tour shows Crew's parts
+  once (Settings → Help replays it and lists the shortcuts; so does Cmd/Ctrl+/). The Crew menu has New
+  bot (Cmd/Ctrl+N), New channel (Cmd/Ctrl+Alt+N), Go to bot 1 to 9 (Cmd/Ctrl+1 to 9), previous and next
+  chat (Cmd/Ctrl+Shift+[ and ]) and the Inbox; the View menu has the sidebar (Cmd/Ctrl+\), Find in
+  conversation (Cmd/Ctrl+F) and Keyboard shortcuts; a global shortcut (Control+Option+C, or Ctrl+Alt+C on Linux) brings Crew forward.
 - **Appearance.** **Settings → Appearance** has color themes, an imported theme file (color tokens only,
   checked strictly), the bot's color for your messages, showing tool steps, chat width, interface font,
   text size and spell checking. The window reopens where it was; right-click offers spelling fixes.
@@ -502,7 +509,8 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   new branch with a pull request, or straight to a branch; a file that had credential-like text is
   refused until the source is fixed; "Upload by hand" opens GitHub's upload page instead). Importing a
   GitHub link from a private repository reads it through the same connector. A new bot can start from
-  a **Starting role** (the bundled and saved bot templates); an import that fails part way removes
+  a bundled or saved bot (**Start from** in the New bot editor: the Ready-made bots, then your saved
+  templates); an import that fails part way removes
   everything it created and restores what it changed. The starter crew on the empty screen is the
   bundled "Launch team" template.
 - **Asking for an app.** A bot that needs an app it does not have calls `request_connector`; the chat

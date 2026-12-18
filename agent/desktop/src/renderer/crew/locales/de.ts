@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const de: Messages = {
   ...autoChatPacks["de"],
   ...queuePacks["de"],
   ...chatSlotsPacks["de"],
+  ...dedupePacks["de"],
   "common.back": "Zurück",
   "common.cancel": "Abbrechen",
   "common.continue": "Weiter",
@@ -580,14 +582,10 @@ export const de: Messages = {
   "pm.itemRule": "Gib den Namen oder die ID des Bitwarden-Eintrags ein.",
   "pm.readAtUse": "Wird bei jedem Befehl, der es braucht, aus dem Manager gelesen. Nie hier gespeichert.",
   "inbox.title": "Mitteilungen",
-  "inbox.bellUnread.one": "Mitteilungen, {count} ungelesen",
-  "inbox.bellUnread.other": "Mitteilungen, {count} ungelesen",
-  "inbox.markAllRead": "Alle als gelesen markieren",
   "inbox.clear": "Leeren",
   "inbox.close": "Schließen",
   "inbox.today": "Heute",
   "inbox.earlier": "Früher",
-  "inbox.empty": "Noch keine Mitteilungen.",
   "inbox.new": "Neu",
   "inbox.newReplies": "Neue Antworten unten",
   "tour.label": "Tour durch Crew",
@@ -611,15 +609,10 @@ export const de: Messages = {
   "tour.replay": "Tour erneut starten",
   "tour.shortcuts": "Tastenkürzel",
   "tour.shortcut.settings": "Einstellungen öffnen",
-  "tour.shortcut.notifications": "Mitteilungen anzeigen",
   "tour.shortcut.help": "Tastenkürzel anzeigen",
   "tour.shortcut.send": "Nachricht senden",
   "tour.shortcut.newline": "Neue Zeile",
   "tour.shortcut.close": "Panel oder Dialog schließen",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Darstellung",
   "appearance.theme.group": "Design",
   "appearance.theme.title": "Farben",

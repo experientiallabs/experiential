@@ -369,12 +369,32 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await expect(page.getByRole("dialog", { name: /Settings/ })).toBeVisible(); await page.keyboard.press("Escape");
       },
       find: async () => {
+        // The chat's own find bar, and only one.
         await row(page, "Nova").click();
         await page.keyboard.press("ControlOrMeta+F");
-        const find = page.getByRole("searchbox", { name: "Find in this conversation" });
-        await expect(find).toBeFocused();
+        const find = page.getByRole("search", { name: "Find in this conversation" });
+        await expect(find).toHaveCount(1);
+        await expect(find.getByRole("textbox")).toBeFocused();
         await page.keyboard.press("Escape");
         await expect(find).toHaveCount(0);
+      },
+      "start-fresh": async () => {
+        await row(page, "Nova").click();
+        gateway.script([{ text: "Tea noted." }]);
+        await message(page, "I like tea");
+        await expect(page.getByText("Tea noted.")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
+        await page.keyboard.press("ControlOrMeta+Shift+K");
+        // The next turn starts fresh, below a divider.
+        gateway.script([{ text: "Hello again." }]);
+        await message(page, "Hello");
+        await expect(page.getByRole("separator").filter({ hasText: "Fresh start" })).toBeVisible({ timeout: 30_000 });
+        expect(JSON.stringify(gateway.completions().at(-1)!.messages)).not.toContain("I like tea");
+      },
+      "new-channel": async () => {
+        await page.keyboard.press("ControlOrMeta+Alt+N"); await expect(page.getByRole("dialog", { name: "New channel" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog", { name: "New channel" })).toHaveCount(0);
       },
       inbox: async () => {
         await page.keyboard.press("ControlOrMeta+Shift+I");

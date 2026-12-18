@@ -4,9 +4,9 @@ import { starterBots } from "../starters.js";
 import { botTemplates, filterTemplates, nextFreeName, templateCategories } from "./templates.js";
 
 describe("ready-made bot templates", () => {
-  it("has 16 to 18 templates with unique names", () => {
-    expect(botTemplates.length).toBeGreaterThanOrEqual(16);
-    expect(botTemplates.length).toBeLessThanOrEqual(18);
+  it("has 22 to 26 templates with unique names", () => {
+    expect(botTemplates.length).toBeGreaterThanOrEqual(22);
+    expect(botTemplates.length).toBeLessThanOrEqual(26);
     const names = botTemplates.map((template) => template.name.toLowerCase());
     expect(new Set(names).size).toBe(names.length);
   });

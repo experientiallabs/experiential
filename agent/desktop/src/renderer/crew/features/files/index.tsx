@@ -49,5 +49,5 @@ function FilesOverlay({ view }: { view: CrewView }) {
 
 sidebarSections.register({ id: "files", order: 70, render: () => <FilesNav key="files" /> });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
-profileTabs.register({ id: "files", label: "Library", appliesTo: ["bot"], render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
+profileTabs.register({ id: "files", label: "Library", appliesTo: ["bot"], inLibrary: true, render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
 profileTabs.register({ id: "files-channel", label: "Files", appliesTo: ["channel"], render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });

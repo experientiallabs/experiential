@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const id: Messages = {
   ...autoChatPacks["id"],
   ...queuePacks["id"],
   ...chatSlotsPacks["id"],
+  ...dedupePacks["id"],
   "common.back": "Kembali",
   "common.cancel": "Batal",
   "common.continue": "Lanjutkan",
@@ -579,14 +581,10 @@ export const id: Messages = {
   "pm.itemRule": "Masukkan nama atau id item Bitwarden.",
   "pm.readAtUse": "Dibaca dari pengelola setiap kali perintah membutuhkannya. Tidak pernah disimpan di sini.",
   "inbox.title": "Notifikasi",
-  "inbox.bellUnread.one": "Notifikasi, {count} belum dibaca",
-  "inbox.bellUnread.other": "Notifikasi, {count} belum dibaca",
-  "inbox.markAllRead": "Tandai semua sudah dibaca",
   "inbox.clear": "Bersihkan",
   "inbox.close": "Tutup",
   "inbox.today": "Hari ini",
   "inbox.earlier": "Sebelumnya",
-  "inbox.empty": "Belum ada notifikasi.",
   "inbox.new": "Baru",
   "inbox.newReplies": "Balasan baru di bawah",
   "tour.label": "Tur Crew",
@@ -610,15 +608,10 @@ export const id: Messages = {
   "tour.replay": "Putar ulang tur",
   "tour.shortcuts": "Pintasan keyboard",
   "tour.shortcut.settings": "Buka pengaturan",
-  "tour.shortcut.notifications": "Tampilkan notifikasi",
   "tour.shortcut.help": "Tampilkan pintasan keyboard",
   "tour.shortcut.send": "Kirim pesan",
   "tour.shortcut.newline": "Baris baru",
   "tour.shortcut.close": "Tutup panel atau dialog",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Tampilan",
   "appearance.theme.group": "Tema",
   "appearance.theme.title": "Warna",

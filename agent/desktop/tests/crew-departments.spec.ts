@@ -71,7 +71,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await dialog.getByRole("button", { name: "Move bot" }).click();
     await expect(departments.getByRole("button", { name: /^Design, 1 bot/ })).toBeVisible();
 
-    // Shared instructions reach the next turn of a member, with the Chief of Staff's role.
+    // Shared instructions reach the next turn of a member, with the department chief's role.
     await departments.getByRole("button", { name: "Actions for Research" }).click();
     await page.getByRole("menuitem", { name: "Shared instructions" }).click();
     dialog = page.getByRole("dialog", { name: "Research shared instructions" });
@@ -80,7 +80,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await dialog.getByRole("button", { name: "Save shared instructions" }).click();
     await expect(dialog).toHaveCount(0);
     await sidebar.getByRole("button", { name: "Orin actions" }).click();
-    await page.getByRole("menuitem", { name: "Make Chief of Staff" }).click();
+    await page.getByRole("menuitem", { name: "Make department chief" }).click();
     await expect(departments.getByText("Chief")).toBeVisible();
     await sidebar.getByRole("button", { name: "Orin", exact: true }).first().click();
     gateway.script([{ text: "On it." }]);
@@ -90,8 +90,24 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await expect(page.getByText("On it.")).toBeVisible({ timeout: 30_000 });
     const direct = gateway.completions().at(-1)!;
     expect(systemOf(direct)).toContain("Shared instructions for the Research department:\nCite every source.");
-    expect(systemOf(direct)).toContain("Chief of Staff of the Research department");
+    expect(systemOf(direct)).toContain("chief of the Research department");
     await page.screenshot({ path: testInfo.outputPath("departments-sidebar-light.png") });
+
+    // The crew's Chief of Staff (a separate item) coordinates across departments through their chiefs.
+    await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await expect(page.getByRole("menuitem", { name: "Make department chief" })).toHaveCount(1);
+    await page.getByRole("menuitem", { name: "Make Chief of Staff", exact: true }).click();
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).first().click();
+    gateway.script([{ text: "Coordinating." }]);
+    await input.fill("Plan the launch");
+    await input.press("Enter");
+    await expect(page.getByText("Coordinating.")).toBeVisible({ timeout: 30_000 });
+    const chief = systemOf(gateway.completions().at(-1)!);
+    expect(chief).toContain("coordinate their bots across departments through each department's chief");
+    expect(chief).toMatch(/- orin: Orin[^\n]*chief of the Research department/);
+    expect(chief).not.toContain("- wren:");
+    await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await page.getByRole("menuitem", { name: "Remove Chief of Staff", exact: true }).click();
 
     // The team map: tiles, cards, a drag that asks before moving a bot.
     await departments.getByRole("button", { name: "Open team map" }).click();
@@ -106,7 +122,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await page.mouse.move(from.x + 60, from.y + 40, { steps: 4 });
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
     await page.mouse.up();
-    dialog = page.getByRole("dialog", { name: "Move Wren to Design?" });
+    dialog = page.getByRole("alertdialog", { name: "Move Wren to Design?" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Move bot" }).click();
     await expect(target.locator("[data-bot-id]")).toHaveCount(2);
@@ -137,7 +153,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     // Delete keeps the bots.
     await departments.getByRole("button", { name: "Actions for Design" }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
-    await page.getByRole("dialog", { name: "Delete Design?" }).getByRole("button", { name: "Delete department" }).click();
+    await page.getByRole("alertdialog", { name: "Delete Design?" }).getByRole("button", { name: "Delete department" }).click();
     await expect(departments.getByRole("button", { name: /^Design,/ })).toHaveCount(0);
     await expect(sidebar.getByRole("region", { name: "Bots" }).getByRole("button", { name: /^Nova(,|$)/ })).toBeVisible();
     expect(errors).toEqual([]);

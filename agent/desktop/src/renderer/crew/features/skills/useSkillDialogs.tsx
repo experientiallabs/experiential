@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { problemText, proposalWords, skillsApi, type SkillItem } from "./api.js";
-import { ConfirmDialog, NewSkillDialog, PluginDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
+import { NewSkillDialog, PluginDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
+import { ConfirmDialog } from "../../ConfirmDialog.js";
 import type { ImportOutcome } from "../../../../main/crew-features/skills-importer.js";
 import type { ChangeResult } from "../../../../main/crew-features/skills-service.js";
 import { t } from "../../locales/use-locale.js";
@@ -13,6 +14,9 @@ export function useSkillDialogs(notice: (text: string) => void) {
   const [dialog, setDialog] = useState<ReactNode>(null);
   const close = () => setDialog(null);
   const report = (error: unknown) => notice(problemText(error));
+  /** The app's one confirm dialog; a confirmed action runs after it closes and reports its error as a notice. */
+  const ask = (key: string, title: string, detail: string, action: string, danger: boolean, run: () => Promise<void>) =>
+    <ConfirmDialog key={key} request={{ title, body: detail, action, danger }} answer={(confirmed) => { close(); if (confirmed) void run().catch(report); }} />;
   function imported(outcome: ImportOutcome) {
     if (outcome.staged) {
       const staged = outcome.staged;
@@ -26,9 +30,9 @@ export function useSkillDialogs(notice: (text: string) => void) {
     const offer = result.shareOffer;
     if (!offer) return;
     const name = offer.key.slice(offer.key.lastIndexOf("/") + 1);
-    setTimeout(() => setDialog(<ConfirmDialog key={`share-${offer.key}`} title={t("depts.share.offerTitle", { skill: name, department: offer.departmentName })}
-      detail={t("depts.share.offerDetail", { department: offer.departmentName })} action={t("depts.share.offerAction")}
-      run={async () => notice((await skillsApi.shareWithDepartment(offer.key)).notice)} close={close} />));
+    setTimeout(() => setDialog(ask(`share-${offer.key}`, t("depts.share.offerTitle", { skill: name, department: offer.departmentName }),
+      t("depts.share.offerDetail", { department: offer.departmentName }), t("depts.share.offerAction"), false,
+      async () => notice((await skillsApi.shareWithDepartment(offer.key)).notice))));
   }
 
   return {
@@ -72,7 +76,7 @@ export function useSkillDialogs(notice: (text: string) => void) {
       setDialog(<PromptDialog {...props} close={close} />);
     },
     confirm(title: string, detail: string, action: string, run: () => Promise<void>) {
-      setDialog(<ConfirmDialog title={title} detail={detail} action={action} run={run} close={close} />);
+      setDialog(ask(`confirm-${title}`, title, detail, action, true, run));
     },
   };
 }

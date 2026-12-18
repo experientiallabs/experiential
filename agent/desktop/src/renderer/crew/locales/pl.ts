@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const pl: Messages = {
   ...autoChatPacks["pl"],
   ...queuePacks["pl"],
   ...chatSlotsPacks["pl"],
+  ...dedupePacks["pl"],
   "common.back": "Wstecz",
   "common.cancel": "Anuluj",
   "common.continue": "Dalej",
@@ -599,16 +601,10 @@ export const pl: Messages = {
   "pm.itemRule": "Wpisz nazwę lub id elementu Bitwarden.",
   "pm.readAtUse": "Odczytywany z menedżera za każdym razem, gdy polecenie go potrzebuje. Nigdy nie zapisywany tutaj.",
   "inbox.title": "Powiadomienia",
-  "inbox.bellUnread.one": "Powiadomienia, {count} nieprzeczytane",
-  "inbox.bellUnread.other": "Powiadomienia, nieprzeczytane: {count}",
-  "inbox.bellUnread.few": "Powiadomienia, {count} nieprzeczytane",
-  "inbox.bellUnread.many": "Powiadomienia, {count} nieprzeczytanych",
-  "inbox.markAllRead": "Oznacz wszystkie jako przeczytane",
   "inbox.clear": "Wyczyść",
   "inbox.close": "Zamknij",
   "inbox.today": "Dziś",
   "inbox.earlier": "Wcześniej",
-  "inbox.empty": "Brak powiadomień.",
   "inbox.new": "Nowe",
   "inbox.newReplies": "Nowe odpowiedzi poniżej",
   "tour.label": "Przewodnik po Crew",
@@ -632,15 +628,10 @@ export const pl: Messages = {
   "tour.replay": "Powtórz przewodnik",
   "tour.shortcuts": "Skróty klawiszowe",
   "tour.shortcut.settings": "Otwórz ustawienia",
-  "tour.shortcut.notifications": "Pokaż powiadomienia",
   "tour.shortcut.help": "Pokaż skróty klawiszowe",
   "tour.shortcut.send": "Wyślij wiadomość",
   "tour.shortcut.newline": "Nowy wiersz",
   "tour.shortcut.close": "Zamknij panel lub okno",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Wygląd",
   "appearance.theme.group": "Motyw",
   "appearance.theme.title": "Kolory",

@@ -60,6 +60,11 @@ export interface ProfileTab {
   order?: number;
   label: string;
   appliesTo: readonly CrewChatKind[];
+  /**
+   * A bot's files: shown at the top of the bot panel's own Library tab (beside skills and connectors)
+   * instead of as a second tab of the same name. `openProfileTab(id)` opens that Library tab.
+   */
+  inLibrary?: boolean;
   render(props: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; view: CrewView }): ReactNode;
 }
 /** A control beside the model name under the message box, such as a microphone. */

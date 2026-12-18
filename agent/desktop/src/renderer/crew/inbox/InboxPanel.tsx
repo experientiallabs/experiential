@@ -1,15 +1,17 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
 import { useCrewView } from "../view.js";
 import { InboxReading } from "./InboxReading.js";
 import { InboxThreads } from "./InboxThreads.js";
-import { countLabel, groupItems, headlineCopy, matchesSearch, nextAfter, unreadItems, waitingItems } from "./model.js";
+import { countLabel, groupItems, headlineCopy, matchesSearch, nextAfter, waitingItems } from "./model.js";
 import { InboxItemRow, chatTitle, senderName } from "./parts.js";
 import { inboxActions, useInbox } from "./store.js";
+import { inboxSections } from "../slots/inbox.js";
 
 /**
- * The Inbox in the window's right panel: what needs the user across every bot, then activity,
- * then the conversations in progress. Opening a row reads it in place (N-247..N-264).
+ * The Inbox in the window's right panel, the window's one inbox: what needs the user across every
+ * bot (read and answered in place, N-247..N-264), then the sections features add (the notification
+ * feed of replies, problems and spend), then the conversations in progress.
  */
 export function InboxPanel({ close }: { close: () => void }) {
   const view = useCrewView();
@@ -22,10 +24,13 @@ export function InboxPanel({ close }: { close: () => void }) {
     [items, query, view]);
   const groups = groupItems(shown);
   const waiting = waitingItems(items).length;
-  const copy = headlineCopy(waiting, unreadItems(items).length);
-  const anyUnread = items.some((item) => !item.read && !item.reviewId);
+  const sections = inboxSections.entries();
+  // Each section's unread hook runs on every render, in registration order.
+  const sectionUnread = sections.map((section) => section.useUnread?.() ?? 0);
+  const copy = headlineCopy(waiting, sectionUnread.reduce((sum, count) => sum + count, 0));
+  const anyUnread = groups.forYou.some((item) => !item.read && !item.reviewId) || sectionUnread.some((count) => count > 0);
   const current = opened ? items.find((item) => item.id === opened) : undefined;
-  const order = current?.done ? groups.done : [...groups.forYou, ...groups.activity];
+  const order = current?.done ? groups.done : groups.forYou;
   const ids = order.map((item) => item.id);
   const index = current ? ids.indexOf(current.id) : -1;
 
@@ -50,7 +55,7 @@ export function InboxPanel({ close }: { close: () => void }) {
   return <aside className="crew-inbox" aria-label="Inbox" onKeyDown={keys}>
     <header className="crew-inbox-header">
       <h2>Inbox{waiting > 0 && <span className="crew-inbox-count" aria-label={`${waiting} waiting`}>{countLabel(waiting)}</span>}</h2>
-      {anyUnread && <button type="button" className="crew-inbox-link" onClick={() => inboxActions.readAll()}>Mark all as read</button>}
+      {anyUnread && <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); }}>Mark all as read</button>}
       <button type="button" className="icon-button" aria-label="Close" onClick={close}><X size={15} /></button>
     </header>
     {current && index >= 0
@@ -74,11 +79,8 @@ export function InboxPanel({ close }: { close: () => void }) {
                 ? <ul className="crew-inbox-list">{groups.forYou.map((item) => <InboxItemRow key={item.id} item={item} open={() => setOpened(item.id)} reply={() => setOpened(item.id)} />)}</ul>
                 : <p className="crew-inbox-empty">You're all caught up.</p>}
             </section>
-            {groups.activity.length > 0 && <section className="crew-inbox-section" aria-label="Activity">
-              <h3 className="crew-inbox-label">Activity</h3>
-              <ul className="crew-inbox-list">{groups.activity.map((item) => <InboxItemRow key={item.id} item={item} open={() => setOpened(item.id)} reply={() => setOpened(item.id)} />)}</ul>
-            </section>}
           </>}
+        {sections.map((section) => <Fragment key={section.id}>{section.render({ view, query, close })}</Fragment>)}
         {!query && <InboxThreads done={groups.done} openItem={setOpened} />}
       </div>}
   </aside>;
