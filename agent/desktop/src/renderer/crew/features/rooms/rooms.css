@@ -1,0 +1,3 @@
+/* A channel's header tools: the find toggle. */
+.crew-head-button:disabled { opacity: .45; cursor: default; }
+.crew-head-button[aria-pressed="true"] { background: var(--color-hover); color: var(--color-ink); }

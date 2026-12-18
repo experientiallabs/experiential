@@ -729,4 +729,10 @@ export const vi: Messages = {
   "approvals.removeCommand": "Ngừng cho phép {command}",
   "hold.channelCap": "Kênh này đã đạt giới hạn chi tiêu",
   "channelCap.hint": "Tính mọi công việc của các thành viên trong kênh này.",
+
+  "rooms.find.open": "Tìm trong cuộc trò chuyện",
+  "insights.chip.channelLabel": "Tín dụng trong kênh này và các chuỗi: hôm nay {today}, tổng {total}",
+  "insights.chip.channelScope": "Các lượt chạy của mọi thành viên trong kênh này và các chuỗi",
+  "departments.template.crewFile": "Lưu tệp Crew",
+  "departments.template.gallery": "Giữ trong Mẫu",
 };

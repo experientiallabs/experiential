@@ -728,4 +728,10 @@ export const ptBr: Messages = {
   "approvals.removeCommand": "Deixar de permitir {command}",
   "hold.channelCap": "Este canal atingiu o limite de gastos",
   "channelCap.hint": "Conta o trabalho de todos os membros neste canal.",
+
+  "rooms.find.open": "Buscar na conversa",
+  "insights.chip.channelLabel": "Créditos neste canal e em suas threads: {today} hoje, {total} no total",
+  "insights.chip.channelScope": "As execuções de todos os membros neste canal e em suas threads",
+  "departments.template.crewFile": "Salvar um arquivo Crew",
+  "departments.template.gallery": "Manter em Modelos",
 };

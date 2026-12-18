@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
-/** Requests the window header and menus make of the open chat. */
-export type ChatRequest =
-  | { type: "find" | "start-fresh" | "compact" | "focus" }
+/**
+ * Requests the window header and menus make of the open chat. `conversationId`, when set, names the
+ * chat meant; a chat showing another conversation ignores the request.
+ */
+export type ChatRequest = ({ type: "find" | "close-find" | "start-fresh" | "compact" | "focus" }
   | { type: "reveal"; key: string }
-  | { type: "toast"; text: string; undo?: () => void };
+  | { type: "toast"; text: string; undo?: () => void }) & { conversationId?: string };
 type Listener = (request: ChatRequest) => void;
 const listeners = new Set<Listener>();
 
@@ -19,4 +21,20 @@ export function useChatRequests(listener: Listener): void {
     listeners.add(call);
     return () => { listeners.delete(call); };
   }, []);
+}
+
+/** Each mounted chat's conversation and whether its find bar is open, for a header's find toggle. */
+const finding = new Map<string, boolean>();
+const findListeners = new Set<() => void>();
+let findVersion = 0;
+/** A chat reports its find bar; `null` when the chat leaves the window. */
+export function reportFind(conversationId: string, open: boolean | null): void {
+  if (open === null) finding.delete(conversationId); else finding.set(conversationId, open);
+  findVersion += 1;
+  for (const listener of findListeners) listener();
+}
+/** Whether a chat of this conversation is in the window (`shown`) and has its find bar open. */
+export function useFindState(conversationId: string | null | undefined): { shown: boolean; open: boolean } {
+  useSyncExternalStore((listener) => { findListeners.add(listener); return () => { findListeners.delete(listener); }; }, () => findVersion);
+  return { shown: !!conversationId && finding.has(conversationId), open: !!conversationId && finding.get(conversationId) === true };
 }

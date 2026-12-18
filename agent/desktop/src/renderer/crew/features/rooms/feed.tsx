@@ -10,7 +10,7 @@ import { MentionMenu } from "./composer.js";
 import { closedLabel, feedItems, fitsBeside, repliesLabel, rowMark, whenLabel } from "./feed-model.js";
 import { threadName } from "./model.js";
 import { reloadChannel, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
-import { change, threadActions } from "./thread-actions.js";
+import { change, openThreadOf, threadActions } from "./thread-actions.js";
 import { ThreadView, TitleField } from "./thread-view.js";
 
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -76,7 +76,11 @@ export function RoomFeed({ view }: { view: CrewView }) {
   const channel = view.channel!;
   const threads = useThreads(channel.id);
   const room = useRoomState(channel.id, channel.conversationId);
-  const [open, setOpen] = useState<string | null>(null);
+  // The open thread is also the window's selection, so the header (pin, find, export, call, limit) acts on it.
+  const selectedThread = view.selected?.thread ?? null;
+  const [open, setOpenState] = useState<string | null>(selectedThread);
+  const setOpen = (conversationId: string | null) => { setOpenState(conversationId); openThreadOf(view, channel, conversationId ?? channel.conversationId); };
+  useEffect(() => { if (selectedThread && selectedThread !== open) setOpenState(selectedThread); }, [selectedThread]);
   const [showArchived, setShowArchived] = useState(false);
   const [folds, setFolds] = useState(false);
   const [draft, setDraft] = useState("");

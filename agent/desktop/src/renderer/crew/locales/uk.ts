@@ -751,4 +751,10 @@ export const uk: Messages = {
   "approvals.removeCommand": "Заборонити {command}",
   "hold.channelCap": "Цей канал досяг ліміту витрат",
   "channelCap.hint": "Враховує роботу всіх учасників цього каналу.",
+
+  "rooms.find.open": "Знайти в розмові",
+  "insights.chip.channelLabel": "Кредити в цьому каналі та його тредах: сьогодні {today}, усього {total}",
+  "insights.chip.channelScope": "Запуски всіх учасників у цьому каналі та його тредах",
+  "departments.template.crewFile": "Зберегти файл Crew",
+  "departments.template.gallery": "Зберегти в шаблонах",
 };

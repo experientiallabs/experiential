@@ -728,4 +728,10 @@ export const it: Messages = {
   "approvals.removeCommand": "Non consentire più {command}",
   "hold.channelCap": "Questo canale ha raggiunto il suo limite di spesa",
   "channelCap.hint": "Conta il lavoro di ogni membro in questo canale.",
+
+  "rooms.find.open": "Cerca nella conversazione",
+  "insights.chip.channelLabel": "Crediti in questo canale e nei suoi thread: {today} oggi, {total} in totale",
+  "insights.chip.channelScope": "Le esecuzioni di tutti i membri in questo canale e nei suoi thread",
+  "departments.template.crewFile": "Salva un file Crew",
+  "departments.template.gallery": "Tieni nei modelli",
 };

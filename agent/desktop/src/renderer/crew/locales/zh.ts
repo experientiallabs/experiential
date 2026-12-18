@@ -728,4 +728,10 @@ export const zh: Messages = {
   "approvals.removeCommand": "不再允许 {command}",
   "hold.channelCap": "此频道已达到用量上限",
   "channelCap.hint": "统计此频道中所有成员的工作。",
+
+  "rooms.find.open": "在对话中查找",
+  "insights.chip.channelLabel": "此频道及其话题的点数：今天 {today}，总计 {total}",
+  "insights.chip.channelScope": "所有成员在此频道及其话题中的运行",
+  "departments.template.crewFile": "保存为 Crew 文件",
+  "departments.template.gallery": "保留在模板中",
 };

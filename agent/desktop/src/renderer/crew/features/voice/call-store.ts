@@ -103,7 +103,9 @@ class Call {
     this.generation += 1;
     Object.assign(this, { runs: [], requests: [], approvals: [], pendingApproval: null, lastNarration: 0 });
     this.runEvents.clear(); this.spokenRuns.clear(); this.asked.clear(); this.speakerOf.clear();
-    this.state = { chat, conversationId: record.conversationId, name: record.name, phase: "connecting", muted: false, holding: false, caption: "", startedAt: Date.now(), level: 0, problem: null, speakerName: null };
+    // A channel call talks in the open thread, so the call follows the thread shown.
+    const conversationId = chat.kind === "channel" && chat.thread ? chat.thread : record.conversationId;
+    this.state = { chat, conversationId, name: record.name, phase: "connecting", muted: false, holding: false, caption: "", startedAt: Date.now(), level: 0, problem: null, speakerName: null };
     this.patch({});
     const recorder = new Recorder({
       level: (level) => { if (this.state && Math.abs(level - this.state.level) > 0.04) this.patch({ level }); },
