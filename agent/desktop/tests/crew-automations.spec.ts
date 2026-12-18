@@ -28,7 +28,11 @@ const invoke = <T>(page: Page, name: string, ...args: unknown[]) =>
   page.evaluate(([name, args]) => window.desktop.crew.invoke("automations", name as string, ...(args as unknown[])), [name, args] as const) as Promise<T>;
 const snapshot = (page: Page) => invoke<AutomationsSnapshot>(page, "snapshot");
 async function makeBot(page: Page, name: string): Promise<{ id: string }> {
-  return page.evaluate((name) => window.desktop.crew.saveBot(null, { name, role: "Assistant", personality: "You help.", model: "experiential-large", color: "blue" }), name);
+  const bot = await page.evaluate((name) => window.desktop.crew.saveBot(null, { name, role: "Assistant", personality: "You help.", model: "experiential-large", color: "blue" }), name);
+  // A bot saved outside the editor shows once the window rereads the roster.
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name, exact: true })).toBeVisible();
+  return bot;
 }
 
 test("Crew automations: a reminder asked for in chat fires on time and posts its run in the bot's chat", async () => {
@@ -142,6 +146,67 @@ test("Crew automations: an unattended run stops at five declined tools", async (
     }
     await expect.poll(async () => (await snapshot(page)).runs.at(-1)?.status, { timeout: 30_000 }).toBe("limit");
     expect((await snapshot(page)).runs.at(-1)!.detail).toBe("Stopped after 5 tool requests were declined.");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew automations: the page pauses, runs, edits, deletes with undo, keeps it all after a restart, and shows the week", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-auto-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    let launched = await launch(root, gateway); app = launched.app; let page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    const nova = await makeBot(page, "Nova");
+    await invoke(page, "save", null, { name: "Morning brief", instructions: "Summarize my day.", chat: { kind: "bot", id: nova.id }, schedule: { kind: "daily", time: "09:00" }, timeZone: "UTC" });
+    await invoke(page, "save", null, { name: "Standup", instructions: "Post the standup.", chat: { kind: "bot", id: nova.id }, schedule: { kind: "weekdays", time: "10:00" }, timeZone: "UTC" });
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    const automations = page.getByRole("region", { name: "Automations" });
+    await expect(automations.getByRole("switch", { name: "Morning brief", exact: true })).toBeChecked();
+
+    await automations.getByRole("button", { name: /^Morning brief, / }).click();
+    const panel = automations.getByRole("complementary", { name: "Morning brief" });
+    await panel.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(automations.getByRole("switch", { name: "Morning brief", exact: true })).not.toBeChecked();
+
+    gateway.script([{ text: "Your day is clear." }]);
+    await panel.getByRole("button", { name: "Run now" }).click();
+    await expect.poll(async () => (await snapshot(page)).runs.at(-1)?.status, { timeout: 30_000 }).toBe("done");
+    await expect(panel.getByRole("region", { name: "Recent runs" })).toContainText(/done|Done/);
+
+    await panel.getByRole("button", { name: "Edit", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit Morning brief" });
+    await editor.getByLabel("Name", { exact: true }).fill("Daily brief");
+    await editor.getByRole("button", { name: "Save" }).click();
+    await expect(automations.getByRole("complementary", { name: "Daily brief" })).toBeVisible();
+
+    await automations.getByRole("button", { name: /^Standup, / }).click();
+    await automations.getByRole("complementary", { name: "Standup" }).getByRole("button", { name: "Delete" }).click();
+    await expect(automations.getByRole("switch", { name: "Standup", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(automations.getByRole("switch", { name: "Standup", exact: true })).toBeChecked();
+
+    await app.close(); app = undefined;
+    launched = await launch(root, gateway); app = launched.app; page = launched.page;
+    const state = await snapshot(page);
+    expect(state.automations.map((entry) => [entry.name, entry.enabled]).sort()).toEqual([["Daily brief", false], ["Standup", true]]);
+    expect(state.runs.filter((run) => run.status === "done")).toHaveLength(1);
+
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    const reopened = page.getByRole("region", { name: "Automations" });
+    await reopened.getByRole("button", { name: "Calendar" }).click();
+    await reopened.getByRole("button", { name: "Week", exact: true }).click();
+    // The next weekday occurrences of Standup are drawn in the week grid.
+    const nextStandup = state.automations.find((entry) => entry.name === "Standup")!.nextAt!;
+    const weekStart = (() => { const day = new Date(state.now); const back = (day.getUTCDay() + 6) % 7; return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - back); })();
+    const expected = [0, 1, 2, 3, 4].map((offset) => weekStart + offset * 86_400_000 + 10 * 3_600_000).filter((at) => at >= nextStandup).length;
+    await expect(reopened.getByTitle(/Standup/)).toHaveCount(expected || 0);
+    if (!expected) {
+      await reopened.getByRole("button", { name: "Next week" }).click();
+      await expect(reopened.getByTitle(/Standup/)).toHaveCount(5);
+    }
+    expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
