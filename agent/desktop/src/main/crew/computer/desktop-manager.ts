@@ -180,7 +180,7 @@ export class DesktopManager {
   prepareImage(onProgress?: (progress: DesktopProgress) => void): Promise<void> {
     return this.building ??= (async () => {
       try {
-        if (!await this.deps.host.detect()) throw new Error("No container app is running. Open Docker or Podman, then check again.");
+        if (!await this.deps.host.detect()) throw new Error("No container app is running. Open Docker, Podman or Apple's container, then check again.");
         if (await this.deps.host.imageExists(this.image)) return;
         const report = (progress: DesktopProgress) => { this.buildProgress = progress; onProgress?.(progress); this.deps.emit("progress", { key: "image", progress }); };
         report({ label: "Downloading the base image", step: 0 });
@@ -209,7 +209,7 @@ export class DesktopManager {
     const key = this.keyFor(botId);
     const container = this.containerOf(key);
     if (this.busy.has(key)) throw new Error("This desktop is busy; wait a moment.");
-    if (!await this.deps.host.detect()) throw new Error("No container app is running. Open Docker or Podman, then check again.");
+    if (!await this.deps.host.detect()) throw new Error("No container app is running. Open Docker, Podman or Apple's container, then check again.");
     const facts = await this.deps.host.inspect(container);
     if (facts && facts.labels["exp-code.crew"] !== "1") throw new Error(`A container named ${container} was not made by this app; it is left alone.`);
     if ((action === "remove" || action === "replace" || action === "stop") && this.inUse(key) && (this.running.get(key) ?? 0) > 0) {

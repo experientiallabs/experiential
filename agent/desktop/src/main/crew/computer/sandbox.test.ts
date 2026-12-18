@@ -55,7 +55,7 @@ it("reports no runtime when none is installed or its engine is not running", asy
   const sandboxes = new LocalSandboxes(exec, { PATH: bin });
   expect(await sandboxes.detect()).toBeNull();
   expect((await sandboxes.status("bot")).runtime).toBeNull();
-  await expect(sandboxes.run("bot", "true", 1000, new AbortController().signal)).rejects.toThrow(/Start Docker Desktop or Podman/);
+  await expect(sandboxes.run("bot", "true", 1000, new AbortController().signal)).rejects.toThrow(/Start Docker Desktop, Podman or Apple's container/);
   const empty = new LocalSandboxes(exec, { PATH: join(bin, "missing") });
   sandboxes.refresh();
   expect(await empty.detect()).toBeNull();
@@ -75,4 +75,24 @@ it("runs every bot's commands in one container when private desktops are shared"
     expect(docker.calls.find((args) => args[0] === "rm")).toEqual(["rm", "--force", sandboxName("Bot-1")]);
   } finally { setSandboxIsolation("per-bot"); }
   expect(containerFor("Bot-1")).toBe(sandboxName("Bot-1"));
+});
+
+it("uses Apple's container CLI when Docker and Podman are absent and its service runs", async () => {
+  await writeFile(join(bin, "container"), "#!/bin/sh\n");
+  await chmod(join(bin, "container"), 0o755);
+  const calls: string[][] = [];
+  const exec: Exec = async (file, args) => {
+    calls.push(args);
+    if (file.endsWith("docker")) return { code: 1, stdout: "", stderr: "Cannot connect" };
+    if (args[0] === "system") return { code: 0, stdout: "apiserver is running", stderr: "" };
+    if (args[0] === "--version") return { code: 0, stdout: "container CLI version 0.6.0", stderr: "" };
+    if (args[0] === "inspect") return { code: 0, stdout: JSON.stringify([{ status: "stopped", configuration: { id: "exp-crew-bot", mounts: [{ source: "/f", destination: "/work" }] } }]), stderr: "" };
+    return { code: 0, stdout: "ok", stderr: "" };
+  };
+  const sandboxes = new LocalSandboxes(exec, { PATH: join(bin, "none") }, undefined, [join(bin, "container")]);
+  expect(await sandboxes.detect()).toEqual({ name: "container", path: join(bin, "container"), version: "0.6.0" });
+  expect(await sandboxes.status("bot")).toMatchObject({ state: "stopped", folder: "/f" });
+  await sandboxes.run("bot", "ls", 5000, new AbortController().signal);
+  expect(calls.at(-1)).toEqual(["exec", "exp-crew-bot", "sh", "-lc", "cd /work && ls"]);
+  expect(calls).toContainEqual(["start", "exp-crew-bot"]);
 });

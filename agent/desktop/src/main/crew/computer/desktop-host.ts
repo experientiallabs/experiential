@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex, type Readable, type Writable } from "node:stream";
 import { buildStep, DESKTOP_DISPLAY, DESKTOP_HOME, DESKTOP_USER, DESKTOP_VNC_PORT } from "./desktop-image.js";
+import { appleExecArguments, appleLifecycleArguments, appleRunArguments, parseAppleInspect, parseAppleList } from "./apple-container.js";
 import { execProgram, LocalSandboxes, type Exec, type SandboxRuntime } from "./sandbox.js";
 
 /** What the app knows about one container, read from the runtime's `inspect`. */
@@ -110,7 +111,7 @@ export function runArguments(spec: DesktopRunSpec): string[] {
   return args;
 }
 
-/** Docker or Podman, through their command line (never a shell). */
+/** Docker, Podman or Apple's container CLI, through their command line (never a shell). */
 export class CliDesktopHost implements DesktopHost {
   readonly kind = "cli";
   constructor(private readonly sandboxes: LocalSandboxes, private readonly exec_: Exec = execProgram, private readonly spawn: Spawn = spawnPiped) {}
@@ -121,15 +122,16 @@ export class CliDesktopHost implements DesktopHost {
   }
   private async runtime(): Promise<SandboxRuntime> {
     const runtime = await this.detect();
-    if (!runtime) throw new Error("No container app is running. Open Docker or Podman, then check again.");
+    if (!runtime) throw new Error("No container app is running. Open Docker, Podman or Apple's container, then check again.");
     return runtime;
   }
   private async cli(args: string[], timeoutMs = 60_000, signal?: AbortSignal) {
     return this.exec_((await this.runtime()).path, args, { timeoutMs, ...(signal ? { signal } : {}) });
   }
+  private async apple(): Promise<boolean> { return (await this.runtime()).name === "container"; }
 
   async imageExists(tag: string): Promise<boolean> {
-    return (await this.cli(["image", "inspect", "--format", "{{.Id}}", tag], 20_000)).code === 0;
+    return (await this.cli(await this.apple() ? ["image", "inspect", tag] : ["image", "inspect", "--format", "{{.Id}}", tag], 20_000)).code === 0;
   }
 
   async buildImage(tag: string, dockerfile: string, progress: BuildProgress, signal?: AbortSignal): Promise<void> {
@@ -137,7 +139,8 @@ export class CliDesktopHost implements DesktopHost {
     const folder = await mkdtemp(join(tmpdir(), "exp-crew-desktop-"));
     try {
       await writeFile(join(folder, "Dockerfile"), dockerfile);
-      const args = ["build", ...(runtime.name === "docker" ? ["--progress=plain"] : []), "--tag", tag, "--label", "exp-code.crew=1", folder];
+      const args = runtime.name === "container" ? ["build", "--tag", tag, "--file", join(folder, "Dockerfile"), folder]
+        : ["build", ...(runtime.name === "docker" ? ["--progress=plain"] : []), "--tag", tag, "--label", "exp-code.crew=1", folder];
       const child = this.spawn(runtime.path, args);
       const stop = () => child.kill();
       signal?.addEventListener("abort", stop, { once: true });
@@ -160,36 +163,44 @@ export class CliDesktopHost implements DesktopHost {
   }
 
   async inspect(name: string): Promise<ContainerFacts | null> {
+    if (await this.apple()) {
+      const result = await this.cli(["inspect", name], 15_000);
+      return result.code === 0 ? parseAppleInspect(result.stdout) : null;
+    }
     const result = await this.cli(["inspect", "--type", "container", name], 15_000);
     return result.code === 0 ? parseInspect(result.stdout) : null;
   }
   async list(): Promise<string[]> {
-    const result = await this.cli(["ps", "--all", "--filter", "name=exp-crew-", "--format", "{{.Names}}"], 15_000);
+    const apple = await this.apple();
+    const result = await this.cli(apple ? ["list", "--all", "--format", "json"] : ["ps", "--all", "--filter", "name=exp-crew-", "--format", "{{.Names}}"], 15_000);
     if (result.code !== 0) throw new Error(`Could not list containers: ${lastLine(result.stderr)}`);
-    return result.stdout.split("\n").map((line) => line.trim()).filter((name) => name.startsWith("exp-crew-"));
+    const names = apple ? parseAppleList(result.stdout) : result.stdout.split("\n").map((line) => line.trim());
+    return names.filter((name) => name.startsWith("exp-crew-"));
   }
   async run(spec: DesktopRunSpec): Promise<void> {
-    const result = await this.cli(runArguments(spec), 5 * 60_000);
+    const result = await this.cli(await this.apple() ? appleRunArguments(spec) : runArguments(spec), 5 * 60_000);
     if (result.code !== 0) throw new Error(`Didn't start: ${lastLine(result.stderr) || "the runtime refused it."}`);
   }
   async lifecycle(name: string, verb: "start" | "stop" | "rm"): Promise<void> {
-    const result = await this.cli(verb === "rm" ? ["rm", "--force", name] : verb === "stop" ? ["stop", "--time", "5", name] : ["start", name], 60_000);
+    const result = await this.cli(await this.apple() ? appleLifecycleArguments(name, verb) : verb === "rm" ? ["rm", "--force", name] : verb === "stop" ? ["stop", "--time", "5", name] : ["start", name], 60_000);
     if (result.code !== 0 && !(verb === "rm" && /no such/i.test(result.stderr))) {
       throw new Error(`The desktop did not ${verb === "rm" ? "delete" : verb}: ${lastLine(result.stderr) || "the runtime refused it."}`);
     }
   }
   async removeVolume(name: string): Promise<void> {
-    const result = await this.cli(["volume", "rm", "--force", name], 60_000);
-    if (result.code !== 0 && !/no such/i.test(result.stderr)) throw new Error(`Could not delete the desktop's saved data: ${lastLine(result.stderr)}`);
+    const result = await this.cli(await this.apple() ? ["volume", "delete", name] : ["volume", "rm", "--force", name], 60_000);
+    if (result.code !== 0 && !/no such|not found/i.test(result.stderr)) throw new Error(`Could not delete the desktop's saved data: ${lastLine(result.stderr)}`);
   }
   async exec(name: string, command: string[], options: ExecOptions) {
+    if (await this.apple()) return this.cli(appleExecArguments(name, command, options), options.timeoutMs, options.signal);
     const args = ["exec", ...(options.detach ? ["--detach"] : []), ...(options.user ? ["--user", options.user] : [])];
     for (const [key, value] of Object.entries(options.env ?? {})) args.push("--env", `${key}=${value}`);
     return this.cli([...args, name, ...command], options.timeoutMs, options.signal);
   }
   async tunnel(name: string): Promise<Duplex> {
     const runtime = await this.runtime();
-    const child = this.spawn(runtime.path, ["exec", "--interactive", name, "socat", "STDIO", `TCP:127.0.0.1:${DESKTOP_VNC_PORT}`]);
+    const child = this.spawn(runtime.path, runtime.name === "container" ? appleExecArguments(name, ["socat", "STDIO", `TCP:127.0.0.1:${DESKTOP_VNC_PORT}`], {}, true)
+      : ["exec", "--interactive", name, "socat", "STDIO", `TCP:127.0.0.1:${DESKTOP_VNC_PORT}`]);
     const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
     stream.on("close", () => child.kill());
     child.on("close", () => stream.destroy());

@@ -85,7 +85,7 @@ it("names problems: no desktop in an old sandbox, an out of date image, missing 
 it("asks for a container app when none is running", async () => {
   const { manager } = setup({ available: false });
   expect(await manager.status("nova")).toMatchObject({ runtime: null, state: "not-created" });
-  await expect(manager.act("nova", "create")).rejects.toThrow(/Open Docker or Podman/);
+  await expect(manager.act("nova", "create")).rejects.toThrow(/Open Docker, Podman or Apple's container/);
 });
 
 it("keeps at most four per-bot desktops and lists them by bot", async () => {

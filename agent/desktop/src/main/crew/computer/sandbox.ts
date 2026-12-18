@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { access, constants } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { APPLE_CONTAINER_PATHS, appleLifecycleArguments, parseAppleInspect } from "./apple-container.js";
 
 /** A container runtime already installed on this computer. Crew installs nothing and uses no hosted service. */
-export interface SandboxRuntime { name: "docker" | "podman"; path: string; version: string }
+export interface SandboxRuntime { name: "docker" | "podman" | "container"; path: string; version: string }
 export type SandboxState = "missing" | "stopped" | "running";
 export interface SandboxStatus { runtime: SandboxRuntime | null; state: SandboxState; name: string; image: string; folder: string | null; problem?: string }
 
@@ -44,7 +45,8 @@ export const containerFor = (botId: string): string => isolation === "shared" ? 
  */
 export class LocalSandboxes {
   private runtime: Promise<SandboxRuntime | null> | null = null;
-  constructor(private readonly exec: Exec = execProgram, private readonly env: NodeJS.ProcessEnv = process.env, private readonly image = SANDBOX_IMAGE) {}
+  constructor(private readonly exec: Exec = execProgram, private readonly env: NodeJS.ProcessEnv = process.env, private readonly image = SANDBOX_IMAGE,
+    private readonly applePaths: readonly string[] = APPLE_CONTAINER_PATHS) {}
 
   /** Finds a working runtime: installed and its engine answering. Cached until `refresh`. */
   detect(): Promise<SandboxRuntime | null> {
@@ -66,12 +68,22 @@ export class LocalSandboxes {
         break;
       }
     }
+    // Apple's own container CLI, when Docker and Podman are absent: its system service must be running.
+    for (const path of this.applePaths) {
+      try { await access(path, constants.X_OK); } catch { continue; }
+      try {
+        const status = await this.exec(path, ["system", "status"], { timeoutMs: 8000 });
+        if (status.code !== 0) continue;
+        const version = (await this.exec(path, ["--version"], { timeoutMs: 8000 })).stdout.trim().split(/\s+/).at(-1) ?? "";
+        return { name: "container", path, version };
+      } catch { /* Not running. */ }
+    }
     return null;
   }
 
   private async need(): Promise<SandboxRuntime> {
     const runtime = await this.detect();
-    if (!runtime) throw new Error("No container runtime is running. Start Docker Desktop or Podman, then try again.");
+    if (!runtime) throw new Error("No container runtime is running. Start Docker Desktop, Podman or Apple's container, then try again.");
     return runtime;
   }
 
@@ -79,6 +91,12 @@ export class LocalSandboxes {
     const name = containerFor(botId);
     const runtime = await this.detect();
     if (!runtime) return { runtime: null, state: "missing", name, image: this.image, folder: null };
+    if (runtime.name === "container") {
+      const facts = (await this.exec(runtime.path, ["inspect", name], { timeoutMs: 8000 }));
+      const parsed = facts.code === 0 ? parseAppleInspect(facts.stdout) : null;
+      if (!parsed) return { runtime, state: "missing", name, image: this.image, folder: null };
+      return { runtime, state: parsed.running ? "running" : "stopped", name, image: this.image, folder: parsed.mounts[0]?.source || null };
+    }
     const result = await this.exec(runtime.path, ["inspect", "--format", "{{.State.Running}}|{{range .Mounts}}{{.Source}}{{end}}", name], { timeoutMs: 8000 });
     if (result.code !== 0) return { runtime, state: "missing", name, image: this.image, folder: null };
     const [running, folder] = result.stdout.trim().split("|");
@@ -90,13 +108,14 @@ export class LocalSandboxes {
   /** Deletes the bot's own container only; the shared one outlives any single bot. */
   async remove(botId: string): Promise<SandboxStatus> {
     const runtime = await this.need();
-    const result = await this.exec(runtime.path, ["rm", "--force", sandboxName(botId)], { timeoutMs: 60_000 });
+    const result = await this.exec(runtime.path, runtime.name === "container" ? appleLifecycleArguments(sandboxName(botId), "rm") : ["rm", "--force", sandboxName(botId)], { timeoutMs: 60_000 });
     if (result.code !== 0 && !/no such/i.test(result.stderr)) throw new Error(`The sandbox did not delete: ${lastLine(result.stderr) || "the runtime refused it."}`);
     return this.status(botId);
   }
   private async lifecycle(botId: string, verb: string, ...flags: string[]): Promise<void> {
     const runtime = await this.need();
-    const result = await this.exec(runtime.path, [verb, ...flags, containerFor(botId)], { timeoutMs: 60_000 });
+    const args = runtime.name === "container" && (verb === "start" || verb === "stop" || verb === "rm") ? appleLifecycleArguments(containerFor(botId), verb) : [verb, ...flags, containerFor(botId)];
+    const result = await this.exec(runtime.path, args, { timeoutMs: 60_000 });
     if (result.code !== 0 && !(verb === "rm" && /no such/i.test(result.stderr))) throw new Error(`The sandbox did not ${verb === "rm" ? "delete" : verb}: ${lastLine(result.stderr) || "the runtime refused it."}`);
   }
 
@@ -106,7 +125,8 @@ export class LocalSandboxes {
     const status = await this.status(botId);
     if (status.state === "missing") throw new Error("This bot has no sandbox yet. Ask the user to create one in its Screen tab.");
     if (status.state === "stopped") await this.lifecycle(botId, "start");
-    const result = await this.exec(runtime.path, ["exec", "--workdir", "/work", containerFor(botId), "sh", "-lc", command], { signal, timeoutMs });
+    const args = runtime.name === "container" ? ["exec", containerFor(botId), "sh", "-lc", `cd /work && ${command}`] : ["exec", "--workdir", "/work", containerFor(botId), "sh", "-lc", command];
+    const result = await this.exec(runtime.path, args, { signal, timeoutMs });
     const output = `${result.stdout}${result.stderr ? `${result.stdout ? "\n" : ""}${result.stderr}` : ""}`;
     return { code: result.code, output: output.length > MAX_OUTPUT ? `...${output.slice(-MAX_OUTPUT)}` : output };
   }

@@ -51,7 +51,7 @@ export function SetupSteps({ overview, building, status, botName, onCreate, onSt
   const busy = !!building || (status?.progress != null);
   const steps: Step[] = [
     { id: "runtime", title: runtime ? `${runtime.name === "podman" ? "Podman" : "Docker"} is running` : "Open a container app", done: !!runtime,
-      line: runtime ? undefined : "No container app is running. Open Docker or Podman, then check again.",
+      line: runtime ? undefined : "No container app is running. Open Docker, Podman or Apple's container, then check again.",
       action: runtime ? undefined : <button type="button" className="button" disabled={checking} onClick={() => { setChecking(true); void desktopApi.checkAgain().catch((error: Error) => report(error.message)).finally(() => setChecking(false)); }}>{checking ? "Checking..." : "Check again"}</button> },
     { id: "image", title: overview.imageBuilt ? "Desktop image is ready" : "Prepare the desktop image", done: overview.imageBuilt,
       line: overview.imageBuilt ? undefined : "A one-time download and build.",
