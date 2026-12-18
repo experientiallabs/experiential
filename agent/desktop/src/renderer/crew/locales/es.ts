@@ -8,6 +8,7 @@ import { sharingPacks } from "./areas/sharing-packs.js";
 import { teamsPacks } from "./areas/teams-packs.js";
 import { rosterCrossPacks } from "./areas/roster-cross.js";
 import { chatuiPacks } from "./areas/chatui.js";
+import { computerCrossPacks } from "./areas/computer-cross.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -25,6 +26,7 @@ export const es: Messages = {
   ...teamsPacks["es"],
   ...rosterCrossPacks["es"],
   ...chatuiPacks["es"],
+  ...computerCrossPacks["es"],
   ...chatSlotsPacks["es"],
   ...dedupePacks["es"],
   ...knowledgePanesPacks["es"],

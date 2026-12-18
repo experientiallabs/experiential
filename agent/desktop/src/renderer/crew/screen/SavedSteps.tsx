@@ -4,6 +4,7 @@ import type { SavedSteps } from "../../../main/crew/computer/api.js";
 import { useT } from "../locales/use-locale.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { clock, COMPUTER, computerApi } from "./state.js";
+import { SavedChip } from "./FrameStrip.js";
 
 /** Saved routines of computer steps: run one now (without the model), and, when managing, rename or delete. */
 export function SavedStepsList({ botId, names, manage = false, report }: { botId?: string; names?: Map<string, string>; manage?: boolean; report: (problem: string) => void }) {
@@ -34,4 +35,18 @@ export function SavedStepsList({ botId, names, manage = false, report }: { botId
     {list_}
     {result && <p className="screen-note" role="status">{result.split(". ")[0]}.</p>}
   </section>;
+}
+
+/** A bot's `computer_run_steps` call in the transcript: "Repeated saved steps · no AI" with Forget, or what stopped it. */
+export function RepeatedSteps({ tool, botId }: { tool: { args: Record<string, unknown>; output: string; done: boolean; error: boolean }; botId?: string }) {
+  const t = useT();
+  const [id, setId] = useState<string | null>(null);
+  const name = typeof tool.args.name === "string" ? tool.args.name.trim().toLowerCase() : "";
+  useEffect(() => {
+    if (!botId || !name) return;
+    void computerApi.steps(botId).then((list) => setId(list.find((entry) => entry.id === name || entry.name.toLowerCase() === name)?.id ?? null), () => {});
+  }, [botId, name]);
+  if (!tool.done) return <p className="screen-steps-foot text-muted" role="status">{t("screen.steps.repeating")}</p>;
+  if (tool.error) return <p className="screen-steps-foot text-danger" role="alert">{tool.output.trim() || t("screen.steps.repeatFailed")}</p>;
+  return <SavedChip id={id} kind="repeated" />;
 }

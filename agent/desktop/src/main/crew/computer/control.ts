@@ -16,7 +16,13 @@ export interface ActivityEntry extends ComputerActionMeta { id: string; at: numb
 export const HAND_OFF_KINDS = ["sign_in", "check", "payment", "approval", "other"] as const;
 export type HandOffKind = typeof HAND_OFF_KINDS[number];
 /** A bot asked the user to do something on the screen themselves (sign in, enter a code). */
-export interface HandOffRequest { id: string; conversationId: string; botId: string; botName: string; reason: string; kind?: HandOffKind; at: number }
+export interface HandOffRequest { id: string; conversationId: string; botId: string; botName: string; reason: string; kind?: HandOffKind; at: number; expiresAt: number }
+/** What the user answered a hand-off: done or not, a note for the bot, or no answer in time. */
+export interface HandOffAnswer { done: boolean; note?: string; expired?: boolean }
+/** A hand-off waits this long for the user, then the bot is told nobody answered. */
+export const HAND_OFF_MINUTES = 15;
+const NOTE_LIMIT = 500;
+const cleanNote = (note: unknown) => typeof note === "string" && note.trim() ? note.trim().slice(0, NOTE_LIMIT) : undefined;
 
 export interface ComputerControlState {
   /** The user has the screen; bots' computer actions wait until they hand it back. */
@@ -45,7 +51,7 @@ export class ComputerControl {
   private busy: Live | null = null;
   private readonly live = new Set<Live>();
   private readonly wakers = new Set<() => void>();
-  private readonly handOffs = new Map<string, HandOffRequest & { finish(done: boolean | Error): void }>();
+  private readonly handOffs = new Map<string, HandOffRequest & { finish(answer: HandOffAnswer | Error): void }>();
   private activity: ActivityEntry[] = [];
 
   constructor(private readonly changed: (state: ComputerControlState) => void = () => {}, private readonly logged: (entries: ActivityEntry[]) => void = () => {}) {}
@@ -92,7 +98,7 @@ export class ComputerControl {
     if (!this.taken) return;
     this.taken = false;
     this.takenAt = null;
-    for (const request of [...this.handOffs.values()]) request.finish(true);
+    for (const request of [...this.handOffs.values()]) request.finish({ done: true });
     this.wake();
     this.emit();
   }
@@ -141,30 +147,35 @@ export class ComputerControl {
     }
   }
 
-  /** A bot asks the user to take the screen for something only a person should do. Resolves when they hand it back or decline. */
-  handOff(meta: Omit<HandOffRequest, "id" | "at">, signal: AbortSignal): Promise<boolean> {
+  /** A bot asks the user to take the screen for something only a person should do. Resolves when they hand it back, decline, or the time runs out. */
+  handOff(meta: Omit<HandOffRequest, "id" | "at" | "expiresAt">, signal: AbortSignal, waitMs = HAND_OFF_MINUTES * 60_000): Promise<HandOffAnswer> {
     return new Promise((resolve, reject) => {
       const id = randomUUID();
-      const finish = (done: boolean | Error) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (answer: HandOffAnswer | Error) => {
         if (!this.handOffs.delete(id)) return;
         signal.removeEventListener("abort", abort);
+        clearTimeout(timer);
         this.emit();
-        if (done instanceof Error) reject(done); else resolve(done);
+        if (answer instanceof Error) reject(answer); else resolve(answer);
       };
       const abort = () => finish(new Error(STOPPED));
       if (signal.aborted) { reject(new Error(STOPPED)); return; }
-      this.handOffs.set(id, { ...meta, id, at: Date.now(), finish });
+      const at = Date.now();
+      this.handOffs.set(id, { ...meta, id, at, expiresAt: at + waitMs, finish });
       signal.addEventListener("abort", abort, { once: true });
+      timer = setTimeout(() => finish({ done: false, expired: true }), waitMs);
+      timer.unref?.();
       this.emit();
     });
   }
-  /** The user did what a hand-off asked: the screen goes back to the bots. */
-  completeHandOff(id: string): void {
-    this.handOffs.get(id)?.finish(true);
+  /** The user did what a hand-off asked (with an optional note for the bot): the screen goes back to the bots. */
+  completeHandOff(id: string, note?: unknown): void {
+    this.handOffs.get(id)?.finish({ done: true, note: cleanNote(note) });
     this.handBack();
   }
-  /** Declines a waiting hand-off; the bot is told the user did not take over. */
-  declineHandOff(id: string): void { this.handOffs.get(id)?.finish(false); }
+  /** Declines (skips) a waiting hand-off; the bot is told the user did not take over, and why when they said. */
+  declineHandOff(id: string, note?: unknown): void { this.handOffs.get(id)?.finish({ done: false, note: cleanNote(note) }); }
 
   /** The stop switch: aborts every running and waiting action and hand-off. Returns the conversations it touched. */
   stopAll(): string[] {

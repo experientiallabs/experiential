@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { ChevronLeft, ChevronRight, Hand, X } from "lucide-react";
 import type { ComputerControlState, FrameRecord, PointRegion } from "../../../main/crew/computer/api.js";
 import { t, useT } from "../locales/use-locale.js";
+import { HandOffBar } from "./HandOff.js";
 import { useLivePreview } from "./ScreenView.js";
 import { clock, computerApi, screenOverlay, useComputer, useFrameUrl, useFrames, useScreenOverlay } from "./state.js";
 
@@ -124,7 +125,6 @@ export function ScreenOverlayHost() {
   }
 }
 
-const handOffKeys = { sign_in: "browser.screen.handOff.signIn", check: "browser.screen.handOff.check", payment: "browser.screen.handOff.payment", approval: "browser.screen.handOff.approval", other: "browser.screen.handOff.other" } as const;
 
 /** While the user has the screen: a bar that says so, with Hand back. And any bot's request to take over. */
 export function ControlBar() {
@@ -133,15 +133,10 @@ export function ControlBar() {
   const control: ComputerControlState | undefined = overview?.control;
   if (!control || (!control.taken && !control.handOffs.length)) return null;
   const request = control.handOffs[0];
+  if (request) return <HandOffBar key={request.id} request={request} taken={control.taken} />;
   return <div className="screen-control-bar" role="status" aria-label={t("browser.screen.bar.label")}>
     <Hand size={14} aria-hidden />
-    {request ? <span className="min-w-0 flex-1 truncate"><strong>{t(handOffKeys[request.kind ?? "other"])}</strong> {request.botName}: {request.reason}</span>
-      : <span className="min-w-0 flex-1 truncate">{t("browser.screen.bar.taken")}</span>}
-    {request && !control.taken && <>
-      <button type="button" className="button" onClick={() => void computerApi.declineHandOff(request.id)}>{t("browser.notNow")}</button>
-      <button type="button" className="button primary" onClick={() => void computerApi.take()}>{t("browser.screen.bar.takeOver")}</button>
-    </>}
-    {request && control.taken && <button type="button" className="button primary" onClick={() => void computerApi.completeHandOff(request.id)}>{t("browser.doneHandBack")}</button>}
-    {!request && <button type="button" className="button primary" onClick={() => void computerApi.handBack()}>{t("browser.handBack")}</button>}
+    <span className="min-w-0 flex-1 truncate">{t("browser.screen.bar.taken")}</span>
+    <button type="button" className="button primary" onClick={() => void computerApi.handBack()}>{t("browser.handBack")}</button>
   </div>;
 }

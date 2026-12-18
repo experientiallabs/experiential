@@ -1,5 +1,5 @@
 import type { CrewRunPlan, CrewTool, CrewToolResult } from "../crew-features/types.js";
-import { HAND_OFF_KINDS, type ComputerControl, type ComputerActionMeta, type HandOffKind } from "./computer/control.js";
+import { HAND_OFF_KINDS, HAND_OFF_MINUTES, type ComputerControl, type ComputerActionMeta, type HandOffKind } from "./computer/control.js";
 import type { FrameRecord, FrameStore } from "./computer/frames.js";
 import type { LocalSandboxes } from "./computer/sandbox.js";
 import { displaysOf, parseKeys, permissionsReady, type ComputerDriver, type MouseButton, type Point } from "./computer/types.js";
@@ -238,8 +238,10 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       async run(args, { signal }) {
         const reason = text(args.reason, "a reason", 300);
         const kind = typeof args.kind === "string" && (HAND_OFF_KINDS as readonly string[]).includes(args.kind) ? args.kind as HandOffKind : "other";
-        const done = await (deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason, kind }, signal));
-        return done ? "The user did it and handed the screen back. Take a new screenshot before continuing." : "The user declined to take over. Continue another way or ask them in your reply.";
+        const answer = await (deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason, kind }, signal));
+        const note = answer.note ? ` Their note: ${answer.note}` : "";
+        if (answer.expired) return `The user did not answer within ${HAND_OFF_MINUTES} minutes. Continue another way or ask them in your reply.`;
+        return answer.done ? `The user did it and handed the screen back.${note} Take a new screenshot before continuing.` : `The user skipped this.${note} Continue another way or ask them in your reply.`;
       },
     },
   ];

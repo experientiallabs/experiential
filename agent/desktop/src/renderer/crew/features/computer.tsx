@@ -5,6 +5,11 @@ import { ControlBar, ScreenOverlayHost } from "../screen/Overlays.js";
 import { ScreenHeader } from "../screen/ScreenHeader.js";
 import { PlaceChip } from "../screen/PlaceChip.js";
 import { ScreenBoundary } from "../screen/ScreenBoundary.js";
+import { ChatStarters } from "../screen/Starters.js";
+import { emptyStates } from "../slots/empty.js";
+import { mapCardExtras } from "../slots/map.js";
+import { MapScreen } from "../screen/MapScreen.js";
+import { RepeatedSteps } from "../screen/SavedSteps.js";
 import { placeOf, ScreenTab } from "../screen/ScreenTab.js";
 import { useEffect } from "react";
 import { COMPUTER, computerApi, screenOverlay, useComputer } from "../screen/state.js";
@@ -40,11 +45,13 @@ overlays.register({ id: "computer", render: (view) => <><FocusReport view={view}
 settingsSections.register({ id: "computer", get label() { return translate("voice.features.computerUse"); }, render: () => <ComputerSettings /> });
 
 function PointButton({ view }: { view: CrewView }) {
-  const { overview } = useComputer();
   const t = useT();
+  const { overview } = useComputer();
   if (!view.bot || !["mac", "auto"].includes(placeOf(view.bot)) || !overview?.settings.enabled || !view.conversationId) return null;
   const bot = view.bot;
-  return <button type="button" className="icon-button" aria-label={t("voice.features.pointAsk", { name: bot.name })} title={t("voice.features.pointAskShort")}
+  // Where hold-to-point works from any app, the button says so.
+  const title = overview.settings.pointAnywhere && overview.platform === "darwin" ? t("screen.point.anywhere") : t("screen.point.title");
+  return <button type="button" className="icon-button" aria-label={t("voice.features.pointAsk", { name: bot.name })} title={title}
     onClick={() => screenOverlay.open({ kind: "point", conversationId: bot.conversationId, chat: { kind: "bot", id: bot.id }, name: bot.name })}><Crosshair size={14} /></button>;
 }
 composerAccessories.register({ id: "computer-point", order: 40, render: ({ view }) => <PointButton view={view} /> });
@@ -52,3 +59,9 @@ composerAccessories.register({ id: "computer-place", order: 41, render: ({ view 
 chatMenuItems.register({ id: "computer-watch", get label() { return translate("voice.features.watchScreen"); }, order: 40,
   hidden: (record) => !("conversationId" in record) || !("role" in record) || placeOf(record) !== "mac",
   run: () => screenOverlay.open({ kind: "watch" }) });
+// Ways to start in an empty bot chat; "Work on my computer" where the bot has one.
+emptyStates.register({ id: "chat-starters", appliesTo: ["bot"], render: ({ bot, view }) => bot ? <ChatStarters bot={bot} view={view} /> : null });
+// A small live screen on each computer-using bot's Team map card.
+mapCardExtras.register({ id: "computer-screen", render: ({ bot, view }) => <MapScreen key={bot.id} bot={bot} view={view} /> });
+messageRenderers.register(toolRenderer({ id: "computer-run-steps", tool: "computer_run_steps",
+  render: ({ tool, view }) => <RepeatedSteps tool={tool} botId={view.channel ? undefined : view.bot?.id} /> }));

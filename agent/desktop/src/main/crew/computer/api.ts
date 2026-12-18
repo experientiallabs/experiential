@@ -87,15 +87,18 @@ export interface ComputerApi {
   handBack(): Promise<void>;
   /** The stop switch. Returns how many chats it stopped. */
   stopAll(): Promise<number>;
-  completeHandOff(id: string): Promise<void>;
-  declineHandOff(id: string): Promise<void>;
+  /** The user did it; `note` goes to the bot. */
+  completeHandOff(id: string, note?: string): Promise<void>;
+  /** The user skips it; `note` says why. */
+  declineHandOff(id: string, note?: string): Promise<void>;
   /** Captures the screen for point and ask; saved in the chat so the bot can see it. */
   pointCapture(conversationId: string, displayId?: string | null): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: PointRegion | null, question: string): Promise<void>;
   activity(): Promise<ActivityEntry[]>;
   /** Saved routines of computer steps, of one bot or all. */
   steps(botId?: string): Promise<SavedSteps[]>;
-  saveSteps(botId: string, name: string, steps: { tool: string; args: Record<string, unknown>; failed?: boolean }[]): Promise<SavedSteps>;
+  /** `request` is the person's message the steps did: the same request later repeats them. */
+  saveSteps(botId: string, name: string, steps: { tool: string; args: Record<string, unknown>; failed?: boolean }[], request?: string): Promise<SavedSteps>;
   renameSteps(id: string, name: string): Promise<void>;
   removeSteps(id: string): Promise<void>;
   /** Runs a routine now, without the model; resolves with what happened. */

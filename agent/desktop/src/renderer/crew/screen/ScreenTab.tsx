@@ -10,6 +10,7 @@ import { SandboxPanel } from "./SandboxPanel.js";
 import { placeWord, usePin } from "./PlaceChip.js";
 import { t, useT } from "../locales/use-locale.js";
 import { SavedStepsList } from "./SavedSteps.js";
+import { ScreenRoutines } from "./Routines.js";
 import { ScreenView } from "./ScreenView.js";
 import { clock, COMPUTER, computerApi, useComputer, useFrames } from "./state.js";
 
@@ -98,6 +99,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
       </label>
     </section>
     {(place === "mac" || place === "auto") && current.settings.savedSteps && <SavedStepsList botId={bot.id} report={report} />}
+    {place !== "off" && <ScreenRoutines bot={bot} place={place} pin={pin} />}
     {activity.length > 0 && <section aria-label={t("browser.screen.tab.recent")}>
       <h3>{t("browser.screen.tab.recentTitle")}</h3>
       <ol className="screen-activity">{activity.map((entry) => <li key={entry.id}>

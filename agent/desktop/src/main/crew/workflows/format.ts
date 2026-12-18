@@ -2,7 +2,7 @@
  * The saved-workflow format: checking a workflow read from disk, the renderer or a bot, names,
  * and the one plain line each step shows. Pure; shared with the renderer.
  */
-import { LIMITS, PROGRAM_LANGUAGES, type Check, type ProgramLanguage, type DecideCase, type DelegateTask, type Ref, type Rule, type RuleOp, type Step, type Value, type Workflow, type WorkflowInput } from "./types.js";
+import { COMPUTER_ACTION_TOOLS, LIMITS, PROGRAM_LANGUAGES, type Check, type ComputerAction, type ComputerActionTool, type ProgramLanguage, type DecideCase, type DelegateTask, type Ref, type Rule, type RuleOp, type Step, type Value, type Workflow, type WorkflowInput } from "./types.js";
 
 export const WORKFLOW_NAME = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 export const INPUT_NAME = /^[a-z][a-z0-9_]{0,39}$/;
@@ -130,6 +130,17 @@ export function checkStep(value: unknown): Step {
       });
       return { ...base, kind: "delegate", judgement: true, tasks };
     }
+    case "computer": {
+      if (!Array.isArray(value.actions) || value.actions.length < 1 || value.actions.length > LIMITS.computerActions) return fail(`${id} needs 1 to ${LIMITS.computerActions} desktop actions.`);
+      const actions = value.actions.map((item, index): ComputerAction => {
+        if (!isRecord(item) || !COMPUTER_ACTION_TOOLS.includes(item.tool as ComputerActionTool)) return fail(`Action ${index + 1} of ${id} must be one of ${COMPUTER_ACTION_TOOLS.join(", ")}.`);
+        if (!isRecord(item.args)) return fail(`The arguments of action ${index + 1} of ${id} must be an object.`);
+        const args: Record<string, Value> = {};
+        for (const [key, entry] of Object.entries(item.args)) args[key] = val(entry, `Argument ${key} of action ${index + 1} of ${id}`, 4_000);
+        return { tool: item.tool as ComputerActionTool, args };
+      });
+      return { ...base, kind: "computer", actions };
+    }
     case "program": {
       if (!PROGRAM_LANGUAGES.includes(value.language as ProgramLanguage)) return fail(`The language of ${id} is one of ${PROGRAM_LANGUAGES.join(", ")}.`);
       const file = text(value.file, `The file of ${id}`, 80);
@@ -148,6 +159,7 @@ export function stepRefs(step: Step): Ref[] {
     case "browser": values.push(step.url); break;
     case "file": values.push(step.path, step.content); break;
     case "ai": values.push(step.input); break;
+    case "computer": for (const action of step.actions) values.push(...Object.values(action.args)); break;
     default: break;
   }
   return values.filter((item): item is Ref => isRecord(item));
@@ -244,5 +256,25 @@ export function stepLine(step: Step): string {
     case "decide": return `Decide: ${oneLine(step.question, 70)}`;
     case "program": return `Run program ${step.file}`;
     case "delegate": return `Ask ${step.tasks.map((task) => task.bot).join(", ")}`;
+    case "computer": return `On the computer: ${oneLine(step.actions.slice(0, 3).map(actionLine).join(", "), 100)}${step.actions.length > 3 ? `, and ${step.actions.length - 3} more` : ""}`;
   }
+}
+
+const ACTION_VERBS: Record<ComputerActionTool, string> = {
+  computer_click: "click", computer_move: "point at", computer_drag: "drag", computer_scroll: "scroll", computer_type: "type text",
+  computer_key: "press", computer_open_app: "open", computer_open_url: "open", computer_wait: "wait",
+};
+/**
+ * One desktop action in a few words: "click Send", "press cmd+s", "open Mail". Typed text is never
+ * named (it may be private); the action says only that it types.
+ */
+export function actionLine(action: ComputerAction): string {
+  const verb = ACTION_VERBS[action.tool];
+  const plain = (value: Value | undefined) => typeof value === "string" ? oneLine(value, 40) : value ? ("$arg" in value ? `the ${value.$arg}` : "an earlier result") : "";
+  const subject = action.tool === "computer_type" || action.tool === "computer_wait" ? ""
+    : action.tool === "computer_key" ? plain(action.args.keys)
+    : action.tool === "computer_open_app" ? plain(action.args.name)
+    : action.tool === "computer_open_url" ? host(action.args.url ?? "")
+    : plain(action.args.target);
+  return subject ? `${verb} ${subject}` : verb;
 }

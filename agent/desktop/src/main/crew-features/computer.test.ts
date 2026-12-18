@@ -161,8 +161,12 @@ it("saves a turn's computer steps and replays them without the model, also as a 
     { tool: "computer_screenshot", args: {} },
     { tool: "computer_click", args: { x: 100, y: 50, target: "Send" } },
     { tool: "computer_key", args: { keys: "return" } },
-  ]) as { id: string; steps: unknown[] };
+  ], "Send the draft to Lin.") as { id: string; steps: unknown[] };
   expect(routine.steps).toHaveLength(2);
+  // The same request later points the bot at its saved steps; another request does not.
+  const asked = (prompt: string) => app.extend({ ...plan(roster.roster().bots[0]!), prompt });
+  expect((await asked("send the draft to lin")).context).toMatch(/computer_run_steps.*"Send the draft"|"Send the draft".*computer_run_steps/s);
+  expect((await asked("send something else")).context ?? "").not.toMatch(/computer_run_steps/);
   const driver = platform.driver as StubComputerDriver;
   expect(await call("replaySteps", bot.id, routine.id)).toMatch(/^Ran "Send the draft": 2 steps\./);
   expect(driver.actions.map((action) => action.kind)).toEqual(["click", "key"]);

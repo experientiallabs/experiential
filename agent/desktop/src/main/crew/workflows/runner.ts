@@ -17,7 +17,11 @@ export interface RunnerDeps {
   changed(run: RunRecord): void;
 }
 export interface RunCall { conversationId: string; botId: string }
-interface StepResult { id: string; ok: boolean; output?: string; error?: string; seconds?: number; fix?: { command?: string; instruction?: string } }
+interface StepResult {
+  id: string; ok: boolean; output?: string; error?: string; seconds?: number; fix?: { command?: string; instruction?: string };
+  /** A computer step: actions done exactly, and the one the exact actions stopped at. */
+  actionsDone?: number; missed?: { action: number; why: string };
+}
 
 const PROGRAM_RUNNERS = { bash: "bash", python: "python3", node: "node" } as const;
 const FINAL = new Set<RunStep["state"]>(["done", "skipped", "not-taken"]);
@@ -93,6 +97,10 @@ function handOff(step: Step, run: RunRecord, index: number): string {
       return `${head}\n   Use your own judgement: ${step.instruction}${input}${check}`;
     }
     case "delegate": return `${head}\n   Hand these to teammates with the subagent tool and wait for every reply:\n${step.tasks.map((task) => `   - ${task.bot}: ${task.task}${task.doneWhen ? ` (done when ${task.doneWhen})` : ""}`).join("\n")}${check}`;
+    case "computer": {
+      const actions = step.actions.map((action, n) => `   ${n + 1}. ${action.tool} ${JSON.stringify(Object.fromEntries(Object.entries(action.args).map(([key, item]) => [key, resolve(item, run)])))}`);
+      return `${head}\n   Do these ${step.actions.length} actions on the computer in order, each with its tool and exactly these arguments. Before each one, find its target (the app, the window, the control) on the screen; when it is not there, or more than one could be meant, stop the exact actions there and finish the rest with your own judgement.${within}\n${actions.join("\n")}${check}`;
+    }
     case "decide": return `${head}\n   Decide: ${step.question}\n   Choose exactly one case: ${step.cases.map((item) => JSON.stringify(item.name)).join(", ")}.`;
   }
 }
@@ -150,7 +158,7 @@ function advance(run: RunRecord, workflow: Workflow, now: number): string {
   const inputs = Object.entries(run.args).map(([name, value]) => `${name}=${JSON.stringify(value)}`).join(", ");
   const reply = deciding
     ? `{"case":"<one case>"}`
-    : `{"steps":[${batch.map((step) => `{"id":"${step.id}","ok":true,"seconds":<how long it took>,"output":"<what came back, short>"}`).join(",")}]}`;
+    : `{"steps":[${batch.map((step) => `{"id":"${step.id}","ok":true,"seconds":<how long it took>,"output":"<what came back, short>"${step.kind === "computer" ? `,"actions_done":<how many actions you did exactly>,"missed":{"action":<the number it stopped at>,"why":"<what was not on the screen>"} (only when one missed)` : ""}}`).join(",")}]}`;
   return [
     `${header}${inputs ? ` with ${inputs}` : ""}. ${deciding ? "Make this decision" : "Do these steps in order with your own tools, exactly as written"}:`,
     batch.map((step, index) => handOff(step, run, index + 1)).join("\n\n"),
@@ -169,6 +177,9 @@ function parseResponse(text: string, handed: Step[]): { results: StepResult[]; c
       ...(item.output !== undefined ? { output: typeof item.output === "string" ? item.output : JSON.stringify(item.output) } : {}),
       ...(typeof item.error === "string" ? { error: item.error } : {}),
       ...(typeof item.seconds === "number" && Number.isFinite(item.seconds) ? { seconds: item.seconds } : {}),
+      ...(typeof item.actions_done === "number" && Number.isInteger(item.actions_done) && item.actions_done >= 0 ? { actionsDone: item.actions_done } : {}),
+      ...(isRecord(item.missed) && typeof item.missed.action === "number" && Number.isInteger(item.missed.action) && item.missed.action >= 1
+        ? { missed: { action: item.missed.action, why: trimError(typeof item.missed.why === "string" ? item.missed.why : "") || "the target was not on the screen" } } : {}),
       ...(isRecord(item.fix) ? { fix: { ...(typeof item.fix.command === "string" ? { command: item.fix.command } : {}), ...(typeof item.fix.instruction === "string" ? { instruction: item.fix.instruction } : {}) } } : {}),
     }] : []);
     return { results, ...(typeof parsed.case === "string" ? { chosen: parsed.case.trim() } : {}) };
@@ -176,6 +187,13 @@ function parseResponse(text: string, handed: Step[]): { results: StepResult[]; c
   // Plain text: a decision's case, or what came back from the last step (earlier ones done).
   if (handed[0]?.kind === "decide") return { results: [], chosen: trimmed };
   return { results: handed.map((step, index) => ({ id: step.id, ok: true, ...(index === handed.length - 1 ? { output: trimmed } : {}) })) };
+}
+
+/** How far a computer step's exact actions got: all of them when the bot reports nothing more. */
+export function computerProgress(total: number, result: Pick<StepResult, "ok" | "actionsDone" | "missed">): NonNullable<RunStep["progress"]> {
+  const missedAt = result.missed ? Math.min(result.missed.action, total) : undefined;
+  const done = Math.min(total, Math.max(0, result.actionsDone ?? (missedAt !== undefined ? missedAt - 1 : result.ok ? total : 0)));
+  return { done, total, ...(result.missed && missedAt !== undefined ? { stoppedAt: { action: missedAt, why: result.missed.why } } : {}) };
 }
 
 function record(run: RunRecord, state: RunStep, output: string | undefined): void {
@@ -258,6 +276,7 @@ export class WorkflowRunner {
       if (!result) break;
       const wasFailed = state.state === "failed";
       record(run, state, result.output);
+      if (step.kind === "computer") state.progress = computerProgress(step.actions.length, result);
       let failure = result.ok ? undefined : trimError(result.error ?? result.output ?? "The step failed.");
       const late = limit !== undefined && ((result.seconds ?? 0) > limit
         || (!wasFailed && state.handedAt !== undefined && Number.isFinite(budget) && now - state.handedAt > budget * 1_000));

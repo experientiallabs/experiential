@@ -17,6 +17,8 @@ export const LIMITS = {
   cases: 8,
   rules: 16,
   delegateTasks: 8,
+  /** Desktop actions in one computer step. */
+  computerActions: 24,
   editSteps: 20,
   response: 20_000,
   /** Bytes of one saved workflow, as JSON. */
@@ -52,6 +54,12 @@ export interface Check { words?: string; rule?: Rule }
 
 /** One case of a decide step; it is taken when every rule holds (no rules: the bot chooses). */
 export interface DecideCase { name: string; rules?: Rule[] }
+/** The desktop actions a computer step may repeat: clicks, typing, keys, scrolling, dragging, opening apps and pages. */
+export const COMPUTER_ACTION_TOOLS = ["computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait"] as const;
+export type ComputerActionTool = typeof COMPUTER_ACTION_TOOLS[number];
+/** One desktop action: the computer tool and its arguments (a `target` names the app, window or control it acts on). */
+export interface ComputerAction { tool: ComputerActionTool; args: Record<string, Value> }
+
 export interface DelegateTask { bot: string; task: string; doneWhen?: string }
 
 interface StepBase {
@@ -76,6 +84,8 @@ export type Step = StepBase & (
   | { kind: "ai"; instruction: string; input?: Ref }
   | { kind: "decide"; question: string; cases: DecideCase[]; otherwise?: string }
   | { kind: "delegate"; tasks: DelegateTask[] }
+  /** Up to 24 desktop actions done in order; each target is found on the screen first, and a miss hands the rest to the bot. */
+  | { kind: "computer"; actions: ComputerAction[] }
   /** A program saved with the workflow: the bot writes `source` to `file` in its folder and runs it. */
   | { kind: "program"; language: ProgramLanguage; file: string; source: string }
 );
@@ -84,7 +94,7 @@ export type ProgramLanguage = typeof PROGRAM_LANGUAGES[number];
 export type StepKind = Step["kind"];
 
 /** Time limits by kind, in seconds; judgement steps (ai, decide, delegate) have none. */
-export const DEFAULT_TIMEOUTS: Partial<Record<StepKind, number>> = { shell: 300, program: 600, app: 120, browser: 120, file: 60 };
+export const DEFAULT_TIMEOUTS: Partial<Record<StepKind, number>> = { shell: 300, program: 600, app: 120, browser: 120, file: 60, computer: 300 };
 /** A step's time limit: its own, else its kind's default; undefined for judgement steps. */
 export function timeoutOf(step: Pick<Step, "kind" | "timeoutSeconds" | "judgement">): number | undefined {
   if (step.judgement) return undefined;
@@ -172,6 +182,8 @@ export interface RunStep {
   check?: { passed: boolean; text: string };
   /** When the step was last handed to the bot. */
   handedAt?: number;
+  /** A computer step: how many of its actions were done exactly, and where the exact actions stopped (the bot did the rest). */
+  progress?: { done: number; total: number; stoppedAt?: { action: number; why: string } };
 }
 export type RunStatus = "running" | "stopped" | "finished" | "expired";
 

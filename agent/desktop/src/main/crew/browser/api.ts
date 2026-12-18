@@ -218,6 +218,8 @@ export interface BotBrowserApi {
   /** Point at page: saves the live page as a picture of the chat and asks the bot about part of it. */
   pointCapture(botId: string): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null, question: string): Promise<void>;
+  /** What a pick of the page tells the bot (the part and the picture), to go with the next message as a chip. */
+  pointNote(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null): Promise<string>;
   /** Opens (or closes) the floating always-on-top window of a bot's browser. */
   pip(botId: string, open: boolean): Promise<string[]>;
   /** The bots whose browser floats in its own window now. */
