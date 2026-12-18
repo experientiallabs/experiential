@@ -81,6 +81,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `chatMenuItems` (`chat-menu.ts`) | `label`, `appliesTo` (default bots), `hidden?`, `run(record, view)` | A bot's or channel's context menu (right click or the row's "...") . |
 | `overlays` (`overlays.ts`) | `render(view)` | Over the whole window. |
 | `composerAddons` (`composer.ts`) | `placeholder({ chat, view })`, `render({ chat, view, input, value, setValue })` | Above the message box with access to the field (an @ menu, a send mode); the first placeholder returned wins. |
+| `composerGoals` (`composer.ts`) | `applies({ chat, view })`, `start(text, { chat, view })` | Runs "Work until done" and `/goal` for the chats it owns (automations' goals for bots); without one the goal is sent as a message. |
 | `turnDecorations` (`turns.ts`) | `hidePrompt`, `text`, `above`, `below` (each gets `{ turn, running, view }`) | Around each turn of the transcript. |
 | `timelineSources` (`turns.ts`) | `rows(view)` returning `{ key, at, node }` | Rows of the transcript that belong to no turn, merged with the turns by time. |
 
