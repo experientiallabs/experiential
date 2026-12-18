@@ -45,15 +45,15 @@ export function useHandOffs(): HandOff[] {
 type Point = { x: number; y: number };
 /** Lines between bot cards, in the plane's own coordinates, so they pan and zoom with it. */
 export function EdgeLines({ edges, plane, zoom, list, revision }: { edges: MapEdge[]; plane: RefObject<HTMLDivElement | null>; zoom: number; list: Department[]; revision: unknown }) {
-  const [centers, setCenters] = useState<Record<string, Point & { h: number }>>({});
+  const [centers, setCenters] = useState<Record<string, Point & { h: number; w: number }>>({});
   useLayoutEffect(() => {
     const root = plane.current;
     if (!root) return;
     const box = root.getBoundingClientRect();
-    const next: Record<string, Point & { h: number }> = {};
+    const next: Record<string, Point & { h: number; w: number }> = {};
     for (const node of root.querySelectorAll<HTMLElement>("[data-bot-id]")) {
       const rect = node.getBoundingClientRect();
-      next[node.dataset.botId!] = { x: (rect.left - box.left + rect.width / 2) / zoom, y: (rect.top - box.top + rect.height / 2) / zoom, h: rect.height / zoom / 2 };
+      next[node.dataset.botId!] = { x: (rect.left - box.left + rect.width / 2) / zoom, y: (rect.top - box.top + rect.height / 2) / zoom, h: rect.height / zoom / 2, w: rect.width / zoom / 2 };
     }
     setCenters((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
   }, [plane, zoom, revision, edges]);
@@ -62,16 +62,21 @@ export function EdgeLines({ edges, plane, zoom, list, revision }: { edges: MapEd
     {edges.map((edge) => {
       const a = centers[edge.fromId], b = centers[edge.toId];
       if (!a || !b) return null;
-      // Leave from the bottom of the source and enter the top of the target when one sits below the other.
-      const down = b.y > a.y;
-      const start = { x: a.x, y: a.y + (down ? a.h : -a.h) }, end = { x: b.x, y: b.y + (down ? -b.h : b.h) };
-      const mid = (start.y + end.y) / 2;
+      // Side by side: leave and enter through the facing sides; stacked: through the facing top and bottom.
+      const across = Math.abs(b.x - a.x) > a.w + b.w;
+      const right = b.x > a.x, down = b.y > a.y;
+      const start = across ? { x: a.x + (right ? a.w : -a.w), y: a.y } : { x: a.x, y: a.y + (down ? a.h : -a.h) };
+      const end = across ? { x: b.x + (right ? -b.w : b.w), y: b.y } : { x: b.x, y: b.y + (down ? -b.h : b.h) };
+      const midX = (start.x + end.x) / 2, mid = (start.y + end.y) / 2;
+      const path = across ? `M ${start.x} ${start.y} C ${midX} ${start.y}, ${midX} ${end.y}, ${end.x} ${end.y}` : `M ${start.x} ${start.y} C ${start.x} ${mid}, ${end.x} ${mid}, ${end.x} ${end.y}`;
+      const working = edge.state === "working" ? "Working" : "";
       const cross = home(edge.fromId)?.id !== home(edge.toId)?.id;
-      const label = edge.state === "working" ? "Working" : "";
+      // A label that does not fit between the cards is left out; the footer lists every hand-off.
+      const label = working && cross ? `${home(edge.fromId)?.name ?? "General"} → ${home(edge.toId)?.name ?? "General"} · ${working}` : working;
       return <g key={edge.key} data-state={edge.state}>
-        <path className="crew-map-line" data-state={edge.state} d={`M ${start.x} ${start.y} C ${start.x} ${mid}, ${end.x} ${mid}, ${end.x} ${end.y}`} />
-        {label && <text className="crew-map-line-label" x={(start.x + end.x) / 2} y={mid - 6} textAnchor="middle">
-          {cross ? `${home(edge.fromId)?.name ?? "General"} → ${home(edge.toId)?.name ?? "General"} · ${label}` : label}</text>}
+        <path className="crew-map-line" data-state={edge.state} d={path} />
+        {label && (!across || Math.abs(end.x - start.x) > label.length * 6.5 + 16) && <text className="crew-map-line-label" x={midX} y={across ? Math.min(start.y, end.y) - 10 : mid - 6} textAnchor="middle">
+          {label}</text>}
       </g>;
     })}
   </svg>;

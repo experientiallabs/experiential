@@ -199,6 +199,9 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     let dialog = page.getByRole("dialog", { name: "Coordination between departments" });
     await dialog.getByRole("radio", { name: /All bots/ }).check();
     await page.screenshot({ path: testInfo.outputPath("departments-coordination-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: testInfo.outputPath("departments-coordination-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     await map.getByRole("button", { name: "Close team map" }).click();
@@ -231,6 +234,9 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     await dialog.getByRole("combobox", { name: "Model for every bot" }).selectOption("experiential-small");
     await expect(dialog.getByRole("list", { name: "What each bot gets" })).toContainText("Will change");
     await page.screenshot({ path: testInfo.outputPath("departments-bulk-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: testInfo.outputPath("departments-bulk-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
     await dialog.getByRole("button", { name: /Apply to 2 bots/ }).click();
     await expect(dialog.getByRole("status")).toHaveText("2 applied · 0 already set · 0 skipped");
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -251,6 +257,9 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     await add.getByRole("button", { name: "Add" }).click();
     await expect(dialog.getByRole("region", { name: "People" })).toContainText("Owns pricing.");
     await page.screenshot({ path: testInfo.outputPath("departments-memory-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: testInfo.outputPath("departments-memory-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
     await page.keyboard.press("Escape");
     gateway.script([{ text: "Noted." }]);
     await input.fill("What do you know?");
