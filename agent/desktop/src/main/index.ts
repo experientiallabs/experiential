@@ -1,3 +1,5 @@
+// First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
+import "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

@@ -724,8 +724,13 @@ npm --prefix agent/desktop test
 npm --prefix agent/desktop run test:e2e
 ```
 
-Linux GUI tests need a display, for example `xvfb-run --auto-servernum npm --prefix
-agent/desktop run test:e2e`. CI exercises both development and packaged apps on macOS and
+Every Playwright run is headless: `EXP_CODE_DESKTOP_HEADLESS=1` (set by `playwright.config.ts` and
+in every spec's launch environment; use it in screenshot scripts too) creates windows off screen and
+never shows or focuses them, hides the Dock icon and keeps the app from becoming active on macOS, and
+sends nothing outside the app (no system notifications, tray item, global shortcut, login item,
+browser or Finder window, or permission prompt; `src/main/desktop-headless.ts`). Page screenshots
+still paint. Specs run one at a time. Linux GUI tests need a display, for example
+`xvfb-run --auto-servernum npm --prefix agent/desktop run test:e2e`. CI exercises both development and packaged apps on macOS and
 Linux. Tests use an isolated temporary home and a local fake gateway with the real bundled
 agent: no customer credentials or paid model requests are needed. They cover file writes,
 saved context, restart, cancellation, forced host termination, large-log recovery, error

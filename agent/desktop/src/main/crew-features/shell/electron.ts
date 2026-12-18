@@ -8,6 +8,7 @@ import type { DesktopService } from "../../service.js";
 import { CREW_SCHEME, isCrewLink } from "./deep-links.js";
 import { runningShell } from "./index.js";
 import { attachShellPlatform, type ShellPlatform } from "./platform.js";
+import { headless } from "../../desktop-headless.js";
 
 /** The launch argument a login item passes, so Crew starts in the tray without a window. */
 export const HIDDEN_ARG = "--hidden";
@@ -91,7 +92,8 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
     setTray: (menu, act) => {
       trayAct = act;
       closeToTray = !!menu && (runningShell()?.settings.startup.closeToTray ?? false);
-      if (!menu) { tray?.destroy(); tray = null; return; }
+      // A headless run (tests, screenshots) puts nothing in the menu bar.
+      if (!menu || headless) { tray?.destroy(); tray = null; return; }
       if (!tray) {
         const image = process.platform === "darwin" ? nativeImage.createFromPath(join(assets(), "trayTemplate.png")) : nativeImage.createFromPath(join(assets(), "experiential.png")).resize({ width: 22, height: 22 });
         if (process.platform === "darwin") image.setTemplateImage(true);

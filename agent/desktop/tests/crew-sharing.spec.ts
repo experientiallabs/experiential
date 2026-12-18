@@ -16,7 +16,7 @@ async function launchCrew(root: string, gateway: FakeGateway, ready: (page: Page
   const saved = await holdTestCredentials(root);
   const app = await electron.launch({ chromiumSandbox: true,
     ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
       EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" },
@@ -58,7 +58,7 @@ const apps = new WeakMap<Page, ElectronApplication>();
 
 function cli(root: string, args: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
-    const child = execFile(process.execPath, [CLI, "crew", ...args], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") }, timeout: 60_000 },
+    const child = execFile(process.execPath, [CLI, "crew", ...args], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") }, timeout: 60_000 },
       (error, stdout, stderr) => done({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr }));
     if (input !== undefined) child.stdin!.end(input);
   });
@@ -230,7 +230,7 @@ test("Crew sharing: the exp-code crew CLI and its MCP server send to a bot and r
 
     // An MCP client over stdio lists bots and sends a message; the reply comes back and shows in the app.
     const client = new McpClient({ name: "crew-e2e", version: "1" });
-    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") } }));
+    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") } }));
     try {
       const tools = (await client.listTools()).map((tool) => tool.name);
       expect(tools).toEqual(expect.arrayContaining(["list_bots", "send_bot_message", "wait_for_conversation", "get_bot_messages"]));
