@@ -36,7 +36,17 @@ const QUEUE_LIMIT = 50;
 /** The chat surface's host actions: steer, queue, branches, find, export and attachments (`ChatApi`). */
 export function conversationActions(deps: ChatActionsDeps): CrewFeature {
   const { service, crew } = deps;
-  const metas = new ConversationMetaStore(join(deps.root, "conversations"));
+  const store = new ConversationMetaStore(join(deps.root, "conversations"));
+  // Every change tells the renderer, so a branch switch or a pin shows at once.
+  const metas = {
+    read: (id: string) => store.read(id),
+    forget: (id: string) => store.forget(id),
+    change: async <T>(id: string, action: Parameters<typeof store.change<T>>[1]): Promise<T> => {
+      const value = await store.change(id, action);
+      emit("meta", { conversationId: id });
+      return value;
+    },
+  };
   const staging = new AttachmentStaging(join(deps.root, "staging"));
   const queuesPath = join(deps.root, "queues.json");
   let queues: Record<string, ConversationQueue> = {};

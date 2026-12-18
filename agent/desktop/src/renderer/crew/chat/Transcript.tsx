@@ -124,14 +124,28 @@ export function Transcript(props: TranscriptProps) {
   const act = (action: () => Promise<unknown>) => void action().catch((error) => report(problemText(error)));
   const copy = (text: string) => window.desktop.copyText(text);
 
+  /**
+   * Versions of a message. Under the user's message: each different text it was edited to. Under the
+   * reply: each answer to this same text (regenerations and retries).
+   */
   function versionsOf(runId: string, side: "user" | "bot") {
-    const versions = siblings(runs, meta, runId);
-    if (versions.length < 2) return null;
-    const prompts = new Set(versions.map((id) => byId.get(id) ? promptOf(byId.get(id)!).text : ""));
-    // Edits change the message, so the arrows sit under it; regenerations change only the reply.
-    if ((prompts.size > 1) !== (side === "user")) return null;
-    return { index: versions.indexOf(runId), count: versions.length, busy,
-      go: (index: number) => { const target = versions[index]; if (target) act(() => chatApi.switchBranch(conversationId, target)); } };
+    const all = siblings(runs, meta, runId);
+    const text = (id: string) => byId.get(id) ? promptOf(byId.get(id)!).text : "";
+    const mine = text(runId);
+    let list: string[];
+    let index: number;
+    if (side === "bot") {
+      list = all.filter((id) => text(id) === mine);
+      index = list.indexOf(runId);
+    } else {
+      const groups = [...new Set(all.map(text))];
+      // Each edit is one version; going to it shows its newest answer.
+      list = groups.map((group) => all.filter((id) => text(id) === group).at(-1)!);
+      index = groups.indexOf(mine);
+    }
+    if (list.length < 2 || index < 0) return null;
+    return { index, count: list.length, busy,
+      go: (next: number) => { const target = list[next]; if (target) act(() => chatApi.switchBranch(conversationId, target)); } };
   }
 
   const pinnedKey = meta.pinned ? messageKey(meta.pinned.runId, meta.pinned.side) : null;

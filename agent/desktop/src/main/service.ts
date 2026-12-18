@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
@@ -380,9 +380,17 @@ export class DesktopService {
     try {
       await this.poll(run);
       if (!run.tail.ended) {
-        const event: RunEvent = { seq: run.tail.lastSeq + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 };
-        await appendFile(join(run.directory, "events.jsonl"), `\n${JSON.stringify(event)}\n`, { mode: 0o600 });
-        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events: [event] });
+        // A run the user stopped before its runner could answer the stop was stopped, not interrupted.
+        run.status = run.stopTimer ? "aborted" : "interrupted";
+        const events: RunEvent[] = [];
+        // A runner that never started still shows the message the user sent.
+        if (run.tail.lastSeq === 0) {
+          const spec = await readFile(join(run.directory, "run.json"), "utf8").then((text) => JSON.parse(text) as RunInput, () => null);
+          if (spec) events.push({ seq: 1, ts: Date.now(), type: "run_start", runId: run.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: false });
+        }
+        events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
+        await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => JSON.stringify(event)).join("\n")}\n`, { mode: 0o600 });
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
       }
     } finally {
       if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
