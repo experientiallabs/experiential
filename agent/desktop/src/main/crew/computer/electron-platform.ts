@@ -1,6 +1,8 @@
 import { app, clipboard, desktopCapturer, globalShortcut, nativeImage, powerSaveBlocker, screen, shell, systemPreferences } from "electron";
 import { nativeHelper } from "../native/index.js";
+import { LinuxComputerDriver } from "./linux-driver.js";
 import { MacComputerDriver, openCommand, osascript } from "./mac-driver.js";
+import { execProgram } from "./sandbox.js";
 import { memoryPlatform, stubDriverFor, UnsupportedDriver, type ComputerPlatform } from "./platform.js";
 
 /** The real platform: Electron's main-process APIs. The only computer module that imports Electron. */
@@ -11,7 +13,9 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
   const driver = process.platform === "darwin" ? new MacComputerDriver({
     desktopCapturer, systemPreferences, screen, clipboard,
     openExternal: (url) => shell.openExternal(url),
-  }, osascript, openCommand, nativeHelper()) : new UnsupportedDriver();
+  }, osascript, openCommand, nativeHelper()) : process.platform === "linux"
+    ? new LinuxComputerDriver({ desktopCapturer, screen, openExternal: (url) => shell.openExternal(url) }, execProgram, env)
+    : new UnsupportedDriver();
   let blocker: number | null = null;
   return {
     driver,

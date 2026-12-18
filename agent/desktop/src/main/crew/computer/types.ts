@@ -9,6 +9,8 @@ export interface ComputerPermissions {
   supported: boolean;
   screen: ScreenAccess;
   accessibility: boolean;
+  /** Why this computer cannot be used, when the platform says more than the two permissions. */
+  problem?: string;
 }
 export const permissionsReady = (permissions: ComputerPermissions): boolean =>
   permissions.supported && permissions.screen === "granted" && permissions.accessibility;

@@ -61,8 +61,8 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
   async function ready(): Promise<ComputerDriver> {
     const driver = deps.driver();
     const permissions = await driver.permissions();
-    if (!permissions.supported) throw new Error("Computer use works on macOS only.");
-    if (!permissionsReady(permissions)) throw new Error("Computer use needs Screen Recording and Accessibility for this app. Ask the user to allow them in the bot's Screen tab.");
+    if (!permissions.supported) throw new Error(permissions.problem ?? "Computer use works on macOS and Linux (X11) only.");
+    if (!permissionsReady(permissions)) throw new Error(permissions.problem ?? "Computer use needs Screen Recording and Accessibility for this app. Ask the user to allow them in the bot's Screen tab.");
     return driver;
   }
   async function picture(driver: ComputerDriver, caption: string, signal: AbortSignal, displayId?: string): Promise<{ record: FrameRecord; unchanged: boolean; image: CrewToolResult["images"] }> {
