@@ -233,6 +233,20 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   stops at 13 turns, after three turns without a decision, or when the same step is assigned three times.
   Bots in a channel also get `list_rooms`, `list_room_targets`, `post_to_room` (post into another channel
   they belong to, with limits against floods and loops) and `room_plan` (shared plan pages).
+- **Threads.** A channel holds threads, each its own conversation; the channel's own is its main
+  thread. Switch threads from the header, or open **Threads** to see the channel as a feed where each
+  line you write starts a thread. A thread can be renamed (new threads are named by the routing model
+  after their first message), pinned, closed and reopened (your next message reopens it), archived,
+  forked or deleted, and keeps its own turn time limit. A member whose context in a thread passes 120k
+  tokens is flagged once, with an action to continue in a fresh thread that starts from the recent
+  messages. A member that worked but ended without a reply is asked once for a short result. A member
+  busy elsewhere is waited for up to 30 minutes, and a paused department's bots sit rounds out.
+- **Team tools.** Every bot can list the crew (`list_bots`) and models (`list_models`), propose a new
+  profile or model (applied when you allow the tool request), and talk to another bot
+  (`talk_to_bot`), which opens a channel of the two that you can read and reply into. In a channel,
+  bots can start, list, rename and post to threads, close the thread when done, and hand work to
+  members (`coordinate_bots`, then `assignment_status`); a lead can also retry a failed thread, create
+  bots and create or change the channels it leads.
 - **Departments and the team map.** A department groups bots (each bot in at most one) with a color, a
   Chief of Staff, shared instructions every member reads, and defaults for new bots. Manage them from the
   sidebar's **Departments** section and the bot menu. The team map (the map button in that section)
