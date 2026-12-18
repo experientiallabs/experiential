@@ -172,6 +172,18 @@ rungs with a 400 on `prompt` when no other rung remains.
   never billed at the generation rate. Measured on `grok-imagine-image-2.0` (2026-11-19, xAI's
   `usage.cost_in_usd_ticks` at 1e10 ticks per dollar): a generation $0.04, an edit $0.06 per
   edited image plus $0.01 per source image, whatever the source image's size.
+- **MiniMax H3-Image** (`MiniMax-H3-Image`, `-Highspeed`; a rung on `https://api.minimax.io/v1`):
+  the upload becomes MiniMax's JSON edit at `{root}/images/edits`: every source image as a data
+  URI in `images[].image_url` (the request contract's 16-image cap is MiniMax's own), `prompt`,
+  `n`, and `size`, `output_format` and `response_format` when set (MiniMax's defaults
+  otherwise; `url` output passes through). A mask, an image that is not PNG, JPEG or WebP, and
+  `quality`, `background`, `input_fidelity`, `output_compression`, `moderation`, `style` or a
+  Stability control are refused by name. `256x256` and `512x512` are below MiniMax's minimum
+  area (655,360 pixels) and are refused by name on generations and edits alike. MiniMax reports
+  no token usage (`usage.generated_images` only), so like xAI the rung is admitted for an edit
+  only on an `image` unit card with an `edit` rate and an `input_rates` entry (`{"": 0}` when the
+  reference images are not billed). A MiniMax answer item that carries only `error` (a partially
+  failed `n > 1`) fails the answer as malformed and bills nothing.
 
 Fireworks retired serverless image generation (FLUX) on 2026-06-10, so no Fireworks image lane
 exists.
