@@ -98,7 +98,8 @@ export function CallBar({ view }: { view: CrewView }) {
   const phase = state.muted ? "Muted" : state.holding ? `Release ${holdKeys()} to send` : PHASES[state.phase];
   return <section className="crew-call-bar" aria-label={`Call with ${state.name}`} data-phase={state.phase}
     title={`Hold ${holdKeys()} to talk · Space interrupts · Esc hangs up`}>
-    <span className="crew-call-meter" aria-hidden="true" style={{ transform: `scaleY(${state.phase === "listening" || state.phase === "hearing" ? 0.2 + state.level * 0.8 : 0.2})` }} />
+    <span className="crew-call-meter" aria-hidden="true">{[0.6, 1, 0.75].map((weight, index) => <span key={index}
+      style={{ transform: `scaleY(${state.phase === "listening" || state.phase === "hearing" ? 0.2 + Math.min(1, state.level * weight) * 0.8 : state.phase === "speaking" ? 0.7 : 0.2})` }} />)}</span>
     <div className="min-w-0 flex-1">
       <div className="flex items-baseline gap-2 text-[13px]"><strong>{state.speakerName && state.phase === "speaking" ? state.speakerName : state.name}</strong>
         <span className="text-xs text-muted" aria-live="polite">{phase}</span><span className="text-xs text-muted">{clock((Date.now() - state.startedAt) / 1000)}</span></div>

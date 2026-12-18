@@ -10,7 +10,7 @@ import {
 import type { CrewBot } from "../../shared.js";
 import { workspaceFile } from "../storage.js";
 import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
-import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan } from "./types.js";
+import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
 import { VoiceGateway } from "./voice-gateway.js";
 
 /** The largest file a media card or the viewer reads (a long clip). */
@@ -223,7 +223,20 @@ export function createVoiceFeature(host = new VoiceHost()) {
         await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));
       },
     },
-    tools: (plan, ctx) => host.botVoice(plan.speaker).voiceNotes ? [{
+    tools: (plan, ctx) => [{
+      name: "attach_file",
+      description: "Show the user a picture, clip or audio file from your folder at full size in the chat (PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV). Use it for a file you made or changed yourself; media you generate with generate_image or generate_video is shown already.",
+      parameters: { type: "object", properties: { path: { type: "string", description: "The file, relative to your folder." } }, required: ["path"], additionalProperties: false },
+      readOnly: true,
+      approval: "never",
+      run: async (args) => {
+        const file = await host.file(ctx, plan.conversationId, args.path);
+        const type = MEDIA_TYPES[extname(file).toLowerCase()];
+        if (!type || type === "text/plain" || type === "video/quicktime") throw new Error("attach_file shows pictures, clips and audio: PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV, Ogg, M4A, FLAC or AAC.");
+        if ((await stat(file)).size > MAX_MEDIA_BYTES) throw new Error("That file is too large to show in the chat.");
+        return `Showing ${String(args.path)} in the chat.`;
+      },
+    }, ...(host.botVoice(plan.speaker).voiceNotes ? [{
       name: "send_voice_note",
       description: `Send the user a short spoken note in your own voice, played with your reply. Write plain speakable words (no markdown, code or links), at most ${MAX_VOICE_NOTE_CHARS} characters. Do not repeat the note's words in your reply.`,
       parameters: { type: "object", properties: { text: { type: "string", description: "The words to say." } }, required: ["text"], additionalProperties: false },
@@ -242,7 +255,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
         await ctx.writeJson("notes.json", [...await ctx.readJson<VoiceNote[]>("notes.json", []), note]);
         return `Voice note ${note.id} attached. The user hears it with your reply.`;
       },
-    }] : [],
+    } satisfies CrewTool] : [])],
     instructions: (plan) => {
       const pictures = host.attached.get(plan.conversationId) ?? [];
       const attached = pictures.length ? `\n- With this message the user attached: ${pictures.map((entry) => entry.path).join(", ")}. Look at them with read before answering.` : "";

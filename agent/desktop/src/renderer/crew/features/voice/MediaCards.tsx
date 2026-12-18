@@ -62,7 +62,7 @@ function ImageMedia({ view, item }: { view: CrewView; item: MediaItem }) {
         : problem ? <span className="crew-media-note">The image didn't load. <span className="underline" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); setRetry(retry + 1); }}>Retry</span></span>
           : <span className="crew-media-note">Loading {fileName(item.path)}...</span>}
     </button>
-    <figcaption><span title={item.model}>{modelName(item.model)}</span>{item.size && <span>{item.size}</span>}<Actions view={view} item={item} edit /></figcaption>
+    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.size && <span>{item.size}</span>}<Actions view={view} item={item} edit /></figcaption>
   </figure>;
 }
 
@@ -74,7 +74,7 @@ function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
       {url ? <video src={url} controls preload="metadata" aria-label={`Clip ${fileName(item.path)}`} />
         : <span className="crew-media-note">{problem ? "This clip is unavailable here. Download it to play it." : `Loading ${fileName(item.path)}...`}</span>}
     </div>
-    <figcaption><span title={item.model}>{modelName(item.model)}</span>{item.seconds !== undefined && <span>{item.seconds} s</span>}{item.size && <span>{item.size}</span>}<Actions view={view} item={item} /></figcaption>
+    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.seconds !== undefined && <span>{item.seconds} s</span>}{item.size && <span>{item.size}</span>}<Actions view={view} item={item} /></figcaption>
   </figure>;
 }
 
@@ -83,7 +83,7 @@ function AudioMedia({ view, item }: { view: CrewView; item: MediaItem }) {
   const modelName = useModelName();
   return <figure className="crew-media" aria-label={`Speech ${fileName(item.path)}`}>
     <AudioPlayer src={url} label="speech" seconds={item.seconds} />
-    <figcaption><span title={item.model}>{modelName(item.model)}</span>{item.voice && <span>{item.voice}</span>}<Actions view={view} item={item} /></figcaption>
+    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.voice && <span>{item.voice}</span>}<Actions view={view} item={item} /></figcaption>
   </figure>;
 }
 
@@ -148,4 +148,17 @@ export function VoiceNoteCard({ tool, running }: { tool: ToolView; running: bool
     {problem ? <p className="text-xs text-muted">{problem}</p> : <AudioPlayer src={state?.url ?? null} label="voice note" />}
     <details className="crew-transcript"><summary>Transcript</summary><p>{text}</p></details>
   </section>;
+}
+
+const KINDS: Record<string, MediaItem["kind"]> = { png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", mp4: "video", webm: "video",
+  mp3: "audio", wav: "audio", ogg: "audio", m4a: "audio", flac: "audio", aac: "audio" };
+
+/** A file a bot showed with attach_file, at full size. */
+export function AttachedFileCard({ tool, running, view }: { tool: ToolView; running: boolean; view: CrewView }) {
+  const path = typeof tool.args.path === "string" ? tool.args.path.replace(/^\.\//, "") : "";
+  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="mr-2 inline animate-spin" />Opening {fileName(path)}...</p> : null;
+  if (tool.error) return <p className="crew-media-line" role="alert"><span className="text-danger">The file wasn't shown.</span> <span className="text-muted">{tool.output.split("\n")[0]}</span></p>;
+  const kind = KINDS[path.split(".").at(-1)?.toLowerCase() ?? ""] ?? "image";
+  const item: MediaItem = { kind, path, mimeType: "", bytes: 0, model: "" };
+  return kind === "image" ? <ImageMedia view={view} item={item} /> : kind === "video" ? <VideoMedia view={view} item={item} /> : <AudioMedia view={view} item={item} />;
 }

@@ -70,6 +70,10 @@ describe("media catalog", () => {
     expect((await catalog.choose("image", "grok-imagine-image")).model).toBe("grok-imagine-image");
     await expect(catalog.choose("speech", "whisper-1")).rejects.toThrow(/not a model for speech.*Available: tts-1/);
     expect(calls).toEqual(["https://api.example/api/v1/models Bearer xpl_k"]);
+    // A host's default leads when listed for the kind, and is ignored otherwise; a named model still wins.
+    expect((await catalog.choose("image", undefined, undefined, "grok-imagine-image")).model).toBe("grok-imagine-image");
+    expect((await catalog.choose("image", undefined, undefined, "tts-1")).model).toBe("gpt-image-2");
+    expect((await catalog.choose("image", "gpt-image-2", undefined, "grok-imagine-image")).model).toBe("gpt-image-2");
   });
 
   it("says so when no model of a kind is listed, and retries a failed read", async () => {

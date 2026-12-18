@@ -9,7 +9,7 @@ import { AutoRead } from "./AutoRead.js";
 import { BotVoiceTab } from "./BotVoiceTab.js";
 import { CallBar, CallButton, CallRecordRow } from "./Call.js";
 import { DictationButton } from "./Dictation.js";
-import { MediaToolCard, VoiceNoteCard } from "./MediaCards.js";
+import { AttachedFileCard, MediaToolCard, VoiceNoteCard } from "./MediaCards.js";
 import { MediaViewer } from "./MediaViewer.js";
 import { MediaGenerationSettings, VoiceSettings } from "./Settings.js";
 import { SpeakButton } from "./SpeakButton.js";
@@ -20,6 +20,7 @@ import { SpeakButton } from "./SpeakButton.js";
 for (const tool of ["generate_image", "edit_image", "generate_video", "speak", "transcribe"]) {
   messageRenderers.register(toolRenderer({ id: `voice-${tool.replace(/_/g, "-")}`, tool, render: (props) => <MediaToolCard {...props} /> }));
 }
+messageRenderers.register(toolRenderer({ id: "voice-attach-file", tool: "attach_file", render: ({ tool, running, view }) => <AttachedFileCard tool={tool} running={running} view={view} /> }));
 messageRenderers.register(toolRenderer({ id: "voice-note", tool: "send_voice_note", render: ({ tool, running }) => <VoiceNoteCard tool={tool} running={running} /> }));
 
 messageFooters.register({ id: "voice-read-aloud", render: ({ turn, text, running, speaker, view }) =>

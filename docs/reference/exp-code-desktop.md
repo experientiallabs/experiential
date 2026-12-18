@@ -224,6 +224,33 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   a run ends; **Stop** withdraws it. The sidebar shows which chats are working, queued, waiting for a
   tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
   a link above the message box opens the next chat that waits.
+- **Voice.** Voice runs on the gateway's Deepgram models: speech through `/v1/audio/speech` (the Aura
+  model, 92 voices in seven languages) and listening through `/v1/audio/transcriptions` (Nova-3). The
+  models come from `GET /v1/models`; Settings > Voice can pick others the key lists. Every reply has a
+  speaker button (read, pause, resume, stop; Markdown is read as prose, code and tables are named, keys
+  and tokens are masked). A bot's **Voice** tab picks its voice (searchable, with samples), reads its
+  replies aloud as they arrive, allows voice notes (the `send_voice_note` tool: a spoken note under the
+  reply with its words as the transcript), a voice note with every reply, playback speed and desktop
+  notifications. The microphone beside the model name dictates into the message box (**Cmd+D**, Esc
+  stops). The phone in the header starts a take-turns call: you talk, a pause ends your turn (Settings
+  > Voice > Wait after you stop talking), the words are sent as your message, and the reply is spoken
+  in the bot's voice. While a bot works it says what it is doing; a tool approval is read out and
+  answered with a spoken yes or no (skills are approved in the chat); Space interrupts, Esc or "hang
+  up" ends the call, Control+Option held is push to talk, and leaving the chat hangs up. A call
+  leaves one row under its last reply that opens its record (your requests and the approvals decided
+  by voice). Channel calls speak each answer in the answering member's voice; starting a turn with a
+  member's name directs it to them. Live talk-over calls need a streaming speech lane the gateway does
+  not serve yet, so the call menu shows them unavailable. Recording asks macOS for the microphone the
+  first time (the app window may record audio only); a clip is sent to the gateway, never kept.
+- **Images and video.** A bot's `generate_image`, `edit_image`, `generate_video`, `speak` and
+  `transcribe` calls show as cards in the chat: making (a clip shows progress and time), done, failed
+  or unfinished. A picture opens a full view (arrow keys step through the chat's pictures and clips,
+  scroll or double-click zooms, drag pans), and cards and the viewer copy, download, show in folder,
+  or put a picture in the message box to edit it. Settings > Images and video picks the image and
+  video models (bots and avatars use them; a bot's Voice tab can override them) and how many per
+  reply. Paste, drop or attach pictures to a message: they are saved in the chat's `attachments/`
+  folder and named to the bot (10 per message, 10 MB each). A bot's Voice tab also generates its
+  picture from a description through the image model, or takes an uploaded one.
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.

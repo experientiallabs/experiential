@@ -29,8 +29,15 @@ export function progressOf(turn: Turn, toolId: string): { status: string; percen
 
 /** Every picture and clip of a chat, in reading order: the viewer steps through them. */
 export function chatMedia(turns: readonly Turn[]): MediaItem[] {
-  return turns.flatMap((turn) => turn.events.flatMap((event) => event.type === "tool_end" && !event.isError ? (event.media ?? []) as MediaItem[] : []))
-    .filter((item) => item.kind === "image" || item.kind === "video");
+  return turns.flatMap((turn) => {
+    const shown = new Map(turn.events.flatMap((event) => event.type === "tool_start" && event.name === "attach_file" && typeof event.args.path === "string" ? [[event.id, event.args.path.replace(/^\.\//, "")]] : []));
+    return turn.events.flatMap((event): MediaItem[] => {
+      if (event.type !== "tool_end" || event.isError) return [];
+      const path = shown.get(event.id);
+      if (path) return /\.(png|jpe?g|gif|webp)$/i.test(path) ? [{ kind: "image", path, mimeType: "", bytes: 0, model: "" }] : /\.(mp4|webm)$/i.test(path) ? [{ kind: "video", path, mimeType: "", bytes: 0, model: "" }] : [];
+      return (event.media ?? []) as MediaItem[];
+    });
+  }).filter((item) => item.kind === "image" || item.kind === "video");
 }
 
 /** Files read from a chat's folder, as object URLs, kept for the session (bounded). */

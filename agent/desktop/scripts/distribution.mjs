@@ -46,6 +46,11 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       category: "public.app-category.developer-tools",
       type: "distribution",
       hardenedRuntime: true,
+      // Crew's dictation and calls record from the microphone; the hardened runtime needs the
+      // audio-input entitlement and macOS shows the usage line in its permission prompt.
+      entitlements: join(root, "assets/entitlements.mac.plist"),
+      entitlementsInherit: join(root, "assets/entitlements.mac.plist"),
+      extendInfo: { NSMicrophoneUsageDescription: "exp-code records your voice for dictation and calls, then sends the clip to the Experiential gateway to be transcribed." },
       notarize: release,
       ...(release ? {} : { identity: null }),
     },

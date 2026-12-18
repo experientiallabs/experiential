@@ -98,7 +98,7 @@ export function MediaGenerationSettings() {
     <SettingsGroup title="Images">
       <p className="pt-2 text-xs text-muted" role="status">{line(catalog?.image, settings.imageModel, "image")}</p>
       <SettingsRow title="Image model" description="Bots and bot avatars use it.">
-        <ModelChoice label="Image model" value={settings.imageModel} models={catalog?.image} automatic="Automatic (best model for each request)" onChange={(imageModel) => save({ imageModel })} />
+        <ModelChoice label="Image model" value={settings.imageModel} models={catalog?.image} automatic="Automatic" onChange={(imageModel) => save({ imageModel })} />
       </SettingsRow>
       <SettingsRow title="Images per reply">
         <Choice label="Images per reply" value={settings.imagesPerReply} options={count(10)} onChange={(imagesPerReply) => save({ imagesPerReply })} />
@@ -108,7 +108,7 @@ export function MediaGenerationSettings() {
     <SettingsGroup title="Video clips">
       <p className="pt-2 text-xs text-muted" role="status">{line(catalog?.video, settings.videoModel, "clip")}</p>
       <SettingsRow title="Video model" description="Clips cost credits; a bot never remakes a failed clip without asking.">
-        <ModelChoice label="Video model" value={settings.videoModel} models={catalog?.video} automatic="Automatic (best model for each request)" onChange={(videoModel) => save({ videoModel })} />
+        <ModelChoice label="Video model" value={settings.videoModel} models={catalog?.video} automatic="Automatic" onChange={(videoModel) => save({ videoModel })} />
       </SettingsRow>
       <SettingsRow title="Clips per reply">
         <Choice label="Clips per reply" value={settings.clipsPerReply} options={count(30)} onChange={(clipsPerReply) => save({ clipsPerReply })} />

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, LoaderCircle, Play, Square } from "lucide-react";
 import { VOICE_LANGUAGES, VOICE_OPTIONS, VOICE_SAMPLE, voiceLabel } from "../../../../crew-media.js";
 import { useMediaSettings } from "./api.js";
@@ -15,6 +15,12 @@ export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice 
   const settings = useMediaSettings();
   const snapshot = useSpeaker();
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  // The chosen voice is in view when the picker opens (the list scrolls, never the page).
+  useEffect(() => {
+    const box = list.current, row = box?.querySelector<HTMLElement>("[aria-selected=true]");
+    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2;
+  }, []);
   const matches = useMemo(() => {
     const words = query.trim().toLowerCase().slice(0, 200);
     return VOICE_OPTIONS.filter((voice) => !words || voice.id.includes(words) || VOICE_LANGUAGES[voice.language].toLowerCase().includes(words));
@@ -43,7 +49,7 @@ export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice 
   return <div className="crew-voice-picker">
     <input type="search" className="crew-voice-search" aria-label={name ? `Search voices for ${name}` : "Search voices"} placeholder="Search voices or languages" maxLength={200}
       aria-controls={listId} value={query} onChange={(event) => setQuery(event.target.value)} />
-    <div id={listId} role="listbox" aria-label={name ? `${name}'s voice` : "Voice"} className="crew-voice-list">
+    <div ref={list} id={listId} role="listbox" aria-label={name ? `${name}'s voice` : "Voice"} className="crew-voice-list">
       {allowDefault && !query && row(null, "Default voice", defaultVoice ? voiceLabel(defaultVoice) : "None")}
       {matches.map((voice) => row(voice.id, voice.label, VOICE_LANGUAGES[voice.language]))}
       {matches.length === 0 && <p className="px-3 py-4 text-xs text-muted">No voices match. Try another name or a language.</p>}

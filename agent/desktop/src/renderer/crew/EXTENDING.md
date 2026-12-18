@@ -20,13 +20,16 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `handlers` | Renderer-callable actions, `(ctx, ...args) => result`. Arguments are `unknown`: check them. |
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
+| `media(plan, ctx)` | Default media models and speech voice for the run's media tools (`RunSpec.media`); later features win per field. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
 
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
-(to the renderer) and `send(chat, prompt)` (starts a run as if the user typed it).
+(to the renderer), `send(chat, prompt)` (starts a run as if the user typed it), `gateway()` (the
+signed-in gateway's base URL, key and trace headers, for host-side model calls such as voice) and
+`workingDirectory(conversationId)` (a chat's folder).
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
@@ -48,6 +51,8 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
 | `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
+| `composerBanners` (`composer.ts`) | `render({ chat, view })` | Strips above the message box, above any tool review (a call in progress, attached pictures). |
+| `messageFooters` (`messages.ts`) | `render({ turn, text, running, speaker, view })` | Under a reply, after its text (read aloud, a call's row). |
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |
 | `settingsSections` (`settings.ts`) | `label`, `render(view)` | Settings, after the app's own sections. |
 | `chatMenuItems` (`chat-menu.ts`) | `label`, `appliesTo` (default bots), `hidden?`, `run(record, view)` | A bot's or channel's context menu (right click or the row's "...") . |

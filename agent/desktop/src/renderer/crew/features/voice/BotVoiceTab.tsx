@@ -30,7 +30,7 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
     <h3>Picture</h3>
     <div className="flex items-center gap-3">
       <BotAvatar bot={bot} size={48} />
-      <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+      <div className="crew-avatar-actions">
         <button type="button" className="button" disabled={!!busy} onClick={() => file.current?.click()}>{busy === "uploading" ? <LoaderCircle size={13} className="animate-spin" /> : <ImagePlus size={13} />}Upload</button>
         {bot.avatar.kind === "image" && <button type="button" className="button" disabled={!!busy} onClick={() => void setAvatar(bot, { kind: "initial" }).then(() => view.refresh(), (error) => setProblem(problemText(error)))}><Trash2 size={13} />Remove</button>}
       </div>
