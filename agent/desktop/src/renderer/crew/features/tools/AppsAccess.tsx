@@ -3,11 +3,12 @@ import { ChevronRight } from "lucide-react";
 import type { ToolsConnector } from "../../../../main/crew-features/tools.js";
 import { connectorPrefix, type AppAccess, type ToolSettings } from "../../../../crew-tools.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button, EmptyState, Select, Switch } from "../../../ui/index.js";
 
 const ACCESS: readonly AppAccess[] = ["off", "read", "write"];
 
 /** One app's tools, from what bots were last offered, each a checkbox; all checked means no list is kept. */
-function AppTools({ app, known, granted, disabled, change }: { app: ToolsConnector; known: string[]; granted: string[] | undefined; disabled: boolean; change: (names: string[] | undefined) => void }) {
+function AppTools({ app, prefix, known, granted, disabled, change }: { app: ToolsConnector; prefix: string; known: string[]; granted: string[] | undefined; disabled: boolean; change: (names: string[] | undefined) => void }) {
   const t = useT();
   if (!known.length) return <p className="tools-status pb-2">{t("shellui.tools.appToolsLater")}</p>;
   const on = new Set(granted ?? known);
@@ -16,8 +17,8 @@ function AppTools({ app, known, granted, disabled, change }: { app: ToolsConnect
     change(next.length === known.length ? undefined : next);
   };
   return <div className="tools-app-tools" aria-label={t("shellui.tools.appTools", { name: app.name })}>
-    <label><input type="checkbox" checked={!granted} disabled={disabled} onChange={(event) => change(event.target.checked ? undefined : [])} />{t("shellui.tools.allTools")}</label>
-    {known.map((name) => <label key={name} title={name}><input type="checkbox" checked={on.has(name)} disabled={disabled} onChange={(event) => toggle(name, event.target.checked)} /><span>{name}</span></label>)}
+    <label><span>{t("shellui.tools.allTools")}</span><Switch checked={!granted} disabled={disabled} onChange={(event) => change(event.target.checked ? undefined : [])} /></label>
+    {known.map((name) => <label key={name}><span>{name.slice(prefix.length).replace(/_/g, " ")}</span><Switch checked={on.has(name)} disabled={disabled} onChange={(event) => toggle(name, event.target.checked)} /></label>)}
   </div>;
 }
 
@@ -44,7 +45,7 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
     <div className="tools-list">
       <label className="tools-row">
         <span className="tools-row-copy"><strong>{t("shellui.tools.limitApps")}</strong><span>{limited ? t("shellui.tools.limitAppsOn") : t("shellui.tools.limitAppsOff", { name })}</span></span>
-        <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label={t("shellui.tools.limitApps")} checked={limited} disabled={disabled}
+        <Switch label={t("shellui.tools.limitApps")} checked={limited} disabled={disabled}
           onChange={(event) => void save({ ...settings, limitApps: event.target.checked || undefined })} />
       </label>
       {apps.map((app) => {
@@ -53,17 +54,16 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
         return <div key={app.id}>
           <div className="tools-row">
             <span className="tools-row-copy"><strong>{app.name}</strong></span>
-            {limited && <select className="tools-field" aria-label={t("shellui.tools.appAccess", { name: app.name })} disabled={disabled} value={settings.apps?.[app.id] ?? "write"} onChange={(event) => setAccess(app.id, event.target.value as AppAccess)}>
-              {ACCESS.map((option) => <option key={option} value={option}>{t(`shellui.tools.access.${option}`)}</option>)}
-            </select>}
+            {limited && <Select label={t("shellui.tools.appAccess", { name: app.name })} disabled={disabled} value={settings.apps?.[app.id] ?? "write"} onChange={(next) => setAccess(app.id, next)}
+              options={ACCESS.map((option) => ({ value: option, label: t(`shellui.tools.access.${option}`) }))} />}
           </div>
           <details className="tools-disclosure">
-            <summary><ChevronRight size={13} />{t("shellui.tools.title")}{settings.appTools?.[app.id] && <span className="tools-status ml-auto font-normal">{t("shellui.tools.chosen", { count: settings.appTools[app.id]!.length })}</span>}</summary>
-            <AppTools app={app} known={known} granted={settings.appTools?.[app.id]} disabled={disabled} change={(names) => setTools(app.id, names)} />
+            <summary><ChevronRight size={13} />{t("shellui.tools.title")}{settings.appTools?.[app.id] && <span className="tools-status ms-auto font-normal">{t("shellui.tools.chosen", { count: settings.appTools[app.id]!.length })}</span>}</summary>
+            <AppTools app={app} prefix={prefix} known={known} granted={settings.appTools?.[app.id]} disabled={disabled} change={(names) => setTools(app.id, names)} />
           </details>
         </div>;
       })}
-      {!apps.length && <p className="tools-status py-2">{t("shellui.tools.noApps")} <button type="button" className="underline" onClick={() => openSettings("connectors")}>{t("shellui.tools.connectApp")}</button></p>}
+      {!apps.length && <EmptyState action={<Button size="sm" onClick={() => openSettings("connectors")}>{t("shellui.tools.connectApp")}</Button>}>{t("shellui.tools.noApps")}</EmptyState>}
     </div>
   </section>;
 }

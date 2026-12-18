@@ -127,9 +127,12 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
     await openProfileTab(page, "Tools");
     await page.locator("summary", { hasText: "Tool selection" }).click();
     await page.getByRole("radio", { name: "Custom selection" }).check();
+    await page.locator("summary", { hasText: "Edit as text" }).click();
     await page.getByRole("textbox", { name: "Exclude" }).fill(`mcp:${trackerId}:create_issue`);
     await page.getByRole("button", { name: "Save tool selection" }).click();
     await expect(page.getByText("Custom selection saved")).toBeVisible();
+    // The list reads by app name; the internal server id stays in the text editor.
+    await expect(page.locator(".tools-summary")).toContainText("Tracker: create issue");
     const excluded = await ask("Nova", "Nova without create.");
     expect(toolNames(excluded).some((name) => name.endsWith("create_issue"))).toBe(false);
     expect(toolNames(excluded).some((name) => name.endsWith("search_issues"))).toBe(true);
@@ -137,13 +140,14 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
     // A bad selector is refused with its line, and nothing is saved.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
     await openProfileTab(page, "Tools");
+    if (!await page.getByRole("textbox", { name: "Exclude" }).isVisible()) await page.locator("summary", { hasText: "Edit as text" }).click();
     await page.getByRole("textbox", { name: "Exclude" }).fill("native:we*");
     await page.getByRole("button", { name: "Save tool selection" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Exclude, line 1" })).toBeVisible();
     await page.getByRole("textbox", { name: "Exclude" }).fill(`mcp:${trackerId}:create_issue`);
 
     // The tool-call limit stops a scripted loop with a clear message.
-    const limit = page.getByRole("spinbutton", { name: "Tool calls per message" });
+    const limit = page.getByRole("spinbutton", { name: "Max tool calls" });
     await limit.fill("10");
     await limit.press("Enter");
     await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!.extensions.tools)).toMatchObject({ maxToolCalls: 10 });

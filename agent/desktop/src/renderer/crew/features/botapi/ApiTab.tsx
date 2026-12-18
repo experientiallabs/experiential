@@ -4,6 +4,7 @@ import type { BotApiApi, BotApiMinted, BotApiView } from "../../../../main/crew-
 import type { CrewBot } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import { Button, IconButton, Switch } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<BotApiApi>("botapi");
@@ -39,8 +40,8 @@ export function callsLine(view: Pick<BotApiView, "callCount" | "lastCalledAt">, 
 /** The call's words with its repeat count: "Replied (3)". */
 const callLabel = (call: Call) => `${callWords(call)}${call.repeats && call.repeats > 1 ? ` (${call.repeats})` : ""}`;
 
-function Switch({ label, checked, disabled, change }: { label: string; checked: boolean; disabled: boolean; change: (on: boolean) => void }) {
-  return <input type="checkbox" role="switch" aria-label={label} className="browser-access-switch flex-none" checked={checked} disabled={disabled} onChange={(event) => change(event.target.checked)} />;
+function Toggle({ label, checked, disabled, change }: { label: string; checked: boolean; disabled: boolean; change: (on: boolean) => void }) {
+  return <Switch label={label} checked={checked} disabled={disabled} onChange={(event) => change(event.target.checked)} />;
 }
 
 /** The API tab of a bot's profile: the switch, the key once with its curl command, "acts as you", and the call log. */
@@ -69,43 +70,43 @@ export function ApiTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
 
   const on = state?.enabled === true;
   return <section aria-label={t("sharing.botapi.title")} className="flex flex-col gap-3">
-    <div className="flex items-start gap-4">
+    <div className="flex items-center gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 className="!mb-0">{t("sharing.botapi.title")}</h3>
-        <span className="text-[13px]">{t("sharing.botapi.line", { name: bot.name })}</span>
+        <strong className="text-[13px] font-medium text-ink">{t("sharing.botapi.title")}</strong>
+        <span className="text-xs leading-5 text-muted">{t("sharing.botapi.line", { name: bot.name })}</span>
       </div>
-      <Switch label={t("sharing.botapi.switch")} checked={on} disabled={!state || busy} change={(next) => void change(() => api.setEnabled(bot.id, next))} />
+      <Toggle label={t("sharing.botapi.switch")} checked={on} disabled={!state || busy} change={(next) => void change(() => api.setEnabled(bot.id, next))} />
     </div>
-    {state?.problem && <p role="alert" className="text-xs text-[var(--color-danger)]">{state.problem}</p>}
+    {state?.problem && <p role="alert" className="text-xs text-danger">{state.problem}</p>}
     {on && <>
       {minted ? <div className="flex flex-col gap-2">
         <div className="share-code">
-          <pre dir="ltr" aria-label={t("sharing.botapi.command")} className="whitespace-pre-wrap break-all">{minted.curl}</pre>
-          <button className="icon-button" aria-label={t("sharing.botapi.copyCommand")} title={copied ? t("sharing.copied") : t("sharing.copy")} onClick={() => copy(minted.curl)}><Copy size={14} /></button>
+          <pre dir="ltr" aria-label={t("sharing.botapi.command")} className="share-code-line">{minted.curl}</pre>
+          <IconButton size={24} label={t("sharing.botapi.copyCommand")} title={copied ? t("sharing.copied") : t("sharing.copy")} icon={<Copy size={14} />} onClick={() => copy(minted.curl)} />
         </div>
-        <p className="text-xs font-medium text-[var(--color-danger)]">{t("sharing.botapi.copyNow")}</p>
+        <p className="text-xs font-medium text-ink-soft">{t("sharing.botapi.copyNow")}</p>
       </div> : <p className="text-xs text-muted">{t("sharing.botapi.shownOnce")}</p>}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-muted">{t("sharing.botapi.address")}</dt><dd className="min-w-0 truncate font-mono text-[11px]" title={state.url ?? ""}>{state.url ?? t("sharing.botapi.notListening")}</dd>
+        <dt className="text-muted">{t("sharing.botapi.address")}</dt><dd className="min-w-0 truncate font-mono text-xs" title={state.url ?? ""}>{state.url ?? t("sharing.botapi.notListening")}</dd>
         <dt className="text-muted">{t("sharing.botapi.port")}</dt><dd>{t("sharing.botapi.portLine", { port: state.port === null || state.port === undefined ? t("sharing.botapi.none") : String(state.port) })}</dd>
       </dl>
-      <div className="flex items-start gap-4 border-t border-[var(--color-line)] pt-3">
+      <div className="flex items-center gap-4 border-t border-[var(--color-line)] pt-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[13px]">{t("sharing.botapi.asYou")}</span>
-          <span className={`text-xs ${state.actsAsYou ? "text-[var(--color-danger)]" : "text-muted"}`}>{state.actsAsYou ? t("sharing.botapi.asYouOn", { name: bot.name }) : t("sharing.botapi.asYouOff")}</span>
+          <span className="text-[13px] font-medium">{t("sharing.botapi.asYou")}</span>
+          <span className={`text-xs leading-5 ${state.actsAsYou ? "text-warning" : "text-muted"}`}>{state.actsAsYou ? t("sharing.botapi.asYouOn", { name: bot.name }) : t("sharing.botapi.asYouOff")}</span>
         </div>
-        <Switch label={t("sharing.botapi.asYou")} checked={state.actsAsYou} disabled={busy} change={(next) => void change(() => api.setActsAsYou(bot.id, next))} />
+        <Toggle label={t("sharing.botapi.asYou")} checked={state.actsAsYou} disabled={busy} change={(next) => void change(() => api.setActsAsYou(bot.id, next))} />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-line)] pt-3">
         {confirming ? <>
           <span className="text-xs text-muted">{t("sharing.botapi.replaceLine")}</span>
-          <button className="button" disabled={busy} onClick={() => void change(() => api.newKey(bot.id))}>{t("sharing.botapi.replace")}</button>
-          <button className="button" onClick={() => setConfirming(false)}>{t("common.cancel")}</button>
-        </> : <button className="button" disabled={busy} onClick={() => setConfirming(true)}>{t("sharing.settings.newKey")}</button>}
+          <Button size="sm" variant="danger" disabled={busy} onClick={() => void change(() => api.newKey(bot.id))}>{t("sharing.botapi.replace")}</Button>
+          <Button size="sm" onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
+        </> : <Button size="sm" disabled={busy} onClick={() => setConfirming(true)}>{t("sharing.settings.newKey")}</Button>}
       </div>
     </>}
     {state && state.calls.length > 0 && <CallLog state={state} busy={busy} retry={(message) => void change(() => api.retry(bot.id, message))} />}
-    {error && <p role="alert" className="text-xs text-[var(--color-danger)]">{error}</p>}
+    {error && <p role="alert" className="text-xs text-danger">{error}</p>}
     {view.activity({ kind: "bot", id: bot.id }).awaitingApproval && on && <p className="text-xs text-muted">{t("sharing.botapi.waiting", { name: bot.name })}</p>}
   </section>;
 }
@@ -113,15 +114,15 @@ export function ApiTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
 function CallLog({ state, busy, retry }: { state: BotApiView; busy: boolean; retry: (message: string) => void }) {
   const t = useT();
   return <div className="flex flex-col gap-1.5 border-t border-[var(--color-line)] pt-3">
-    <span className="text-xs font-semibold text-muted" aria-label={t("sharing.botapi.callCount")}>{callsLine(state)}</span>
+    <span className="text-xs font-medium text-muted" aria-label={t("sharing.botapi.callCount")}>{callsLine(state)}</span>
     <ul aria-label={t("sharing.botapi.callsLabel")} className="flex flex-col">
       {state.calls.map((call) => <li key={call.id} className="flex min-h-8 items-center gap-2 text-xs">
-        <span className={`min-w-0 flex-1 truncate ${call.change ? "text-muted" : ""}`} title={callWords(call)}>
+        <span className={`min-w-0 flex-1 ${call.change ? "text-muted" : ""}`}>
           {call.asYou ? t("sharing.botapi.asYouCall", { call: callLabel(call) }) : callLabel(call)}
         </span>
-        {call.retry && call.message && <button className="flex-none rounded-[6px] px-1.5 py-0.5 font-medium text-[var(--color-accent)] hover:bg-[var(--color-hover)]" disabled={busy} onClick={() => retry(call.message!)}>{t("sharing.botapi.retry")}</button>}
-        {!call.change && <span className="flex-none font-mono text-[11px] text-muted">{call.status}{call.bytes ? ` · ${size(call.bytes)}` : ""}</span>}
-        <span className="w-16 flex-none text-right text-muted">{ago(call.at)}</span>
+        {call.retry && call.message && <Button size="sm" variant="ghost" className="flex-none" disabled={busy} onClick={() => retry(call.message!)}>{t("sharing.botapi.retry")}</Button>}
+        {!call.change && <span className="flex-none text-xs tabular-nums text-muted">{call.status}{call.bytes ? ` · ${size(call.bytes)}` : ""}</span>}
+        <span className="w-16 flex-none text-end text-muted">{ago(call.at)}</span>
       </li>)}
     </ul>
   </div>;

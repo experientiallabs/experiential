@@ -10,6 +10,7 @@ import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { AppsAccess } from "./AppsAccess.js";
 import { ToolSelection } from "./ToolSelection.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button, Switch } from "../../../ui/index.js";
 
 const api = crewFeature<ToolsApi>(TOOLS_FEATURE_ID);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -47,8 +48,8 @@ function Limit({ settings, disabled, save }: { settings: ToolSettings; disabled:
   }
   return <div>
     <label className="tools-row">
-      <span className="tools-row-copy"><strong>{t("shellui.tools.perMessage")}</strong><span>{t("shellui.tools.perMessageHint")}</span></span>
-      <input className="tools-field tools-number" type="number" inputMode="numeric" min={MIN_MAX_TOOL_CALLS} max={MAX_MAX_TOOL_CALLS} aria-label={t("shellui.tools.perMessage")} disabled={disabled}
+      <span className="tools-row-copy"><strong>{t("sharing.tools.maxCalls")}</strong><span>{t("shellui.tools.perMessageHint")}</span></span>
+      <input className="tools-field tools-number" type="number" inputMode="numeric" min={MIN_MAX_TOOL_CALLS} max={MAX_MAX_TOOL_CALLS} aria-label={t("sharing.tools.maxCalls")} disabled={disabled}
         value={value} onChange={(event) => setValue(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }} />
     </label>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
@@ -87,7 +88,7 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   if (overview.corrupt || !overview.settings) {
     return <div className="tools-tab">
       <p role="alert" className="tools-note" data-tone="danger">{t("shellui.tools.corrupt")}</p>
-      <div><button className="button" disabled={saving} onClick={() => void save(null)}>{t("shellui.tools.reset")}</button></div>
+      <div><Button size="sm" disabled={saving} onClick={() => void save(null)}>{t("shellui.tools.reset")}</Button></div>
     </div>;
   }
   const settings = overview.settings;
@@ -111,7 +112,7 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
       <div className="tools-list mt-1">
         {TOOL_GROUPS.map((group) => <label className="tools-row" key={group.id}>
           <span className="tools-row-copy"><strong>{t(`shellui.tools.group.${group.id}`)}</strong><span>{hint(group)}</span></span>
-          <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label={t(`shellui.tools.group.${group.id}`)} checked={!off.has(group.id)} disabled={saving}
+          <Switch label={t(`shellui.tools.group.${group.id}`)} checked={!off.has(group.id)} disabled={saving}
             onChange={(event) => setGroup(group.id, event.target.checked)} />
         </label>)}
         <Limit settings={settings} disabled={saving} save={save} />
@@ -119,6 +120,6 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
       <div className="mt-2"><Budget overview={overview} /></div>
     </section>
     {!off.has("apps") && <AppsAccess name={bot.name} settings={settings} connectors={overview.connectors} sizes={overview.sizes} disabled={saving} save={save} />}
-    <ToolSelection name={bot.id} settings={settings} disabled={saving} save={save} />
+    <ToolSelection settings={settings} connectors={overview.connectors} disabled={saving} save={save} />
   </div>;
 }
