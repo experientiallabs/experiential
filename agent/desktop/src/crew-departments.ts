@@ -3,7 +3,7 @@
  * shared instructions and defaults for new bots, drawn as tiles on the team map. Types shared by
  * the host module and the renderer.
  */
-import type { CrewColor } from "./crew-types.js";
+import type { CrewBot, CrewColor } from "./crew-types.js";
 
 export const DEPARTMENTS_FEATURE = "departments";
 export const MAX_DEPARTMENT_NAME = 60;
@@ -55,6 +55,28 @@ export interface HandOff {
   state: "working" | "done" | "failed";
   runId?: string;
   endedAt?: number;
+}
+
+/** A department as a template another crew can be made from: no ids, conversations or chats. */
+export interface DepartmentTemplate {
+  kind: "crew-department-template";
+  version: 1;
+  name: string;
+  color: CrewColor | null;
+  instructions: string;
+  defaults: DepartmentDefaults;
+  /** The bots' profiles, in the department's order; `chief` marks its Chief of Staff. */
+  bots: { name: string; role: string; personality: string; model: string; color: CrewColor; chief: boolean }[];
+}
+
+/** The template of a department and its bots. */
+export function departmentTemplate(department: Department, bots: readonly CrewBot[]): DepartmentTemplate {
+  return {
+    kind: "crew-department-template", version: 1, name: department.name, color: department.color, instructions: department.instructions, defaults: { ...department.defaults },
+    bots: department.botIds.flatMap((id) => bots.filter((bot) => bot.id === id)).map((bot) => ({
+      name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, chief: bot.id === department.chiefId,
+    })),
+  };
 }
 
 /** The bots of every paused department. */

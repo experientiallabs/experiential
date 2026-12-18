@@ -8,6 +8,7 @@ import { BotEditor } from "../../Editors.js";
 import type { CrewView } from "../../slots/types.js";
 import { api, departmentOf, message, openDialog, reload, type DepartmentDialog } from "./store.js";
 import { CoordinationDialog } from "./coordination.js";
+import { SaveTemplate } from "./templates.js";
 
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -197,6 +198,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "rename": return department ? <Rename department={department} /> : null;
     case "delete": return department ? <Delete department={department} /> : null;
     case "new-bot": return department ? <NewBot view={view} department={department} /> : null;
+    case "template": return department ? <SaveTemplate view={view} department={department} /> : null;
     case "coordination": return <CoordinationDialog view={view} list={list} />;
     case "move-bot": return bot ? <MoveBot list={list} bot={bot} /> : null;
     case "confirm-move": {

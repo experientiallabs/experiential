@@ -55,6 +55,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     {item("New bot defaults", () => openDialog({ kind: "defaults", id: department.id }))}
     {item("New bot", () => openDialog({ kind: "new-bot", id: department.id }))}
     {item("Rename", () => openDialog({ kind: "rename", id: department.id }))}
+    {item("Save as template…", () => openDialog({ kind: "template", id: department.id }), { disabled: !department.botIds.length })}
     <hr />
     <div className="crew-swatches" role="group" aria-label="Color">
       <button type="button" role="menuitemradio" aria-checked={department.color === null} aria-label="No color" className="crew-swatch" data-none="" onClick={color(null)} />
