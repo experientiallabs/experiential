@@ -51,6 +51,17 @@ export const chatSlotsEn = {
   "knowledge.media.loadVideo": "Load video",
   "knowledge.media.onRequest": "Plays on request",
   "knowledge.media.unplayable": "This can't play here. You can still save a copy.",
+  "chatImages.viewer": "Picture viewer: {name}",
+  "chatImages.picture": "Picture",
+  "chatImages.position": "{index} of {count}",
+  "chatImages.copy": "Copy image",
+  "chatImages.copied": "Image copied",
+  "chatImages.copyFailed": "Couldn't copy the image",
+  "chatImages.original": "Open original",
+  "chatImages.openFailed": "Couldn't open the original",
+  "chatImages.close": "Close",
+  "chatImages.previous": "Previous",
+  "chatImages.next": "Next",
   // (end of knowledge)
 
   // Departments in skills and files.

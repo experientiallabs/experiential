@@ -4,6 +4,7 @@ import type { GithubRefInfo } from "../../../../crew-chat-web-types.js";
 import { openSettings, settingsSections as builtInSections } from "../../../components/SettingsDialog.js";
 import { settingsSections as crewSections } from "../../slots/settings.js";
 import { webApi } from "./api.js";
+import { ImageLightbox, type LightboxImage } from "./ImageLightbox.js";
 import { githubRefOf, resolveSettingsSection, settingsLinkSection, summarizeLink } from "./text.js";
 
 /** How long a pointer rests on a link before its card opens. */
@@ -105,7 +106,7 @@ export function GatedImage({ src, alt }: { src: string; alt: string }) {
   );
   let host = "";
   try { host = new URL(src).hostname; } catch { /* not a URL */ }
-  if (state.kind === "ready") return <img className="md-image" src={state.url} alt={alt} />;
+  if (state.kind === "ready") return <ReadyImage url={state.url} source={src} alt={alt} />;
   if (!/^https:\/\//i.test(src) || !host) {
     return <span className="md-image-gate" title={src}><ImageOff size={13} aria-hidden /><span>{alt ? `Image: ${alt}` : "Image"} (not shown)</span></span>;
   }
@@ -121,6 +122,23 @@ export function GatedImage({ src, alt }: { src: string; alt: string }) {
     </button>
     {state.kind === "error" && <span role="status" className="md-inline-error">{state.message}</span>}
   </span>;
+}
+
+/** A shown picture of a reply: a click opens the lightbox over the message's loaded pictures. */
+function ReadyImage({ url, source, alt }: { url: string; source: string; alt: string }) {
+  const [open, setOpen] = useState<{ images: LightboxImage[]; start: number } | null>(null);
+  return <>
+    <img className="md-image md-image-open" src={url} alt={alt} data-source={source} role="button" tabIndex={0}
+      onClick={(event) => setOpen(lightboxOf(event.currentTarget))}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOpen(lightboxOf(event.currentTarget)); } }} />
+    {open && <ImageLightbox images={open.images} start={open.start} close={() => setOpen(null)} />}
+  </>;
+}
+/** The loaded pictures of the message `image` is in, and where `image` sits among them. */
+function lightboxOf(image: HTMLImageElement): { images: LightboxImage[]; start: number } {
+  const all = [...(image.closest("[data-message]") ?? image.parentElement ?? image).querySelectorAll<HTMLImageElement>("img.md-image-open")];
+  const list = all.length ? all : [image];
+  return { images: list.map((entry) => ({ url: entry.src, source: entry.dataset.source ?? entry.src, alt: entry.alt })), start: Math.max(0, list.indexOf(image)) };
 }
 
 /** A local file path; opens through `onOpenFile` when the chat offers it. */

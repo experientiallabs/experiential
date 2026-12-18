@@ -107,6 +107,24 @@ test("Crew chat slots: a file of the bot's Library opens beside the chat and is 
   });
 });
 
+// A 2x2 PNG: pictures written into a reply as data show at once (no network).
+const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMQaDgARAwQCgAiDgVBf4VLswAAAABJRU5ErkJggg==";
+test("Crew chat slots: a reply's pictures open in a lightbox that steps through them", async () => {
+  await withCrew(async (page, gateway) => {
+    gateway.script([{ text: `Two charts:\n\n![Revenue](data:image/png;base64,${DOT})\n\n![Churn](data:image/png;base64,${DOT})` }]);
+    await say(page, "Chart the week");
+    await idle(page);
+    await page.getByRole("button", { name: "Revenue" }).click();
+    const viewer = page.getByRole("dialog", { name: "Picture viewer: Revenue" });
+    await expect(viewer.getByText("1 of 2")).toBeVisible();
+    await expect(viewer.getByRole("button", { name: "Copy image" })).toBeVisible();
+    await viewer.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByRole("dialog", { name: "Picture viewer: Churn" }).getByText("2 of 2")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: /^Picture viewer/ })).toHaveCount(0);
+  });
+});
+
 test("Crew chat slots: a room's empty line, /schedule in the slash menu and its refusal of attachments", async ({}, testInfo) => {
   await withCrew(async (page, _gateway, app) => {
     const sidebar = page.getByRole("navigation", { name: "Crew" });
