@@ -62,6 +62,19 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
     if (typeof id !== "string" || !ctx.chatFor(id)) throw new Error("This chat no longer exists.");
     return id;
   };
+  /** The chat a page pick is for, and the line that tells its bot which part of which picture. */
+  async function pointNote(ctx: CrewFeatureContext, chat: unknown, frameId: unknown, region: unknown): Promise<{ target: { kind: "bot" | "channel"; id: string }; note: string }> {
+    const target = (chat && typeof chat === "object" ? chat : {}) as { kind?: unknown; id?: unknown };
+    const record = target.kind === "bot" ? ctx.roster().bots.find((bot) => bot.id === target.id) : target.kind === "channel" ? ctx.roster().channels.find((channel) => channel.id === target.id) : undefined;
+    if (!record) throw new Error("This chat no longer exists.");
+    const frame = isFrameId(frameId) ? await need().evidence.frames.find(record.conversationId, frameId) : null;
+    if (!frame) throw new Error("Capture the page again, then point.");
+    const area = region && typeof region === "object" ? region as { x: number; y: number; width: number; height: number } : null;
+    const where = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)
+      ? area.width < 4 && area.height < 4 ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`
+      : "the whole page";
+    return { target: { kind: target.kind as "bot" | "channel", id: record.id }, note: `(I pointed at ${where} of browser picture ${frame.id}, ${frame.width}×${frame.height} CSS pixels. See it with browser_view_picture.)` };
+  }
   const botRunning = (botId: string) => (running.get(botId) ?? 0) > 0;
   /** A user command: refused as stale while a bot acts; otherwise it takes the browser for a moment. */
   async function command(botId: unknown, work: (session: ReturnType<BrowserFleet["session"]>) => Promise<unknown>, explicit = false): Promise<"ok" | "stale"> {
@@ -426,19 +439,11 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
         return { ...record, dataUrl: await store.frames.dataUrl(record) };
       },
       async ask(ctx, chat, frameId, region, question) {
-        const { evidence: store } = need();
-        const target = (chat && typeof chat === "object" ? chat : {}) as { kind?: unknown; id?: unknown };
-        const record = target.kind === "bot" ? ctx.roster().bots.find((bot) => bot.id === target.id) : target.kind === "channel" ? ctx.roster().channels.find((channel) => channel.id === target.id) : undefined;
-        if (!record) throw new Error("This chat no longer exists.");
         if (typeof question !== "string" || !question.trim() || question.length > 4000) throw new Error("Write a question about what you pointed at.");
-        const frame = isFrameId(frameId) ? await store.frames.find(record.conversationId, frameId) : null;
-        if (!frame) throw new Error("Capture the page again, then point.");
-        const area = region && typeof region === "object" ? region as { x: number; y: number; width: number; height: number } : null;
-        const where = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)
-          ? area.width < 4 && area.height < 4 ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`
-          : "the whole page";
-        await ctx.send({ kind: target.kind as "bot" | "channel", id: record.id }, `${question.trim()}\n\n(I pointed at ${where} of browser picture ${frame.id}, ${frame.width}×${frame.height} CSS pixels. See it with browser_view_picture.)`);
+        const { target, note } = await pointNote(ctx, chat, frameId, region);
+        await ctx.send(target, `${question.trim()}\n\n${note}`);
       },
+      pointNote: async (ctx, chat, frameId, region) => (await pointNote(ctx, chat, frameId, region)).note,
       async pip(_ctx, botId, open) {
         const { fleet: all } = need();
         const bot = all.bot(botId);

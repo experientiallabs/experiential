@@ -2,6 +2,7 @@ import { BrowserTab } from "../browser/BrowserTab.js";
 import { BrowserSettings } from "../browser/BrowserSettings.js";
 import { BrowserOverlayHost } from "../browser/Overlays.js";
 import { BROWSER_TOOLS, StepStrip } from "../browser/StepStrip.js";
+import "../browser/picks.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";

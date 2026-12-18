@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { FrameRecord } from "../../../main/crew/browser/api.js";
 import type { CrewBot } from "../../../shared.js";
 import { useCrewView } from "../view.js";
+import { useT } from "../locales/use-locale.js";
+import { addPagePick } from "./picks.js";
 import { clock } from "../screen/state.js";
 import { BrowserGate, LiveView } from "./LiveView.js";
 import { browserApi, browserOverlay, useBrowserOverlay, useBrowserOverview, usePanelTarget, useStepUrl, useSteps } from "./state.js";
@@ -57,7 +59,8 @@ function StepQueue({ conversationId, frameId }: { conversationId: string; frameI
 }
 
 /** Point at page: a picture of the page now; drag over a part (or click a spot) and ask the bot about it. */
-function PointAtPage({ botId, name }: { botId: string; name: string }) {
+function PointAtPage({ botId, name, select }: { botId: string; name: string; select: (chat: { kind: "bot"; id: string }) => void }) {
+  const t = useT();
   const ref = useModal();
   const [capture, setCapture] = useState<(FrameRecord & { dataUrl: string }) | null>(null);
   const [problem, setProblem] = useState("");
@@ -79,6 +82,18 @@ function PointAtPage({ botId, name }: { botId: string; name: string }) {
     try { await browserApi.ask({ kind: "bot", id: botId }, capture.id, region, question); ref.current?.close(); }
     catch (error) { setProblem((error as Error).message); setSending(false); }
   }
+  /** Keeps the pick as a chip in the bot's message box instead of asking now. */
+  async function pick() {
+    if (!capture) return;
+    setSending(true); setProblem("");
+    try {
+      const chat = { kind: "bot" as const, id: botId };
+      const text = await browserApi.pointNote(chat, capture.id, region);
+      addPagePick(chat, { spot: !region || (region.width < 4 && region.height < 4), text });
+      select(chat);
+      ref.current?.close();
+    } catch (error) { setProblem((error as Error).message); setSending(false); }
+  }
   return <dialog ref={ref} className="screen-dialog screen-viewer" aria-label="Point at page" onClose={() => browserOverlay.close()}>
     <header>
       <strong className="flex-1">Point at the page and ask {name}</strong>
@@ -96,6 +111,7 @@ function PointAtPage({ botId, name }: { botId: string; name: string }) {
     </div>
     <form className="screen-point-ask" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
       <input aria-label="Question" placeholder={`Ask ${name} about this`} value={question} autoFocus onChange={(event) => setQuestion(event.target.value)} />
+      <button type="button" className="button" disabled={!capture || sending} onClick={() => void pick()}>{t("browser.pick.add")}</button>
       <button type="submit" className="button primary" disabled={!capture || !question.trim() || sending}>Ask</button>
     </form>
     {problem && capture && <p role="alert" className="px-4 pb-3 text-xs text-danger">{problem}</p>}
@@ -105,11 +121,11 @@ function PointAtPage({ botId, name }: { botId: string; name: string }) {
 /** Whichever window-level browser view is open. */
 export function BrowserOverlayHost() {
   const overlay = useBrowserOverlay();
-  const { roster } = useCrewView();
+  const { roster, select } = useCrewView();
   const botOf = (id: string) => roster.bots.find((bot) => bot.id === id);
   let main = null;
   if (overlay?.kind === "max") { const bot = botOf(overlay.botId); if (bot) main = <Maximized key={bot.id} bot={bot} />; }
   else if (overlay?.kind === "steps") main = <StepQueue key={overlay.frameId} conversationId={overlay.conversationId} frameId={overlay.frameId} />;
-  else if (overlay?.kind === "point") main = <PointAtPage key={overlay.botId} botId={overlay.botId} name={overlay.name} />;
+  else if (overlay?.kind === "point") main = <PointAtPage key={overlay.botId} botId={overlay.botId} name={overlay.name} select={select} />;
   return main;
 }
