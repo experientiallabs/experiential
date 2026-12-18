@@ -8,7 +8,7 @@ import { mentionMatches } from "../../../../crew-mentions.js";
 const bot = (id: string, name: string): CrewBot => ({ id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: id, createdAt: 0, extensions: {} });
 const [a, b, c, d] = [bot("a", "Nova"), bot("b", "Orin"), bot("c", "Wren"), bot("d", "Pax")];
 const channel: CrewChannel = { id: "ch", name: "Launch", leadId: "a", memberIds: ["b", "c", "d"], instructions: "", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, conversationId: "x", createdAt: 0, extensions: {} };
-const room = (patch: Partial<RoomState>): RoomState => ({ channelId: "ch", settings: { turns: 1, timeoutMinutes: 20, holds: [] }, working: false, waiting: [], queue: [], rows: [], runs: {}, goals: [], ...patch });
+const room = (patch: Partial<RoomState>): RoomState => ({ channelId: "ch", conversationId: "x", context: {}, busy: [], settings: { turns: 1, timeoutMinutes: 20, holds: [] }, working: false, waiting: [], queue: [], rows: [], runs: {}, goals: [], ...patch });
 
 describe("room faces", () => {
   it("puts the answering member first, then the queue, then held members", () => {

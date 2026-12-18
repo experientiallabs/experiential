@@ -5,18 +5,18 @@ import { turnView } from "../../../events.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView, TurnProps } from "../../slots/types.js";
 import { goalStatusText, passed, relayed, relayLine } from "./model.js";
-import { reload, roomsApi, roomState, useRoomState } from "./store.js";
+import { openThread, reloadChannel, roomsApi, useRoomState, viewRoom } from "./store.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const botOf = (view: CrewView, id: string | undefined): CrewBot | undefined => view.roster.bots.find((bot) => bot.id === id);
 
 /** The open channel's metadata for one run. */
 export function runMeta(props: TurnProps): RoomRunMeta | undefined {
-  return props.view.channel ? roomState(props.view.channel.id)?.runs[props.turn.id] : undefined;
+  return viewRoom(props.view)?.runs[props.turn.id];
 }
 
 function RelayLine({ view, runId }: { view: CrewView; runId: string }) {
-  const meta = useRoomState(view.channel?.id)?.runs[runId];
+  const meta = useRoomState(view.channel?.id, openThread(view))?.runs[runId];
   if (!relayed(meta)) return null;
   const from = botOf(view, meta!.fromId);
   return <p className="crew-room-line">
@@ -26,7 +26,7 @@ function RelayLine({ view, runId }: { view: CrewView; runId: string }) {
 }
 
 function AfterTurn({ props }: { props: TurnProps }) {
-  const meta = useRoomState(props.view.channel?.id)?.runs[props.turn.id];
+  const meta = useRoomState(props.view.channel?.id, openThread(props.view))?.runs[props.turn.id];
   const view = turnView(props.turn.events);
   const pass = !props.running && passed(view.text);
   const names = (meta?.addressees ?? []).map((id) => botOf(props.view, id)?.name).filter(Boolean);
@@ -48,12 +48,13 @@ function Row({ view, row }: { view: CrewView; row: RoomRow }) {
 }
 
 function Queued({ view, channelId, entry }: { view: CrewView; channelId: string; entry: RoomQueued }) {
+  const thread = openThread(view);
   return <div className="crew-room-queued">
     <span className="crew-room-queued-label">Queued</span>
     <span className="min-w-0 flex-1 truncate" title={entry.text}>{entry.text}</span>
     {entry.count > 1 && <span className="text-muted">({entry.count} messages)</span>}
     <button className="crew-room-link" aria-label={`Remove queued message: ${entry.text.slice(0, 40)}`}
-      onClick={() => void roomsApi.unqueue(channelId, entry.id).then(() => reload(channelId), (error: Error) => view.report(error.message))}>Remove</button>
+      onClick={() => void roomsApi.unqueue(channelId, entry.id, thread).then(() => reloadChannel(channelId), (error: Error) => view.report(error.message))}>Remove</button>
   </div>;
 }
 
@@ -73,7 +74,7 @@ export function GoalCard({ view, goal }: { view: CrewView; goal: GoalRun }) {
 
 /** Renders nothing; asks the window to draw again when rows appear or go that it has not drawn yet. */
 function Watch({ view, channelId, drawn }: { view: CrewView; channelId: string; drawn: string }) {
-  const room = useRoomState(channelId);
+  const room = useRoomState(channelId, openThread(view));
   const latest = useRef(drawn);
   latest.current = drawn;
   const key = room ? signature(room) : drawn;
@@ -86,7 +87,7 @@ const signature = (room: RoomState) => [...room.rows.map((row) => row.id), ...ro
 export function roomRows(view: CrewView): { key: string; at: number; node: ReactNode }[] {
   const channel = view.channel;
   if (!channel) return [];
-  const room = roomState(channel.id);
+  const room = viewRoom(view);
   const watch = { key: "rooms-watch", at: Number.MAX_SAFE_INTEGER, node: <Watch view={view} channelId={channel.id} drawn={room ? signature(room) : ""} /> };
   if (!room) return [watch];
   return [

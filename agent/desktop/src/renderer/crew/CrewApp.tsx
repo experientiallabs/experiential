@@ -24,6 +24,7 @@ import { composerAccessories, composerAddons } from "./slots/composer.js";
 import { timelineSources } from "./slots/turns.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
+import { mainViews } from "./slots/main-views.js";
 import { settingsSections } from "./slots/settings.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
@@ -233,6 +234,7 @@ export function CrewApp() {
       edit={() => setEditing({ kind: "channel", channel })} remove={() => void remove(() => window.desktop.crew.removeChannel(channel.id))} />
     : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">Choose a bot or a channel to see its profile, skills and files.</p></div>;
   const signedOut = !state.connected && roster.bots.length === 0;
+  const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const status = review ? <span className="sr-only">Approval requested for {review.tool}</span>
     : queued || (startingHere && !running && state.active.length >= state.limit) ? `Queued: ${state.active.length} chats are working. This one starts when one finishes.`
     : startingHere ? "Starting..." : running ? `${speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? "The bot"} is working` : "";
@@ -242,6 +244,7 @@ export function CrewApp() {
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
+          : mainView ? mainView.render(view)
           : <>
             <div className="min-h-0 flex-1 overflow-y-auto px-7">
               <div className="mx-auto max-w-[760px] space-y-8 py-8">

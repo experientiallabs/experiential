@@ -98,5 +98,10 @@ export interface ChatMenuItem {
   hidden?(record: CrewBot | CrewChannel, view: CrewView): boolean;
   run(record: CrewBot | CrewChannel, view: CrewView): void | Promise<void>;
 }
+/**
+ * A view that takes the place of the open chat's transcript and message box (a channel's feed of
+ * threads, for example). The first entry that applies wins.
+ */
+export interface MainView { id: string; order?: number; applies(view: CrewView): boolean; render(view: CrewView): ReactNode }
 /** Anything drawn over the whole window: a dialog, a panel, a toast. */
 export interface Overlay { id: string; order?: number; render(view: CrewView): ReactNode }

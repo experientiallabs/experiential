@@ -6,7 +6,7 @@ import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
 import { saveResponder } from "./header.js";
 import { channelMembers, responderOptions } from "./model.js";
-import { reload, roomsApi, useRoomState } from "./store.js";
+import { openThread, reloadChannel, roomsApi, useRoomState } from "./store.js";
 
 const limits = [10, 20, 30, 60, 120];
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -40,15 +40,15 @@ function Instructions({ channel, view }: { channel: CrewChannel; view: CrewView 
 
 /** The Room tab of a channel's profile: who answers, turns, time limit, members, instructions, folder. */
 export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewView }) {
-  const room = useRoomState(channel.id);
+  const room = useRoomState(channel.id, openThread(view));
   const modelName = useModelName();
   const members = channelMembers(channel, view.roster.bots);
   const lead = members.find((bot) => bot.id === channel.leadId);
   const held = new Set(room?.settings.holds ?? []);
   const configure = (settings: { turns?: number; timeoutMinutes?: number }) =>
-    void roomsApi.configure(channel.id, settings).then(() => reload(channel.id), (error) => view.report(problem(error)));
+    void roomsApi.configure(channel.id, settings).then(() => reloadChannel(channel.id), (error) => view.report(problem(error)));
   const hold = (botId: string, on: boolean) =>
-    void roomsApi.hold(channel.id, botId, on).then(() => reload(channel.id), (error) => view.report(problem(error)));
+    void roomsApi.hold(channel.id, botId, on).then(() => reloadChannel(channel.id), (error) => view.report(problem(error)));
   return <>
     <section aria-label="Who responds">
       <h3>Who responds</h3>
