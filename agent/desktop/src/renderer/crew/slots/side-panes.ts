@@ -36,7 +36,7 @@ export function closeSidePane(conversationId: string, id?: string): void {
   const opener = openers.get(conversationId);
   openers.delete(conversationId);
   notify();
-  if (opener instanceof HTMLElement && document.contains(opener)) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+  if (typeof HTMLElement !== "undefined" && opener instanceof HTMLElement && document.contains(opener)) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
 }
 
 /** The pane open beside `conversationId`, or null. */

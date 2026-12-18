@@ -20,6 +20,6 @@ export function t(key: string, vars?: Vars): string { return translate(current, 
 
 /** `t` for a component: it re-renders when the language changes. */
 export function useT(): typeof t {
-  useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => current);
+  useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => current, () => current);
   return t;
 }
