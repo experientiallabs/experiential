@@ -51,6 +51,8 @@ export function needsFor(message: string): NeedsReason | null {
 /** Fires schedules, starts and watches unattended runs, and keeps their history. */
 export class AutomationEngine {
   private readonly pending = new Map<string, Pending[]>();
+  /** Runs held until the user acts (signs in, adds credits, reconnects); retried on each check. */
+  private readonly held: (Pending & { conversationId: string })[] = [];
   /** Runs launched by the engine whose run id is not known yet, by conversation. */
   private readonly launching = new Map<string, Watched>();
   private readonly watched = new Map<string, Watched>();
@@ -114,6 +116,12 @@ export class AutomationEngine {
       if (automation.schedule.kind === "once") automation.enabled = false;
     }
     if (missed) this.store.missed += missed;
+    // Held runs try again; past the catch-up window they are given up.
+    for (const entry of this.held.splice(0)) {
+      if (now - entry.run.dueAt > CATCH_UP_WINDOW_MS) { entry.run.status = "failed"; entry.run.endedAt = now; changed = true; continue; }
+      const queue = this.pending.get(entry.conversationId) ?? [];
+      this.pending.set(entry.conversationId, [...queue, entry]);
+    }
     if (changed) {
       await this.store.saveAutomations();
       await this.store.saveRuns();
@@ -189,7 +197,7 @@ export class AutomationEngine {
   }
 
   pendingFor(automationId: string): number {
-    return [...this.pending.values()].flat().filter((entry) => entry.run.automationId === automationId).length;
+    return [...this.pending.values(), this.held].flat().filter((entry) => entry.run.automationId === automationId).length;
   }
 
   private drainAll(): void {
@@ -230,6 +238,15 @@ export class AutomationEngine {
         delete run.startedAt;
         const queue = this.pending.get(conversationId) ?? [];
         this.pending.set(conversationId, [{ run, prompt }, ...queue]);
+        return;
+      }
+      if (needsFor(message)) {
+        // Held, not failed: it starts once the user signs in, adds credits or reconnects.
+        run.status = "queued";
+        delete run.startedAt;
+        run.detail = `Waiting for you: ${message}`;
+        this.held.push({ run, prompt, conversationId });
+        await this.failed(automation, message);
         return;
       }
       run.status = "failed";
@@ -321,6 +338,14 @@ export class AutomationEngine {
 
   /** Withdraws a waiting run, or stops a running one. */
   async stopRun(id: string): Promise<void> {
+    const heldIndex = this.held.findIndex((entry) => entry.run.id === id);
+    if (heldIndex >= 0) {
+      const [entry] = this.held.splice(heldIndex, 1);
+      entry!.run.status = "stopped"; entry!.run.detail = "Removed before it started.";
+      await this.store.saveRuns();
+      this.host.changed();
+      return;
+    }
     for (const [conversationId, queue] of this.pending) {
       const index = queue.findIndex((entry) => entry.run.id === id);
       if (index < 0) continue;
@@ -339,6 +364,11 @@ export class AutomationEngine {
   /** Drops the waiting runs of an automation (paused or deleted). Running ones finish. */
   async dropPending(automationId: string, detail: string): Promise<void> {
     let dropped = false;
+    for (const entry of [...this.held]) {
+      if (entry.run.automationId !== automationId) continue;
+      this.held.splice(this.held.indexOf(entry), 1);
+      entry.run.status = "stopped"; entry.run.detail = detail; dropped = true;
+    }
     for (const [conversationId, queue] of this.pending) {
       const kept = queue.filter((entry) => {
         if (entry.run.automationId !== automationId) return true;

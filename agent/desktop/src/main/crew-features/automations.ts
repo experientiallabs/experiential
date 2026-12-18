@@ -9,7 +9,10 @@ import { WebhookListener } from "../crew/automations/webhooks.js";
 import type { CrewChat } from "../../crew-types.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
-/** Test builds move the automations clock forward instead of waiting (`EXP_CODE_CREW_TEST_CLOCK=1`). */
+/**
+ * Test builds move the automations clock forward instead of waiting (`EXP_CODE_CREW_TEST_CLOCK=1`;
+ * `EXP_CODE_CREW_TEST_CLOCK_OFFSET_MS` starts it ahead). Returns the moved clock.
+ */
 export interface AutomationsTestApi { testAdvanceClock(ms: number): Promise<number> }
 
 interface Running {
@@ -28,7 +31,9 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
   const system = await loadSystem();
   const store = new AutomationStore(ctx, system.box ?? plainBox);
   await store.load();
-  const self = { offset: 0 } as Running;
+  // A test build may start with the clock moved forward, as if the app had been closed that long.
+  const offset = process.env.EXP_CODE_CREW_TEST_CLOCK === "1" ? Number(process.env.EXP_CODE_CREW_TEST_CLOCK_OFFSET_MS ?? 0) || 0 : 0;
+  const self = { offset } as Running;
   const now = () => Date.now() + self.offset;
   const changed = () => ctx.emit(AUTOMATION_EVENTS.changed);
   const report = (problem: string) => ctx.emit("problem", problem);

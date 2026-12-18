@@ -21,10 +21,12 @@ export async function loadSystem(): Promise<AutomationSystem> {
   if (!electron || typeof electron !== "object" || !electron.powerSaveBlocker) return none;
   const { app, BrowserWindow, Notification, powerMonitor, powerSaveBlocker, safeStorage } = electron;
   let blocker: number | null = null;
-  const box: SecretBox | null = safeStorage.isEncryptionAvailable() ? {
-    seal: (value) => `os:${safeStorage.encryptString(value).toString("base64")}`,
+  // Checked on each use, not at startup: the OS key store is touched only when a webhook needs it.
+  const protectedStore = () => safeStorage.isEncryptionAvailable() && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend()));
+  const box: SecretBox = {
+    seal: (value) => protectedStore() ? `os:${safeStorage.encryptString(value).toString("base64")}` : `plain:${value}`,
     open: (value) => value.startsWith("os:") ? safeStorage.decryptString(Buffer.from(value.slice(3), "base64")) : value.replace(/^plain:/, ""),
-  } : null;
+  };
   return {
     box,
     keepAwake(on) {

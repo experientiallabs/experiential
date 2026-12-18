@@ -90,13 +90,19 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
-  it("marks an automation as needing the user when a start fails for sign-in", async () => {
+  it("holds a run while the user must sign in, then runs it", async () => {
     const { store, host, engine } = await setup();
     const { automation } = await store.create({ name: "Brief", instructions: "x", chat, schedule: { kind: "daily", time: "09:00" }, timeZone: "UTC" }, roster, "user", host.now());
     (host.send as unknown as { mockRejectedValueOnce(error: Error): void }).mockRejectedValueOnce(new Error("Sign in with Experiential to connect to the remote gateway."));
     await engine.fire(automation, "manual", host.now()); await settle(); await settle();
     expect(store.get(automation.id).needs?.reason).toBe("sign-in");
-    expect(store.runs.at(-1)!.status).toBe("failed");
+    expect(store.runs.at(-1)).toMatchObject({ status: "queued", detail: expect.stringMatching(/^Waiting for you: Sign in/) });
+    // Held until the next check, then it starts and the hold clears when it finishes.
+    await engine.tick(); await settle();
+    expect(host.sent).toHaveLength(1);
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "complete");
+    expect(store.get(automation.id).needs).toBeUndefined();
     engine.close();
   });
 

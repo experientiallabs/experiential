@@ -137,8 +137,9 @@ export const workflows = defineCrewFeature<WorkflowsApi>({
       return saved;
     },
     list: async (ctx) => {
-      await changed(ctx);
-      return stateOf(ctx).list;
+      const state = stateOf(ctx);
+      state.list = (await state.store.all()).map(summarize);
+      return state.list;
     },
     read: async (ctx, value) => {
       const workflow = await stateOf(ctx).store.get(name(value));
