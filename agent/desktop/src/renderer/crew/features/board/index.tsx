@@ -32,10 +32,10 @@ function BoardOverlay({ view }: { view: CrewView }) {
   return page.open ? <BoardPage key={page.nonce} view={view} /> : null;
 }
 
-/** A compact card line, used by the profile tab. */
+/** A compact card line under its column heading, used by the profile tab. */
 function CardRow({ card }: { card: BoardCard }) {
   return <button type="button" className="board-row" onClick={() => openBoard({ cardId: card.id })}>
-    <span className="truncate">{card.title}</span><span className="board-row-status">{BOARD_STATUS_LABELS[card.status]}</span>
+    <span className="truncate">{card.title}</span>{card.run && <span className="board-row-status">Working</span>}
   </button>;
 }
 

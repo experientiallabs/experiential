@@ -72,11 +72,21 @@ function where(roster: CrewRoster, chat: CrewChat): { who: string; ownerId: stri
   return { who: bot?.name ?? "A bot", ownerId: bot?.id ?? null, channelId: null, place: "in its own chat" };
 }
 
+/** "Wren: The model rejected this request", without a status code prefix, cut at a word near 80 characters. */
+const withoutStatus = (message: string) => message.trim().replace(/^\d{3}(\s*\([a-z_]+\))?:\s*/i, "");
+export function problemTitle(who: string, message: string): string {
+  const line = withoutStatus(message.split("\n")[0]!) || "The run stopped with an error.";
+  const title = `${who}: ${line}`;
+  if (title.length <= 80) return title;
+  const cut = title.slice(0, 80);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40))}...`;
+}
+
 /** A failed run that was not board work: one card per chat in Waiting on you, raised again on repeats. */
 function recordProblem(board: BoardFile, roster: CrewRoster, chat: CrewChat, message: string, now: number): void {
   const open = board.cards.find((card) => card.problem && card.status !== "done" && card.problem.chat.kind === chat.kind && card.problem.chat.id === chat.id);
   const place = where(roster, chat);
-  const detail = `${place.who} hit a problem ${place.place}: ${message}`.slice(0, 4000);
+  const detail = `${place.who} hit a problem ${place.place}: ${withoutStatus(message)}`.slice(0, 4000);
   if (open) {
     open.problem = { ...open.problem!, count: open.problem!.count + 1, lastAt: now };
     open.detail = detail;
@@ -84,8 +94,7 @@ function recordProblem(board: BoardFile, roster: CrewRoster, chat: CrewChat, mes
     open.updatedAt = now;
     return;
   }
-  const title = `${place.who}: ${message.split("\n")[0]!.trim()}`;
-  const card = addCard(board, { title: title.length > 120 ? `${title.slice(0, 117)}...` : title, detail, status: "waiting", ownerId: place.ownerId, channelId: place.channelId,
+  const card = addCard(board, { title: problemTitle(place.who, message), detail, status: "waiting", ownerId: place.ownerId, channelId: place.channelId,
     problem: { chat: { kind: chat.kind, id: chat.id }, count: 1, retries: 0, lastAt: now } }, APP, now);
   moveCard(board, card, "waiting", APP, 0, now);
 }

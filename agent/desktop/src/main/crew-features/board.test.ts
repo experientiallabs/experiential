@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster, RunEvent, Turn } from "../../shared.js";
 import type { CrewFeatureContext, CrewRunPlan } from "./types.js";
-import { RETRY_LIMIT, RETRY_MESSAGE, board, type BoardApi } from "./board.js";
+import { RETRY_LIMIT, RETRY_MESSAGE, board, problemTitle, type BoardApi } from "./board.js";
 import type { BoardCard } from "./board-model.js";
 
 let dir: string;
@@ -176,4 +176,9 @@ it("forgets a removed bot as owner", async () => {
   await board.onRemoved!("bot", orin, ctx);
   await board.onRemoved!("channel", team, ctx);
   expect((await api.list())[0]).toMatchObject({ ownerId: null, channelId: null });
+});
+
+it("titles a problem without the status code and cuts long ones at a word", () => {
+  expect(problemTitle("Wren", "400 (invalid_request_error): The model rejected this request.")).toBe("Wren: The model rejected this request.");
+  expect(problemTitle("Wren", `${"word ".repeat(30)}`)).toMatch(/^Wren: (word ){13}word\.\.\.$/);
 });
