@@ -250,6 +250,8 @@ def public_failure_error(
     # The caller wording of the durable sentence; a relayed provider detail
     # rebuilds the message from the durable head below instead.
     message = caller_copy(failure.failure_class, failure.safe_message)
+    if failure.failure_class is GatewayFailureClass.PROVIDER_QUOTA:
+        message = "The model is temporarily unavailable. Please retry shortly."
     if (
         failure.failure_class is GatewayFailureClass.MALFORMED_RESPONSE
         and failure.malformed_tool_call
