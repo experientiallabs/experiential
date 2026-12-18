@@ -8,6 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { CardDialog, NewCardDialog } from "./CardDialog.js";
 import { CatchUpDialog } from "./CatchUpDialog.js";
 import { PageFrame } from "./PageFrame.js";
+import { DispatchPauseNote } from "./DispatchPause.js";
 import { boardApi, problemText, shortDate, useBoardCards, useBoardPage } from "./state.js";
 
 const DRAG_TYPE = "application/x-crew-board-card";
@@ -175,6 +176,7 @@ export function BoardPage({ view }: { view: CrewView }) {
     const folded = (status: BoardStatus) => FOLDABLE.includes(status) && !stacked && (folds[status] ?? area.width < FOLD_BELOW);
     return <>
       <p className="sr-only" aria-live="polite">{announcement}</p>
+      <DispatchPauseNote />
       <div ref={columnsRef} className="board-columns" data-layout={stacked ? "stacked" : "columns"}>
         {columns.map(({ status, cards: list }, columnIndex) => {
           const blocked = !!dragging && !canMove(dragging.status, status);
