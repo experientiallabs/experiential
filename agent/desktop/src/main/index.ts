@@ -62,6 +62,8 @@ let window: BrowserWindow | null = null;
 const htmlPreviews = new HtmlPreviews();
 let service: DesktopService;
 let connectors: DesktopConnectors;
+/** N-614: Crew's connector call time limit in minutes, set once the roster exists. */
+let connectorCallMinutes: (() => number) | null = null;
 let stopConnectorHealth: () => void = () => {};
 let loginController: AbortController | null = null;
 let quitting = false;
@@ -158,6 +160,8 @@ if (ownsLock) void app.whenReady().then(async () => {
     directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
     clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
     changed: () => emit({ type: "connectors-changed" }),
+    // N-614: Crew's connector call time limit, once the roster is up (the classic app keeps each connector's default).
+    callTimeoutMs: () => { const minutes = connectorCallMinutes?.(); return minutes ? minutes * 60_000 : undefined; },
     account: async () => {
       const saved = await credentials.read();
       return saved && desktopGateway(process.env, saved) ? saved.catalogId : null;
@@ -242,6 +246,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       changed: () => { service.approvals.refresh(); emit({ type: "crew-roster" }); },
       working: (id) => service.isWorking(id),
     });
+    connectorCallMinutes = () => crew.settings().connectorCallMinutes;
     await crew.load();
     // The chat's staged attachments: a waiting message keeps its files there until it starts.
     const staging = new AttachmentStaging(join(app.getPath("userData"), "crew", "chat", "staging"));

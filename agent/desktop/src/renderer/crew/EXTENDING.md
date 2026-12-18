@@ -118,6 +118,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
 | `promptRenderers` (`prompts.ts`) | `render({ turn, prompt, bubble, view })` | A turn's user message; return `bubble` for turns the feature does not own. |
 | `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel; `openProfileTab(id)` from the same file shows the panel and opens a tab (or `"about"`). |
+| `activityCards` (`activity-cards.ts`) | `render({ bot, view })` | Cards in a bot's Activity tab under Now and Waiting (automations, waiting to happen, computer, try asking). A card returns null when it has nothing to show. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
 | `composerBanners` (`composer.ts`) | `render({ chat, view })` | Strips above the message box, above any tool review (a call in progress, attached pictures). |
 | `messageFooters` (`messages.ts`) | `render({ turn, text, running, speaker, view })` | Under a reply, after its text (read aloud, a call's row). |

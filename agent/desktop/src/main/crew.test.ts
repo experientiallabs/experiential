@@ -166,6 +166,14 @@ describe("Crew roster", () => {
     expect(additions.agents[0].systemPrompt).toBe(`${channelAgents(channel, [orin], nova)[0]!.systemPrompt}\n\nOrin's memory.`);
   });
 
+  it("keeps one connector call time limit, 10 minutes by default, from 1 to 60 (N-614)", async () => {
+    const store = new CrewRosterStore(root, host);
+    expect(store.settings().connectorCallMinutes).toBe(10);
+    expect((await store.saveSettings({ connectorCallMinutes: 45 })).connectorCallMinutes).toBe(45);
+    await expect(store.saveSettings({ connectorCallMinutes: 61 })).rejects.toThrow(/1 to 60/);
+    await expect(store.saveSettings({ connectorCallMinutes: 0 })).rejects.toThrow(/1 to 60/);
+  });
+
   it("withholds the tools a feature withholds from a teammate, by its own settings", async () => {
     const store = new CrewRosterStore(root, host);
     const nova = await store.saveBot(null, bot("Nova"));

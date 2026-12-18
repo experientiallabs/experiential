@@ -495,8 +495,8 @@ export class CrewRosterStore {
   /** Saves rules for every bot, turn limits and cache warming; `turnLimits` and `chiefId` have their own calls. */
   saveSettings(value: unknown): Promise<CrewSettings> {
     return this.change(async () => {
-      const { rules, groupTurnMinutes, stallMinutes, keepWarm } = (value ?? {}) as Partial<CrewSettings>;
-      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm }, this.bots, this.shared));
+      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes } = (value ?? {}) as Partial<CrewSettings>;
+      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes }, this.bots, this.shared));
       return this.settings();
     });
   }

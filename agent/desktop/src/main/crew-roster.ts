@@ -11,8 +11,10 @@ export const MAX_FOLDERS = 50;
 export const defaultBotSettings = (): CrewBotSettings => ({ reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: { level: "ask", allowlist: [] }, folder: { kind: "private" },
   checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" });
 /** Settings every bot shares, saved in the roster file. */
-export interface SharedSettings { rules: string; chiefId: string | null; groupTurnMinutes: number; stallMinutes: number; keepWarm: boolean; turnLimits: Record<string, number> }
-export const defaultShared = (): SharedSettings => ({ rules: "", chiefId: null, groupTurnMinutes: 5, stallMinutes: 20, keepWarm: true, turnLimits: {} });
+export interface SharedSettings { rules: string; chiefId: string | null; groupTurnMinutes: number; stallMinutes: number; keepWarm: boolean; turnLimits: Record<string, number>; connectorCallMinutes: number }
+/** N-614: how long one connector tool call may run (minutes, 1 to 60) unless a custom server sets its own. */
+export const CONNECTOR_CALL_MINUTES = { min: 1, max: 60, default: 10 } as const;
+export const defaultShared = (): SharedSettings => ({ rules: "", chiefId: null, groupTurnMinutes: 5, stallMinutes: 20, keepWarm: true, turnLimits: {}, connectorCallMinutes: CONNECTOR_CALL_MINUTES.default });
 /** The roster file: bots and channels in sidebar order, and the settings every bot shares. */
 export interface SavedRoster extends CrewRoster { shared: SharedSettings }
 /** The most teammates a lead delegates to at once; the subagent tool runs at most eight tasks per call. */
@@ -123,6 +125,7 @@ export function checkedShared(value: unknown, bots: readonly { id: string }[], c
   }
   if (draft.groupTurnMinutes !== undefined) next.groupTurnMinutes = minutes(draft.groupTurnMinutes, "Group turn limit");
   if (draft.stallMinutes !== undefined) next.stallMinutes = minutes(draft.stallMinutes, "Silent turn limit");
+  if (draft.connectorCallMinutes !== undefined) next.connectorCallMinutes = minutes(draft.connectorCallMinutes, "Connector call time limit", CONNECTOR_CALL_MINUTES.max);
   if (draft.keepWarm !== undefined) {
     if (typeof draft.keepWarm !== "boolean") throw new Error("Invalid setting.");
     next.keepWarm = draft.keepWarm;

@@ -15,11 +15,11 @@ afterEach(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
-async function fixture() {
+async function fixture(callTimeoutMs?: () => number | undefined) {
   root = await mkdtemp(join(tmpdir(), "exp-custom-connector-test-"));
   const secrets = new Map<string, string>();
   const connectors = new DesktopConnectors({
-    directory: root, account: async () => "first", clientIds: {}, changed: () => {},
+    directory: root, account: async () => "first", clientIds: {}, changed: () => {}, ...(callTimeoutMs ? { callTimeoutMs } : {}),
     encryption: { available: async () => true, encrypt: async value => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async value => secrets.get(value.toString())! },
     open: async href => {
       const authorize = new URL(href);
@@ -141,4 +141,18 @@ it("remembers Always allow per conversation until the server's settings change, 
   expect(() => reloaded.decide(reloaded.current("bot-a")!.id, "allow-always")).toThrow("only be allowed for this chat");
   reloaded.decide(reloaded.current("bot-a")!.id, "deny");
   await local;
+});
+
+it("gives a server without its own call time limit the app's limit, and keeps a server's own (N-614)", async () => {
+  const { connectors } = await fixture(() => 10 * 60_000);
+  const plain = await connectors.addCustomServer(stdio("Plain"), { enabled: true, test: true });
+  const own = await connectors.addCustomServer({ ...stdio("Own"), args: [fixtureServer, "own"], timeoutMs: 2 * 60_000 }, { enabled: true, test: true });
+  const limit = async (id: string) => {
+    const [session] = await connectors.sessions([{ id, connectionId: (id === plain.id ? plain : own).connectionId! }], new AbortController().signal);
+    const values = new Set(session!.tools.map((tool) => tool.timeoutMs));
+    await session!.close();
+    return values;
+  };
+  expect(await limit(plain.id)).toEqual(new Set([10 * 60_000]));
+  expect(await limit(own.id)).toEqual(new Set([2 * 60_000]));
 });

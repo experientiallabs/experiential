@@ -128,6 +128,8 @@ export interface CrewSettings {
   keepWarm: boolean;
   /** Per-conversation turn limits in minutes, overriding `groupTurnMinutes`. */
   turnLimits: Record<string, number>;
+  /** N-614: how long one connector tool call may run, in minutes (1 to 60; default 10), unless a custom server sets its own. */
+  connectorCallMinutes: number;
 }
 export const MAX_SOUL_BYTES = 24_000;
 /** A bot's standing instructions as a file: `SOUL.md`, mirrored both ways. */

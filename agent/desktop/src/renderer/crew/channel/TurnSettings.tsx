@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import type { CrewSettings } from "../../../shared.js";
 import { settingsSections } from "../slots/settings.js";
 import { useCrewShell } from "../shell.js";
+import { useT } from "../locales/use-locale.js";
 
 const MINUTES = /^\d{1,4}$/;
 
-function MinutesField({ label, hint, value, save }: { label: string; hint: string; value: number; save(minutes: number): Promise<void> }) {
+function MinutesField({ label, hint, value, save, max = 1440 }: { label: string; hint: string; value: number; save(minutes: number): Promise<void>; max?: number }) {
   const [text, setText] = useState(String(value));
   const [problem, setProblem] = useState("");
   useEffect(() => setText(String(value)), [value]);
   async function commit() {
     const minutes = Number(text);
-    if (!MINUTES.test(text) || minutes < 1 || minutes > 1440) { setProblem("Enter a whole number from 1 to 1,440."); return; }
+    if (!MINUTES.test(text) || minutes < 1 || minutes > max) { setProblem(`Enter a whole number from 1 to ${max.toLocaleString("en-US")}.`); return; }
     setProblem("");
     if (minutes !== value) await save(minutes).catch((error: Error) => setProblem(error.message));
   }
@@ -27,15 +28,18 @@ function MinutesField({ label, hint, value, save }: { label: string; hint: strin
 /** Settings > Crew turns: when group and silent turns stop, and whether idle chats keep the cache warm. */
 function TurnSettings() {
   const shell = useCrewShell();
+  const t = useT();
   const settings = shell.crewSettings;
   if (!settings) return <p className="text-xs text-muted">Loading...</p>;
-  const save = async (change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm">>) => {
+  const save = async (change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm" | "connectorCallMinutes">>) => {
     await window.desktop.crew.saveCrewSettings(change);
     await shell.refreshSettings();
   };
   return <div className="crew-fields !p-0">
     <MinutesField label="Stop a group turn after" hint="A channel turn stops when no bot makes progress for this long." value={settings.groupTurnMinutes} save={(groupTurnMinutes) => save({ groupTurnMinutes })} />
     <MinutesField label="Stop a silent turn after" hint="Any turn that stays silent this long is stopped. A running tool may take up to two hours." value={settings.stallMinutes} save={(stallMinutes) => save({ stallMinutes })} />
+    <MinutesField label={t("rosterCross.connectorCall")} hint={t("rosterCross.connectorCallHint")} max={60}
+      value={settings.connectorCallMinutes} save={(connectorCallMinutes) => save({ connectorCallMinutes })} />
     <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={settings.keepWarm} onChange={(event) => void save({ keepWarm: event.target.checked })} />
       Keep the prompt cache warm on idle chats with a big context</label>
   </div>;
