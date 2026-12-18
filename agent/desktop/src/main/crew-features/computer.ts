@@ -9,6 +9,7 @@ import type { ComputerPlatform } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
 import { COMPUTER_PLACES, type ComputerPlace } from "../crew/computer/types.js";
 import { computerTools, frameViewer } from "../crew/computer-tools.js";
+import { sandboxDesktopDriver } from "./sandbox-desktop.js";
 import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./types.js";
 
 /** The global stop switch: aborts every bot's computer use, from any app. */
@@ -22,13 +23,15 @@ export const placeOf = (bot: CrewBot | undefined): ComputerPlace => {
 };
 
 const MAC_INSTRUCTIONS = "You can see and use this Mac's screen with the computer_ tools, with the user's approval for each kind of action. Start with computer_screenshot; coordinates are pixels of the latest screenshot, and each action returns a fresh one. Name what you act on in target. Prefer files, the shell, connectors and the browser tool when they can do the job; use the screen for apps that need it. Use request_hand_off for passwords, sign-ins, payments and anything only the user should do. The user can take the screen at any time: when a tool says it was paused, take a new screenshot before acting.";
-const sandboxInstructions = (folder: string) => `You have a private Linux sandbox on this computer: run commands in it with sandbox_exec. Its /work folder is ${folder} on the user's Mac; nothing else of the Mac is visible inside it.`;
+const sandboxInstructions = (folder: string) => `You have a private Linux sandbox on this computer: run commands in it with sandbox_exec. Its /work folder is ${folder} on the user's Mac; nothing else of the Mac is visible inside it. When its private desktop is set up, the computer_ tools see and use that desktop (not the user's screen): start with computer_screenshot.`;
 
 export interface ComputerFeatureOptions {
   /** Makes the operating-system platform once, at startup. Defaults to Electron's. */
   platform?: () => Promise<ComputerPlatform>;
   sandboxes?: LocalSandboxes;
   settleMs?: number;
+  /** A sandbox bot's private desktop; defaults to the sandbox-desktop feature's. */
+  desktopDriver?: (botId: string) => import("../crew/computer/types.js").ComputerDriver;
 }
 
 /** Local computer use: this Mac's screen (with consent and approvals), a per-bot sandbox, and the Screen tab's data. */
@@ -40,6 +43,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   let frames: FrameStore | null = null;
   let saveActivity: ReturnType<typeof setTimeout> | null = null;
   const sandboxes = options.sandboxes ?? new LocalSandboxes();
+  // Each private desktop is its own screen: its own lease, never the Mac's.
+  const desktopControls = new Map<string, ComputerControl>();
+  const desktopControl = (botId: string) => desktopControls.get(botId) ?? desktopControls.set(botId, new ComputerControl()).get(botId)!;
   const control = new ComputerControl((state) => {
     platform?.keepAwake(settings.keepAwake && (state.busy !== null || state.waiting.length > 0));
     context?.emit("control", state);
@@ -121,6 +127,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         sandboxFolder: (botId: string) => sandboxFolder(ctx, botId),
         framed: (record: Parameters<typeof ctx.emit>[1]) => ctx.emit("frame", record),
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
+        desktop: { driver: () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id), control: desktopControl(plan.speaker.id) },
       };
       const tools = [];
       if (place === "mac" && settings.enabled) tools.push(...computerTools(plan, deps, "mac"));

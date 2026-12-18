@@ -103,3 +103,16 @@ it("shows the bot a picture of its own chat only", async () => {
   const other = (await frames.list("chat-2"))[0]!;
   await expect(viewer.run({ frame_id: other.id }, { plan, signal: signal() })).rejects.toThrow(/No such picture/);
 });
+
+it("a sandbox bot with a private desktop gets the screen tools on its desktop, under the desktop's own lease", async () => {
+  const { deps, control } = setup();
+  const desktop = new StubComputerDriver();
+  const desktopControl = new ComputerControl();
+  const tools = new Map(computerTools(plan, { ...deps, desktop: { driver: () => desktop, control: desktopControl } }, "sandbox").map((tool) => [tool.name, tool]));
+  expect(tools.get("computer_screenshot")!.description).toContain("your private desktop");
+  control.take();
+  await tools.get("computer_screenshot")!.run({}, { plan, signal: signal() });
+  await tools.get("computer_click")!.run({ x: 10, y: 10, target: "Terminal" }, { plan, signal: signal() });
+  expect(desktop.actions).toHaveLength(1);
+  expect(desktopControl.recentActivity()).toHaveLength(2);
+});

@@ -20,6 +20,10 @@ export interface ComputerToolsDeps {
   /** A frame was saved: the Screen tab and the transcript show it. */
   framed(record: FrameRecord): void;
   settleMs?: number;
+  /** For a sandbox bot: its private desktop's driver and its own lease (not the Mac's). */
+  desktop?: { driver: () => ComputerDriver; control: ComputerControl };
+  /** What the tool descriptions call the screen. */
+  screenName?: string;
 }
 
 const number = (value: unknown, name: string): number => {
@@ -93,7 +97,8 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
   }
 
   if (place === "sandbox") {
-    return [{
+    const desktopTools = deps.desktop ? computerTools(plan, { ...deps, driver: deps.desktop.driver, control: deps.desktop.control, screenName: "your private desktop", desktop: undefined }, "mac") : [];
+    return [...desktopTools, {
       name: "sandbox_exec",
       description: "Run a shell command in your private Linux sandbox on this computer (Debian, user root). Its /work folder is your own folder; nothing else of the user's computer is visible. Use it for installs, builds and experiments that should not touch the user's Mac.",
       parameters: { type: "object", properties: { command: { type: "string", description: "A shell command (sh -lc)" }, timeout_seconds: { type: "number", description: "Up to 600; default 120" } }, required: ["command"], additionalProperties: false },
@@ -105,12 +110,13 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       },
     }];
   }
+  const screen = deps.screenName ?? "this Mac's screen";
 
   const button = (value: unknown): MouseButton => value === undefined ? "left" : value === "left" || value === "right" || value === "middle" ? value : (() => { throw new Error("button is left, right or middle."); })();
   return [
     {
       name: "computer_screenshot", readOnly: true,
-      description: "See this Mac's screen now. Returns a picture; every other computer tool takes pixel coordinates from the latest one.",
+      description: `See ${screen} now. Returns a picture; every other computer tool takes pixel coordinates from the latest one.`,
       parameters: { type: "object", properties: {}, additionalProperties: false },
       async run(_args, { signal }) {
         const driver = await ready();
