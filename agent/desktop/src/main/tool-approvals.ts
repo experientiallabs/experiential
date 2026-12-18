@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../crew-chat-cards-types.js";
+import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../crew-chat-cards-types.js";
 import type { ConnectorId, Conversation, ToolApproval, ToolDecision, ToolGrant, ToolRequest } from "../shared.js";
 import { writeJson } from "./storage.js";
 
@@ -30,23 +30,45 @@ export const COMMAND_TOOL = "bash";
 // Anything that could chain, redirect or substitute a second command after an allowed prefix.
 const COMMAND_CONTROL = /[;&|`$<>(){}\n\r\\]/;
 
-/** Whether a command runs without asking under an allowlist: a prefix followed by nothing or a space, and no way to chain another command. */
+/**
+ * Whether a command runs without asking under an allowlist: exactly an entry, or an entry followed by a
+ * space and more words with no way to chain another command. An entry that itself chains (`npm test &&
+ * npm run lint`) only ever matches exactly.
+ */
 export function allowlisted(command: unknown, allowlist: readonly string[]): boolean {
   if (typeof command !== "string") return false;
   const text = command.trim();
-  if (!text || COMMAND_CONTROL.test(text)) return false;
-  return allowlist.some((prefix) => text === prefix || text.startsWith(`${prefix} `));
+  if (!text) return false;
+  if (allowlist.includes(text)) return true;
+  if (COMMAND_CONTROL.test(text)) return false;
+  return allowlist.some((entry) => !COMMAND_CONTROL.test(entry) && (text === entry || text.startsWith(`${entry} `)));
 }
 
-/** Checked allowlist prefixes: trimmed, deduplicated, without characters a prefix cannot safely hold. */
+/** Checked allowlist entries: one line each, trimmed (a plain prefix's spaces collapsed), deduplicated. */
 export function checkedAllowlist(value: unknown): string[] {
   if (!Array.isArray(value)) throw new Error("The allowlist must be a list of commands.");
-  const prefixes = [...new Set(value.map((entry) => typeof entry === "string" ? entry.trim().replace(/\s+/g, " ") : ""))].filter(Boolean);
-  if (prefixes.length > ALLOWLIST_LIMIT) throw new Error(`Allow at most ${ALLOWLIST_LIMIT} commands.`);
-  for (const prefix of prefixes) {
-    if (prefix.length > 200 || COMMAND_CONTROL.test(prefix)) throw new Error(`"${prefix.slice(0, 40)}" cannot be allowed: use a plain command such as "npm test".`);
+  const entries = [...new Set(value.map((entry) => {
+    if (typeof entry !== "string") return "";
+    const text = entry.trim();
+    return COMMAND_CONTROL.test(text) ? text : text.replace(/\s+/g, " ");
+  }))].filter(Boolean);
+  if (entries.length > ALLOWLIST_LIMIT) throw new Error(`Allow at most ${ALLOWLIST_LIMIT} commands.`);
+  for (const entry of entries) {
+    if (entry.length > ALLOWLIST_ENTRY_LIMIT || /[\n\r\0]/.test(entry)) throw new Error(`Each allowed command is one line of up to ${ALLOWLIST_ENTRY_LIMIT.toLocaleString("en")} characters.`);
   }
-  return prefixes;
+  return entries;
+}
+
+/**
+ * Who decides a conversation's approval level instead of the conversation itself: in Crew, the bot
+ * whose chat, thread or channel turn it is. `save` changes the bot's own settings.
+ */
+export interface ApprovalOwner {
+  id: string;
+  name: string;
+  level: ApprovalLevel;
+  allowlist: string[];
+  save(change: { level?: ApprovalLevel; allowlist?: string[] }): Promise<void>;
 }
 
 interface SavedSettings { chats: Record<string, { level: ApprovalLevel; allowlist: string[] }>; fullAccessConfirmed: boolean }
@@ -55,10 +77,8 @@ interface SavedSettings { chats: Record<string, { level: ApprovalLevel; allowlis
 export class ToolApprovals {
   private grants = new Map<string, Set<string>>();
   private pending = new Map<string, Pending>();
-  /** A host rule that approves some requests without asking (Crew's approval levels and command allowlist). */
-  policy: ((conversationId: string, request: ToolRequest) => boolean) | null = null;
-  /** Conversations whose tools run without asking (a Crew bot set to allow every tool). */
-  trusted: (conversationId: string) => boolean = () => false;
+  /** The bot whose level and allowlist cover a conversation (Crew); a conversation without one keeps its own. */
+  owner: (conversationId: string) => ApprovalOwner | null = () => null;
   private chats = new Map<string, { level: ApprovalLevel; allowlist: string[] }>();
   private fullAccessConfirmed = false;
   private saving: Promise<void> = Promise.resolve();
@@ -89,10 +109,12 @@ export class ToolApprovals {
     return this.saving;
   }
 
-  /** A chat's approval level and allowlist ("Ask for approval" and none until changed). */
+  /** A chat's approval level and allowlist: its owner's, else its own ("Ask for approval" and none until changed). */
   settings(chatId: string): ApprovalSettings {
-    const entry = this.chats.get(chatId);
-    return { level: entry?.level ?? "ask", allowlist: [...entry?.allowlist ?? []], fullAccessConfirmed: this.fullAccessConfirmed };
+    const owner = this.owner(chatId);
+    const entry = owner ?? this.chats.get(chatId);
+    return { level: entry?.level ?? "ask", allowlist: [...entry?.allowlist ?? []], fullAccessConfirmed: this.fullAccessConfirmed,
+      ...(owner ? { owner: { id: owner.id, name: owner.name } } : {}) };
   }
 
   /** Sets a chat's level. Full access needs `confirmed` until the user has confirmed it once. Waiting requests the new level allows run. */
@@ -102,24 +124,31 @@ export class ToolApprovals {
       if (!confirmed) throw new Error("Confirm Full access before turning it on.");
       this.fullAccessConfirmed = true;
     }
-    this.chats.set(chatId, { level, allowlist: this.chats.get(chatId)?.allowlist ?? [] });
-    this.release(chatId);
+    const owner = this.owner(chatId);
+    if (owner) await owner.save({ level });
+    else this.chats.set(chatId, { level, allowlist: this.chats.get(chatId)?.allowlist ?? [] });
+    // A Full access confirm is saved even when the owner keeps the level.
     await this.save();
+    this.refresh();
     return this.settings(chatId);
   }
 
   /** Replaces a chat's command allowlist. */
   async setAllowlist(chatId: string, prefixes: unknown): Promise<ApprovalSettings> {
     const allowlist = checkedAllowlist(prefixes);
-    this.chats.set(chatId, { level: this.chats.get(chatId)?.level ?? "ask", allowlist });
-    this.release(chatId);
-    await this.save();
+    const owner = this.owner(chatId);
+    if (owner) await owner.save({ allowlist });
+    else {
+      this.chats.set(chatId, { level: this.chats.get(chatId)?.level ?? "ask", allowlist });
+      await this.save();
+    }
+    this.refresh();
     return this.settings(chatId);
   }
 
   /** Whether a chat's level or allowlist lets a request run without asking. */
   private allowed(chatId: string, request: ToolRequest): boolean {
-    const entry = this.chats.get(chatId);
+    const entry = this.owner(chatId) ?? this.chats.get(chatId);
     if (!entry) return false;
     if (entry.level === "full") return true;
     if (request.provider !== "local") return false;
@@ -127,13 +156,22 @@ export class ToolApprovals {
     return request.tool === COMMAND_TOOL && allowlisted(request.arguments.command, entry.allowlist);
   }
 
-  /** Runs the waiting requests of a chat that its settings now allow. */
-  private release(chatId: string): void {
+  /** Runs the waiting requests that their settings now allow: after a level or allowlist change, here or on a bot. */
+  refresh(): void {
     let released = false;
     for (const entry of this.pending.values()) {
-      if (entry.review.conversationId === chatId && this.allowed(chatId, entry.review)) { entry.finish(true); released = true; }
+      if (this.allowed(entry.review.conversationId, entry.review)) { entry.finish(true); released = true; }
     }
     if (released) this.changed();
+  }
+
+  /** Removes and returns a chat's own saved level and allowlist, for an owner that takes them over. */
+  async takeChat(chatId: string): Promise<{ level: ApprovalLevel; allowlist: string[] } | null> {
+    const entry = this.chats.get(chatId);
+    if (!entry) return null;
+    this.chats.delete(chatId);
+    await this.save();
+    return entry;
   }
 
   /** Saved "Always allow" grants, per conversation (a Crew bot's conversation is the bot). */
@@ -195,8 +233,7 @@ export class ToolApprovals {
     const { connectionId, configHash, ...request } = scoped;
     const key = JSON.stringify([request.provider, connectionId, request.tool]);
     if (signal.aborted) return Promise.resolve(false);
-    if (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped) || this.trusted(chat.id)) return Promise.resolve(true);
-    if (this.policy?.(chat.id, request)) return Promise.resolve(true);
+    if (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped)) return Promise.resolve(true);
     const id = randomUUID();
     const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title, ...(configHash && this.grantsFile ? { alwaysAllow: this.scope } : {}) };
     return new Promise(resolve => {

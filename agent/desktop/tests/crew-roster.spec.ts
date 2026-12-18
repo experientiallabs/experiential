@@ -236,7 +236,7 @@ test("Crew: a version 1 roster opens with its bots, teams and conversations", as
     for (const name of ["Nova", "Orin", "Wren"]) await expect(row(page, name)).toBeVisible();
     await row(page, "Nova").click();
     await expect(page.getByText("Hello from the old days.")).toBeVisible();
-    expect(JSON.parse(await readFile(path, "utf8")).version).toBe(4);
+    expect(JSON.parse(await readFile(path, "utf8")).version).toBe(5);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

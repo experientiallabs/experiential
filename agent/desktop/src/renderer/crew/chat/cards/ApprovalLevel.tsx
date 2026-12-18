@@ -1,7 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ShieldCheck, X } from "lucide-react";
-import { ALLOWLIST_LIMIT, APPROVAL_LEVEL_LABELS, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../../../../crew-chat-cards-types.js";
+import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVEL_LABELS, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../../../../crew-chat-cards-types.js";
 import { CrewViewContext, useCrewFeatureEvent } from "../../view.js";
+import { useT } from "../../locales/use-locale.js";
 import { cardsApi } from "./pending.js";
 
 const HINTS: Record<ApprovalLevel, string> = {
@@ -10,16 +11,21 @@ const HINTS: Record<ApprovalLevel, string> = {
   full: "Nothing asks. Use it only for work you trust.",
 };
 
-/** A chat's approval settings, kept current by the host's `approval-settings` event. */
+/**
+ * A chat's approval settings, kept current by the host's `approval-settings` event and by roster
+ * changes (in Crew they are the bot's, which its settings panel edits too).
+ */
 export function useApprovalSettings(conversationId: string | null): [ApprovalSettings | null, (next: ApprovalSettings) => void] {
   const [settings, setSettings] = useState<ApprovalSettings | null>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => window.desktop.onEvent((event) => { if (event.type === "crew-roster") setRevision((value) => value + 1); }), []);
+  useEffect(() => setSettings(null), [conversationId]);
   useEffect(() => {
-    setSettings(null);
     if (!conversationId) return;
     let current = true;
     cardsApi.approvalSettings(conversationId).then((value) => { if (current) setSettings(value); }, () => {});
     return () => { current = false; };
-  }, [conversationId]);
+  }, [conversationId, revision]);
   useCrewFeatureEvent("chat", "approval-settings", (payload) => {
     const event = payload as { conversationId?: string; settings?: ApprovalSettings } | null;
     if (event?.conversationId === conversationId && event.settings) setSettings(event.settings);
@@ -27,13 +33,18 @@ export function useApprovalSettings(conversationId: string | null): [ApprovalSet
   return [settings, setSettings];
 }
 
-/** The panel behind the chip: the three levels, the Full access confirm and the command allowlist. */
-export function ApprovalLevelPanel({ settings, botName, working, choose, saveAllowlist, close }: {
+/**
+ * The one approval control: the three levels, the Full access confirm and the command allowlist. The
+ * chip opens it as a popover; the bot settings panel shows it `inline`. Both edit the same value.
+ */
+export function ApprovalLevelPanel({ settings, botName, working, choose, saveAllowlist, close, inline = false }: {
   settings: ApprovalSettings; botName: string; working: boolean;
   choose(level: ApprovalLevel, confirmed: boolean): Promise<void>;
   saveAllowlist(prefixes: string[]): Promise<void>;
   close(): void;
+  inline?: boolean;
 }) {
+  const t = useT();
   const [confirming, setConfirming] = useState(false);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState("");
@@ -54,12 +65,16 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
     if (!text || settings.allowlist.includes(text)) { setDraft(""); return; }
     void act(async () => { await saveAllowlist([...settings.allowlist, text]); setDraft(""); });
   }
-  return <div className="crew-approval-panel" role="dialog" aria-labelledby={headingId}
-    onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (confirming) setConfirming(false); else close(); } }}>
+  return <div className={inline ? "crew-approval-panel crew-approval-inline" : "crew-approval-panel"} role={inline ? "group" : "dialog"} aria-labelledby={headingId}
+    onKeyDown={(event) => {
+      if (event.key !== "Escape" || (inline && !confirming)) return;
+      event.preventDefault(); event.stopPropagation();
+      if (confirming) setConfirming(false); else close();
+    }}>
     <p id={headingId} className="crew-card-meta">Before {botName} acts</p>
     {confirming ? <div className="flex flex-col gap-2">
       <p className="text-[13px] text-ink">Turn on Full access?</p>
-      <p className="text-[12px] text-ink-soft">{botName} will run commands, change files and use your connected apps in this chat without asking you first.</p>
+      <p className="text-[12px] text-ink-soft">{t(settings.owner ? "approvals.fullConfirmBot" : "approvals.fullConfirmChat", { name: botName })}</p>
       <div className="crew-card-actions"><span className="flex-1" />
         <button type="button" className="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
         <button type="button" className="button primary" disabled={busy} autoFocus onClick={() => void act(async () => { await choose("full", true); setConfirming(false); })}>Turn on Full access</button>
@@ -83,7 +98,7 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
           </li>)}
         </ul>}
         {settings.allowlist.length < ALLOWLIST_LIMIT && <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); add(); }}>
-          <input id={inputId} className="crew-card-input" value={draft} disabled={busy} maxLength={200} placeholder="Starts with, such as npm test"
+          <input id={inputId} className="crew-card-input" value={draft} disabled={busy} maxLength={ALLOWLIST_ENTRY_LIMIT} placeholder="Starts with, such as npm test"
             spellCheck={false} onChange={(event) => setDraft(event.target.value)} />
           <button type="submit" className="button" disabled={busy || !draft.trim()}>Add</button>
         </form>}
@@ -109,13 +124,24 @@ export function ApprovalLevelChip({ conversationId, botName }: { conversationId:
   }, [open]);
   if (!conversationId || !settings) return null;
   const level = settings.level;
+  // In a channel the answering bot's level applies, so the chip names that bot.
+  const name = settings.owner?.name ?? botName;
   return <div ref={root} className="crew-approval">
     <button ref={chip} type="button" className="crew-approval-chip" data-level={level} aria-haspopup="dialog" aria-expanded={open}
-      aria-label={`Before ${botName} acts: ${APPROVAL_LEVEL_LABELS[level]}`} title={`Before ${botName} acts`} onClick={() => setOpen(!open)}>
+      aria-label={`Before ${name} acts: ${APPROVAL_LEVEL_LABELS[level]}`} title={`Before ${name} acts`} onClick={() => setOpen(!open)}>
       <ShieldCheck size={13} aria-hidden />{APPROVAL_LEVEL_LABELS[level]}<ChevronDown size={12} aria-hidden />
     </button>
-    {open && <ApprovalLevelPanel settings={settings} botName={botName} working={working} close={() => { setOpen(false); chip.current?.focus(); }}
+    {open && <ApprovalLevelPanel settings={settings} botName={name} working={working} close={() => { setOpen(false); chip.current?.focus(); }}
       choose={async (next, confirmed) => { setSettings(await cardsApi.setApprovalLevel(conversationId, next, confirmed)); }}
       saveAllowlist={async (prefixes) => { setSettings(await cardsApi.setApprovalAllowlist(conversationId, prefixes)); }} />}
   </div>;
+}
+
+/** A bot's approval settings in its settings panel: the chip's panel, inline, on the bot's own value. */
+export function BotApprovalSettings({ conversationId, botName }: { conversationId: string; botName: string }) {
+  const [settings, setSettings] = useApprovalSettings(conversationId);
+  if (!settings) return null;
+  return <ApprovalLevelPanel inline settings={settings} botName={botName} working={false} close={() => {}}
+    choose={async (next, confirmed) => { setSettings(await cardsApi.setApprovalLevel(conversationId, next, confirmed)); }}
+    saveAllowlist={async (prefixes) => { setSettings(await cardsApi.setApprovalAllowlist(conversationId, prefixes)); }} />;
 }

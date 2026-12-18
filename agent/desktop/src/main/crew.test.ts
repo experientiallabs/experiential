@@ -58,7 +58,7 @@ describe("Crew roster", () => {
     await reopened.load();
     expect(reopened.roster()).toEqual(store.roster());
     const saved = JSON.parse(await readFile(join(root, "roster.json"), "utf8"));
-    expect(saved.version).toBe(4);
+    expect(saved.version).toBe(5);
     expect(saved.bots).toHaveLength(2);
   });
 
@@ -74,8 +74,8 @@ describe("Crew roster", () => {
     await store.load();
     expect(store.roster().channels).toEqual([{ ...legacy.teams[0], instructions: "", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, extensions: {} }]);
     expect(store.roster().bots[0]).toMatchObject({ avatar: { kind: "initial" }, hidden: false, extensions: {} });
-    expect(store.roster().bots[0]).toMatchObject({ paused: false, archivedAt: null, threads: [], settings: { threadLimit: null, approval: "ask" } });
-    expect(JSON.parse(await readFile(join(root, "roster.json"), "utf8")).version).toBe(4);
+    expect(store.roster().bots[0]).toMatchObject({ paused: false, archivedAt: null, threads: [], settings: { threadLimit: null, approval: { level: "ask", allowlist: [] } } });
+    expect(JSON.parse(await readFile(join(root, "roster.json"), "utf8")).version).toBe(5);
     await writeFile(join(root, "roster.json"), JSON.stringify({ version: 99, bots: [], channels: [] }));
     await expect(new CrewRosterStore(root, host).load()).rejects.toThrow(/newer version/);
   });
@@ -257,17 +257,23 @@ describe("Crew roster", () => {
     expect(store.roster().bots.every((entry) => entry.paused)).toBe(true);
     await store.setFlags({ kind: "bot", id: nova.id }, { paused: false, unread: true });
     expect(store.bot(nova.id)).toMatchObject({ paused: false, unread: true });
-    const patched = await store.patchBot(nova.id, { role: "Engineer", settings: { reasoningEffort: "high", fallbackModels: ["experiential-small"], threadLimit: 2, replyStyle: "brief", approval: "allow" } });
-    expect(patched).toMatchObject({ name: "Nova", role: "Engineer", settings: { reasoningEffort: "high", threadLimit: 2, approval: "allow" } });
+    const patched = await store.patchBot(nova.id, { role: "Engineer", settings: { reasoningEffort: "high", fallbackModels: ["experiential-small"], threadLimit: 2, replyStyle: "brief", approval: { level: "full" } } });
+    expect(patched).toMatchObject({ name: "Nova", role: "Engineer", settings: { reasoningEffort: "high", threadLimit: 2, approval: { level: "full", allowlist: [] } } });
+    // A partial approval change keeps the other half; a bad level or entry is refused.
+    expect((await store.patchBot(nova.id, { settings: { approval: { allowlist: [" npm   test "] } } })).settings.approval).toEqual({ level: "full", allowlist: ["npm test"] });
+    await expect(store.patchBot(nova.id, { settings: { approval: { level: "allow" } } })).rejects.toThrow(/asks before/);
+    await expect(store.patchBot(nova.id, { settings: { approval: "full" } })).rejects.toThrow(/asks before/);
     await expect(store.patchBot(nova.id, { settings: { threadLimit: 17 } })).rejects.toThrow(/1 to 16/);
     await store.saveSettings({ rules: "Answer in English." });
     await store.send({ kind: "bot", id: nova.id }, "Hi");
     expect(host.send.mock.lastCall![4]).toMatchObject({ reasoningEffort: "high", fallbackModels: ["experiential-small"] });
     expect(host.send.mock.lastCall![4].instructions).toContain("Answer in English.");
     expect(host.send.mock.lastCall![4].instructions).toContain("Keep replies brief");
-    expect(store.trusts(nova.conversationId)).toBe(true);
+    expect(store.approver(nova.conversationId)?.id).toBe(nova.id);
     const thread = await store.newThread(nova.id);
     expect(store.chatFor(thread.thread!)).toEqual(thread);
+    // A bot's threads use its approval level too.
+    expect(store.approver(thread.thread!)?.settings.approval.level).toBe("full");
     await store.send(thread, "Second thread");
     expect(host.send.mock.lastCall![0]).toBe(thread.thread);
     await store.renameThread(thread, "Taxes");

@@ -1,5 +1,5 @@
 import type { CredentialEncryption } from "../../credentials.js";
-import type { DesktopEvent, ToolApproval, ToolRequest } from "../../../shared.js";
+import type { DesktopEvent, ToolApproval } from "../../../shared.js";
 import type { TrayAction, TrayItem } from "./tray.js";
 
 /**
@@ -29,8 +29,6 @@ export interface ShellPlatform {
   slots(): { active: number; queued: number; limit: number };
   workingDirectory(conversationId: string): Promise<string>;
   approvals(): ToolApproval[];
-  /** Installs the rule that approves some tool requests without asking. */
-  setApprovalPolicy(policy: (conversationId: string, request: ToolRequest) => boolean): void;
   encryption: CredentialEncryption;
   /** A save dialog; resolves to the chosen path or null. */
   chooseSavePath(defaultName: string, filters: Array<{ name: string; extensions: string[] }>): Promise<string | null>;

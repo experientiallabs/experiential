@@ -31,15 +31,7 @@ export interface ShellExtension {
   cap?: SpendCap;
   /** Bots only: paused by the person until resumed. */
   paused?: boolean;
-  /** Bots only: which of its own tool requests run without asking. Teammates it delegates to work at its level. */
-  approvals?: ApprovalLevel;
-  /** Bots only: shell commands it may run without asking, exactly as written. */
-  commands?: string[];
 }
-/** ask: every tool asks once per chat. edits: file writes and edits run without asking. full: every local tool runs without asking. */
-export const approvalLevels = ["ask", "edits", "full"] as const;
-export type ApprovalLevel = typeof approvalLevels[number];
-export const MAX_ALLOWED_COMMANDS = 100;
 
 export const defaultSettings = (): ShellSettings => ({
   notifications: { enabled: true, sound: true, done: true, needsYou: true, failed: true, spend: true },
@@ -132,10 +124,5 @@ export function extensionOf(value: unknown): ShellExtension {
   if (notifyRules.includes(raw.notify as NotifyRule)) result.notify = raw.notify as NotifyRule;
   try { const cap = checkedCap(raw.cap); if (cap) result.cap = cap; } catch { /* a damaged cap is dropped */ }
   if (raw.paused === true) result.paused = true;
-  if (approvalLevels.includes(raw.approvals as ApprovalLevel) && raw.approvals !== "ask") result.approvals = raw.approvals as ApprovalLevel;
-  if (Array.isArray(raw.commands)) {
-    const commands = raw.commands.filter((command): command is string => typeof command === "string" && command.trim().length > 0 && command.length <= 2000).slice(0, MAX_ALLOWED_COMMANDS);
-    if (commands.length) result.commands = commands;
-  }
   return result;
 }

@@ -1,4 +1,5 @@
 import type { ConnectorId, Conversation, SkillRef } from "./shared.js";
+import type { ApprovalLevel } from "./crew-chat-cards-types.js";
 
 export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate", "teal", "coral", "cyan", "pink", "lime", "indigo"] as const;
 export type CrewColor = typeof crewColors[number];
@@ -66,9 +67,15 @@ export type CrewEffort = typeof crewEfforts[number];
 /** How long a bot's answers are. */
 export const crewReplyStyles = ["default", "brief", "detailed"] as const;
 export type CrewReplyStyle = typeof crewReplyStyles[number];
-/** `ask`: a tool's first use in each conversation waits for the user. `allow`: every tool runs without asking. */
-export const crewApprovalModes = ["ask", "allow"] as const;
-export type CrewApprovalMode = typeof crewApprovalModes[number];
+/**
+ * A bot's tool approval, the one place it lives: the chip under the message box and the bot settings
+ * panel both edit it. `ask`: a tool's first use in each conversation waits for the user; `edits`: file
+ * changes run without asking; `full`: every tool runs without asking. Commands on `allowlist` run
+ * without asking at any level. The bot's chats and threads use it, a channel uses its answering bot's,
+ * and teammates a bot delegates to work at its level. Saved "Always allow" grants are per-tool
+ * exceptions beside it.
+ */
+export interface CrewApproval { level: ApprovalLevel; allowlist: string[] }
 /** The most parallel threads one bot may run. */
 export const MAX_THREAD_LIMIT = 16;
 /** The most backup models a bot tries when its model is unavailable. */
@@ -81,7 +88,7 @@ export interface CrewBotSettings {
   /** How many of the bot's threads run at once (1 to 16); null uses the app's default. */
   threadLimit: number | null;
   replyStyle: CrewReplyStyle;
-  approval: CrewApprovalMode;
+  approval: CrewApproval;
   /** Where the bot's new threads work: its own private folder or a project folder of the user's. */
   folder: CrewFolder;
   /** Another AI checks each finished answer against the request before it counts as done. */

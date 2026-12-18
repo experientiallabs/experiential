@@ -15,6 +15,7 @@ import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
+import { installBotApprovals } from "./crew-approvals.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { CrewRuns } from "./crew/scheduler.js";
 import { startCrewServices } from "./crew/wiring.js";
@@ -242,7 +243,8 @@ if (ownsLock) void app.whenReady().then(async () => {
           if (skill.scope === "chat") await service.skills.save(to, "chat", await service.skills.read(from, skill), true);
         }
       },
-      changed: () => emit({ type: "crew-roster" }),
+      // A bot's approval level may now allow requests that were waiting.
+      changed: () => { service.approvals.refresh(); emit({ type: "crew-roster" }); },
       working: (id) => service.isWorking(id),
     });
     await crew.load();
@@ -254,7 +256,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     await runs.load();
     crew.scheduler = runs;
     service.listen({ ended: (run) => runs.ended(run.conversationId) });
-    service.approvals.trusted = (id) => crew.trusts(id);
+    await installBotApprovals(service.approvals, crew);
     service.listed = (conversation) => crew.chatFor(conversation.id) !== null;
     app.on("before-quit", () => { void crew.flushRemovals(); });
     handle("desktop:crew-roster", () => crew.roster());

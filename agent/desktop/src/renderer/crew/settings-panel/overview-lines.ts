@@ -35,7 +35,8 @@ export function reachLines(bot: CrewBot, apps: readonly string[], browser: boole
 export function wontLines(bot: CrewBot, connectedApps: number): string[] {
   const lines: string[] = [];
   if (!connectedApps) lines.push("Has no connected apps.");
-  if (bot.settings.approval === "ask") lines.push("Asks before using a tool for the first time in each conversation.");
+  if (bot.settings.approval.level === "ask") lines.push("Asks before using a tool for the first time in each conversation.");
+  if (bot.settings.approval.level === "edits") lines.push("Asks before running a command or using an app for the first time in each conversation.");
   lines.push("Can't start work on its own.");
   if (bot.paused) lines.push("Starts no work while paused.");
   return lines;
