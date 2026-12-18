@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
 import type { CrewBot } from "../../../shared.js";
+import { APPROVAL_LEVEL_LABELS } from "../../../crew-chat-cards-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { SaverProvider, useSaver } from "./controls.js";
 import { CheckSection } from "./CheckAndChief.js";
@@ -21,7 +22,7 @@ function useSummaries(bot: CrewBot, defaultLimit: number | null, rules: string |
     instructions: replyStyleLabel(bot.settings.replyStyle),
     model: name(bot.model),
     check: bot.settings.checkWork.enabled ? "On" : "Off",
-    permissions: bot.settings.approval === "ask" ? "Asks first" : "Runs freely",
+    permissions: APPROVAL_LEVEL_LABELS[bot.settings.approval.level],
     folder: folder.kind === "private" ? "Private" : folder.path.split("/").filter(Boolean).pop() ?? folder.path,
     limits: bot.settings.threadLimit ? String(bot.settings.threadLimit) : `Default${defaultLimit ? ` (${defaultLimit})` : ""}`,
     "every-bot": rules === undefined ? "" : rules.trim() ? "Set" : "None",

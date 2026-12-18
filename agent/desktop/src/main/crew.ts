@@ -152,6 +152,8 @@ export class CrewRosterStore {
   private channels: CrewChannel[] = [];
   /** Which bot answered each channel run: conversation id, then run id. */
   private speakerLog: Record<string, Record<string, string>> = {};
+  /** The bot answering each channel conversation's latest run, whose approval level covers it. */
+  private answering = new Map<string, string>();
   private shared: SharedSettings = defaultShared();
   /** Bots removed in the last few seconds, which `restoreBot` can still bring back. */
   private removing = new Map<string, { bot: CrewBot; index: number; channels: Record<string, number>; timer: ReturnType<typeof setTimeout> }>();
@@ -523,13 +525,18 @@ export class CrewRosterStore {
   threadLimit(bot: CrewBot): number { return bot.settings.threadLimit ?? defaultThreadLimit(); }
   /** Every conversation the bot answers in directly: its main conversation and threads. */
   conversationsOf(bot: CrewBot): string[] { return [bot.conversationId, ...bot.threads]; }
-  /** Whether tools in this conversation run without asking: its bot (or every member of its channel) allows it. */
-  trusts(conversationId: string): boolean {
+  /**
+   * The bot whose approval level and allowlist cover this conversation: the bot of a chat or thread, and
+   * in a channel the member answering now (else the lead). Teammates it delegates to work inside its run.
+   */
+  approver(conversationId: string): CrewBot | null {
     const chat = this.chatFor(conversationId);
-    if (!chat) return false;
-    if (chat.kind === "bot") return this.bot(chat.id).settings.approval === "allow";
-    const channel = this.channel(chat.id);
-    return [channel.leadId, ...channel.memberIds].every((id) => this.bots.find((bot) => bot.id === id)?.settings.approval !== "ask");
+    if (!chat) return null;
+    if (chat.kind === "bot") return copy(this.bot(chat.id));
+    const channel = this.channels.find((entry) => entry.id === chat.id);
+    const id = this.answering.get(conversationId) ?? channel?.leadId;
+    const bot = this.bots.find((entry) => entry.id === id);
+    return bot ? copy(bot) : null;
   }
 
   private checkedChannel(value: unknown, current?: CrewChannel): Omit<CrewChannel, "id" | "pinned" | "unread" | "conversationId" | "createdAt" | "extensions"> {
@@ -834,7 +841,9 @@ export class CrewRosterStore {
       reasoningEffort: plan.speaker.settings.reasoningEffort,
       fallbackModels: plan.speaker.settings.fallbackModels.filter((model) => model !== plan.speaker.model),
       ...(options.warm ? { warm: true } : {}),
+      ...(extra.gate ? { gate: extra.gate } : {}),
     };
+    if (plan.channel && !options.warm) this.answering.set(plan.conversationId, plan.speaker.id);
     // The message's own model choice wins, then a feature's (voice, images), then the bot's.
     const conversation = await this.host.send(plan.conversationId, plan.prompt, options.model ?? extra.model ?? plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1);

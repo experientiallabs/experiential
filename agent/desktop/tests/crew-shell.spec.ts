@@ -19,7 +19,7 @@ function environment(root: string, gateway: FakeGateway, extra: Record<string, s
 }
 async function launch(root: string, gateway: FakeGateway, options: { args?: string[]; env?: Record<string, string>; connect?: boolean } = {}): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
-  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), ...options.args ?? []], env: environment(root, gateway, options.env) });
+  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain", ...options.args ?? []], env: environment(root, gateway, options.env) });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
   if (options.connect !== false) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -116,13 +116,13 @@ test("Crew shell: a login launch stays hidden, and so does a second hidden launc
     expect(await visible()).toEqual([false]);
     // A second launch hands over to the first and exits; with --hidden it leaves the window hidden.
     const executable = createRequire(import.meta.url)("electron") as unknown as string;
-    const second = spawn(executable, [resolve("."), "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
+    const second = spawn(executable, [resolve("."), "--use-mock-keychain", "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
     const code = await new Promise<number | null>((done) => second.once("exit", done));
     expect(code).toBe(0);
     await new Promise((done) => setTimeout(done, 500));
     expect(await visible()).toEqual([false]);
     // A plain second launch shows it.
-    const third = spawn(executable, [resolve(".")], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
+    const third = spawn(executable, [resolve("."), "--use-mock-keychain"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
     await new Promise((done) => third.once("exit", done));
     await expect.poll(visible).toEqual([true]);
   } finally {
@@ -230,28 +230,48 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await dialog.getByRole("switch", { name: "Advanced mode" }).check();
     await page.keyboard.press("Escape");
 
-    // Full access: the bot writes a file without the approval strip.
+    // One approval control per bot: the Usage tab has none of its own.
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await sidebar.getByRole("button", { name: "Ada", exact: true }).click();
     await openProfileTab(page, "Usage");
-    await page.getByRole("combobox", { name: "Approvals for Ada" }).selectOption("full");
+    await expect(page.getByRole("combobox", { name: "Approvals for Ada" })).toHaveCount(0);
+    // Full access from the chip under the message box, confirmed once: the bot writes a file without the approval strip.
+    await page.getByRole("button", { name: /^Before Ada acts/ }).click();
+    await page.getByRole("radio", { name: /Full access/ }).click();
+    await page.getByRole("button", { name: "Turn on Full access" }).click();
+    await expect(page.getByRole("button", { name: "Before Ada acts: Full access" })).toBeVisible();
+    await page.keyboard.press("Escape");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "note.md", content: "hi\n" } }] }, { text: "Wrote it." }]);
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("Write a note"); await input.press("Enter");
     await expect(page.getByText("Wrote it.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
-    // An allowed command runs without asking; Ask is back for everything else.
-    await page.getByRole("combobox", { name: "Approvals for Ada" }).selectOption("ask");
-    await page.getByRole("textbox", { name: "Add a command" }).fill("echo allowed");
-    await page.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(page.getByRole("list", { name: "Commands it may run" })).toContainText("echo allowed");
-    gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo allowed" } }] }, { text: "Ran it." }]);
+    // The bot settings panel edits the same value: Ask is back, and an allowed command (even one that chains) runs without asking.
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByLabel("Ada settings");
+    await settings.getByRole("button", { name: /^Permissions/ }).first().click();
+    const approval = settings.getByRole("group", { name: "Before Ada acts" });
+    await expect(approval.getByRole("radio", { name: /Full access/ })).toHaveAttribute("aria-checked", "true");
+    await approval.getByRole("radio", { name: /Ask for approval/ }).click();
+    await expect(page.getByRole("button", { name: "Before Ada acts: Ask for approval" })).toBeVisible();
+    await approval.getByRole("textbox", { name: "Commands that run without asking" }).fill("echo allowed && echo twice");
+    await approval.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(approval.getByRole("listitem")).toContainText("echo allowed && echo twice");
+    await settings.getByRole("button", { name: "Back" }).click();
+    gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo allowed && echo twice" } }] }, { text: "Ran it." }]);
     await input.fill("Run the command"); await input.press("Enter");
     await expect(page.getByText("Ran it.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
+    // The chip shows the allowlist the settings panel saved.
+    await page.getByRole("button", { name: /^Before Ada acts/ }).click();
+    await expect(page.getByRole("dialog", { name: "Before Ada acts" }).getByRole("listitem")).toContainText("echo allowed && echo twice");
+    await page.keyboard.press("Escape");
+
+    // A channel uses its answering bot's level: the lead, Ada, until a member answers.
+    await sidebar.getByRole("button", { name: "Team", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Before Ada acts: Ask for approval" })).toBeVisible();
 
     // A channel cap counts the channel's runs and keeps its next message.
-    await sidebar.getByRole("button", { name: "Team", exact: true }).click();
     await page.evaluate((id) => window.desktop.crew.invoke("shell", "setChannelCap", id, { credits: 2, period: "day" }), channel.id);
     gateway.script([{ text: "Team reply.", cost: 0.03 }]);
     await input.fill("Plan the week"); await input.press("Enter");

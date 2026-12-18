@@ -24,6 +24,9 @@ import { plugins } from "./plugins.js";
 import { backup } from "./backup.js";
 import { localapps } from "./localapps.js";
 import { voice } from "./voice.js";
+import { botBrowser } from "./bot-browser.js";
+import { computer } from "./computer.js";
+import { sandboxDesktop } from "./sandbox-desktop.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -56,4 +59,7 @@ export const crewFeatures: readonly CrewFeature[] = [
   files,
   data,
   threads,
+  computer,
+  botBrowser,
+  sandboxDesktop,
 ];

@@ -35,7 +35,7 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
       <h3>{t("tab.notifications")}</h3>
       <Select label={t("notifications.ruleFor", { name: bot.name })} value={entry.notify} options={rules} onChange={(rule) => void shell.setNotify({ kind: "bot", id: bot.id }, rule).catch((error) => setProblem(problemOf(error)))} />
     </section>
-    <ApprovalsSection bot={bot} level={entry.approvals} commands={entry.commands} report={setProblem} />
+    {/* A bot's tool approval is edited in one place: its settings panel and the chip under the message box. */}
     <section aria-label={t("tab.pause")}>
       <h3>{t("tab.pause")}</h3>
       <p className="crew-shell-hint">{entry.hold ? t(holdKey[entry.hold], { name: bot.name }) : t("tab.pauseHint")}</p>
@@ -92,28 +92,4 @@ export function HeldRow({ chat, view }: { chat: CrewChat; view: CrewView }) {
     {action && <button type="button" className="crew-shell-link" onClick={() => void action.run().catch((error) => view.report(problemOf(error)))}>{action.label}</button>}
     {held.length > 0 && <button type="button" className="crew-shell-link" title={held.map((entry) => entry.prompt).join("\n\n").slice(0, 600)} onClick={() => void Promise.all(held.map((entry) => shell.discardHeld(entry.id))).catch(() => {})}>{t("hold.discard")}</button>}
   </span>;
-}
-
-
-/** How the bot asks before using tools: a level, and shell commands it may run without asking. */
-function ApprovalsSection({ bot, level, commands, report }: { bot: CrewBot; level: "ask" | "edits" | "full"; commands: string[]; report: (problem: string) => void }) {
-  const t = useT();
-  const [draft, setDraft] = useState("");
-  const fail = (error: unknown) => report(problemOf(error));
-  return <section aria-label={t("approvals.title")}>
-    <h3>{t("approvals.title")}</h3>
-    <Select label={t("approvals.levelFor", { name: bot.name })} value={level} onChange={(next) => void shell.setApprovals(bot.id, next).catch(fail)} options={[
-      { value: "ask", label: t("approvals.ask") }, { value: "edits", label: t("approvals.edits") }, { value: "full", label: t("approvals.full") },
-    ]} />
-    <p className="crew-shell-hint crew-shell-hint-after">{t(`approvals.${level}Hint`)}</p>
-    <h3>{t("approvals.commands")}</h3>
-    {commands.length > 0 && <ul className="crew-shell-commands" aria-label={t("approvals.commands")}>{commands.map((command) => <li key={command}>
-      <code>{command}</code>
-      <button type="button" className="crew-shell-link" aria-label={t("approvals.removeCommand", { command })} onClick={() => void shell.setCommands(bot.id, commands.filter((entry) => entry !== command)).catch(fail)}>{t("common.remove")}</button>
-    </li>)}</ul>}
-    <form className="crew-cap" onSubmit={(event) => { event.preventDefault(); if (!draft.trim()) return; void shell.setCommands(bot.id, [...commands, draft.trim()]).then(() => setDraft(""), fail); }}>
-      <input className="crew-shell-command-input" aria-label={t("approvals.addCommand")} placeholder={t("approvals.commandPlaceholder")} spellCheck={false} value={draft} onChange={(event) => setDraft(event.target.value)} />
-      {draft.trim() && <button type="submit" className="button">{t("approvals.allow")}</button>}
-    </form>
-  </section>;
 }

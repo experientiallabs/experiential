@@ -70,7 +70,8 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
   const [expanded, setExpanded] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
-  const target = review.provider === "local" ? requestTarget(review.arguments) : null;
+  // Crew features name what their action touches (a computer click names the button) in `target`.
+  const target = review.provider === "local" || review.provider.startsWith("crew-") ? requestTarget(review.arguments) : null;
   const detailsId = `approval-details-${review.id}`;
   async function choose(decision: ToolDecision) {
     if (deciding) return;

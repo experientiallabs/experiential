@@ -1,4 +1,5 @@
 import type { SecretBox } from "./store.js";
+import { osUsable } from "../../os-encryption.js";
 
 /** The parts of Electron automations use. Absent in unit tests, where every call is a no-op. */
 export interface AutomationSystem {
@@ -24,7 +25,7 @@ export async function loadSystem(): Promise<AutomationSystem> {
   const { app, BrowserWindow, dialog, Notification, powerMonitor, powerSaveBlocker, safeStorage } = electron;
   let blocker: number | null = null;
   // Checked on each use, not at startup: the OS key store is touched only when a webhook needs it.
-  const protectedStore = () => safeStorage.isEncryptionAvailable() && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend()));
+  const protectedStore = () => osUsable(safeStorage);
   const box: SecretBox = {
     seal: (value) => protectedStore() ? `os:${safeStorage.encryptString(value).toString("base64")}` : `plain:${value}`,
     open: (value) => value.startsWith("os:") ? safeStorage.decryptString(Buffer.from(value.slice(3), "base64")) : value.replace(/^plain:/, ""),

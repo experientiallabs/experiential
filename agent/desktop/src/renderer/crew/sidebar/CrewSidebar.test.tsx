@@ -14,7 +14,7 @@ const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: 
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
   id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, paused: false,
   archivedAt: null, conversationId: `${id}-main`, threads: [], createdAt: 0, extensions: {}, folders: [], threadMeta: {},
-  settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" }, checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" }, ...extra,
+  settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: { level: "ask", allowlist: [] }, folder: { kind: "private" }, checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" }, ...extra,
 });
 
 beforeEach(() => { vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} }); });

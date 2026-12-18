@@ -26,8 +26,6 @@ export interface ShellApi {
   setPausedAll(paused: boolean): Promise<number>;
   setCap(botId: string, cap: SpendCap | null): Promise<void>;
   setChannelCap(channelId: string, cap: SpendCap | null): Promise<void>;
-  setApprovals(botId: string, level: "ask" | "edits" | "full"): Promise<void>;
-  setCommands(botId: string, commands: string[]): Promise<void>;
   setNotify(chat: CrewChat, rule: NotifyRule): Promise<void>;
   discardHeld(id: string): Promise<void>;
   focus(chat: CrewChat | null): Promise<void>;
@@ -103,8 +101,6 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     setPausedAll: (_ctx, paused) => shell().setPausedAll(paused),
     setCap: (_ctx, botId, cap) => shell().setBotCap(botId, cap),
     setChannelCap: (_ctx, channelId, cap) => shell().setChannelCap(channelId, cap),
-    setApprovals: (_ctx, botId, level) => shell().setApprovals(botId, level),
-    setCommands: (_ctx, botId, commands) => shell().setCommands(botId, commands),
     setNotify: (_ctx, chat, rule) => shell().setNotifyRule(chat, rule),
     discardHeld: (_ctx, id) => shell().discardHeld(id),
     focus: (_ctx, chat) => shell().focus(chat),

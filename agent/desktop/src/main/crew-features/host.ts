@@ -4,8 +4,9 @@ import type { HostTool } from "../../../../src/runner/host-tools.js";
 import type { RunMediaDefaults } from "../../../../src/runner/protocol.js";
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import { checkedToolPolicy, mergeToolPolicies, type ToolPolicy } from "../../../../src/runner/tool-policy.js";
-import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef, type Turn } from "../../shared.js";
+import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type DesktopModel, type SkillRef, type Turn } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
+import type { LocalApp } from "../local-apps.js";
 import type { ChiefTeam, CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
@@ -43,6 +44,11 @@ export interface CrewFeatureApp {
   deleteConversation?(conversationId: string): Promise<void>;
   /** What features reach beyond the roster (`ctx.app`). */
   services?: CrewAppServices;
+  /** The last catalog's models, without waiting. */
+  models?(): DesktopModel[];
+  localApps?(conversationId: string): Promise<LocalApp[]>;
+  stopLocalApp?(conversationId: string, group: number): Promise<void>;
+  transcribe?(audio: Buffer, mimeType: string): Promise<string>;
 }
 
 
@@ -98,7 +104,7 @@ export class CrewFeatureHost implements CrewHooks {
       chatFor: (id) => this.app.roster.chatFor(id),
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
-      send: (chat, prompt, skill) => this.app.send(chat, prompt, skill),
+      send: (chat, prompt, skill) => skill ? this.app.send(chat, prompt, skill) : this.app.send(chat, prompt),
       runTurn: async (request) => {
         const { conversation, runId } = await this.app.roster.runTurn(request);
         return { conversationId: conversation.id, runId };
@@ -117,6 +123,10 @@ export class CrewFeatureHost implements CrewHooks {
       saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
       removeBot: (id) => this.app.roster.removeBot(id),
       app: this.app.services ?? missingServices,
+      model: (id) => this.app.models?.().find((entry) => entry.id === id),
+      localApps: async (conversationId) => this.app.localApps?.(conversationId) ?? [],
+      transcribe: async (audio, mimeType) => { if (!this.app.transcribe) throw new Error("Transcription is unavailable."); return this.app.transcribe(audio, mimeType); },
+      stopLocalApp: async (conversationId, group) => { if (!this.app.stopLocalApp) throw new Error("Local apps are unavailable."); await this.app.stopLocalApp(conversationId, group); },
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -139,7 +149,15 @@ export class CrewFeatureHost implements CrewHooks {
         void this.app.roster.replied(run.conversationId).catch((error: Error) => this.report("Crew", error));
         this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEnd?.({ ...event, status: run.status }, ctx));
       },
-      events: (run, events) => this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEvents?.(event, events, ctx)),
+      // Delivered at once and in order (a pointer box streams the reply's text); an async handler's failure is still reported.
+      events: (run, events) => {
+        const chat = this.app.roster.chatFor(run.conversationId);
+        if (!chat) return;
+        for (const feature of this.features) {
+          try { void Promise.resolve(feature.onRunEvents?.({ chat, conversationId: run.conversationId, runId: run.runId }, events, this.context(feature))).catch((error: Error) => this.report(feature.title, error)); }
+          catch (error) { this.report(feature.title, error as Error); }
+        }
+      },
       deleted: (conversationId) => this.each((feature, ctx) => feature.onConversationDeleted?.(conversationId, ctx)),
     });
     await Promise.all(this.features.map(async (feature) => {
@@ -233,12 +251,16 @@ export class CrewFeatureHost implements CrewHooks {
     }
     const toolPolicy = mergeToolPolicies(policies);
     const teammateInstructions = Object.fromEntries(Object.entries(teammates).map(([id, parts]) => [id, parts.join("\n\n")]));
+    // Features that hold this run's tool calls (the user took the screen from the bot) run before each call.
+    const gates = this.features.flatMap((feature) => feature.holdTools?.(plan, this.context(feature)) ?? []);
+    const gate = gates.length ? async (tool: string, signal: AbortSignal) => { for (const hold of gates) await hold(tool, signal); } : undefined;
     return {
       ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}),
       ...(context.length ? { context: context.join("\n\n") } : {}),
       ...(Object.keys(teammateInstructions).length ? { teammateInstructions } : {}),
       ...(tools.length ? { tools } : {}),
       ...(toolPolicy ? { toolPolicy } : {}), ...(media ? { media } : {}), ...(model ? { model } : {}),
+      ...(gate ? { gate } : {}),
     };
   }
 }
@@ -258,8 +280,10 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
         if (!approved) throw new Error("The user declined this tool request.");
       }
       const result = await tool.run(args, { plan, signal });
-      if (typeof result !== "string") throw new Error(`${feature.title}: the tool "${name}" returned no text.`);
-      return result.length > 40_000 ? `${result.slice(0, 40_000)}\n[Output truncated]` : result;
+      const text = typeof result === "string" ? result : result && typeof result === "object" && typeof result.text === "string" ? result.text : null;
+      if (text === null) throw new Error(`${feature.title}: the tool "${name}" returned no text.`);
+      const clipped = text.length > 40_000 ? `${text.slice(0, 40_000)}\n[Output truncated]` : text;
+      return typeof result === "string" ? clipped : { text: clipped, ...(result.images?.length ? { images: result.images } : {}) };
     },
   };
 }

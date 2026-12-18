@@ -7,6 +7,7 @@ import type { CrewBot, CrewRoster } from "../../shared.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
 import { createVoiceFeature, VoiceHost } from "./voice.js";
 import { unusedContext } from "./context.fixture.js";
+import { textOf } from "./context.fixture.js";
 
 vi.mock("electron", () => ({ BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] }, Notification: { isSupported: () => false }, clipboard: {}, ClipboardItem: class {}, dialog: {}, nativeImage: {} }));
 
@@ -87,7 +88,7 @@ it("offers send_voice_note only when voice notes are on, and saves the note with
   const nova = roster.bots[0]!;
   const tool = (feature.tools!(planFor(nova), ctx) as CrewTool[]).find((entry) => entry.name === "send_voice_note");
   const said = await tool!.run({ text: "All tests pass." }, { plan: planFor(nova), signal: new AbortController().signal });
-  const id = /Voice note ([0-9a-f-]{36}) attached/.exec(said)![1]!;
+  const id = /Voice note ([0-9a-f-]{36}) attached/.exec(textOf(said))![1]!;
   const note = await feature.handlers!.voiceNote!(ctx, id) as { note: { text: string }; mimeType: string };
   expect(note.note.text).toBe("All tests pass.");
   expect(note.mimeType).toBe("audio/wav");
@@ -170,7 +171,7 @@ it("keeps a widget's page for the chat to show in a sandbox", async () => {
   const ctx = context();
   const tool = (feature.tools!(planFor(roster.bots[0]!), ctx) as CrewTool[]).find((entry) => entry.name === "show_widget")!;
   const said = await tool.run({ title: "Timer", html: "<p>0:00</p>", height: 9_000 }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal });
-  const id = /Widget ([0-9a-f-]{36}) shown/.exec(said)![1]!;
+  const id = /Widget ([0-9a-f-]{36}) shown/.exec(textOf(said))![1]!;
   expect(await feature.handlers!.widget!(ctx, id)).toEqual({ title: "Timer", height: 720, html: "<p>0:00</p>" });
   await expect(tool.run({ title: "Big", html: "x".repeat(210 * 1024) }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal })).rejects.toThrow(/200 KB/);
 });

@@ -1,9 +1,10 @@
 import type { RunEndStatus, RunEvent, RunMediaDefaults, ToolPolicy } from "../../../../src/runner/protocol.js";
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import type { ConnectorSession } from "../connector-tools.js";
-import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
+import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, DesktopModel, SkillRef, Turn } from "../../shared.js";
 import type { ChiefTeam, CrewRunPlan, CrewTurnRequest } from "../crew.js";
 import type { CrewAppServices } from "./services.js";
+import type { LocalApp } from "../local-apps.js";
 
 export type { CrewRunPlan, CrewTurnRequest, ToolPolicy };
 /** What a host-side model call needs from the gateway: its OpenAI-compatible root, the key and the headers every call carries. */
@@ -58,6 +59,13 @@ export interface CrewFeatureContext {
   connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
   /** Where a conversation works: its folder, whether the app owns it (a private folder), and its last activity. */
   workspace(conversationId: string): Promise<CrewWorkspace>;
+  /** A model of the last catalog read (its capabilities, such as `vision`), or undefined when unknown. */
+  model(id: string): DesktopModel | undefined;
+  /** Servers a conversation's shell commands started that still listen (local apps), and stopping one. */
+  localApps(conversationId: string): Promise<LocalApp[]>;
+  stopLocalApp(conversationId: string, group: number): Promise<void>;
+  /** Speech to text through the signed-in gateway (its own transcription model). */
+  transcribe(audio: Buffer, mimeType: string): Promise<string>;
   /** The app beyond the roster: skills, connectors, models, history, runs and dialogs (`services.ts`). */
   readonly app: CrewAppServices;
 }
@@ -91,9 +99,12 @@ export interface CrewTool {
    * `never`: no approval, for tools that only read or change Crew's own data.
    */
   approval?: "first-use" | "never";
-  /** The tool's text result. A thrown error becomes the tool's error. */
-  run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string> | string;
+  /** The tool's text result, or text with pictures for the model to see. A thrown error becomes the tool's error. */
+  run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string | CrewToolResult> | string | CrewToolResult;
 }
+
+/** A tool result with pictures (a screenshot, for example), which the model sees after the text. At most four. */
+export interface CrewToolResult { text: string; images?: { data: string; mimeType: "image/png" | "image/jpeg" }[] }
 
 /** Handlers typed by a feature's API interface; arguments arrive from the renderer unchecked, so they are `unknown`. */
 export type CrewHandlers<Api> = {
@@ -117,6 +128,11 @@ export interface CrewFeature {
   model?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /** Default media models and speech voice for this run's media tools (later features win per field). */
   media?(plan: CrewRunPlan, ctx: CrewFeatureContext): RunMediaDefaults | undefined | Promise<RunMediaDefaults | undefined>;
+  /**
+   * Holds this run's tool calls (every tool, the runner's own included) until the promise resolves:
+   * for example while the user has taken the screen from the bot. Called before each call.
+   */
+  holdTools?(plan: CrewRunPlan, ctx: CrewFeatureContext): ((tool: string, signal: AbortSignal) => Promise<void>) | undefined;
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /**

@@ -1,4 +1,6 @@
-import { app, BrowserWindow, globalShortcut, Notification, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, globalShortcut, Notification, safeStorage, shell, systemPreferences } from "electron";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { OsSecretsRefused } from "../../../src/auth/os-secrets.js";
 
 /**
  * `EXP_CODE_DESKTOP_HEADLESS=1`: the app runs for tests and screenshot scripts without ever
@@ -14,6 +16,29 @@ export const headless = process.env.EXP_CODE_DESKTOP_HEADLESS === "1";
 export const headlessRecord: { kind: string; target: string }[] = [];
 
 if (headless) {
+  // Never the computer's keychain. Chromium's own key store (cookies, and safeStorage underneath)
+  // is a mock keychain, and safeStorage itself is replaced, before any feature module loads, by an
+  // in-memory cipher with a key that dies with the process: every secret store (os-encryption.ts)
+  // works without the OS. Tests that bring saved ciphertext swap in their own key the same way
+  // (tests/credentials.ts installTestEncryption). The real methods are unreachable from here on.
+  process.env.EXP_CODE_NO_OS_SECRETS = "1";
+  process.env.EXP_CODE_CREW_KEYCHAIN = "off";
+  app.commandLine.appendSwitch("use-mock-keychain");
+  if (process.platform === "linux") app.commandLine.appendSwitch("password-store", "basic");
+  installMemoryCipher(safeStorage as unknown as Record<string, unknown>);
+  // And no process of ours asks the keychain directly: running `security` throws instead of prompting.
+  const processes = process.getBuiltinModule("node:child_process") as unknown as Record<string, unknown>;
+  const keychainTool = (file: unknown, args: unknown) => {
+    const words = [String(file), ...(Array.isArray(args) ? args.map(String) : [])].join(" ");
+    return /(^|[\s/])security(\s|$)/.test(String(file)) || /^\s*(\/usr\/bin\/)?security\s/.test(words);
+  };
+  for (const name of ["execFile", "execFileSync", "spawn", "spawnSync", "exec", "execSync"]) {
+    const original = processes[name] as (...args: unknown[]) => unknown;
+    processes[name] = function (this: unknown, ...args: unknown[]) {
+      if (keychainTool(args[0], args[1])) throw new OsSecretsRefused(`run ${String(args[0])}`);
+      return original.apply(this, args);
+    };
+  }
   // Before any window exists: an accessory app has no Dock icon and is never brought to the front.
   if (process.platform === "darwin") {
     app.setActivationPolicy("accessory");
@@ -52,4 +77,30 @@ if (headless) {
   shellMethods.openPath = record("openPath");
   shellMethods.showItemInFolder = (target: string) => { headlessRecord.push({ kind: "showItemInFolder", target: String(target) }); };
   if (process.platform === "darwin") (systemPreferences as unknown as Record<string, unknown>).askForMediaAccess = async () => false;
+}
+
+/** Replaces Electron's safeStorage with AES-256-GCM under a per-process random key (headless and tests only). */
+export function installMemoryCipher(storage: Record<string, unknown>): void {
+  const key = randomBytes(32);
+  const encrypt = (value: string): Buffer => {
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, nonce);
+    const body = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+    return Buffer.concat([nonce, cipher.getAuthTag(), body]);
+  };
+  const decrypt = (value: Buffer): string => {
+    const cipher = createDecipheriv("aes-256-gcm", key, value.subarray(0, 12));
+    cipher.setAuthTag(value.subarray(12, 28));
+    return Buffer.concat([cipher.update(value.subarray(28)), cipher.final()]).toString("utf8");
+  };
+  Object.assign(storage, {
+    isEncryptionAvailable: () => true,
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
+    setUsePlainTextEncryption: () => { throw new OsSecretsRefused("switch safeStorage to plain text"); },
+    encryptString: encrypt,
+    decryptString: decrypt,
+    encryptStringAsync: async (value: string) => encrypt(value),
+    decryptStringAsync: async (value: Buffer) => ({ result: decrypt(value), shouldReEncrypt: false }),
+  });
 }

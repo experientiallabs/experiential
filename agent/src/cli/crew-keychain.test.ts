@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { memoryKeyStore, type MemoryKeyStore } from "../testing/crew-keychain.js";
 import { forgetLogin, loginsPath, resolveKey, saveLogin, savedLogin, savedLoginInfo } from "./crew-auth.js";
-import { crewKeyStore, KEYCHAIN_SERVICE, keychainAccount, macKeychain, type RunSecurity, type SecurityResult, setCrewKeyStore } from "./crew-keychain.js";
+import { crewKeyStore, KEYCHAIN_SERVICE, keychainAccount, macKeychain, runSecurity, type RunSecurity, type SecurityResult, setCrewKeyStore } from "./crew-keychain.js";
 
 const TOKEN = `ect_abcdefabcdef_${"k".repeat(43)}`;
 const login = { id: "abcdefabcdef", name: "my terminal", scope: "control" as const, token: TOKEN, savedAt: "2026-12-18T00:00:00.000Z" };
@@ -96,6 +96,18 @@ describe("macOS keychain store", () => {
     } finally {
       setCrewKeyStore(memoryKeyStore());
     }
+  });
+
+  it("never uses the keychain in a test or headless run, and refuses to run security there", async () => {
+    setCrewKeyStore(undefined);
+    try {
+      expect(crewKeyStore({ EXP_CODE_DESKTOP_HEADLESS: "1" })).toBeUndefined();
+      expect(crewKeyStore({ EXP_CODE_NO_OS_SECRETS: "1" })).toBeUndefined();
+    } finally {
+      setCrewKeyStore(memoryKeyStore());
+    }
+    // Unit tests inject a fake; the real tool throws here instead of showing a keychain dialog.
+    await expect(runSecurity(["find-generic-password", "-s", "x"])).rejects.toThrow(/test or headless run/);
   });
 });
 

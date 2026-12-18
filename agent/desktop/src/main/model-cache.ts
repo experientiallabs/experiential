@@ -26,7 +26,8 @@ async function readSnapshot(path: string): Promise<DesktopModel[] | undefined> {
   try {
     const rows: unknown = JSON.parse(await readFile(path, "utf8"));
     if (!Array.isArray(rows) || !rows.every((row) => row && typeof row.id === "string" && row.id.trim())) return;
-    return rows.map(({ id, contextWindow, promotion, prices, discountPercent, priceIsUpperBound }) => ({
+    return rows.map(({ id, contextWindow, promotion, prices, discountPercent, priceIsUpperBound, vision, tools }) => ({
+      ...(typeof vision === "boolean" ? { vision } : {}), ...(typeof tools === "boolean" ? { tools } : {}),
       id, contextWindow: Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : undefined,
       prices: tokenPrices(prices?.input, prices?.output, prices?.cacheRead, prices?.cacheWrite),
       discountPercent: Number.isFinite(discountPercent) && discountPercent >= 0 && discountPercent <= 100 ? discountPercent : undefined,
@@ -42,6 +43,9 @@ export class DesktopModelCache {
   private timer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
   constructor(private directory: string, private changed: () => void, private credits = new AccountCredits()) {}
+
+  /** The models of the last catalog read, without waiting (empty before the first). */
+  get known(): DesktopModel[] { return this.current?.rows ?? []; }
 
   get promotionStatus(): PromotionStatus {
     return this.current?.status ?? "loading";

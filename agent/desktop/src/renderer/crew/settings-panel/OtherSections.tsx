@@ -1,27 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { MAX_THREAD_LIMIT, type CrewApprovalMode, type CrewSettings } from "../../../shared.js";
+import { MAX_THREAD_LIMIT, type CrewSettings } from "../../../shared.js";
+import { BotApprovalSettings } from "../chat/cards/index.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { ChiefRow } from "./CheckAndChief.js";
 import { hostMessage, Row, SectionError, useDraft, useSaver } from "./controls.js";
 
-const approvals: { value: CrewApprovalMode; label: string }[] = [
-  { value: "ask", label: "Ask before a tool's first use in each conversation" },
-  { value: "allow", label: "Run every tool without asking" },
-];
-
 export function PermissionsSection({ chiefId, chiefChanged }: { chiefId: string | null | undefined; chiefChanged(): Promise<void> }) {
-  const { bot, patch } = useSaver();
-  const id = useId();
+  const { bot } = useSaver();
   return <>
-    <fieldset className="crew-settings-choices">
-      <legend>Tool approval</legend>
-      {approvals.map((option) => <label key={option.value}>
-        <input type="radio" name={`${id}-approval`} value={option.value} checked={bot.settings.approval === option.value}
-          onChange={() => void patch("permissions", { settings: { approval: option.value } })} />
-        <span>{option.label}</span>
-      </label>)}
-    </fieldset>
+    {/* The same control and value as the chip under the message box. */}
+    <BotApprovalSettings conversationId={bot.conversationId} botName={bot.name} />
     <ChiefRow chiefId={chiefId} changed={chiefChanged} />
     <SectionError section="permissions" />
   </>;

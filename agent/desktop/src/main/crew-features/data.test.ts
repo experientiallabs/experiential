@@ -13,6 +13,7 @@ import { data, type DataApi } from "./data.js";
 import type { CrewFeatureContext, CrewTool } from "./types.js";
 import { testServices } from "./services.js";
 import { unusedContext } from "./context.fixture.js";
+import { textOf } from "./context.fixture.js";
 
 let root: string;
 let ctx: CrewFeatureContext;
@@ -149,10 +150,10 @@ describe("decide and extract", () => {
   it("extracts typed fields from a file, null where absent", async () => {
     await writeFile(join(root, "work", "invoice.txt"), "Invoice 42 from Acme, due 2026-01-31, total $1,250.00");
     const bodies = helper({ vendor: "Acme", total: "$1,250.00", due: "2026-01-31", paid: "no", currency: "usd", notes: "", extra: 1 });
-    const answer = JSON.parse(await run("extract", { file: "invoice.txt", fields: [
+    const answer = JSON.parse(textOf(await run("extract", { file: "invoice.txt", fields: [
       { name: "vendor" }, { name: "total", type: "number" }, { name: "due", type: "date" }, { name: "paid", type: "boolean" },
       { name: "currency", type: "enum", options: ["USD", "EUR"] }, { name: "notes" }, { name: "po_number" },
-    ] }));
+    ] })));
     expect(answer).toEqual({ vendor: "Acme", total: 1250, due: "2026-01-31", paid: false, currency: "USD", notes: null, po_number: null });
     expect(bodies[0]).toMatchObject({ model: "experiential-small", response_format: { type: "json_object" } });
     expect(JSON.stringify(bodies[0]!.messages)).toContain("Invoice 42 from Acme");
@@ -162,9 +163,9 @@ describe("decide and extract", () => {
 
   it("answers probabilities only, normalized per question", async () => {
     helper({ ship: { yes: 3, no: 1 }, plan: { A: 0.2, B: 0.6, C: 0 }, risk: { "1": 0, "4": 1 } });
-    const answer = JSON.parse(await run("decide", { state: "Tests pass; one flaky.", questions: [
+    const answer = JSON.parse(textOf(await run("decide", { state: "Tests pass; one flaky.", questions: [
       { id: "ship", kind: "yesno", question: "Ship today?" }, { id: "plan", kind: "choice", question: "Which plan?", options: ["A", "B", "C"] }, { id: "risk", kind: "score", question: "Risk?" },
-    ] }));
+    ] })));
     expect(answer).toEqual({ ship: { yes: 0.75, no: 0.25 }, plan: { A: 0.25, B: 0.75, C: 0 }, risk: { "1": 0, "2": 0, "3": 0, "4": 1, "5": 0 } });
     expect(() => readQuestions([{ kind: "choice", question: "x", options: ["only"] }])).toThrow("a choice needs at least two options");
     expect(normalize({ id: "q", kind: "yesno", question: "q", options: [] }, 0.9)).toEqual({ yes: 0.9, no: 0.1 });

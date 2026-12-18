@@ -17,7 +17,7 @@ function environment(root: string, gateway: FakeGateway, extra: Record<string, s
 }
 async function launch(root: string, gateway: FakeGateway, extra: Record<string, string> = OFF): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
-  const app = await electron.launch({ chromiumSandbox: true, args: [resolve(".")], env: environment(root, gateway, extra) });
+  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain"], env: environment(root, gateway, extra) });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();

@@ -6,6 +6,7 @@ import { bot, fakeHost, memoryFiles } from "./test-support.js";
 import { automationInstructions, automationTools, draftFromArgs, type ToolHost } from "./tools.js";
 import { WaitWatcher, type WaitProbes } from "./waits.js";
 import { GoalManager } from "./goals.js";
+import { textOf } from "../../crew-features/context.fixture.js";
 
 const nova = bot("Nova"), orin = bot("Orin", "00000000-0000-4000-8000-0000000000aa");
 const roster = { bots: [nova, orin], channels: [] };
@@ -30,7 +31,7 @@ describe("automation tools", () => {
   it("create a reminder in two minutes, then pause, resume and delete it", async () => {
     const { store, call } = await setup();
     const created = await call("trigger", { action: "create", name: "Stretch", instructions: "Remind me to stretch.", schedule: { kind: "once", in_minutes: 2 }, time_zone: "UTC" });
-    const id = /automation_id: (\S+)/.exec(created)![1]!;
+    const id = /automation_id: (\S+)/.exec(textOf(created))![1]!;
     expect(created).toMatch(/^Set up: Once on Dec 17 at 8:02 AM, Nova: Stretch/);
     expect(created).toMatch(/undo_token: \S+/);
     expect(store.get(id).createdBy).toBe("bot");
@@ -45,7 +46,7 @@ describe("automation tools", () => {
   it("shows a webhook's address but never its secret", async () => {
     const { call, store } = await setup();
     const created = await call("trigger", { action: "create", kind: "webhook", name: "Deploys", instructions: "x", webhook_event_types: ["push"] });
-    const id = /automation_id: (\S+)/.exec(created)![1]!;
+    const id = /automation_id: (\S+)/.exec(textOf(created))![1]!;
     expect(created).toContain(`http://127.0.0.1:4000/hooks/${store.get(id).webhook!.token}`);
     expect(created).not.toContain(store.secret(id));
   });

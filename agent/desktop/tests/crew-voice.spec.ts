@@ -57,7 +57,7 @@ const bodies = (gateway: FakeGateway, path: string) => gateway.requests.filter((
 async function launchCrew(root: string, gateway: FakeGateway, audio: string): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
   // Chromium hears a recorded clip instead of a microphone.
-  const fake = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${audio}`];
+  const fake = ["--use-mock-keychain", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${audio}`];
   const app = await electron.launch({ chromiumSandbox: true,
     ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: fake } : { args: [resolve("."), ...fake] }),
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),

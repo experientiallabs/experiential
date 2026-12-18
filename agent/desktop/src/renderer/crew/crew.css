@@ -16,6 +16,9 @@
 @import "./search/search.css";
 @import "./avatars/avatars.css";
 @import "./channel/channel.css";
+@import "./screen/screen.css";
+@import "./screen/sandbox.css";
+@import "./browser/browser.css";
 .crew-avatar {
   --avatar: light-dark(#168a49, #b6f7c8);
   --avatar-ink: light-dark(#ffffff, #0a0a0a);

@@ -7,8 +7,21 @@ export interface HostTool {
   /** How long one call may take before the runner stops waiting (default five minutes). */
   timeoutMs?: number;
 }
-/** A call's result: text, or text with images (a model without vision gets a note in their place). */
-type HostResult = string | { text: string; images?: { data: string; mimeType: string }[] };
+/** A host tool's result when it carries pictures (a screenshot) beside its text. A plain string is text only. */
+/** The picture types models accept from a tool. */
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+export interface HostToolResult { text: string; images?: { data: string; mimeType: string }[] }
+const MAX_HOST_IMAGES = 4;
+const MAX_HOST_IMAGE_BASE64 = 12 * 1024 * 1024;
+
+/** The model-facing content of a host tool's result: its text, then any valid images. */
+export function hostToolContent(result: unknown): ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] {
+  if (!result || typeof result !== "object" || Array.isArray(result) || typeof (result as HostToolResult).text !== "string") return [{ type: "text", text: String(result) }];
+  const { text, images } = result as HostToolResult;
+  const valid = (Array.isArray(images) ? images : []).filter((image) => image && typeof image.data === "string" && image.data.length > 0
+    && image.data.length <= MAX_HOST_IMAGE_BASE64 && IMAGE_TYPES.includes(image.mimeType)).slice(0, MAX_HOST_IMAGES);
+  return [{ type: "text", text }, ...valid.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mimeType }))];
+}
 export type HostRequest =
   | { kind: "tools-list"; id: string }
   | { kind: "tools-call"; id: string; name: string; args: Record<string, unknown> }
@@ -59,12 +72,9 @@ export async function loadHostTools(): Promise<ToolDefinition[]> {
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Invalid connector arguments.");
       // The host enforces the tool's own limit; the runner also allows time for the person's approval.
       const wait = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs + 5 * 60_000 : undefined;
-      const result = await requestHost({ kind: "tools-call", id: randomUUID(), name, args: args as Record<string, unknown> }, signal, wait) as HostResult;
-      if (result && typeof result === "object") {
-        const images = (result.images ?? []).map(({ data, mimeType }) => ({ type: "image" as const, data, mimeType }));
-        return { content: [{ type: "text" as const, text: String(result.text) }, ...images], details: {} };
-      }
-      return { content: [{ type: "text" as const, text: String(result) }], details: {} };
+      const result = await requestHost({ kind: "tools-call", id: randomUUID(), name, args: args as Record<string, unknown> }, signal, wait);
+      // Text, then any valid pictures (a screenshot, a connector's image).
+      return { content: hostToolContent(result), details: {} };
     },
   }));
 }

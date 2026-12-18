@@ -24,6 +24,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { CrewControlError } from "./crew-client.js";
+import { assertOsSecretsAllowed, osSecretsRefused } from "../auth/os-secrets.js";
 
 export const KEYCHAIN_SERVICE = "exp-code-crew";
 const KEYCHAIN_LABEL = "exp-code Crew key";
@@ -51,6 +52,7 @@ export type RunSecurity = (args: string[], options?: { stdin?: string; timeoutMs
 /** Runs `/usr/bin/security` with argv (never a shell). */
 export const runSecurity: RunSecurity = (args, options = {}) =>
   new Promise((done, fail) => {
+    assertOsSecretsAllowed(`run ${SECURITY} ${args[0] ?? ""}`);
     const child = execFile(SECURITY, args, { timeout: options.timeoutMs ?? 30_000, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
       if (error !== null && typeof error.code !== "number") return fail(error);
       done({ code: error === null ? 0 : (error.code as number), stdout: String(stdout), stderr: String(stderr) });
@@ -119,5 +121,7 @@ export const KEYCHAIN_SWITCH_ENV = "EXP_CODE_CREW_KEYCHAIN";
 export function crewKeyStore(env: NodeJS.ProcessEnv): CrewKeyStore | undefined {
   if (override !== undefined) return override ?? undefined;
   if (env[KEYCHAIN_SWITCH_ENV]?.trim() === "off") return undefined;
+  // Tests and headless runs keep the key in the owner-only file: never a keychain dialog.
+  if (osSecretsRefused(env)) return undefined;
   return process.platform === "darwin" ? macKeychain() : undefined;
 }

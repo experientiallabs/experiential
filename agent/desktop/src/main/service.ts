@@ -8,14 +8,15 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunAgent, RunEndStatus, RunEvent, RunMediaDefaults, ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
+import { localApps, stopLocalApp, type LocalApp } from "./local-apps.js";
 import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
-import { serveDesktopTools, type ConnectorSession } from "./connector-tools.js";
+import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
@@ -60,6 +61,8 @@ export interface RunAdditions {
   fallbackModels?: string[];
   /** Only refresh the model's prompt cache: a hidden run that adds nothing to the conversation. */
   warm?: boolean;
+  /** Holds every tool call of the run (the runner's own and the host's) until it resolves. */
+  gate?: ToolGate;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
@@ -137,7 +140,14 @@ export class DesktopService {
   }
   /** Also lists conversations that have not run yet but belong to someone (Crew's new threads). */
   listed: ((conversation: Conversation) => boolean) | null = null;
-    listen(listener: RunListener): void { this.listeners.push(listener); }
+  listen(listener: RunListener): void { this.listeners.push(listener); }
+  /** Where a conversation's shell commands register their process groups. */
+  processLog(conversationId: string): string { return join(this.store.directory(conversationId), "processes.log"); }
+  /** Servers a conversation's shell commands started that still listen on this computer. */
+  localApps(conversationId: string): Promise<LocalApp[]> { return localApps(this.processLog(this.store.get(conversationId).id)); }
+  stopLocalApp(conversationId: string, group: number): Promise<void> { return stopLocalApp(this.processLog(this.store.get(conversationId).id), group); }
+  /** The models of the last catalog read, for hosts that decide per model (does it see pictures?). */
+  knownModels(): DesktopModel[] { return this.catalog.known; }
   private notify(action: (listener: RunListener) => void): void {
     for (const listener of this.listeners) {
       try { action(listener); } catch (error) { this.emit({ type: "error", message: (error as Error).message }); }
@@ -351,6 +361,8 @@ export class DesktopService {
         }
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
+        // The shell registers its commands' process groups, so the app can list and stop servers a chat started.
+        env.EXP_CODE_PROCESS_LOG = this.processLog(id);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
         if (additions?.crewBotId) { env.EXP_CODE_CREW_BOT_ID = additions.crewBotId; env.EXP_CODE_CREW_RUN_ID = runId; }
         const args = [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace];
@@ -377,7 +389,7 @@ export class DesktopService {
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
         }
         return this.approvals.confirm(conversation, request, signal);
-      }, toolsAbort.signal, { spillDir: directory, explicitToolSelection });
+      }, toolsAbort.signal, { spillDir: directory, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
@@ -507,15 +519,18 @@ export class DesktopService {
     }
     const run = this.active.get(conversationId);
     if (!run || run.stopTimer) return;
-    run.toolsAbort.abort();
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
     }, 8000);
     try {
       await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
+      // The runner reads the stop now, before the cancelled tools answer on the same pipe.
+      if (run.child.connected) run.child.send({ kind: "inbox-nudge" }, () => {});
     } catch {
       this.kill(run, "SIGTERM");
+    } finally {
+      run.toolsAbort.abort();
     }
   }
   async close(): Promise<void> {
