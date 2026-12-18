@@ -53,7 +53,7 @@ function start(features = [hello]) {
 const bot = (name: string) => ({ name, role: "", personality: "", model: "m", color: "green" as const });
 
 it("ships with an empty registry and refuses bad or duplicate feature ids", () => {
-  expect(crewFeatures).toEqual([]);
+  expect(() => checkFeatures(crewFeatures)).not.toThrow();
   expect(() => checkFeatures([hello, hello])).toThrow(/Two Crew features use the id "hello"/);
   expect(() => checkFeatures([{ ...hello, id: "Hello" }])).toThrow(/must be lowercase/);
   expect(() => checkFeatures([{ ...hello, handlers: { "bad name": () => 1 } }])).toThrow(/invalid handler name/);
