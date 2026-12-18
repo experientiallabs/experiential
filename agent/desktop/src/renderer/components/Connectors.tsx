@@ -20,7 +20,7 @@ export function ConnectorMark({ id, name, className = "" }: { id: string; name: 
 export function useConnectors() {
   const [rows, setRows] = useState<ConnectorStatus[]>([]);
   const [problem, setProblem] = useState("");
-  const [review, setReview] = useState<ToolApproval | null>(null);
+  const [reviews, setReviews] = useState<ToolApproval[]>([]);
   useEffect(() => {
     let statusVersion = 0, reviewVersion = 0;
     function readStatus() {
@@ -30,7 +30,7 @@ export function useConnectors() {
     }
     function readReview() {
       const v = ++reviewVersion;
-      void window.desktop.toolReview().then(result => { if (v === reviewVersion) setReview(result); },
+      void window.desktop.toolReviews().then(result => { if (v === reviewVersion) setReviews(result); },
         (error: Error) => { if (v === reviewVersion) setProblem(error.message); });
     }
     const stop = window.desktop.onEvent(event => {
@@ -40,7 +40,9 @@ export function useConnectors() {
     readStatus(); readReview();
     return () => { statusVersion++; reviewVersion++; stop(); };
   }, []);
-  return { rows, problem, review };
+  // Each conversation answers its own requests in order, so its first waiting request is the one to show.
+  const reviewFor = (conversationId: string | null | undefined) => reviews.find(entry => entry.conversationId === conversationId) ?? null;
+  return { rows, problem, reviews, review: reviews[0] ?? null, reviewFor };
 }
 
 function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (decision: ToolDecision) => void }) {

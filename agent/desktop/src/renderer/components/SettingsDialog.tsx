@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
 import { AppearancePicker } from "./AppearancePicker.js";
@@ -9,6 +9,10 @@ import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SkillsSect
 
 export const settingsSections = ["general", "account", "connectors", "skills", "archived", "about"] as const;
 export type SettingsSection = typeof settingsSections[number];
+/** A section a variant adds after the app's own, such as Crew's feature settings. */
+export interface ExtraSettingsSection { id: string; label: string; render: () => ReactNode }
+/** A built-in section, or the id of an extra section. */
+export type SettingsSectionId = SettingsSection | (string & {});
 const sections: Record<SettingsSection, { label: string }> = {
   general: { label: "General" },
   account: { label: "Account" },
@@ -19,8 +23,9 @@ const sections: Record<SettingsSection, { label: string }> = {
 };
 
 export interface SettingsProps {
-  section: SettingsSection;
-  onSection: (section: SettingsSection) => void;
+  section: SettingsSectionId;
+  onSection: (section: SettingsSectionId) => void;
+  extraSections?: ExtraSettingsSection[];
   onClosed: () => void;
   account: DesktopState["account"];
   connected: boolean;
@@ -36,7 +41,7 @@ export interface SettingsProps {
   onOpenCredits: () => void;
 }
 
-let request: { section: SettingsSection; returnFocus: HTMLElement | null } | null = null;
+let request: { section: SettingsSectionId; returnFocus: HTMLElement | null } | null = null;
 const listeners = new Set<() => void>();
 function publish(next: typeof request) { request = next; for (const listener of listeners) listener(); }
 
@@ -44,7 +49,7 @@ function publish(next: typeof request) { request = next; for (const listener of 
  * Opens the settings sheet, or switches its section when it is already open. Focus returns to
  * `returnFocus` (or to whatever had focus) when it closes.
  */
-export function openSettings(section: SettingsSection = "general", returnFocus?: HTMLElement | null) {
+export function openSettings(section: SettingsSectionId = "general", returnFocus?: HTMLElement | null) {
   publish({ section, returnFocus: request?.returnFocus ?? returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null) });
 }
 
@@ -66,6 +71,8 @@ export function SettingsHost(props: Omit<SettingsProps, "section" | "onSection" 
 /** The settings sheet: a section list on the left and the chosen section on the right. Esc, the close button, or a click outside closes it. */
 export function SettingsDialog(props: SettingsProps) {
   const { section, onSection, onClosed, conversations } = props;
+  const ids: SettingsSectionId[] = [...settingsSections, ...props.extraSections?.map(extra => extra.id) ?? []];
+  const labelOf = (id: SettingsSectionId) => (sections as Record<string, { label: string }>)[id]?.label ?? props.extraSections?.find(extra => extra.id === id)?.label ?? id;
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useBackdropClose(() => dialog.current?.close());
@@ -80,30 +87,30 @@ export function SettingsDialog(props: SettingsProps) {
   useEffect(() => { content.current?.scrollTo({ top: 0 }); }, [section]);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
-    const index = settingsSections.indexOf(section);
+    const index = ids.indexOf(section);
     let next: number;
     switch (event.key) {
-      case "ArrowDown": case "ArrowRight": next = (index + 1) % settingsSections.length; break;
-      case "ArrowUp": case "ArrowLeft": next = (index + settingsSections.length - 1) % settingsSections.length; break;
+      case "ArrowDown": case "ArrowRight": next = (index + 1) % ids.length; break;
+      case "ArrowUp": case "ArrowLeft": next = (index + ids.length - 1) % ids.length; break;
       case "Home": next = 0; break;
-      case "End": next = settingsSections.length - 1; break;
+      case "End": next = ids.length - 1; break;
       default: return;
     }
     event.preventDefault();
-    const id = settingsSections[next]!;
+    const id = ids[next]!;
     onSection(id);
     event.currentTarget.querySelector<HTMLButtonElement>("#settings-tab-" + id)?.focus();
   }
 
-  const { label } = sections[section];
+  const label = labelOf(section);
   return <dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop}
     // React propagates a nested dialog's close (Manage skills) through the component tree; only this dialog's own close counts.
     onClose={event => { if (event.target === event.currentTarget) onClosed(); }}>
     <nav className="settings-nav" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
       <div role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={navigate}>
-        {settingsSections.map(id => {
-          const { label: name } = sections[id];
+        {ids.map(id => {
+          const name = labelOf(id);
           return <button key={id} type="button" role="tab" id={"settings-tab-" + id} aria-controls={"settings-panel-" + id} aria-selected={section === id}
             tabIndex={section === id ? 0 : -1} onClick={() => onSection(id)} aria-describedby={id === "archived" ? "settings-archive-count" : undefined}>
             <span>{name}</span>
@@ -138,5 +145,6 @@ function SectionBody(props: SettingsProps) {
     case "skills": return <SkillsSection />;
     case "archived": return <ArchiveSection conversations={props.conversations} onAction={props.onAction} />;
     case "about": return <AboutSection />;
+    default: return props.extraSections?.find(extra => extra.id === props.section)?.render() ?? null;
   }
 }

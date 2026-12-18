@@ -15,7 +15,13 @@ export class ToolApprovals {
   private grants = new Map<string, Set<string>>();
   private pending = new Map<string, Pending>();
   constructor(private changed: () => void) {}
-  current(): ToolApproval | null { return this.pending.values().next().value?.review ?? null; }
+  /** The first waiting request, of one conversation when given. */
+  current(conversationId?: string): ToolApproval | null {
+    for (const entry of this.pending.values()) if (conversationId === undefined || entry.review.conversationId === conversationId) return entry.review;
+    return null;
+  }
+  /** Every waiting request, oldest first. Several conversations can each wait on their own. */
+  list(): ToolApproval[] { return [...this.pending.values()].map(entry => entry.review); }
 
   confirm(chat: Pick<Conversation, "id" | "title">, { connectionId, ...request }: ScopedRequest, signal: AbortSignal): Promise<boolean> {
     const key = JSON.stringify([request.provider, connectionId, request.tool]);
@@ -32,13 +38,15 @@ export class ToolApprovals {
       const cancel = () => { finish(false); this.changed(); };
       this.pending.set(id, { review, key, finish });
       signal.addEventListener("abort", cancel, { once: true });
-      if (this.pending.size === 1) this.changed();
+      this.changed();
     });
   }
 
+  /** Decide a conversation's first waiting request; each conversation answers its own requests in order. */
   decide(id: string, decision: ToolDecision): void {
-    const first = this.pending.values().next().value;
-    if (!first || first.review.id !== id) throw new Error("This review is no longer active.");
+    const target = [...this.pending.values()].find(entry => entry.review.id === id);
+    const first = target && this.current(target.review.conversationId) === target.review ? target : undefined;
+    if (!first) throw new Error("This review is no longer active.");
     if (decision === "allow-once") {
       first.finish(true);
       this.changed();
@@ -62,10 +70,10 @@ export class ToolApprovals {
   clear(chatId?: string): void {
     if (chatId === undefined) this.grants.clear();
     else this.grants.delete(chatId);
-    const visible = this.current();
+    const before = this.pending.size;
     for (const entry of this.pending.values()) {
       if (chatId === undefined || entry.review.conversationId === chatId) entry.finish(false);
     }
-    if (visible !== this.current()) this.changed();
+    if (before !== this.pending.size) this.changed();
   }
 }

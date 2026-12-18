@@ -39,7 +39,7 @@ function changedPaths(turns: Turn[], firstTurn: number, workspace: string | unde
   }
   return changed;
 }
-const empty: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
+const empty: DesktopState = { projects: [], conversations: [], active: [], queued: [], limit: 1, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 
 export function App() {
   const [{ state, selection }, setView] = useState<View>({ state: empty, selection: null });
@@ -54,6 +54,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const runCount = useRef(0);
   const [signingIn, setSigningIn] = useState(false);
   const [completedRuns, setCompletedRuns] = useState(0);
   const [checking, setChecking] = useState(true);
@@ -74,15 +75,17 @@ export function App() {
   const title = selected?.title ?? (draft ? "New conversation" : null);
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
-  const running = state.active?.conversationId === selectedId;
+  // The classic app runs one conversation at a time; the host can run several for Crew.
+  const activeRun = state.active[0] ?? null;
+  const running = !!selectedId && state.active.some((run) => run.conversationId === selectedId);
   const review = connectors.review;
-  const chatReview = review?.conversationId === selectedId ? review : null;
+  const chatReview = connectors.reviewFor(selectedId);
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
   const changedFiles = changedPaths(turns, firstWorkspaceTurn, selected?.workspace);
   const showChat = state.connected || state.conversations.length > 0 || !!draft;
-  const canSend = state.connected && !!model && !state.active && !busy && !signingIn;
+  const canSend = state.connected && !!model && !activeRun && !busy && !signingIn;
 
   const refresh = useCallback(async (refreshConnection = false) => {
     const request = ++refreshRequest.current;
@@ -104,8 +107,10 @@ export function App() {
       if (event.type === "connection-changed") void refresh().catch((failure: Error) => setError(failure.message));
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {
-        setView((current) => ({ ...current, state: { ...current.state, active: event.active } }));
-        if (!event.active) {
+        const ended = runCount.current > event.active.length;
+        runCount.current = event.active.length;
+        setView((current) => ({ ...current, state: { ...current.state, active: event.active, queued: event.queued, limit: event.limit } }));
+        if (ended) {
           setCompletedRuns((count) => count + 1);
           void refresh().catch((failure: Error) => setError(failure.message));
         }
@@ -239,13 +244,13 @@ export function App() {
     try { const file = await window.desktop.preview(selectedId, path); if (request === previewRequest.current) setPreview(file); }
     catch (failure) { if (request === previewRequest.current) setPreviewError((failure as Error).message); }
   }
-  const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || !!state.active || busy,
+  const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || !!activeRun || busy,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
     onRefresh: () => void refresh(true).catch((failure: Error) => setError(failure.message)),
     onOpenCredits: () => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser.")) };
   const sidebarContent = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span></div>
-    <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={state.active?.conversationId}
+    <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={activeRun?.conversationId}
       onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
     {!signingIn && (state.connected || state.account) &&
       <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
@@ -275,20 +280,20 @@ export function App() {
                 <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
                 <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "exp-code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
                 {state.connected && <ChatStarters starters={inProject ? STARTERS : CHAT_STARTERS} onPick={updatePrompt} />}
-              </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={state.active?.runId === turn.id} awaitingApproval={!!chatReview && state.active?.runId === turn.id} answer={updatePrompt}
+              </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={activeRun?.runId === turn.id} awaitingApproval={!!chatReview && activeRun?.runId === turn.id} answer={updatePrompt}
                 modelName={modelNamer(state.models)} />)}
               <div ref={bottom} />
             </div>
           </div>
           <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
             {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
-            {state.active && !running && <button className="mb-3 text-xs text-accent" onClick={() => {
+            {activeRun && !running && <button className="mb-3 text-xs text-accent" onClick={() => {
               navigation.current += 1;
-              setView((current) => ({ ...current, selection: current.state.active?.conversationId ?? current.selection }));
-            }}>{review?.conversationId === state.active.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
-            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => void window.desktop.stop().catch((failure: Error) => setError(failure.message))} sendDisabled={!prompt.trim() || !state.connected || !model || !!state.active || busy || signingIn} placeholder={inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
+              setView((current) => ({ ...current, selection: current.state.active[0]?.conversationId ?? current.selection }));
+            }}>{review?.conversationId === activeRun.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
+            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => { if (selectedId) void window.desktop.stop(selectedId).catch((failure: Error) => setError(failure.message)); }} sendDisabled={!prompt.trim() || !state.connected || !model || !!activeRun || busy || signingIn} placeholder={inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
               above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
-              tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!state.active || busy} />}
+              tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}
               status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : running ? "Working locally" : ""} />
           </div>
       </>}

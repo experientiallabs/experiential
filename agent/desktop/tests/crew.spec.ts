@@ -29,7 +29,7 @@ async function launchCrew(root: string, gateway: FakeGateway, ready: (page: Page
   return { app, page };
 }
 
-test("Crew: a starter crew, a direct message with one bot, and a team chat that delegates to a teammate", async ({}, testInfo) => {
+test("Crew: a starter crew, a direct message with one bot, and a channel that delegates to a teammate", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
@@ -95,7 +95,7 @@ test("Crew: a starter crew, a direct message with one bot, and a team chat that 
     await expect(page.getByText("I'll draft the plan next.", { exact: false })).toBeVisible({ timeout: 30_000 });
     const [lead, teammate] = gateway.completions().slice(before);
     expect(lead!.model).toBe("experiential-large");
-    expect(systemOf(lead!)).toContain('You lead the team "Launch team"');
+    expect(systemOf(lead!)).toContain('You lead the channel "Launch team"');
     expect(systemOf(lead!)).toContain("- orin: Orin, Researcher (model experiential-small)");
     expect(JSON.stringify(lead!.tools)).toContain("orin (host, model experiential-small)");
     expect(teammate!.model).toBe("experiential-small");
@@ -108,9 +108,9 @@ test("Crew: a starter crew, a direct message with one bot, and a team chat that 
     await page.screenshot({ path: testInfo.outputPath("crew-team-dark.png") });
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
     await page.screenshot({ path: testInfo.outputPath("crew-direct-dark.png") });
-    await page.getByRole("button", { name: "New team" }).click();
-    await expect(page.getByRole("dialog", { name: "New team" })).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("crew-new-team-dark.png") });
+    await page.getByRole("button", { name: "New channel" }).click();
+    await expect(page.getByRole("dialog", { name: "New channel" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("crew-new-channel-dark.png") });
     await page.keyboard.press("Escape");
     await page.emulateMedia({ colorScheme: "light" });
     expect(errors).toEqual([]);
@@ -122,6 +122,56 @@ test("Crew: a starter crew, a direct message with one bot, and a team chat that 
     await expect(reopened.page.getByRole("region", { name: "Handed to Orin" })).toContainText("Orin's findings");
     await reopened.page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
     await expect(reopened.page.getByText("I wrote hello.md for you.", { exact: false })).toBeVisible();
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew: two bots work at the same time, each waiting on its own approval", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, (page) => expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible());
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("button", { name: "Create this crew" }).click();
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await expect(sidebar.getByRole("button", { name: "Launch team", exact: true })).toBeVisible();
+    const write = { calls: [{ name: "write", arguments: { path: "notes.md", content: "# Notes\n" } }] };
+    gateway.script([write, write, { text: "Saved notes.md." }, { text: "Saved notes.md." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    const review = page.getByRole("region", { name: "Tool approval" });
+
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    await input.fill("Write notes");
+    await input.press("Enter");
+    await expect(sidebar.getByRole("button", { name: "Nova, waiting for your approval" })).toBeVisible({ timeout: 30_000 });
+    // While Nova waits, Orin starts on its own message.
+    await sidebar.getByRole("button", { name: "Orin", exact: true }).click();
+    await input.fill("Write notes too");
+    await input.press("Enter");
+    await expect(sidebar.getByRole("button", { name: "Orin, waiting for your approval" })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
+    expect(await page.evaluate(async () => (await window.desktop.state()).active.length)).toBe(2);
+    expect(await page.evaluate(async () => (await window.desktop.toolReviews()).length)).toBe(2);
+    await expect(page.getByRole("button", { name: "Nova is waiting for your approval" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("crew-two-approvals-light.png") });
+
+    // Orin's approval answers only Orin; Nova keeps waiting.
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("Saved notes.md.", { exact: false })).toBeVisible({ timeout: 30_000 });
+    await expect(sidebar.getByRole("button", { name: "Nova, waiting for your approval" })).toBeVisible();
+    await page.getByRole("button", { name: "Nova is waiting for your approval" }).click();
+    await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toHaveCount(0);
+    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("Saved notes.md.", { exact: false })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    await expect(sidebar.getByRole("button", { name: "Nova", exact: true })).toBeVisible();
+    expect(await page.evaluate(async () => (await window.desktop.state()).active)).toEqual([]);
+    expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

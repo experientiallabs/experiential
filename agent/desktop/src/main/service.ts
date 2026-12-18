@@ -6,9 +6,9 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
-import type { RunAgent, RunEvent } from "../../../src/runner/protocol.js";
+import type { RunAgent, RunEndStatus, RunEvent } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { Conversation, ConversationTarget, DesktopEvent, DesktopState, SkillRef } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
@@ -30,8 +30,27 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
   return result;
 }
 const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chrome tab group. List and select shared tabs, or open a background tab in the group. If a relevant tab is missing, the user can drag it into this chat's group. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.";
-/** What a host adds to one run: standing instructions ahead of the app's own, and agents it may delegate to. */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[] }
+/**
+ * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
+ * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
+ */
+export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[] }
+/** Observes runs and conversations, so a host module can react without the service knowing it. */
+export interface RunListener {
+  started?(run: ActiveRunRef): void;
+  ended?(run: ActiveRunRef & { status: RunEndStatus }): void;
+  deleted?(conversationId: string): void;
+}
+/** How many conversations run at once unless `EXP_CODE_DESKTOP_MAX_RUNS` (1 to 32) says otherwise. */
+export const DEFAULT_RUN_LIMIT = 6;
+export function runLimit(env: NodeJS.ProcessEnv): number {
+  const value = env.EXP_CODE_DESKTOP_MAX_RUNS?.trim();
+  if (!value) return DEFAULT_RUN_LIMIT;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error("EXP_CODE_DESKTOP_MAX_RUNS must be a whole number from 1 to 32.");
+  return limit;
+}
+interface Waiter { entry: QueuedStart; resolve(): void; reject(error: Error): void }
 interface ActiveRun {
   toolsAbort: AbortController;
   conversationId: string;
@@ -43,12 +62,18 @@ interface ActiveRun {
   poll: Promise<void>;
   timer: ReturnType<typeof setInterval>;
   stopTimer?: ReturnType<typeof setTimeout>;
+  status?: RunEndStatus;
   done: Promise<void>;
 }
 export class DesktopService {
   readonly skills: DesktopSkills;
-  private active: ActiveRun | null = null;
-  private starting: Promise<void> | null = null;
+  private readonly active = new Map<string, ActiveRun>();
+  /** Starts holding a run slot: every start in progress, and the conversations among them. */
+  private readonly starting = new Set<Promise<void>>();
+  private readonly startingIds = new Set<string>();
+  private readonly waiting: Waiter[] = [];
+  private readonly listeners: RunListener[] = [];
+  readonly limit: number;
   private closed = false;
   private recoveryProblem: string | null = null;
   private readonly credits = new AccountCredits();
@@ -66,6 +91,13 @@ export class DesktopService {
   ) {
     this.skills = new DesktopSkills(store, join(dirname(runner), "skills"));
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
+    this.limit = runLimit(env);
+  }
+  listen(listener: RunListener): void { this.listeners.push(listener); }
+  private notify(action: (listener: RunListener) => void): void {
+    for (const listener of this.listeners) {
+      try { action(listener); } catch (error) { this.emit({ type: "error", message: (error as Error).message }); }
+    }
   }
   async initialize(): Promise<void> {
     await this.store.load();
@@ -84,16 +116,43 @@ export class DesktopService {
       }
     }
   }
-  activeState(): DesktopState["active"] {
-    return this.active ? { conversationId: this.active.conversationId, runId: this.active.runId } : null;
+  activeState(): ActiveRunRef[] {
+    return [...this.active.values()].map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
   }
-  isBusy(): boolean { return this.active !== null || this.starting !== null; }
+  slots(): RunSlots {
+    return { active: this.activeState(), queued: this.waiting.map((waiter) => ({ ...waiter.entry })), limit: this.limit };
+  }
+  private emitSlots(): void { this.emit({ type: "state", ...this.slots() }); }
+  isBusy(): boolean { return this.active.size > 0 || this.starting.size > 0 || this.waiting.length > 0; }
+  /** Whether this conversation is running, starting or waiting for a run slot. */
+  isWorking(id: string): boolean {
+    return this.active.has(id) || this.startingIds.has(id) || this.waiting.some((waiter) => waiter.entry.conversationId === id);
+  }
+  /** Waits for a run slot. A start holds its slot until its run ends or the start fails. */
+  private async acquire(conversationId: string | null): Promise<void> {
+    if (this.active.size + this.starting.size <= this.limit) return;
+    await new Promise<void>((resolve, reject) => {
+      this.waiting.push({ entry: { conversationId, since: Date.now() }, resolve, reject });
+      this.emitSlots();
+    });
+  }
+  /** Lets waiting starts take the slots that are free. */
+  private pump(): void {
+    let woke = false;
+    // `starting` already counts each waiter's own start, so a waiter proceeds while the others still count.
+    while (this.waiting.length && this.active.size + this.starting.size - this.waiting.length < this.limit) {
+      const waiter = this.waiting.shift()!;
+      waiter.resolve();
+      woke = true;
+    }
+    if (woke) this.emitSlots();
+  }
   private readonly changing = new Set<string>();
   changeConversation(id: string, change: "fork" | "refresh-connectors"): Promise<Conversation>;
   changeConversation(id: string, change: "archive" | "restore" | "delete"): Promise<void>;
   async changeConversation(id: string, change: "fork" | "refresh-connectors" | "archive" | "restore" | "delete"): Promise<Conversation | void> {
     const thread = this.store.get(id);
-    if (this.starting || this.active?.conversationId === id || this.changing.has(id)) {
+    if (this.isWorking(id) || this.changing.has(id)) {
       throw new Error("Wait for the conversation's current action to finish.");
     }
     this.changing.add(id);
@@ -109,6 +168,7 @@ export class DesktopService {
       if (change === "delete") {
         await this.store.deleteConversation(id);
         this.approvals.clear(id);
+        this.notify((listener) => listener.deleted?.(id));
       } else await this.store.setArchived(id, change === "archive");
       if (change === "archive" || change === "delete") this.browser?.end(id);
     } finally { this.changing.delete(id); }
@@ -124,7 +184,7 @@ export class DesktopService {
     return readAccountUsage(await this.gateway(), this.credits);
   }
   async state(refreshConnection = false): Promise<DesktopState> {
-    const state: DesktopState = { projects: [], conversations: [], active: null, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
+    const state: DesktopState = { projects: [], conversations: [], ...this.slots(), browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: this.recoveryProblem };
     let loginRead = false;
     try {
       const saved = await this.credentials();
@@ -160,19 +220,24 @@ export class DesktopService {
     // Local work may change while the gateway is responding.
     state.projects = [...this.store.projects];
     state.conversations = this.store.savedConversations;
-    state.active = this.activeState();
+    Object.assign(state, this.slots());
     state.browserChats = this.browser?.activeChats ?? [];
     return state;
   }
   async send(target: ConversationTarget, message: string, model: string, skill?: SkillRef, additions?: RunAdditions): Promise<Conversation> {
     if (this.closed) throw new Error("The app is closing.");
-    if (this.active || this.starting) throw new Error("Stop the current run before starting another.");
+    const known = typeof target === "string" ? target : null;
+    if (known !== null && this.isWorking(known)) throw new Error("This conversation is already working. Stop it before sending another message.");
     let started!: () => void;
-    this.starting = new Promise((resolve) => { started = resolve; });
+    const start = new Promise<void>((resolve) => { started = resolve; });
+    this.starting.add(start);
+    if (known !== null) this.startingIds.add(known);
     let created: Conversation | undefined;
     const toolsAbort = new AbortController();
-    let sessions: ConnectorSession[] = [];
+    let sessions: ConnectorSession[] = [...additions?.tools ?? []];
+    let launched = false;
     try {
+      await this.acquire(known);
       if (typeof message !== "string") throw new Error("Invalid message.");
       const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
       checkedText(prompt, 100_000, "Message");
@@ -187,7 +252,7 @@ export class DesktopService {
       const connectors = typeof target === "string" ? this.store.get(target).connectors ?? [] : await this.connectors?.connectedAccounts() ?? [];
       if (this.connectors) {
         const unavailable: string[] = [];
-        sessions = await this.connectors.sessions(connectors, toolsAbort.signal, name => unavailable.push(name));
+        sessions = [...await this.connectors.sessions(connectors, toolsAbort.signal, name => unavailable.push(name)), ...sessions];
         if (unavailable.length) {
           const names = unavailable.sort();
           const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
@@ -204,6 +269,10 @@ export class DesktopService {
       }
       const { id } = conversation;
       if (conversation.archived || this.changing.has(id)) throw new Error("Restore the conversation and finish any pending action before sending.");
+      if (known === null) {
+        if (this.isWorking(id)) throw new Error("This conversation is already working. Stop it before sending another message.");
+        this.startingIds.add(id);
+      }
       for (const previous of conversation.runs) await waitForPreviousRunner(this.store.runDirectory(id, previous), previous);
       const workspace = await this.store.workingDirectory(id);
       if (!(await stat(workspace)).isDirectory()) throw new Error("The workspace folder is no longer available.");
@@ -242,10 +311,11 @@ export class DesktopService {
       let done!: () => void;
       const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
-      this.active = run;
+      this.active.set(id, run);
+      launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
       child.once("disconnect", () => run.toolsAbort.abort());
-      this.emit({ type: "state", active: this.activeState() });
+      this.notify((listener) => listener.started?.({ conversationId: id, runId }));
       child.once("error", () => this.emit({ type: "error", message: "exp-code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
         toolsAbort.abort();
@@ -257,10 +327,17 @@ export class DesktopService {
       await Promise.allSettled(sessions.map(session => session.close()));
       if (created && !created.runs.length) await this.store.deleteConversation(created.id);
       throw error;
-    } finally { this.starting = null; started(); }
+    } finally {
+      this.starting.delete(start);
+      if (known !== null) this.startingIds.delete(known);
+      if (created) this.startingIds.delete(created.id);
+      started();
+      if (!launched) this.pump();
+      this.emitSlots();
+    }
   }
   private browserRequest(run: ActiveRun, value: unknown): void {
-    if (!this.browser || this.active !== run || !value || typeof value !== "object"
+    if (!this.browser || this.active.get(run.conversationId) !== run || !value || typeof value !== "object"
       || !("type" in value) || value.type !== "host-browser" || !("action" in value)
       || !("id" in value) || typeof value.id !== "string" || !/^[a-f\d-]{36}$/.test(value.id)) return;
     const id = value.id;
@@ -273,6 +350,7 @@ export class DesktopService {
   private poll(run: ActiveRun): Promise<void> {
     run.poll = run.poll.then(async () => {
       const events = await run.tail.read();
+      for (const event of events) if (event.type === "run_end") run.status = event.status;
       if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
     }).catch((error: Error) => {
       this.emit({ type: "error", message: error.message });
@@ -301,13 +379,27 @@ export class DesktopService {
         this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events: [event] });
       }
     } finally {
-      if (this.active === run) this.active = null;
+      if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
       this.credits.clear();
-      this.emit({ type: "state", active: this.activeState() });
+      this.pump();
+      this.emitSlots();
+      this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted" }));
     }
   }
-  async stop(): Promise<void> {
-    const run = this.active;
+  /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
+  async stop(conversationId?: string): Promise<void> {
+    if (conversationId === undefined) {
+      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id)));
+      return;
+    }
+    const queued = this.waiting.findIndex((waiter) => waiter.entry.conversationId === conversationId);
+    if (queued >= 0) {
+      const [waiter] = this.waiting.splice(queued, 1);
+      waiter!.reject(new Error("Stopped before it started."));
+      this.emitSlots();
+      return;
+    }
+    const run = this.active.get(conversationId);
     if (!run || run.stopTimer) return;
     run.toolsAbort.abort();
     run.stopTimer = setTimeout(() => {
@@ -324,10 +416,9 @@ export class DesktopService {
     this.closed = true;
     this.approvals.clear();
     this.credits.clear();
-    await Promise.all([this.catalog.close(), this.starting, this.browser?.close()]);
-    const run = this.active;
-    if (!run) return;
-    await this.stop();
-    await run.done;
+    for (const waiter of this.waiting.splice(0)) waiter.reject(new Error("The app is closing."));
+    await Promise.all([this.catalog.close(), ...this.starting, this.browser?.close()]);
+    const runs = [...this.active.values()];
+    await Promise.all(runs.map(async (run) => { await this.stop(run.conversationId); await run.done; }));
   }
 }

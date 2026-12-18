@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { CREW_FEATURE_ID, CREW_HANDLER_NAME } from "./crew-types.js";
 import type { DesktopApi, DesktopEvent } from "./shared.js";
 
 const api: DesktopApi = {
@@ -7,7 +8,7 @@ const api: DesktopApi = {
   addConnector: (name, url) => ipcRenderer.invoke("desktop:connector-add", name, url),
   cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
   disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
-  toolReview: () => ipcRenderer.invoke("desktop:tool-review"),
+  toolReviews: () => ipcRenderer.invoke("desktop:tool-reviews"),
   decideTool: (id, decision) => ipcRenderer.invoke("desktop:tool-decide", id, decision),
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
@@ -33,18 +34,28 @@ const api: DesktopApi = {
   removeSkill: (id, skill) => ipcRenderer.invoke("desktop:remove-skill", id, skill),
   importSkill: () => ipcRenderer.invoke("desktop:import-skill"),
   send: (target, prompt, model, skill) => ipcRenderer.invoke("desktop:send", target, prompt, model, skill),
-  stop: () => ipcRenderer.invoke("desktop:stop"),
+  stop: (id) => ipcRenderer.invoke("desktop:stop", id),
   preview: (id, path) => ipcRenderer.invoke("desktop:preview", id, path),
   reveal: (id, path) => ipcRenderer.invoke("desktop:reveal", id, path),
   copyText: (text) => ipcRenderer.invoke("desktop:copy-text", text),
   crew: {
     roster: () => ipcRenderer.invoke("desktop:crew-roster"),
     saveBot: (id, draft) => ipcRenderer.invoke("desktop:crew-save-bot", id, draft),
+    duplicateBot: (id) => ipcRenderer.invoke("desktop:crew-duplicate-bot", id),
     removeBot: (id) => ipcRenderer.invoke("desktop:crew-remove-bot", id),
-    saveTeam: (id, draft) => ipcRenderer.invoke("desktop:crew-save-team", id, draft),
-    removeTeam: (id) => ipcRenderer.invoke("desktop:crew-remove-team", id),
+    saveChannel: (id, draft) => ipcRenderer.invoke("desktop:crew-save-channel", id, draft),
+    removeChannel: (id) => ipcRenderer.invoke("desktop:crew-remove-channel", id),
+    setFlags: (chat, flags) => ipcRenderer.invoke("desktop:crew-set-flags", chat, flags),
+    markRead: (chat) => ipcRenderer.invoke("desktop:crew-mark-read", chat),
+    speakers: (id) => ipcRenderer.invoke("desktop:crew-speakers", id),
     setConnectors: (botId, connectors) => ipcRenderer.invoke("desktop:crew-set-connectors", botId, connectors),
     send: (chat, prompt, skill) => ipcRenderer.invoke("desktop:crew-send", chat, prompt, skill),
+    // One generic door for every feature, so preload never changes per feature. The host registers
+    // only the handlers its features declared; any other channel is refused there.
+    invoke: (feature, name, ...args) => {
+      if (!CREW_FEATURE_ID.test(feature) || !CREW_HANDLER_NAME.test(name)) return Promise.reject(new Error("Unknown Crew feature action."));
+      return ipcRenderer.invoke(`desktop:crew-${feature}:${name}`, ...args);
+    },
   },
   onEvent: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: DesktopEvent) => callback(value);

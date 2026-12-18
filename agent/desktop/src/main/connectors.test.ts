@@ -356,7 +356,7 @@ it("connects both accounts and takes real runner read and write calls through MC
   const chat = await service.send({ project: null }, "Fix issue 14 on a branch, open and review a PR, check CI, and update the Slack thread.", "fake-model");
   for (const [provider, tool, args] of requests) {
     await expect.poll(async () => {
-      if (service!.activeState()) return approvals.current()?.tool;
+      if (service!.activeState().length) return approvals.current()?.tool;
       const history = await service!.store.history(chat.id);
       return JSON.stringify(history[0]?.events.filter(e => ["error", "run_end", "tool_end"].includes(e.type))).slice(-1500);
     }, { timeout: 10_000 }).toBe(tool);
@@ -368,7 +368,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     expect(calls.some(call => call.name === review.tool)).toBe(false);
     approvals.decide(review.id, "allow-chat");
   }
-  await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toBeNull();
+  await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toEqual([]);
   expect(calls.map(call => call.name).sort()).toEqual(requests.map(request => request[1]).sort());
   const completions = JSON.stringify(gateway.completions());
   for (const { name } of calls) expect(completions).toContain("Receipt from " + name);
@@ -379,7 +379,7 @@ it("connects both accounts and takes real runner read and write calls through MC
     { text: "Done again" },
   ]);
   await service.send(chat.id, "Read the next issue and post an update.", "fake-model");
-  await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toBeNull();
+  await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toEqual([]);
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
 
@@ -387,7 +387,7 @@ async function textTurn(desktop: DesktopService, server: FakeGateway, target: Co
   const before = server.completions().length;
   server.script([{ text: "Done" }]);
   const chat = await desktop.send(target, "Read this project", "fake-model");
-  await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
+  await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toEqual([]);
   expect(server.completions()).toHaveLength(before + 1);
   return { chat, tools: server.completions()[before]!.tools };
 }
@@ -475,7 +475,7 @@ it("asks again after a one-time PR approval and scopes chat grants to one chat, 
       expect(calls).toHaveLength(before);
       desktop.approvals.decide(desktop.approvals.current()!.id, decision);
     }
-    await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toBeNull();
+    await expect.poll(() => desktop.activeState(), { timeout: 10_000 }).toEqual([]);
     expect(calls).toHaveLength(decision === "deny" ? before : before + 1);
     return chat.id;
   }

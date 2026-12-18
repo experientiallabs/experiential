@@ -7,4 +7,4 @@ export const starterBots: Omit<CrewBotDraft, "model">[] = [
   { name: "Wren", role: "Writer", color: "violet", personality: "You turn notes and findings into clear documents: summaries, emails, reports and docs. You write short sentences in plain words and match the reader's tone." },
 ];
 
-export const starterTeam = { name: "Launch team", lead: "Nova" } as const;
+export const starterChannel = { name: "Launch team", lead: "Nova" } as const;

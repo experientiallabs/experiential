@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Check, ChevronDown, LoaderCircle, Wrench, X } from "lucide-react";
 import { crewAgentName, type CrewBot, type Turn } from "../../shared.js";
 import { turnView } from "../events.js";
@@ -6,6 +7,8 @@ import { BotAvatar } from "./Avatar.js";
 import { delegations, type Delegation } from "./crew-events.js";
 import { useModelName } from "../components/ModelPicker.js";
 import { creditsLabel } from "../components/TurnView.js";
+import { messageRenderers } from "./slots/messages.js";
+import { useCrewView } from "./view.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -33,9 +36,19 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   turn: Turn; speaker: CrewBot | undefined; bots: CrewBot[]; running: boolean; answer: (value: string) => void;
 }) {
   const modelName = useModelName();
+  const crew = useCrewView();
   const view = turnView(turn.events);
   const handoffs = delegations(turn.events);
-  const tools = view.tools.filter(([, tool]) => tool.name !== "subagent");
+  // Features draw their own tools as cards in the transcript, and cards for events of a kind.
+  const renderers = messageRenderers.entries();
+  const toolCard = (name: string) => renderers.find((entry) => "tool" in entry && entry.tool === name);
+  const cards = view.tools.flatMap(([id, tool]) => {
+    const entry = toolCard(tool.name);
+    return entry && "tool" in entry ? [<Fragment key={`tool-${id}`}>{entry.render({ tool, toolId: id, turn, running, view: crew })}</Fragment>] : [];
+  });
+  const eventCards = turn.events.flatMap((event) => renderers.flatMap((entry) => "event" in entry && entry.event === event.type
+    ? [<Fragment key={`event-${entry.id}-${event.seq}`}>{entry.render({ event, turn, running, view: crew })}</Fragment>] : []));
+  const tools = view.tools.filter(([, tool]) => tool.name !== "subagent" && !toolCard(tool.name));
   const startedAt = turn.events[0]?.ts;
   const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
   return <article className="space-y-5" data-testid="turn">
@@ -62,6 +75,8 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
             {tool.output && <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all text-[11px] text-muted">{tool.output}</pre>}
           </details>)}</div>
         </details>}
+        {cards}
+        {eventCards}
         {handoffs.map((item, index) => <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} />)}
         {view.text && <Markdown content={view.text} />}
         {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">Thinking...</p>}

@@ -208,16 +208,27 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Bots.** Each bot is a named exp-code agent with a role, a personality (standing instructions it reads
   before every message), a model from your catalog, a color, and its own conversation and temporary
   folder. Message a bot like a contact. Its profile shows its personality, the connected
-  accounts it may use, its skills (the skills of its conversation), and the files it wrote.
-- **Teams.** A team chat has a lead bot and up to seven teammates. The lead answers in the group chat and
-  hands work to teammates with the subagent tool. Each teammate runs at the same time on its own model with
-  its own instructions, in the team chat's folder, with the chat's tools and the accounts of every member.
-  The chat shows each hand-off as it runs, with the teammate's answer, and the lead's combined reply.
+  accounts it may use, its skills (the skills of its conversation), and the files it wrote. Right-click
+  a bot (or use its **...** button) to edit, duplicate, pin or hide it; hidden bots keep working in
+  their channels and are listed under the sidebar's hidden count.
+- **Channels.** A channel is a group chat with a lead bot and up to seven members, shared instructions
+  every member reads, and its own folder: a project folder you choose when you create it, or a private
+  one. **Who answers** decides which member replies: the lead; whoever you @mention (else the lead);
+  or automatic (whoever you @mention, else whoever answered last). The answering bot hands work to the
+  others with the subagent tool. Each one runs at the same time on its own model with its own
+  instructions, in the channel's folder, with the chat's tools and the accounts of every member.
+  The chat shows each hand-off as it runs, with the teammate's answer, and the combined reply.
   Delegating asks for approval like any other tool the first time in a chat.
-- **Storage.** Bots and teams are kept in `crew/roster.json` in the app's data folder; their conversations
-  are ordinary conversations of the app, with the bot's or team's name as the title.
-
-Only one bot or team works at a time; the composer says which one is working.
+- **Working at the same time.** Bots and channels run concurrently, one run per chat, up to six at once
+  (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message past the limit waits in a queue and starts when
+  a run ends; **Stop** withdraws it. The sidebar shows which chats are working, queued, waiting for a
+  tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
+  a link above the message box opens the next chat that waits.
+- **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
+  app's data folder; their conversations are ordinary conversations of the app, with the bot's or
+  channel's name as the title. Rosters saved with teams open as channels.
+- **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
+  slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 
 ## Connectors
 

@@ -69,3 +69,24 @@ it("withdraws a cancelled request, rejects stale decisions and forgets grants on
   approvals.clear(chat.id);
   expect(await pending).toBe(false);
 });
+
+it("keeps one waiting request per conversation answerable while others wait in other conversations", async () => {
+  let changes = 0;
+  const approvals = new ToolApprovals(() => { changes += 1; });
+  const first = approvals.confirm(chat, request, signal);
+  const other = approvals.confirm({ id: "2", title: "Second chat" }, { ...request, tool: "write" }, signal);
+  const queued = approvals.confirm(chat, { ...request, tool: "edit" }, signal);
+  expect(changes).toBe(3);
+  expect(approvals.list().map(review => review.conversationId)).toEqual(["1", "2", "1"]);
+  expect(approvals.current("2")?.tool).toBe("write");
+  // The second chat's request is answered first; the first chat's queued request waits its turn.
+  expect(() => approvals.decide(approvals.list()[2]!.id, "allow-once")).toThrow("no longer active");
+  approvals.decide(approvals.current("2")!.id, "allow-once");
+  expect(await other).toBe(true);
+  approvals.decide(approvals.current("1")!.id, "deny");
+  expect(await first).toBe(false);
+  expect(approvals.current("1")?.tool).toBe("edit");
+  approvals.clear("1");
+  expect(await queued).toBe(false);
+  expect(approvals.list()).toEqual([]);
+});

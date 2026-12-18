@@ -1,14 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_ID, crewColors, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotDraft, type CrewChat, type CrewRoster, type CrewTeam, type CrewTeamDraft, type SkillRef } from "../shared.js";
-import { agentName, botInstructions, teamAgents, teamInstructions } from "./crew-prompts.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewRoster, type SkillRef } from "../shared.js";
+import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker } from "./crew-prompts.js";
+import { checkedBot, checkedFolder, ID, isExtensions, MAX_CHANNEL_MEMBERS, migrateRoster, ROSTER_VERSION, text } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
 
-/** The most teammates a lead delegates to at once; the subagent tool runs at most eight tasks per call. */
-export const MAX_TEAM_MEMBERS = 7;
-const ID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/;
+export { MAX_CHANNEL_MEMBERS };
+
+/** One Crew message about to run: who answers, where, and for which bot or channel. */
+export interface CrewRunPlan {
+  chat: CrewChat;
+  conversationId: string;
+  prompt: string;
+  /** The bot that answers: the bot itself, or the channel member its responder rule chose. */
+  speaker: CrewBot;
+  channel?: CrewChannel;
+  /** The bots the speaker may delegate to. */
+  teammates: CrewBot[];
+}
 
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
 export interface CrewHost {
@@ -22,61 +33,58 @@ export interface CrewHost {
   deleteConversation(id: string): Promise<void>;
   connectedAccounts(): Promise<ConnectorSelection[]>;
   confirm(message: string, detail: string, action: string): Promise<boolean>;
+  /** Copies one conversation's chat skills to another (a duplicated bot keeps its skills). */
+  copySkills?(from: string, to: string): Promise<void>;
+  /** The roster changed outside a renderer request: a reply arrived, or a feature saved its data. */
+  changed?(): void;
 }
 
-function text(value: unknown, limit: number, label: string, required = true): string {
-  if (typeof value !== "string" || value.length > limit || value.includes("\0") || (required && !value.trim())) {
-    throw new Error(required ? `${label} must contain between 1 and ${limit.toLocaleString()} characters.` : `${label} must be at most ${limit.toLocaleString()} characters.`);
-  }
-  return value.trim();
+/** What Crew features add around the roster; set once by the feature host. */
+export interface CrewHooks {
+  /** Instructions and tools features add to one run. */
+  extend(plan: CrewRunPlan): Promise<RunAdditions>;
+  removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
 }
 
-function checkedBot(value: unknown): CrewBotDraft {
-  const draft = (value ?? {}) as Partial<CrewBotDraft>;
-  const color = draft.color;
-  if (!crewColors.includes(color as CrewBot["color"])) throw new Error("Choose one of the bot colors.");
-  return {
-    name: text(draft.name, 40, "Name"),
-    role: text(draft.role ?? "", 80, "Role", false),
-    personality: text(draft.personality ?? "", 4000, "Personality", false),
-    model: text(draft.model, 512, "Model"),
-    color: color as CrewBot["color"],
-  };
-}
+const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
 
-function isBot(value: unknown): value is CrewBot {
-  const bot = value as CrewBot;
-  return !!bot && ID.test(bot.id) && ID.test(bot.conversationId) && Number.isFinite(bot.createdAt) && (() => { try { checkedBot(bot); return true; } catch { return false; } })();
-}
-
-function isTeam(value: unknown): value is CrewTeam {
-  const team = value as CrewTeam;
-  return !!team && ID.test(team.id) && ID.test(team.conversationId) && ID.test(team.leadId) && Number.isFinite(team.createdAt)
-    && typeof team.name === "string" && !!team.name.trim() && team.name.length <= 60
-    && Array.isArray(team.memberIds) && team.memberIds.length <= MAX_TEAM_MEMBERS && team.memberIds.every((id) => typeof id === "string" && ID.test(id));
-}
-
-/** The bots and teams of the Crew variant, saved in one owner-only file beside the conversations. */
+/** The bots and channels of the Crew variant, saved in one owner-only file beside the conversations. */
 export class CrewRosterStore {
   private bots: CrewBot[] = [];
-  private teams: CrewTeam[] = [];
+  private channels: CrewChannel[] = [];
+  /** Which bot answered each channel run: conversation id, then run id. */
+  private speakerLog: Record<string, Record<string, string>> = {};
   private writing: Promise<unknown> = Promise.resolve();
-  constructor(private readonly root: string, private readonly host: CrewHost) {}
+  hooks: CrewHooks | null = null;
+  constructor(readonly root: string, private readonly host: CrewHost) {}
 
   async load(): Promise<void> {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
-    try {
-      const saved = JSON.parse(await readFile(join(this.root, "roster.json"), "utf8")) as Partial<CrewRoster>;
-      if (!Array.isArray(saved.bots) || !Array.isArray(saved.teams) || !saved.bots.every(isBot) || !saved.teams.every(isTeam)) throw new Error("The Crew roster file is damaged. Move it aside to start a new roster.");
-      this.bots = saved.bots;
-      this.teams = saved.teams;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    let saved: unknown;
+    try { saved = JSON.parse(await readFile(join(this.root, "roster.json"), "utf8")); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error instanceof SyntaxError ? new Error("The Crew roster file is damaged. Move it aside to start a new roster.") : error;
     }
+    const roster = migrateRoster(saved);
+    this.bots = roster.bots;
+    this.channels = roster.channels;
+    if ((saved as { version?: unknown }).version !== ROSTER_VERSION) await this.persist(this.bots, this.channels);
+    try {
+      const log = JSON.parse(await readFile(join(this.root, "speakers.json"), "utf8")) as unknown;
+      if (log && typeof log === "object" && !Array.isArray(log)) this.speakerLog = log as typeof this.speakerLog;
+    } catch { /* A missing or damaged log only loses who answered older channel messages. */ }
   }
 
   roster(): CrewRoster {
-    return { bots: this.bots.map((bot) => ({ ...bot })), teams: this.teams.map((team) => ({ ...team, memberIds: [...team.memberIds] })) };
+    return { bots: this.bots.map(copy), channels: this.channels.map(copy) };
+  }
+  /** The bot or channel whose conversation this is. */
+  chatFor(conversationId: string): CrewChat | null {
+    const bot = this.bots.find((entry) => entry.conversationId === conversationId);
+    if (bot) return { kind: "bot", id: bot.id };
+    const channel = this.channels.find((entry) => entry.conversationId === conversationId);
+    return channel ? { kind: "channel", id: channel.id } : null;
   }
 
   /** One change at a time, each saved before the next starts. */
@@ -85,107 +93,207 @@ export class CrewRosterStore {
     this.writing = result.catch(() => {});
     return result;
   }
-  private async persist(bots: CrewBot[], teams: CrewTeam[]): Promise<void> {
-    await writeJson(join(this.root, "roster.json"), { bots, teams } satisfies CrewRoster);
+  private async persist(bots: CrewBot[], channels: CrewChannel[]): Promise<void> {
+    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, bots, channels });
     this.bots = bots;
-    this.teams = teams;
+    this.channels = channels;
   }
-  private bot(id: string): CrewBot {
+  bot(id: string): CrewBot {
     const bot = this.bots.find((entry) => entry.id === id);
     if (!bot) throw new Error("This bot no longer exists.");
     return bot;
   }
-  private team(id: string): CrewTeam {
-    const team = this.teams.find((entry) => entry.id === id);
-    if (!team) throw new Error("This team no longer exists.");
-    return team;
+  channel(id: string): CrewChannel {
+    const channel = this.channels.find((entry) => entry.id === id);
+    if (!channel) throw new Error("This channel no longer exists.");
+    return channel;
   }
-  /** A conversation titled for the bot or team, so tool approvals name who asked. */
+  /** Replaces one bot or channel, saved. */
+  private update(chat: CrewChat, change: (record: CrewBot & CrewChannel) => void): Promise<void> {
+    return this.change(async () => {
+      const id = checkedId(chat?.id);
+      if (chat.kind === "bot") {
+        const next = copy(this.bot(id));
+        change(next as CrewBot & CrewChannel);
+        await this.persist(this.bots.map((bot) => bot.id === id ? next : bot), this.channels);
+      } else if (chat?.kind === "channel") {
+        const next = copy(this.channel(id));
+        change(next as CrewBot & CrewChannel);
+        await this.persist(this.bots, this.channels.map((channel) => channel.id === id ? next : channel));
+      } else throw new Error("Choose a bot or a channel.");
+    });
+  }
+  /** A conversation titled for the bot or channel, so tool approvals name who asked. */
   private async titled(conversationId: string, title: string): Promise<void> {
     const conversation = this.host.store.get(conversationId);
     if (conversation.title === title) return;
     conversation.title = title;
     await this.host.store.save();
   }
+  private async createBot(draft: ReturnType<typeof checkedBot>, extensions: CrewBot["extensions"], from?: CrewBot): Promise<CrewBot> {
+    const clash = this.bots.find((bot) => agentName(bot) === agentName(draft));
+    if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
+    const connectors = from ? this.host.store.get(from.conversationId).connectors ?? [] : [];
+    const conversation = await this.host.store.newConversation(undefined, connectors);
+    const bot: CrewBot = { id: randomUUID(), ...draft, pinned: false, hidden: false, unread: false, conversationId: conversation.id, createdAt: Date.now(), extensions };
+    try {
+      await this.titled(conversation.id, bot.name);
+      if (from) await this.host.copySkills?.(from.conversationId, conversation.id);
+      await this.persist([...this.bots, bot], this.channels);
+    } catch (error) {
+      await this.host.deleteConversation(conversation.id).catch(() => {});
+      throw error;
+    }
+    return copy(bot);
+  }
 
   saveBot(id: string | null, value: unknown): Promise<CrewBot> {
     return this.change(async () => {
       const draft = checkedBot(value);
-      const clash = this.bots.find((bot) => bot.id !== id && agentName(bot) === agentName(draft));
+      if (id === null) return this.createBot(draft, {});
+      const current = this.bot(checkedId(id));
+      const clash = this.bots.find((bot) => bot.id !== current.id && agentName(bot) === agentName(draft));
       if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
-      if (id !== null) {
-        const updated: CrewBot = { ...this.bot(checkedId(id)), ...draft };
-        await this.persist(this.bots.map((bot) => bot.id === updated.id ? updated : bot), this.teams);
-        await this.titled(updated.conversationId, updated.name);
-        return { ...updated };
-      }
-      const conversation = await this.host.store.newConversation(undefined, []);
-      const bot: CrewBot = { id: randomUUID(), ...draft, conversationId: conversation.id, createdAt: Date.now() };
-      try {
-        await this.titled(conversation.id, bot.name);
-        await this.persist([...this.bots, bot], this.teams);
-      } catch (error) {
-        await this.host.deleteConversation(conversation.id).catch(() => {});
-        throw error;
-      }
-      return { ...bot };
+      // A draft without a picture keeps the bot's own.
+      const updated: CrewBot = { ...current, ...draft, avatar: (value as { avatar?: unknown }).avatar === undefined ? current.avatar : draft.avatar };
+      await this.persist(this.bots.map((bot) => bot.id === updated.id ? updated : bot), this.channels);
+      await this.titled(updated.conversationId, updated.name);
+      return copy(updated);
     });
   }
 
-  removeBot(id: string): Promise<boolean> {
+  /** A new bot with the same profile, skills, connectors and feature data, named "<name> 2" (or the next free number). */
+  duplicateBot(id: string): Promise<CrewBot> {
     return this.change(async () => {
+      const source = this.bot(checkedId(id));
+      const base = source.name.replace(/ \d+$/, "").slice(0, 36);
+      let number = 2;
+      while (this.bots.some((bot) => agentName(bot) === agentName({ name: `${base} ${number}` }))) number += 1;
+      const { name: _name, role, personality, model, color, avatar } = source;
+      return this.createBot({ name: `${base} ${number}`, role, personality, model, color, avatar }, structuredClone(source.extensions), source);
+    });
+  }
+
+  async removeBot(id: string): Promise<boolean> {
+    // Features hear of a removal after the roster saved it, so their hooks may change the roster too.
+    const removed = await this.change(async () => {
       const bot = this.bot(checkedId(id));
-      const leads = this.teams.filter((team) => team.leadId === bot.id);
-      if (leads.length) throw new Error(`${bot.name} leads ${leads.map((team) => `“${team.name}”`).join(", ")}. Choose another lead or remove the team first.`);
+      const leads = this.channels.filter((channel) => channel.leadId === bot.id);
+      if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead or remove the channel first.`);
       if (!await this.host.confirm(`Remove ${bot.name}?`, "This permanently deletes the bot, its conversation, its skills and the files in its folder.", "Remove bot")) return false;
       await this.host.deleteConversation(bot.conversationId);
       await this.persist(this.bots.filter((entry) => entry.id !== bot.id),
-        this.teams.map((team) => ({ ...team, memberIds: team.memberIds.filter((member) => member !== bot.id) })));
-      return true;
+        this.channels.map((channel) => ({ ...channel, memberIds: channel.memberIds.filter((member) => member !== bot.id) })));
+      return bot;
     });
+    if (removed) await this.hooks?.removed("bot", removed);
+    return removed !== false;
   }
 
-  private checkedTeam(value: unknown): CrewTeamDraft {
-    const draft = (value ?? {}) as Partial<CrewTeamDraft>;
-    const name = text(draft.name, 60, "Team name");
+  private checkedChannel(value: unknown, current?: CrewChannel): Omit<CrewChannel, "id" | "pinned" | "unread" | "conversationId" | "createdAt" | "extensions"> {
+    const draft = (value ?? {}) as Partial<CrewChannel>;
+    const name = text(draft.name, 60, "Channel name");
     const leadId = this.bot(checkedId(draft.leadId)).id;
-    if (!Array.isArray(draft.memberIds)) throw new Error("Choose the team's members.");
+    if (!Array.isArray(draft.memberIds)) throw new Error("Choose the channel's members.");
     const memberIds = [...new Set(draft.memberIds.map((member) => this.bot(checkedId(member)).id))].filter((member) => member !== leadId);
-    if (!memberIds.length) throw new Error("Add at least one teammate besides the lead.");
-    if (memberIds.length > MAX_TEAM_MEMBERS) throw new Error(`A team has at most ${MAX_TEAM_MEMBERS} members besides its lead.`);
-    return { name, leadId, memberIds };
+    if (!memberIds.length) throw new Error("Add at least one member besides the lead.");
+    if (memberIds.length > MAX_CHANNEL_MEMBERS) throw new Error(`A channel has at most ${MAX_CHANNEL_MEMBERS} members besides its lead.`);
+    const responder = draft.responder ?? current?.responder ?? "lead";
+    if (!["lead", "mentioned", "auto"].includes(responder)) throw new Error("Choose who answers in the channel.");
+    const folder = checkedFolder(draft.folder ?? current?.folder);
+    if (current && JSON.stringify(folder) !== JSON.stringify(current.folder)) throw new Error("A channel keeps the folder it was created with. Create another channel to work in another folder.");
+    return { name, leadId, memberIds, instructions: text(draft.instructions ?? current?.instructions ?? "", 4000, "Instructions", false), folder, responder };
   }
 
-  saveTeam(id: string | null, value: unknown): Promise<CrewTeam> {
+  saveChannel(id: string | null, value: unknown): Promise<CrewChannel> {
     return this.change(async () => {
-      const draft = this.checkedTeam(value);
       if (id !== null) {
-        const updated: CrewTeam = { ...this.team(checkedId(id)), ...draft };
-        await this.persist(this.bots, this.teams.map((team) => team.id === updated.id ? updated : team));
+        const current = this.channel(checkedId(id));
+        const updated: CrewChannel = { ...current, ...this.checkedChannel(value, current) };
+        await this.persist(this.bots, this.channels.map((channel) => channel.id === updated.id ? updated : channel));
         await this.titled(updated.conversationId, updated.name);
-        return { ...updated, memberIds: [...updated.memberIds] };
+        return copy(updated);
       }
-      const conversation = await this.host.store.newConversation(undefined, []);
-      const team: CrewTeam = { id: randomUUID(), ...draft, conversationId: conversation.id, createdAt: Date.now() };
+      const draft = this.checkedChannel(value);
+      const conversation = await this.host.store.newConversation(draft.folder.kind === "project" ? draft.folder.path : undefined, []);
+      const channel: CrewChannel = { id: randomUUID(), ...draft, pinned: false, unread: false, conversationId: conversation.id, createdAt: Date.now(), extensions: {} };
       try {
-        await this.titled(conversation.id, team.name);
-        await this.persist(this.bots, [...this.teams, team]);
+        await this.titled(conversation.id, channel.name);
+        await this.persist(this.bots, [...this.channels, channel]);
       } catch (error) {
         await this.host.deleteConversation(conversation.id).catch(() => {});
         throw error;
       }
-      return { ...team, memberIds: [...team.memberIds] };
+      return copy(channel);
     });
   }
 
-  removeTeam(id: string): Promise<boolean> {
-    return this.change(async () => {
-      const team = this.team(checkedId(id));
-      if (!await this.host.confirm(`Remove the team “${team.name}”?`, "This deletes the team's group chat and its folder. Its bots and their own conversations are kept.", "Remove team")) return false;
-      await this.host.deleteConversation(team.conversationId);
-      await this.persist(this.bots, this.teams.filter((entry) => entry.id !== team.id));
-      return true;
+  async removeChannel(id: string): Promise<boolean> {
+    const removed = await this.change(async () => {
+      const channel = this.channel(checkedId(id));
+      const files = channel.folder.kind === "project" ? "Your project files are kept." : "This deletes its private folder.";
+      if (!await this.host.confirm(`Remove the channel “${channel.name}”?`, `This deletes the channel's group chat. ${files} Its bots and their own conversations are kept.`, "Remove channel")) return false;
+      await this.host.deleteConversation(channel.conversationId);
+      await this.persist(this.bots, this.channels.filter((entry) => entry.id !== channel.id));
+      delete this.speakerLog[channel.conversationId];
+      await writeJson(join(this.root, "speakers.json"), this.speakerLog);
+      return channel;
     });
+    if (removed) await this.hooks?.removed("channel", removed);
+    return removed !== false;
+  }
+
+  async setFlags(chat: CrewChat, flags: CrewFlags): Promise<void> {
+    const { pinned, hidden } = flags ?? {};
+    if ((pinned !== undefined && typeof pinned !== "boolean") || (hidden !== undefined && typeof hidden !== "boolean")) throw new Error("Invalid flags.");
+    if (hidden !== undefined && chat?.kind !== "bot") throw new Error("Only bots can be hidden.");
+    return this.update(chat, (record) => {
+      if (pinned !== undefined) record.pinned = pinned;
+      if (hidden !== undefined) record.hidden = hidden;
+    });
+  }
+  markRead(chat: CrewChat): Promise<void> {
+    return this.update(chat, (record) => { record.unread = false; });
+  }
+  /** A run of this conversation ended: its bot or channel has a reply the user has not opened. */
+  async replied(conversationId: string): Promise<void> {
+    const chat = this.chatFor(conversationId);
+    if (!chat) return;
+    await this.update(chat, (record) => { record.unread = true; });
+    this.host.changed?.();
+  }
+
+  /** Saves a feature's data on a bot or channel (`extensions[feature]`); undefined removes it. */
+  async setExtension(chat: CrewChat, feature: string, value: unknown): Promise<void> {
+    if (!CREW_FEATURE_ID.test(feature)) throw new Error("Unknown Crew feature.");
+    return this.update(chat, (record) => {
+      const next = { ...record.extensions };
+      if (value === undefined) delete next[feature]; else next[feature] = structuredClone(value);
+      if (!isExtensions(next)) throw new Error("This data is too large to keep on a bot or a channel.");
+      record.extensions = next;
+    }).then(() => this.host.changed?.());
+  }
+  /** Rewrites one feature's data on every record, for a feature that changed its format. */
+  migrateExtensions(feature: string, migrate: (value: unknown, kind: CrewChatKind) => unknown): Promise<void> {
+    return this.change(async () => {
+      let changed = false;
+      const apply = <T extends CrewBot | CrewChannel>(record: T, kind: CrewChatKind): T => {
+        if (!(feature in record.extensions)) return record;
+        const value = migrate(record.extensions[feature], kind);
+        if (JSON.stringify(value) === JSON.stringify(record.extensions[feature])) return record;
+        changed = true;
+        const extensions = { ...record.extensions };
+        if (value === undefined) delete extensions[feature]; else extensions[feature] = value;
+        return { ...record, extensions };
+      };
+      const bots = this.bots.map((bot) => apply(bot, "bot"));
+      const channels = this.channels.map((channel) => apply(channel, "channel"));
+      if (changed) await this.persist(bots, channels);
+    });
+  }
+
+  speakers(channelId: string): Record<string, string> {
+    return { ...this.speakerLog[this.channel(checkedId(channelId)).conversationId] };
   }
 
   /** The connected accounts whose tools this bot may use, by connector. */
@@ -196,19 +304,46 @@ export class CrewRosterStore {
     return this.host.store.setConnectors(bot.conversationId, accounts.filter((account) => ids.includes(account.id)));
   }
 
-  async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
+  private plan(chat: CrewChat, prompt: string): CrewRunPlan {
     if (chat?.kind === "bot") {
       const bot = this.bot(checkedId(chat.id));
-      return this.host.send(bot.conversationId, prompt, bot.model, skill, { instructions: botInstructions(bot) });
+      return { chat: { kind: "bot", id: bot.id }, conversationId: bot.conversationId, prompt, speaker: bot, teammates: [] };
     }
-    if (chat?.kind !== "team") throw new Error("Choose a bot or a team.");
-    const team = this.team(checkedId(chat.id));
-    const lead = this.bot(team.leadId);
-    const members = team.memberIds.flatMap((id) => this.bots.filter((bot) => bot.id === id));
-    // The lead's run lends its tools to its teammates, so the team chat gets every member's accounts.
-    const chosen = new Map<ConnectorId, ConnectorSelection>();
-    for (const bot of [lead, ...members]) for (const account of this.host.store.get(bot.conversationId).connectors ?? []) chosen.set(account.id, account);
-    await this.host.store.setConnectors(team.conversationId, [...chosen.values()]);
-    return this.host.send(team.conversationId, prompt, lead.model, skill, { instructions: teamInstructions(team, lead, members), agents: teamAgents(members) });
+    if (chat?.kind !== "channel") throw new Error("Choose a bot or a channel.");
+    const channel = this.channel(checkedId(chat.id));
+    const members = [channel.leadId, ...channel.memberIds].flatMap((id) => this.bots.filter((bot) => bot.id === id));
+    const runs = this.speakerLog[channel.conversationId] ?? {};
+    const last = this.host.store.get(channel.conversationId).runs.findLast((run) => runs[run]);
+    const speaker = channelSpeaker(channel, members, prompt, last && runs[last]);
+    return { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt, speaker, channel, teammates: members.filter((bot) => bot !== speaker) };
+  }
+
+  async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
+    if (typeof prompt !== "string") throw new Error("Invalid message.");
+    const plan = this.plan(chat, prompt);
+    const base: RunAdditions = plan.channel
+      ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
+      : { instructions: botInstructions(plan.speaker) };
+    if (plan.channel) {
+      // The speaker's run lends its tools to its teammates, so the channel gets every member's accounts.
+      const chosen = new Map<ConnectorId, ConnectorSelection>();
+      for (const bot of [plan.speaker, ...plan.teammates]) for (const account of this.host.store.get(bot.conversationId).connectors ?? []) chosen.set(account.id, account);
+      await this.host.store.setConnectors(plan.conversationId, [...chosen.values()]);
+    }
+    const extra = await this.hooks?.extend(plan) ?? {};
+    const additions: RunAdditions = {
+      ...base,
+      ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
+      ...(extra.tools?.length ? { tools: extra.tools } : {}),
+    };
+    const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);
+    const runId = conversation.runs.at(-1);
+    if (plan.channel && runId && ID.test(runId)) {
+      await this.change(async () => {
+        (this.speakerLog[plan.conversationId] ??= {})[runId] = plan.speaker.id;
+        await writeJson(join(this.root, "speakers.json"), this.speakerLog);
+      });
+    }
+    return conversation;
   }
 }

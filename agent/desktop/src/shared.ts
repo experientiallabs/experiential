@@ -1,7 +1,10 @@
-import type { RunEvent } from "../../src/runner/protocol.js";
+import type { RunEvent, RunEventType } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
+import type { CrewApi } from "./crew-types.js";
 
-export type { RunEvent };
+export * from "./crew-types.js";
+
+export type { RunEvent, RunEventType };
 export const PLAYWRIGHT_EXTENSION_URL = "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
 export const PLATFORM_CREDITS_URL = "https://platform.experientiallabs.ai/credits";
 export type AppearancePreference = "system" | "light" | "dark";
@@ -109,11 +112,16 @@ export interface AccountUsage {
   /** Null when the plan could not be read, empty when it reports no daily allowance. */
   daily: DailyModelAllowance[] | null;
 }
-export interface DesktopState {
+/** A run in progress. Each conversation has at most one. */
+export interface ActiveRun { conversationId: string; runId: string }
+/** A message waiting for a free run slot; a new chat has no conversation yet. */
+export interface QueuedStart { conversationId: string | null; since: number }
+/** The runs in progress and the starts waiting for one of the app's `limit` run slots. */
+export interface RunSlots { active: ActiveRun[]; queued: QueuedStart[]; limit: number }
+export interface DesktopState extends RunSlots {
   browserChats: string[];
   projects: string[];
   conversations: Conversation[];
-  active: { conversationId: string; runId: string } | null;
   account: { label: string; kind: "member" | "workspace" } | null;
   connected: boolean;
   models: DesktopModel[];
@@ -127,54 +135,14 @@ export type DesktopEvent =
   | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
   | { type: "connection-changed" }
-  | { type: "state"; active: DesktopState["active"] }
+  | ({ type: "state" } & RunSlots)
+  /** Crew's roster changed in the host (a reply arrived for a bot, for example). */
+  | { type: "crew-roster" }
+  /** An event a Crew feature's host module sent to its renderer module. */
+  | { type: "crew-feature"; feature: string; name: string; payload: unknown }
   | { type: "error"; message: string };
 /** Which renderer the app opens: the classic chat app or Crew, a team of bots in a chat app. */
 export type DesktopVariant = "classic" | "crew";
-export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate"] as const;
-export type CrewColor = typeof crewColors[number];
-/** A persistent named agent: its own personality, model, skills, connectors and conversation. */
-export interface CrewBot {
-  id: string;
-  name: string;
-  /** One line, such as "Researcher"; the lead reads it to choose whom to delegate to. */
-  role: string;
-  /** Standing instructions: who the bot is and how it works. */
-  personality: string;
-  model: string;
-  color: CrewColor;
-  /** The bot's direct-message conversation; its chat skills are the bot's skills. */
-  conversationId: string;
-  createdAt: number;
-}
-/** A group chat whose lead bot delegates to the other members as subagents. */
-export interface CrewTeam {
-  id: string;
-  name: string;
-  leadId: string;
-  memberIds: string[];
-  conversationId: string;
-  createdAt: number;
-}
-export interface CrewRoster { bots: CrewBot[]; teams: CrewTeam[] }
-export type CrewBotDraft = Pick<CrewBot, "name" | "role" | "personality" | "model" | "color">;
-export type CrewTeamDraft = Pick<CrewTeam, "name" | "leadId" | "memberIds">;
-export type CrewChat = { kind: "bot" | "team"; id: string };
-/** The name a bot goes by when its lead delegates to it: lowercase words joined by hyphens. */
-export function crewAgentName(bot: Pick<CrewBot, "name">): string {
-  const slug = bot.name.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return slug || "bot";
-}
-/** Crew actions; available only when the app runs the Crew variant. */
-export interface CrewApi {
-  roster(): Promise<CrewRoster>;
-  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
-  removeBot(id: string): Promise<boolean>;
-  saveTeam(id: string | null, draft: CrewTeamDraft): Promise<CrewTeam>;
-  removeTeam(id: string): Promise<boolean>;
-  setConnectors(botId: string, connectors: ConnectorId[]): Promise<Conversation>;
-  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
-}
 export interface FilePreview {
   path: string;
   text?: string;
@@ -189,7 +157,8 @@ export interface DesktopApi {
   addConnector(name: string, url: string): Promise<void>;
   cancelConnect(id: ConnectorId): Promise<void>;
   disconnect(id: ConnectorId): Promise<void>;
-  toolReview(): Promise<ToolApproval | null>;
+  /** Every tool request waiting for a decision, oldest first, across conversations. */
+  toolReviews(): Promise<ToolApproval[]>;
   decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   browserAccess(enabled?: boolean): Promise<boolean>;
@@ -215,7 +184,8 @@ export interface DesktopApi {
   removeSkill(id: string | null, skill: SkillRef): Promise<void>;
   importSkill(): Promise<SkillDraft | null>;
   send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef): Promise<Conversation>;
-  stop(): Promise<void>;
+  /** Stops one conversation's run. */
+  stop(conversationId: string): Promise<void>;
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;
   copyText(text: string): Promise<void>;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { crewColors, type CrewBot, type CrewBotDraft, type CrewTeam, type CrewTeamDraft, type DesktopModel, type PromotionStatus } from "../../shared.js";
+import { crewColors, type CrewBot, type CrewBotDraft, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
 
@@ -35,7 +35,7 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
   close: () => void; saved: (bot: CrewBot) => void;
 }) {
   const [draft, setDraft] = useState<CrewBotDraft>(bot
-    ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color }
+    ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, avatar: bot.avatar }
     : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0] });
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<CrewBotDraft>) => setDraft((current) => ({ ...current, ...change }));
@@ -46,7 +46,7 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
   }
   return <CrewDialog title={bot ? `Edit ${bot.name}` : "New bot"} action={bot ? "Save" : "Create bot"} close={close} submit={submit} busy={busy}>
     <div className="flex items-center gap-4">
-      <BotAvatar bot={{ name: draft.name || "?", color: draft.color }} size={48} />
+      <BotAvatar bot={{ name: draft.name || "?", color: draft.color, avatar: draft.avatar }} size={48} />
       <label className="crew-field flex-1">Name<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Nova" /></label>
     </div>
     <label className="crew-field">Role<input value={draft.role} maxLength={80} onChange={(event) => set({ role: event.target.value })} placeholder="Engineer, researcher, writer..." /></label>
@@ -66,32 +66,61 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
   </CrewDialog>;
 }
 
-export function TeamEditor({ team, bots, close, saved }: {
-  team: CrewTeam | null; bots: CrewBot[]; close: () => void; saved: (team: CrewTeam) => void;
+const responders = [
+  { value: "lead", label: "The lead", hint: "The lead answers every message and hands work to the others." },
+  { value: "mentioned", label: "Whoever is mentioned", hint: "A member you @mention answers; otherwise the lead." },
+  { value: "auto", label: "Automatic", hint: "A member you @mention answers; otherwise whoever answered last, else the lead." },
+] as const;
+
+export function ChannelEditor({ channel, bots, close, saved }: {
+  channel: CrewChannel | null; bots: CrewBot[]; close: () => void; saved: (channel: CrewChannel) => void;
 }) {
-  const [draft, setDraft] = useState<CrewTeamDraft>(team
-    ? { name: team.name, leadId: team.leadId, memberIds: [...team.memberIds] }
-    : { name: "", leadId: bots[0]?.id ?? "", memberIds: bots.slice(1).map((bot) => bot.id) });
+  const [draft, setDraft] = useState<CrewChannelDraft & Required<Pick<CrewChannelDraft, "instructions" | "folder" | "responder">>>(channel
+    ? { name: channel.name, leadId: channel.leadId, memberIds: [...channel.memberIds], instructions: channel.instructions, folder: channel.folder, responder: channel.responder }
+    : { name: "", leadId: bots[0]?.id ?? "", memberIds: bots.slice(1).map((bot) => bot.id), instructions: "", folder: { kind: "private" }, responder: "lead" });
   const [busy, setBusy] = useState(false);
+  const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
   async function submit() {
     setBusy(true);
-    try { saved(await window.desktop.crew.saveTeam(team?.id ?? null, { ...draft, memberIds: draft.memberIds.filter((id) => id !== draft.leadId) })); }
+    try { saved(await window.desktop.crew.saveChannel(channel?.id ?? null, { ...draft, memberIds: draft.memberIds.filter((id) => id !== draft.leadId) })); }
     finally { setBusy(false); }
   }
-  return <CrewDialog title={team ? `Edit ${team.name}` : "New team"} action={team ? "Save" : "Create team"} close={close} submit={submit} busy={busy}>
-    <label className="crew-field">Team name<input value={draft.name} maxLength={60} required autoFocus onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Launch team" /></label>
+  async function chooseFolder() {
+    const opened = await window.desktop.chooseWorkspace();
+    if (opened) set({ folder: { kind: "project", path: opened.workspace } });
+  }
+  return <CrewDialog title={channel ? `Edit ${channel.name}` : "New channel"} action={channel ? "Save" : "Create channel"} close={close} submit={submit} busy={busy}>
+    <label className="crew-field">Channel name<input value={draft.name} maxLength={60} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Launch" /></label>
     <label className="crew-field">Lead
-      <span className="crew-field-hint">The lead answers in the group chat and hands work to its teammates.</span>
-      <select value={draft.leadId} onChange={(event) => setDraft({ ...draft, leadId: event.target.value })}>
+      <span className="crew-field-hint">The lead answers in the channel and hands work to the other members.</span>
+      <select value={draft.leadId} onChange={(event) => set({ leadId: event.target.value })}>
         {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}{bot.role ? ` (${bot.role})` : ""}</option>)}
       </select>
     </label>
-    <fieldset className="crew-field"><legend className="mb-1.5">Teammates</legend>
+    <fieldset className="crew-field"><legend className="mb-1.5">Members</legend>
       <div className="crew-members">{bots.filter((bot) => bot.id !== draft.leadId).map((bot) => <label key={bot.id}>
         <input type="checkbox" checked={draft.memberIds.includes(bot.id)}
-          onChange={(event) => setDraft({ ...draft, memberIds: event.target.checked ? [...draft.memberIds, bot.id] : draft.memberIds.filter((id) => id !== bot.id) })} />
+          onChange={(event) => set({ memberIds: event.target.checked ? [...draft.memberIds, bot.id] : draft.memberIds.filter((id) => id !== bot.id) })} />
         <BotAvatar bot={bot} size={24} /><span>{bot.name}</span><span className="text-xs text-muted">{bot.role}</span>
       </label>)}</div>
     </fieldset>
+    <label className="crew-field">Who answers
+      <select value={draft.responder} onChange={(event) => set({ responder: event.target.value as CrewResponder })}>
+        {responders.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      <span className="crew-field-hint">{responders.find((option) => option.value === draft.responder)?.hint}</span>
+    </label>
+    <label className="crew-field">Shared instructions
+      <span className="crew-field-hint">Every member reads these in this channel, beside its own personality.</span>
+      <textarea value={draft.instructions} maxLength={4000} onChange={(event) => set({ instructions: event.target.value })} placeholder="We are launching a note-taking app in March. Keep answers short." />
+    </label>
+    <div className="crew-field">Folder
+      {channel ? <span className="crew-field-hint">{draft.folder.kind === "project" ? draft.folder.path : "A private folder of the app"}. A channel keeps the folder it was created with.</span>
+        : <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-normal text-muted" title={draft.folder.kind === "project" ? draft.folder.path : undefined}>{draft.folder.kind === "project" ? draft.folder.path : "A private folder of the app"}</span>
+          {draft.folder.kind === "project" && <button type="button" className="button" onClick={() => set({ folder: { kind: "private" } })}>Use a private folder</button>}
+          <button type="button" className="button" onClick={() => void chooseFolder()}>Choose project folder</button>
+        </div>}
+    </div>
   </CrewDialog>;
 }

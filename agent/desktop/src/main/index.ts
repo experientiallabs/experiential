@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CrewFlags, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -12,6 +12,8 @@ import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
+import { CrewFeatureHost } from "./crew-features/host.js";
+import { crewFeatures } from "./crew-features/index.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 
 const ORIGIN = "exp-code://app";
@@ -125,7 +127,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (loginController) throw new Error("Finish signing in to exp-code first.");
     return connectors.disconnect(id);
   });
-  handle("desktop:tool-review", () => service.approvals.current());
+  handle("desktop:tool-reviews", () => service.approvals.list());
   handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
   const browser = new HostBrowserAccess(join(app.getPath("userData"), "browser-access.json"), async (title, signal) => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
@@ -153,15 +155,34 @@ if (ownsLock) void app.whenReady().then(async () => {
       deleteConversation: (id) => service.changeConversation(id, "delete"),
       connectedAccounts: () => connectors.connectedAccounts(),
       confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
+      copySkills: async (from, to) => {
+        for (const skill of await service.skills.list(from)) {
+          if (skill.scope === "chat") await service.skills.save(to, "chat", await service.skills.read(from, skill), true);
+        }
+      },
+      changed: () => emit({ type: "crew-roster" }),
     });
     await crew.load();
     handle("desktop:crew-roster", () => crew.roster());
     handle("desktop:crew-save-bot", (id: string | null, draft: unknown) => crew.saveBot(id, draft));
+    handle("desktop:crew-duplicate-bot", (id: string) => crew.duplicateBot(id));
     handle("desktop:crew-remove-bot", (id: string) => crew.removeBot(id));
-    handle("desktop:crew-save-team", (id: string | null, draft: unknown) => crew.saveTeam(id, draft));
-    handle("desktop:crew-remove-team", (id: string) => crew.removeTeam(id));
+    handle("desktop:crew-save-channel", (id: string | null, draft: unknown) => crew.saveChannel(id, draft));
+    handle("desktop:crew-remove-channel", (id: string) => crew.removeChannel(id));
+    handle("desktop:crew-set-flags", (chat: CrewChat, flags: CrewFlags) => crew.setFlags(chat, flags));
+    handle("desktop:crew-mark-read", (chat: CrewChat) => crew.markRead(chat));
+    handle("desktop:crew-speakers", (id: string) => crew.speakers(id));
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
     handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
+    // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
+    await new CrewFeatureHost(crewFeatures, {
+      root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
+      handle: (channel, action) => handle(channel, action),
+      send: (chat, prompt) => {
+        if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+        return crew.send(chat, prompt);
+      },
+    }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");
   try {
@@ -206,7 +227,10 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
     return service.send(target, prompt, model, skill);
   });
-  handle("desktop:stop", () => service.stop());
+  handle("desktop:stop", (id: unknown) => {
+    if (typeof id !== "string") throw new Error("Choose the conversation to stop.");
+    return service.stop(id);
+  });
   handle("desktop:preview", (id: string, path: string) => service.store.preview(id, path));
   handle("desktop:reveal", async (id: string, path: string) => shell.showItemInFolder(await workspaceFile(await service.store.workingDirectory(id), path)));
   handle("desktop:copy-text", (value: string) => {
