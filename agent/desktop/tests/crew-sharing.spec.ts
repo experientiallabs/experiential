@@ -230,7 +230,7 @@ test("Crew sharing: the exp-code crew CLI and its MCP server send to a bot and r
 
     // An MCP client over stdio lists bots and sends a message; the reply comes back and shows in the app.
     const client = new McpClient({ name: "crew-e2e", version: "1" });
-    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") } }));
+    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_CREW_KEYCHAIN: "off" } }));
     try {
       const tools = (await client.listTools()).map((tool) => tool.name);
       expect(tools).toEqual(expect.arrayContaining(["list_bots", "send_bot_message", "wait_for_conversation", "get_bot_messages"]));

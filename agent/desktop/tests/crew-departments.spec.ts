@@ -122,7 +122,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await page.mouse.move(from.x + 60, from.y + 40, { steps: 4 });
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
     await page.mouse.up();
-    dialog = page.getByRole("dialog", { name: "Move Wren to Design?" });
+    dialog = page.getByRole("alertdialog", { name: "Move Wren to Design?" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Move bot" }).click();
     await expect(target.locator("[data-bot-id]")).toHaveCount(2);
@@ -153,7 +153,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     // Delete keeps the bots.
     await departments.getByRole("button", { name: "Actions for Design" }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
-    await page.getByRole("dialog", { name: "Delete Design?" }).getByRole("button", { name: "Delete department" }).click();
+    await page.getByRole("alertdialog", { name: "Delete Design?" }).getByRole("button", { name: "Delete department" }).click();
     await expect(departments.getByRole("button", { name: /^Design,/ })).toHaveCount(0);
     await expect(sidebar.getByRole("region", { name: "Bots" }).getByRole("button", { name: /^Nova(,|$)/ })).toBeVisible();
     expect(errors).toEqual([]);

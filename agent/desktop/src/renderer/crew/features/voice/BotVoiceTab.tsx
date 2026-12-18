@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ImagePlus, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { PLAYBACK_RATES, voiceLabel, type BotVoice } from "../../../../crew-media.js";
 import type { CrewAvatar, CrewAvatarShape, CrewBot } from "../../../../shared.js";
-import { AvatarCrop, SHAPES } from "./AvatarCrop.js";
+import { AvatarCrop, SHAPES } from "../../avatars/AvatarCrop.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";

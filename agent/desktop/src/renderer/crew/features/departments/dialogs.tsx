@@ -5,6 +5,7 @@ import type { CrewBot } from "../../../../shared.js";
 import { ModelPicker } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import { BotEditor } from "../../Editors.js";
+import { ConfirmDialog } from "../../ConfirmDialog.js";
 import type { CrewView } from "../../slots/types.js";
 import { api, departmentOf, message, openDialog, reload, type DepartmentDialog } from "./store.js";
 import { CoordinationDialog } from "./coordination.js";
@@ -130,12 +131,16 @@ function Rename({ department }: { department: Department }) {
   </Dialog>;
 }
 
-function Delete({ department }: { department: Department }) {
-  return <Dialog title={`Delete ${department.name}?`} action="Delete department" danger submit={async () => { await api.remove(department.id); await reload(); }}>
-    <p className="text-sm font-normal leading-6 text-ink-soft">{department.botIds.length
+/** Deleting a department asks with the app's one confirm dialog. */
+function Delete({ department, view }: { department: Department; view: CrewView }) {
+  return <ConfirmDialog request={{ title: `Delete ${department.name}?`, action: "Delete department", danger: true,
+    body: department.botIds.length
       ? "Its bots stay, with their chats and channels, outside any department. Its shared instructions and defaults are deleted."
-      : "This deletes the empty department and its shared instructions."}</p>
-  </Dialog>;
+      : "This deletes the empty department and its shared instructions." }}
+    answer={(confirmed) => {
+      openDialog(null);
+      if (confirmed) void api.remove(department.id).then(reload).catch((error) => view.report(message(error)));
+    }} />;
 }
 
 function MoveBot({ list, bot }: { list: Department[]; bot: CrewBot }) {
@@ -160,16 +165,15 @@ function MoveBot({ list, bot }: { list: Department[]; bot: CrewBot }) {
   </Dialog>;
 }
 
-function ConfirmMove({ bot, to, announce }: { bot: CrewBot; to: Department; announce: (text: string) => void }) {
-  const confirmed = useRef(false);
-  useEffect(() => () => { if (!confirmed.current) announce("Move cancelled. Department membership is unchanged."); }, [announce]);
-  return <Dialog title={`Move ${bot.name} to ${to.name}?`} action="Move bot" submit={async () => {
-    confirmed.current = true;
-    await api.moveBots(to.id, [bot.id]); await reload();
-    announce(`${bot.name} moved to ${to.name}.`);
-  }}>
-    <p className="text-sm font-normal leading-6 text-ink-soft">{bot.name} takes on {to.name}'s shared instructions. Its chats and model stay as they are.</p>
-  </Dialog>;
+/** A drag on the team map asks before it moves a bot, with the app's one confirm dialog. */
+function ConfirmMove({ bot, to, announce, view }: { bot: CrewBot; to: Department; announce: (text: string) => void; view: CrewView }) {
+  return <ConfirmDialog request={{ title: `Move ${bot.name} to ${to.name}?`, action: "Move bot",
+    body: `${bot.name} takes on ${to.name}'s shared instructions. Its chats and model stay as they are.` }}
+    answer={(confirmed) => {
+      openDialog(null);
+      if (!confirmed) { announce("Move cancelled. Department membership is unchanged."); return; }
+      void api.moveBots(to.id, [bot.id]).then(reload).then(() => announce(`${bot.name} moved to ${to.name}.`), (error) => view.report(message(error)));
+    }} />;
 }
 
 /** A new bot made in a department: it joins the department and takes the defaults the editor left untouched. */
@@ -200,7 +204,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "instructions": return department ? <Instructions view={view} department={department} /> : null;
     case "defaults": return department ? <Defaults view={view} department={department} /> : null;
     case "rename": return department ? <Rename department={department} /> : null;
-    case "delete": return department ? <Delete department={department} /> : null;
+    case "delete": return department ? <Delete department={department} view={view} /> : null;
     case "new-bot": return department ? <NewBot view={view} department={department} /> : null;
     case "memory": return department ? <MemoryDialog view={view} department={department} /> : null;
     case "bulk": return department ? <BulkSettings view={view} department={department} /> : null;
@@ -209,7 +213,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "move-bot": return bot ? <MoveBot list={list} bot={bot} /> : null;
     case "confirm-move": {
       const to = list.find((entry) => entry.id === dialog.to);
-      return bot && to ? <ConfirmMove bot={bot} to={to} announce={announce} /> : null;
+      return bot && to ? <ConfirmMove bot={bot} to={to} announce={announce} view={view} /> : null;
     }
   }
 }

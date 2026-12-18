@@ -129,7 +129,7 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     if (!page.open) return;
     backButton.current?.focus();
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".crew-menu, dialog[open]")) return;
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".crew-menu, .crew-chat-menu, dialog[open]")) return;
       event.preventDefault();
       meetingsPage.close();
     };

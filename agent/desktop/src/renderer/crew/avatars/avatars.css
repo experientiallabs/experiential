@@ -40,3 +40,11 @@
 .crew-look-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .crew-look-confirm p { flex: 1 0 100%; }
 .crew-look-confirm .button { padding: 5px 10px; }
+
+/* The picture cropper (AvatarCrop): the square takes the shape the picture is drawn in. */
+.crew-crop { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: var(--color-surface-subtle); border-radius: 999px; }
+.crew-crop:active { cursor: grabbing; }
+.crew-crop:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.crew-crop[data-shape="rounded"] { border-radius: 22%; }
+.crew-crop[data-shape="square"] { border-radius: 0; }
+.crew-crop > img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; pointer-events: none; }

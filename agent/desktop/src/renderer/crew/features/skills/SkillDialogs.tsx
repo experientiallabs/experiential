@@ -103,21 +103,6 @@ export function NewSkillDialog({ where, create, close }: { where: string; create
   </SkillsDialog>;
 }
 
-export function ConfirmDialog({ title, detail, action, run, close }: { title: string; detail: string; action: string; run: () => Promise<void>; close: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  return <SkillsDialog title={title} close={close} busy={busy} footer={<>
-    <button type="button" className="button" data-autofocus disabled={busy} onClick={close}>Cancel</button>
-    <button type="button" className="button danger" disabled={busy} onClick={() => {
-      setBusy(true);
-      void run().then(close, (error) => { setProblem(problemText(error)); setBusy(false); });
-    }}>{action}</button>
-  </>}>
-    <p className="text-[13px] leading-5 text-muted">{detail}</p>
-    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </SkillsDialog>;
-}
-
 export interface PluginReview {
   id: string;
   plugin: { name: string; version?: string; description?: string };
