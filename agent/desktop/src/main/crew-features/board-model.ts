@@ -12,10 +12,14 @@ export const BOARD_STATUS_LABELS: Record<BoardStatus, string> = {
 export type BoardActor = { kind: "user" } | { kind: "bot"; id: string } | { kind: "app" };
 export interface BoardComment { id: string; by: BoardActor; text: string; at: number }
 export interface BoardMove { by: BoardActor; from: BoardStatus | null; to: BoardStatus; at: number }
-/** A run's failure the board keeps one card for, so repeats raise the count instead of adding cards. */
-export interface BoardProblem { chat: { kind: "bot" | "channel"; id: string }; count: number; retries: number; lastAt: number }
-/** The bot run working on a card now: its end moves the card. */
-export interface BoardRun { conversationId: string; kind: "work" | "retry"; startedAt: number }
+/** One delivered result; a newer delivery keeps the earlier ones as versions. */
+export interface BoardDelivery { text: string; by: BoardActor; at: number }
+/**
+ * The bot run working on a card now: its end moves the card. `auto` runs were started by the
+ * board itself (nobody watching), so they carry the unattended limits; `runId` is set once the run
+ * actually starts; `limit` is why the board stopped it.
+ */
+export interface BoardRun { conversationId: string; startedAt: number; auto: boolean; runId?: string; limit?: string }
 
 export interface BoardCard {
   id: string;
@@ -30,14 +34,41 @@ export interface BoardCard {
   /** Position within its column; smaller first. */
   order: number;
   result: string;
-  problem: BoardProblem | null;
+  /** Who delivered the result, and when. */
+  resultBy: BoardActor | null;
+  resultAt: number | null;
+  /** Earlier results, newest last. */
+  versions: BoardDelivery[];
   run: BoardRun | null;
+  /** When it is due (a date the person set), or null. */
+  dueAt: number | null;
+  /** Finished work waits in Review for the person's approval; without it, it goes straight to Done. */
+  review: boolean;
+  /** Failed or refused automatic starts since the last success or manual start. */
+  attempts: number;
+  /** No automatic start before this time (a backoff after a failure). */
+  retryAt: number | null;
+  /** A card set aside in Later comes back to To do at this time, with this note. */
+  laterUntil: number | null;
+  laterNote: string;
+  /** How many times it was set aside; the 21st time fails it. */
+  laterCount: number;
+  /** Starts its owner's work without a click when it is in To do (assigned by the person or another bot). */
+  autoStart: boolean;
+  /** When its owner last changed: a card assigned since the app started skips the restart grace. */
+  assignedAt: number;
+  /** The conversation whose question the card waits on: the person's reply there resumes it. */
+  awaiting: string | null;
   createdAt: number;
   updatedAt: number;
 }
 export interface BoardFile { version: 1; cards: BoardCard[] }
 
-export const BOARD_LIMITS = { title: 120, detail: 4000, result: 2000, comment: 2000, comments: 100, history: 100, open: 200, done: 300, retries: 2 } as const;
+export const BOARD_LIMITS = {
+  title: 120, detail: 4000, result: 2000, comment: 2000, comments: 100, history: 100, open: 200, done: 300, versions: 10,
+  /** Automatic starts that may fail before the card stops and waits for the person. */
+  attempts: 3, laters: 20, laterMinutes: 1440,
+} as const;
 
 /** A move the state machine refuses. The message starts with the code bots and tests read. */
 export class BoardError extends Error {
@@ -92,17 +123,24 @@ export function readCard(value: unknown): BoardCard | null {
     isObject(entry) && typeof entry.id === "string" && typeof entry.text === "string" && isActor(entry.by) && typeof entry.at === "number") : [];
   const history = Array.isArray(value.history) ? value.history.filter((entry): entry is BoardMove =>
     isObject(entry) && isStatus(entry.to) && (entry.from === null || isStatus(entry.from)) && isActor(entry.by) && typeof entry.at === "number") : [];
-  const problem = isObject(value.problem) && isObject(value.problem.chat) && (value.problem.chat.kind === "bot" || value.problem.chat.kind === "channel") && typeof value.problem.chat.id === "string"
-    ? { chat: { kind: value.problem.chat.kind, id: value.problem.chat.id }, count: finite(value.problem.count, 1), retries: finite(value.problem.retries, 0), lastAt: finite(value.problem.lastAt, now) } satisfies BoardProblem : null;
-  const run = isObject(value.run) && typeof value.run.conversationId === "string" && (value.run.kind === "work" || value.run.kind === "retry")
-    ? { conversationId: value.run.conversationId, kind: value.run.kind, startedAt: finite(value.run.startedAt, now) } satisfies BoardRun : null;
+  const run = isObject(value.run) && typeof value.run.conversationId === "string"
+    ? { conversationId: value.run.conversationId, startedAt: finite(value.run.startedAt, now), auto: value.run.auto === true,
+      ...(typeof value.run.runId === "string" ? { runId: value.run.runId } : {}), ...(typeof value.run.limit === "string" ? { limit: value.run.limit } : {}) } satisfies BoardRun : null;
+  const versions = Array.isArray(value.versions) ? value.versions.filter((entry): entry is BoardDelivery =>
+    isObject(entry) && typeof entry.text === "string" && isActor(entry.by) && typeof entry.at === "number") : [];
+  const optionalTime = (entry: unknown) => typeof entry === "number" && Number.isFinite(entry) ? entry : null;
   return {
     id: value.id, title: value.title.trim().slice(0, BOARD_LIMITS.title), detail: typeof value.detail === "string" ? value.detail.slice(0, BOARD_LIMITS.detail) : "",
     status: value.status, ownerId: optionalId(value.ownerId), channelId: optionalId(value.channelId),
     createdBy: isActor(value.createdBy) ? value.createdBy : { kind: "user" },
     comments: comments.slice(-BOARD_LIMITS.comments), history: history.slice(-BOARD_LIMITS.history),
     order: finite(value.order, 0), result: typeof value.result === "string" ? value.result.slice(0, BOARD_LIMITS.result) : "",
-    problem, run, createdAt: finite(value.createdAt, now), updatedAt: finite(value.updatedAt, now),
+    resultBy: isActor(value.resultBy) ? value.resultBy : null, resultAt: optionalTime(value.resultAt),
+    versions: versions.slice(-BOARD_LIMITS.versions), run, dueAt: optionalTime(value.dueAt), review: value.review !== false,
+    attempts: finite(value.attempts, 0), retryAt: optionalTime(value.retryAt), laterUntil: optionalTime(value.laterUntil),
+    laterNote: typeof value.laterNote === "string" ? value.laterNote.slice(0, BOARD_LIMITS.comment) : "", laterCount: finite(value.laterCount, 0),
+    autoStart: value.autoStart === true, assignedAt: finite(value.assignedAt, finite(value.createdAt, now)), awaiting: optionalId(value.awaiting),
+    createdAt: finite(value.createdAt, now), updatedAt: finite(value.updatedAt, now),
   };
 }
 
@@ -119,7 +157,7 @@ export function column(cards: readonly BoardCard[], status: BoardStatus): BoardC
   return cards.filter((card) => card.status === status).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 }
 
-export interface NewCard { title: string; detail: string; status: BoardStatus; ownerId: string | null; channelId: string | null; problem?: BoardProblem | null }
+export interface NewCard { title: string; detail: string; status: BoardStatus; ownerId: string | null; channelId: string | null; dueAt?: number | null; review?: boolean; autoStart?: boolean }
 
 /** Adds a card at the end of its column. Refuses past 200 open cards; drops the oldest finished ones past 300. */
 export function addCard(board: BoardFile, draft: NewCard, by: BoardActor, now = Date.now()): BoardCard {
@@ -130,7 +168,8 @@ export function addCard(board: BoardFile, draft: NewCard, by: BoardActor, now = 
   const card: BoardCard = {
     id: randomUUID(), title: draft.title, detail: draft.detail, status: draft.status, ownerId: draft.ownerId, channelId: draft.channelId,
     createdBy: by, comments: [], history: [{ by, from: null, to: draft.status, at: now }], order: (last?.order ?? -1) + 1,
-    result: "", problem: draft.problem ?? null, run: null, createdAt: now, updatedAt: now,
+    result: "", resultBy: null, resultAt: null, versions: [], run: null, dueAt: draft.dueAt ?? null, review: draft.review ?? true, attempts: 0, retryAt: null,
+    laterUntil: null, laterNote: "", laterCount: 0, autoStart: (draft.autoStart ?? true) && !!draft.ownerId, assignedAt: now, awaiting: null, createdAt: now, updatedAt: now,
   };
   board.cards.push(card);
   return card;
@@ -158,6 +197,12 @@ export function moveCard(board: BoardFile, card: BoardCard, status: BoardStatus,
   if (from !== status) {
     card.status = status;
     card.history = [...card.history, { by, from, to: status, at: now }].slice(-BOARD_LIMITS.history);
+    if (from === "later") { card.laterUntil = null; card.laterNote = ""; }
+    if (from === "waiting") card.awaiting = null;
+    if (status === "later") {
+      if (card.laterCount >= BOARD_LIMITS.laters) throw new BoardError("board_bad_move", `It was set aside ${BOARD_LIMITS.laters} times already; finish it, hand it on or delete it.`);
+      card.laterCount += 1;
+    }
     if (status === "done") pruneDone(board);
   }
   card.updatedAt = now;
@@ -176,4 +221,34 @@ function pruneDone(board: BoardFile): void {
   if (done.length <= BOARD_LIMITS.done) return;
   const drop = new Set(done.slice(BOARD_LIMITS.done).map((card) => card.id));
   board.cards = board.cards.filter((card) => !drop.has(card.id));
+}
+
+/** Records a new result, keeping the previous one as an earlier version. */
+export function deliver(card: BoardCard, text: string, by: BoardActor, now = Date.now()): void {
+  if (card.result && card.result !== text) card.versions = [...card.versions, { text: card.result, by: card.resultBy ?? by, at: card.resultAt ?? card.updatedAt }].slice(-BOARD_LIMITS.versions);
+  card.result = text;
+  card.resultBy = text ? by : null;
+  card.resultAt = text ? now : null;
+  card.updatedAt = now;
+}
+
+/**
+ * Changes the owner; a new owner restarts the automatic-start count. `autoStart` is false when a
+ * bot takes a card for itself (it is tracking its own work, not handing it on).
+ */
+export function assign(card: BoardCard, ownerId: string | null, autoStart = true, now = Date.now()): void {
+  if (card.ownerId === ownerId) return;
+  card.ownerId = ownerId;
+  card.autoStart = autoStart && !!ownerId;
+  card.assignedAt = now;
+  card.attempts = 0;
+  card.retryAt = null;
+}
+
+/** A date the person or a bot typed: an ISO date or date-time. Null clears it. */
+export function dueTime(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const time = typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (!Number.isFinite(time)) throw new BoardError("board_bad_input", "The due date must be a date like 2026-12-31.");
+  return time;
 }
