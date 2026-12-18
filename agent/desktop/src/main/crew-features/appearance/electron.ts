@@ -2,6 +2,7 @@ import { app, dialog, type BrowserWindow, globalShortcut, Menu, screen, shell, t
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { crewMenuAccelerators, jumpAccelerator } from "../../../crew-shortcut-accelerators.js";
 import { translate } from "../../../renderer/crew/locales/index.js";
 import { runningShell } from "../shell/index.js";
 import { contextMenuItems, downloadName, type ContextItem } from "./context-menu.js";
@@ -129,22 +130,32 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
         item.once("done", (_done, state) => { if (state === "completed") shell.showItemInFolder(path); });
       });
     },
-    menu: () => ({
-      crew: { label: text("appearance.menu.crew"), submenu: [
-        { label: text("appearance.menu.newBot"), accelerator: "CmdOrCtrl+N", click: () => crewCommand("new-bot") },
-        { label: text("appearance.menu.newChannel"), accelerator: "CmdOrCtrl+Shift+N", click: () => crewCommand("new-channel") },
-        { type: "separator" },
-        { label: text("appearance.menu.previousChat"), accelerator: "CmdOrCtrl+Alt+Up", click: () => crewCommand("previous-chat") },
-        { label: text("appearance.menu.nextChat"), accelerator: "CmdOrCtrl+Alt+Down", click: () => crewCommand("next-chat") },
-        { label: text("appearance.menu.goTo"), submenu: Array.from({ length: 9 }, (_, index): MenuItemConstructorOptions => ({
-          label: text("appearance.menu.chatNumber", { number: String(index + 1) }), accelerator: `CmdOrCtrl+${index + 1}`, click: () => crewCommand("open-chat", index),
-        })) },
-      ] },
-      view: [
-        { label: text("appearance.menu.toggleSidebar"), accelerator: "CmdOrCtrl+Alt+S", click: () => crewCommand("toggle-sidebar") },
-        { label: text("appearance.menu.find"), accelerator: "CmdOrCtrl+F", click: () => crewCommand("find") },
-        { type: "separator" },
-      ],
-    }),
+    // Accelerators come from the window's one shortcut registry and are shown, not registered: the
+    // window's key listener runs the press once, and a click sends the same shortcut id.
+    menu: () => {
+      const shown = { registerAccelerator: false } as const;
+      const item = (label: string, id: keyof typeof crewMenuAccelerators): MenuItemConstructorOptions =>
+        ({ label, accelerator: crewMenuAccelerators[id], ...shown, click: () => crewCommand(id) });
+      return {
+        crew: { label: text("appearance.menu.crew"), submenu: [
+          item(text("appearance.menu.newBot"), "new-bot"),
+          item(text("appearance.menu.newChannel"), "new-channel"),
+          { type: "separator" },
+          item(text("appearance.menu.previousChat"), "previous-chat"),
+          item(text("appearance.menu.nextChat"), "next-chat"),
+          { label: text("appearance.menu.goTo"), submenu: Array.from({ length: 9 }, (_, index): MenuItemConstructorOptions => ({
+            label: text("appearance.menu.chatNumber", { number: String(index + 1) }), accelerator: jumpAccelerator(index + 1), ...shown, click: () => crewCommand("jump", index + 1),
+          })) },
+          { type: "separator" },
+          item(text("shortcuts.inbox"), "inbox"),
+        ] },
+        view: [
+          item(text("appearance.menu.toggleSidebar"), "toggle-sidebar"),
+          item(text("appearance.menu.find"), "find"),
+          item(text("tour.shortcuts"), "shortcuts"),
+          { type: "separator" },
+        ],
+      };
+    },
   };
 }

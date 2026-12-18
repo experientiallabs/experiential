@@ -1,20 +1,37 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { isMac } from "../shell.js";
-import { crewShortcutGroups, crewShortcuts } from "./shortcuts.js";
+import { useT } from "../locales/use-locale.js";
+import { crewShortcutGroups, crewShortcuts, groupLabel, type CrewShortcut } from "./shortcuts.js";
 
 /** Key caps for a shortcut; alternatives side by side, split by a slash. */
 export function KeyCaps({ keys }: { keys: readonly (readonly string[])[] }) {
+  const t = useT();
   return <span className="crew-keys">
     {keys.map((way, index) => <Fragment key={way.join("+")}>
-      {index > 0 && <span className="crew-keys-or"><span aria-hidden="true">/</span><span className="sr-only">or</span></span>}
+      {index > 0 && <span className="crew-keys-or"><span aria-hidden="true">/</span><span className="sr-only">{t("shortcuts.or")}</span></span>}
       <span className="crew-keys-way">{way.map((key) => <kbd key={key}>{key}</kbd>)}</span>
     </Fragment>)}
   </span>;
 }
 
-/** Every Crew shortcut from the registry, by group, with a filter. */
+/** Every registry shortcut by group: the sheet's body and Settings > Help's list. */
+export function ShortcutList({ shown = crewShortcuts }: { shown?: readonly CrewShortcut[] }) {
+  return <>{crewShortcutGroups.map((group) => {
+    const rows = shown.filter((entry) => entry.group === group);
+    return rows.length ? <section key={group} className="crew-shortcuts-group" aria-labelledby={`crew-shortcuts-${group}`}>
+      <h3 id={`crew-shortcuts-${group}`}>{groupLabel(group)}</h3>
+      <ul>{rows.map((entry) => <li key={entry.id} data-shortcut={entry.id}>
+        <span>{entry.description}</span>
+        <KeyCaps keys={isMac ? entry.keys.mac : entry.keys.other} />
+      </li>)}</ul>
+    </section> : null;
+  })}</>;
+}
+
+/** Every Crew shortcut from the registry, by group, with a filter (Cmd/Ctrl+/ or ?). */
 export function ShortcutSheet({ close }: { close(): void }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const [returnFocus] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const [query, setQuery] = useState("");
@@ -27,7 +44,7 @@ export function ShortcutSheet({ close }: { close(): void }) {
     close();
   }
   const needle = query.trim().toLowerCase();
-  const shown = crewShortcuts.filter((shortcut) => !needle || [shortcut.description, shortcut.group, ...(isMac ? shortcut.keys.mac : shortcut.keys.other).flat()]
+  const shown = crewShortcuts.filter((entry) => !needle || [entry.description, groupLabel(entry.group), ...(isMac ? entry.keys.mac : entry.keys.other).flat()]
     .some((text) => text.toLowerCase().includes(needle)));
   return <dialog ref={dialog} className="crew-shortcuts" aria-labelledby="crew-shortcuts-title"
     onCancel={(event) => { event.preventDefault(); finish(); }}
@@ -37,28 +54,19 @@ export function ShortcutSheet({ close }: { close(): void }) {
     }}
     onMouseDown={(event) => { if (event.target === dialog.current) finish(); }}>
     <header>
-      <h2 id="crew-shortcuts-title">Keyboard shortcuts</h2>
-      <button type="button" className="icon-button ml-auto" aria-label="Close" onClick={finish}><X size={16} /></button>
+      <h2 id="crew-shortcuts-title">{t("tour.shortcuts")}</h2>
+      <button type="button" className="icon-button ml-auto" aria-label={t("inbox.close")} onClick={finish}><X size={16} /></button>
     </header>
     <div className="crew-shortcuts-filter">
-      <input autoFocus type="search" aria-label="Search shortcuts" placeholder="Search shortcuts" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input autoFocus type="search" aria-label={t("shortcuts.search")} placeholder={t("shortcuts.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
     </div>
     <div className="crew-shortcuts-body">
-      {crewShortcutGroups.map((group) => {
-        const rows = shown.filter((shortcut) => shortcut.group === group);
-        return rows.length ? <section key={group} aria-labelledby={`crew-shortcuts-${group}`}>
-          <h3 id={`crew-shortcuts-${group}`}>{group}</h3>
-          <ul>{rows.map((shortcut) => <li key={shortcut.id} data-shortcut={shortcut.id}>
-            <span>{shortcut.description}</span>
-            <KeyCaps keys={isMac ? shortcut.keys.mac : shortcut.keys.other} />
-          </li>)}</ul>
-        </section> : null;
-      })}
-      {!shown.length && <p className="crew-shortcuts-empty" role="status">{`No shortcuts match “${query.trim()}”`}</p>}
+      <ShortcutList shown={shown} />
+      {!shown.length && <p className="crew-shortcuts-empty" role="status">{t("shortcuts.noMatch", { query: query.trim() })}</p>}
     </div>
     <footer>
-      <span>Press <kbd>?</kbd> when not typing to open</span>
-      <button type="button" className="button ml-auto" onClick={finish}>Done</button>
+      <span>{t("shortcuts.pressHint.before")}<kbd>?</kbd>{t("shortcuts.pressHint.after")}</span>
+      <button type="button" className="button ml-auto" onClick={finish}>{t("tour.done")}</button>
     </footer>
   </dialog>;
 }

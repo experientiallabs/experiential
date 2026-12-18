@@ -133,18 +133,15 @@ export function CrewChat(props: CrewChatProps) {
     if (request.type === "find") setFinding(true);
     else if (request.type === "close-find") setFinding(false);
     else if (request.type === "focus") props.composerRef.current?.focus();
-    else if (request.type === "start-fresh") act(() => startFresh(""));
+    else if (request.type === "start-fresh") { if (!working) act(() => startFresh("")); }
     else if (request.type === "compact") act(() => chatApi.compact(chat));
     else if (request.type === "reveal") transcript.current?.reveal(request.key);
     else if (request.type === "toast") setToast({ text: request.text, undo: request.undo });
   });
   useEffect(() => {
+    // Find, focus and start fresh come through the window's shortcut registry as chat requests.
     const keys = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (mod && !event.shiftKey && event.key.toLowerCase() === "f") { event.preventDefault(); setFinding(true); }
-      else if (mod && !event.shiftKey && event.key.toLowerCase() === "l") { event.preventDefault(); props.composerRef.current?.focus(); }
-      else if (mod && event.shiftKey && event.key.toLowerCase() === "k") { event.preventDefault(); if (!working) act(() => startFresh("")); }
-      else if (event.key === "Escape" && !event.defaultPrevented && fork && !(event.target as HTMLElement).closest("textarea, input")) setFork(null);
+      if (event.key === "Escape" && !event.defaultPrevented && fork && !(event.target as HTMLElement).closest("textarea, input")) setFork(null);
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);

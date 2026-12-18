@@ -59,8 +59,6 @@ export interface CrewShell {
   setRenaming(id: string | null): void;
   /** Opens the message's chat and scrolls to it, highlighted for a moment. */
   reveal(hit: CrewSearchHit): void;
-  /** Find in the open conversation (Cmd/Ctrl+F). */
-  openFind(): void;
   /** Shows or hides the inbox in the right panel. */
   toggleInbox(): void;
   inboxOpen: boolean;

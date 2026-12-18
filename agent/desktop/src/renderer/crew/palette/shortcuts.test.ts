@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CrewRoster } from "../../../shared.js";
 import { sidebarBots, sidebarChats, stepChat, stepToWanted } from "./order.js";
+import { crewMenuAccelerators, jumpAccelerator } from "../../../crew-shortcut-accelerators.js";
 import { crewShortcuts, jumpIndex, shortcutFor, type CrewShortcutId, type KeyPress } from "./shortcuts.js";
 
 const press = (key: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
@@ -19,6 +20,8 @@ describe("crew shortcut registry", () => {
     ["next-chat", cmd("}", { shiftKey: true, code: "BracketRight" }), ctrl("}", { shiftKey: true })],
     ["toggle-sidebar", cmd("\\"), ctrl("\\")],
     ["stop", cmd("."), ctrl(".")],
+    ["start-fresh", cmd("K", { shiftKey: true }), ctrl("K", { shiftKey: true })],
+    ["inbox", cmd("I", { shiftKey: true }), ctrl("I", { shiftKey: true })],
     ["focus-composer", cmd("l"), ctrl("l")],
     ["find", cmd("f"), ctrl("F", { code: "KeyF" })],
     ["bot-settings", cmd("E", { shiftKey: true }), ctrl("E", { shiftKey: true })],
@@ -77,6 +80,29 @@ describe("crew shortcut registry", () => {
     expect(palette.keys.mac).toEqual([["⌘", "K"]]);
     expect(palette.keys.other).toEqual([["Ctrl", "K"]]);
     expect(new Set(crewShortcuts.map((entry) => entry.id)).size).toBe(crewShortcuts.length);
+  });
+});
+
+/** The press an Electron accelerator stands for, on macOS or elsewhere. */
+function pressOf(accelerator: string, mac: boolean): KeyPress {
+  const parts = accelerator.split("+");
+  const key = parts.at(-1)!;
+  const codes: Record<string, string> = { "[": "BracketLeft", "]": "BracketRight", "\\": "Backslash", "/": "Slash", ".": "Period", ",": "Comma" };
+  return press(key.length === 1 ? key.toLowerCase() : key, {
+    code: /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : codes[key],
+    metaKey: mac && parts.includes("CmdOrCtrl"), ctrlKey: !mac && parts.includes("CmdOrCtrl"), shiftKey: parts.includes("Shift"), altKey: parts.includes("Alt"),
+  });
+}
+
+describe("app menu accelerators", () => {
+  it("are the registry's own keys, so the menu and the press do the same thing", () => {
+    for (const [name, accelerator] of Object.entries(crewMenuAccelerators)) {
+      // New channel is registered by the appearance feature; its matcher is checked there.
+      if (name === "new-channel") continue;
+      for (const mac of [true, false]) expect(id(pressOf(accelerator, mac), mac)).toBe(name);
+      expect(crewShortcuts.find((entry) => entry.id === name)?.accelerator).toBe(accelerator);
+    }
+    expect(id(pressOf(jumpAccelerator(4), true), true)).toBe("jump");
   });
 });
 

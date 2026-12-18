@@ -11,8 +11,6 @@ export const MIN_QUERY = 2;
 export type SearchShell = CrewShell & {
   /** Scrolls the open chat to a hit's turn and highlights it briefly. */
   reveal?(hit: CrewSearchHit): void;
-  /** Opens the find bar over the open chat's transcript. */
-  openFind?(): void;
 };
 
 export const searchable = (query: string) => query.trim().length >= MIN_QUERY;
@@ -42,12 +40,6 @@ export function hitOwner(hit: CrewSearchHit, roster: CrewRoster): { kind: "bot";
 export function hitLabel(name: string, title: string): string {
   const clean = title.trim();
   return clean && clean !== name ? `${name} · ${clean}` : name;
-}
-
-/** The next index in a find bar's list, wrapping; -1 when the list is empty. */
-export function stepIndex(index: number, count: number, step: 1 | -1): number {
-  if (count <= 0) return -1;
-  return (((index < 0 ? 0 : index + step) % count) + count) % count;
 }
 
 /** Opens a hit's chat and lands on its message. */

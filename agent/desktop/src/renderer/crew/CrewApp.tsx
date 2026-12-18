@@ -81,7 +81,6 @@ export function CrewApp() {
   const [settingsPage, setSettingsPage] = useState<{ botId: string; section?: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const [findOpen, setFindOpen] = useState(false);
   const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
   const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
   const toasts = useToasts();
@@ -263,7 +262,6 @@ export function CrewApp() {
       };
       setTimeout(find, 0);
     },
-    openFind: () => { if (conversationId) setFindOpen(true); },
     toggleInbox: () => { setInboxOpen((open) => !open); showPanel(); },
     inboxOpen,
     crewSettings,

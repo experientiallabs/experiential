@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CrewRoster, CrewSearchHit } from "../../../shared.js";
 import type { CrewView } from "../slots/types.js";
-import { hitLabel, hitOwner, openHit, searchable, snippetParts, stepIndex, type SearchShell } from "./hits.js";
+import { hitLabel, hitOwner, openHit, searchable, snippetParts, type SearchShell } from "./hits.js";
 
 const hit = (extra: Partial<CrewSearchHit> = {}): CrewSearchHit => ({
   conversationId: "c", runId: "r", kind: "bot", snippet: "…the parser is fine…", match: [5, 11], at: 1, chat: { kind: "bot", id: "b" }, title: "Parser", ...extra,
@@ -31,14 +31,6 @@ describe("message search helpers", () => {
     expect(hitLabel("Wren", "Parser")).toBe("Wren · Parser");
     expect(hitLabel("Wren", " ")).toBe("Wren");
     expect(hitLabel("Wren", "Wren")).toBe("Wren");
-  });
-
-  it("steps through find results with wrapping", () => {
-    expect(stepIndex(0, 3, 1)).toBe(1);
-    expect(stepIndex(2, 3, 1)).toBe(0);
-    expect(stepIndex(0, 3, -1)).toBe(2);
-    expect(stepIndex(-1, 3, 1)).toBe(0);
-    expect(stepIndex(0, 0, 1)).toBe(-1);
   });
 
   it("opens a hit's chat, then lands on it", () => {
