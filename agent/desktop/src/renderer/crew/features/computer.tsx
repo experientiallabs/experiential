@@ -4,7 +4,9 @@ import { COMPUTER_TOOLS, FrameStrip } from "../screen/FrameStrip.js";
 import { ControlBar, ScreenOverlayHost } from "../screen/Overlays.js";
 import { ScreenHeader } from "../screen/ScreenHeader.js";
 import { placeOf, ScreenTab } from "../screen/ScreenTab.js";
-import { screenOverlay, useComputer } from "../screen/state.js";
+import { useEffect } from "react";
+import { COMPUTER, computerApi, screenOverlay, useComputer } from "../screen/state.js";
+import { useCrewFeatureEvent } from "../view.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerAccessories } from "../slots/composer.js";
 import { headerActions } from "../slots/header.js";
@@ -21,7 +23,14 @@ for (const tool of COMPUTER_TOOLS) {
     render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} /> }));
 }
 headerActions.register({ id: "computer", order: 40, render: (view) => <ScreenHeader view={view} /> });
-overlays.register({ id: "computer", render: () => <><ControlBar /><ScreenOverlayHost /></> });
+/** Tells the host which chat is open, so a capture from another app goes to it; shows its problems. */
+function FocusReport({ view }: { view: CrewView }) {
+  const key = view.selected ? `${view.selected.kind}:${view.selected.id}` : "";
+  useEffect(() => { void computerApi.focus(view.selected).catch(() => {}); }, [key]);
+  useCrewFeatureEvent(COMPUTER, "problem", (payload) => view.report(String(payload)));
+  return null;
+}
+overlays.register({ id: "computer", render: (view) => <><FocusReport view={view} /><ControlBar /><ScreenOverlayHost /></> });
 settingsSections.register({ id: "computer", label: "Computer use", render: () => <ComputerSettings /> });
 
 function PointButton({ view }: { view: CrewView }) {

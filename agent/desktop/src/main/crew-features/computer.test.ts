@@ -129,3 +129,20 @@ it("Take control holds every tool of a bot that may use the Mac, but not its com
   await call("setPlace", bot.id, "off");
   expect((await app.extend(plan(roster.roster().bots[0]!))).gate).toBeUndefined();
 });
+
+it("shows a menu-bar item while a bot uses the screen, and marks where it clicks", async () => {
+  const { call, bot, platform, app, plan } = await start();
+  await call("setSettings", { enabled: true });
+  await call("setPlace", bot.id, "mac");
+  const tools = (await app.extend(plan(roster.roster().bots[0]!))).tools!;
+  const allow = async () => true;
+  await tools[0]!.call("computer_screenshot", {}, new AbortController().signal, allow);
+  await tools[0]!.call("computer_click", { x: 10, y: 10, target: "Send" }, new AbortController().signal, allow);
+  const titles = platform.menus.map((menu) => menu?.title ?? null);
+  expect(titles).toContain("Nova is using this Mac");
+  expect(titles.at(-1)).toBeNull();
+  expect(platform.pointers).toEqual([{ at: { x: 30, y: 30 }, label: "Nova" }]);
+  await call("take");
+  expect(platform.menus.at(-1)?.items.map((item) => item.label)).toContain("Hand back");
+  await call("handBack");
+});

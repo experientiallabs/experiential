@@ -1,4 +1,5 @@
 import type { CrewChat } from "../../../shared.js";
+import type { HelperState } from "../native/helper.js";
 import type { ActivityEntry, ComputerControlState } from "./control.js";
 import type { FrameRecord } from "./frames.js";
 import type { SandboxStatus } from "./sandbox.js";
@@ -10,7 +11,13 @@ export type { ActivityEntry, ComputerControlState, ComputerPermissions, Computer
 export interface ComputerExtension { place: ComputerPlace; /** The display the bot looks at first (its id); the main one when absent. */ display?: string }
 
 /** Settings that apply to every bot. Computer use starts off: the user turns it on. */
-export interface ComputerSettings { enabled: boolean; keepAwake: boolean }
+export interface ComputerSettings {
+  enabled: boolean; keepAwake: boolean;
+  /** Hold ⌃⌥ in any app to point at the screen and ask the open bot. */
+  pointAnywhere: boolean;
+  /** Triple-tap ⌃ in any app to record what you do for the open bot. */
+  showAndTell: boolean;
+}
 
 export interface ComputerOverview {
   settings: ComputerSettings;
@@ -49,8 +56,13 @@ export interface ComputerApi {
   pointCapture(conversationId: string, displayId?: string | null): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: PointRegion | null, question: string): Promise<void>;
   activity(): Promise<ActivityEntry[]>;
+  /** The chat open in the app (captures from other apps go to it), or null. */
+  focus(chat: CrewChat | null): Promise<void>;
+  /** The native helper's state (held keys and input on macOS). */
+  helper(): Promise<HelperState>;
   clearActivity(): Promise<void>;
 }
 
 /** Events the host module emits to the renderer. */
-export type ComputerEvent = "control" | "frame" | "settings";
+export type ComputerEvent = "control" | "frame" | "settings" | "recording" | "problem";
+export type { HelperState };

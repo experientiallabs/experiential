@@ -10,6 +10,7 @@ export const MODIFIERS: readonly Modifier[] = ["control", "option", "shift", "cm
 export type HelperStatus = "starting" | "running" | "restarting" | "stopped" | "unavailable";
 export interface HelperState { status: HelperStatus; restarts: number; problem: string | null }
 export interface HelperPermissions { accessibility: boolean; screen: boolean }
+export interface ElementInfo { app?: string; role?: string; name?: string; value?: string }
 
 /** The process the helper runs as; injected so tests stub it. */
 export interface HelperProcess {
@@ -148,7 +149,7 @@ export class NativeHelper {
   }
 
   /** Sends one command and waits for its answer. */
-  async request(cmd: "ping" | "permissions" | "pointer" | "input", extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  async request(cmd: "ping" | "permissions" | "pointer" | "element" | "input", extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     if (!this.process?.stdin) await this.start();
     const stdin = this.process?.stdin;
     if (!stdin) throw new Error("The native helper is not running.");
@@ -169,6 +170,12 @@ export class NativeHelper {
     return { x: Number(answer.x), y: Number(answer.y) };
   }
   async input(action: Record<string, unknown>): Promise<void> { await this.request("input", { action }); }
+  /** The accessibility element under a screen point (needs Accessibility): its app, role, name and value. */
+  async element(x: number, y: number): Promise<ElementInfo> {
+    const answer = await this.request("element", { x, y });
+    const text = (key: string) => typeof answer[key] === "string" ? answer[key] as string : undefined;
+    return { ...(text("app") ? { app: text("app") } : {}), ...(text("role") ? { role: text("role") } : {}), ...(text("name") ? { name: text("name") } : {}), ...(text("value") ? { value: text("value") } : {}) };
+  }
 
   /** Stops the helper and the watchdog; `start()` starts it again. */
   stop(): void {

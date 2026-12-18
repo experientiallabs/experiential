@@ -24,6 +24,8 @@ export interface ComputerToolsDeps {
   desktop?: { driver: () => ComputerDriver; control: ComputerControl };
   /** What the tool descriptions call the screen. */
   screenName?: string;
+  /** A bot pointed somewhere on the real screen (the cursor mark). */
+  pointed?(at: Point, botName: string): void;
   /** The display the bot looks at unless it names one (its Screen tab choice). */
   displayFor?(botId: string): string | undefined;
 }
@@ -101,7 +103,7 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
   }
 
   if (place === "sandbox") {
-    const desktopTools = deps.desktop ? computerTools(plan, { ...deps, driver: deps.desktop.driver, control: deps.desktop.control, screenName: "your private desktop", desktop: undefined }, "mac") : [];
+    const desktopTools = deps.desktop ? computerTools(plan, { ...deps, driver: deps.desktop.driver, control: deps.desktop.control, screenName: "your private desktop", desktop: undefined, pointed: undefined }, "mac") : [];
     return [...desktopTools, {
       name: "sandbox_exec",
       description: "Run a shell command in your private Linux sandbox on this computer (Debian, user root). Its /work folder is your own folder; nothing else of the user's computer is visible. Use it for installs, builds and experiments that should not touch the user's Mac.",
@@ -139,11 +141,12 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       async (driver, args, signal) => {
         const at = await toScreen(driver, number(args.x, "x"), number(args.y, "y"));
         const count = Math.min(3, Math.max(1, Math.round(typeof args.clicks === "number" ? args.clicks : 1)));
+        deps.pointed?.(at, bot.name);
         await driver.click(at, button(args.button), count, signal);
         return `Clicked ${optionalTarget(args.target) ?? "the screen"}.`;
       }),
     act("computer_move", "Move", "Move the pointer without clicking, to hover over something.", { ...point("Where to move"), target }, ["x", "y"],
-      async (driver, args, signal) => { await driver.move(await toScreen(driver, number(args.x, "x"), number(args.y, "y")), signal); return "Moved the pointer."; }),
+      async (driver, args, signal) => { const to = await toScreen(driver, number(args.x, "x"), number(args.y, "y")); deps.pointed?.(to, bot.name); await driver.move(to, signal); return "Moved the pointer."; }),
     act("computer_drag", "Drag", "Press at one point, drag to another and release.",
       { from_x: { type: "number" }, from_y: { type: "number" }, to_x: { type: "number" }, to_y: { type: "number" }, target }, ["from_x", "from_y", "to_x", "to_y", "target"],
       async (driver, args, signal) => {

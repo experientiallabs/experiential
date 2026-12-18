@@ -2,7 +2,7 @@
 // system's swiftc; links only Apple frameworks. It speaks JSON lines on stdin and stdout:
 //   out: {"type":"ready","version":1}            once, at start
 //   out: {"type":"flags","flags":["control",...]} whenever the held modifier keys change
-//   in:  {"id":1,"cmd":"ping"|"permissions"|"pointer"|"input","action":{...}}
+//   in:  {"id":1,"cmd":"ping"|"permissions"|"pointer"|"element"|"input", ...}
 //   out: {"id":1,"ok":true,...} or {"id":1,"ok":false,"error":"..."}
 // Modifier state is read with CGEventSource.flagsState, which needs no permission. Input events
 // need the app's Accessibility permission; macOS attributes them to the app that started us.
@@ -85,6 +85,25 @@ func perform(_ action: [String: Any]) throws {
   }
 }
 
+/** The accessibility element under a point: its app, role and name, so a bot knows what the user pointed at. */
+func element(at x: Double, _ y: Double) -> [String: Any] {
+  var found: AXUIElement?
+  guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &found) == .success, let item = found else { return [:] }
+  func text(_ attribute: String) -> String? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(item, attribute as CFString, &value) == .success, let string = value as? String, !string.isEmpty else { return nil }
+    return String(string.prefix(200))
+  }
+  var pid: pid_t = 0
+  AXUIElementGetPid(item, &pid)
+  var result: [String: Any] = [:]
+  if let app = NSRunningApplication(processIdentifier: pid)?.localizedName { result["app"] = app }
+  if let role = text(kAXRoleDescriptionAttribute as String) ?? text(kAXRoleAttribute as String) { result["role"] = role }
+  if let name = text(kAXTitleAttribute as String) ?? text(kAXDescriptionAttribute as String) { result["name"] = name }
+  if let value = text(kAXValueAttribute as String) { result["value"] = value }
+  return result
+}
+
 func answer(_ line: String) {
   guard let data = line.data(using: .utf8), let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = request["id"] else { return }
   switch request["cmd"] as? String {
@@ -94,6 +113,11 @@ func answer(_ line: String) {
   case "pointer":
     let location = CGEvent(source: nil)?.location ?? .zero
     send(["id": id, "ok": true, "x": location.x, "y": location.y])
+  case "element":
+    guard AXIsProcessTrusted() else { send(["id": id, "ok": false, "error": "Accessibility is not allowed for this app."]); return }
+    var reply = element(at: number(request["x"]) ?? 0, number(request["y"]) ?? 0)
+    reply["id"] = id; reply["ok"] = true
+    send(reply)
   case "input":
     guard AXIsProcessTrusted() else { send(["id": id, "ok": false, "error": "Accessibility is not allowed for this app."]); return }
     do { try perform(request["action"] as? [String: Any] ?? [:]); send(["id": id, "ok": true]) }

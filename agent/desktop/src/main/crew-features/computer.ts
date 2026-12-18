@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import type { CrewBot } from "../../shared.js";
+import type { CrewBot, CrewChat } from "../../shared.js";
 import type { ComputerApi, ComputerExtension, ComputerOverview, ComputerSettings, PointRegion } from "../crew/computer/api.js";
-import { ComputerControl, type ActivityEntry } from "../crew/computer/control.js";
-import { FrameStore, isFrameId } from "../crew/computer/frames.js";
-import type { ComputerPlatform } from "../crew/computer/platform.js";
+import { ComputerControl, type ActivityEntry, type ComputerControlState } from "../crew/computer/control.js";
+import { FrameStore, isFrameId, type FrameRecord } from "../crew/computer/frames.js";
+import { PointAnywhere, type FocusedChat } from "../crew/computer/point-anywhere.js";
+import type { ComputerPlatform, IndicatorMenu } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
 import { COMPUTER_PLACES, displaysOf, type ComputerPlace } from "../crew/computer/types.js";
 import { computerTools, frameViewer } from "../crew/computer-tools.js";
@@ -13,8 +14,9 @@ import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./
 
 /** The global stop switch: aborts every bot's computer use, from any app. */
 export const STOP_SHORTCUT = "CommandOrControl+Shift+Escape";
+const STOP_SHORTCUT_LABEL = process.platform === "darwin" ? "⌘⇧Esc" : "Ctrl+Shift+Esc";
 const PREVIEW_WIDTH = 960;
-const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true };
+const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true, pointAnywhere: false, showAndTell: false };
 
 export const displayOf = (bot: CrewBot | undefined): string | undefined => (bot?.extensions.computer as ComputerExtension | undefined)?.display;
 export const placeOf = (bot: CrewBot | undefined): ComputerPlace => {
@@ -42,18 +44,65 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   let shortcutRegistered = false;
   let frames: FrameStore | null = null;
   let saveActivity: ReturnType<typeof setTimeout> | null = null;
+  let focusedChat: CrewChat | null = null;
+  let pointer: PointAnywhere | null = null;
+  let recording = false;
+  const stopRecording = async () => { await pointer?.stopRecording(); };
   const sandboxes = options.sandboxes ?? new LocalSandboxes();
   // Each private desktop is its own screen: its own lease, never the Mac's.
   const desktopControls = new Map<string, ComputerControl>();
   const desktopControl = (botId: string) => desktopControls.get(botId) ?? desktopControls.set(botId, new ComputerControl()).get(botId)!;
   const control = new ComputerControl((state) => {
     platform?.keepAwake(settings.keepAwake && (state.busy !== null || state.waiting.length > 0));
+    platform?.indicator(indicatorFor(state));
     context?.emit("control", state);
   }, (entries: ActivityEntry[]) => {
     if (saveActivity) clearTimeout(saveActivity);
     saveActivity = setTimeout(() => { void context?.writeJson("activity.json", entries).catch(() => {}); }, 500);
   });
 
+  /** The menu-bar item: who uses the screen, and the stop switch, from any app. */
+  function indicatorFor(state: ComputerControlState): IndicatorMenu | null {
+    const user = state.busy?.botName ?? state.waiting[0]?.botName ?? state.handOffs[0]?.botName;
+    if (!state.taken && !user && !recording) return null;
+    const title = recording ? "Recording" : state.taken ? "You have the screen" : `${user} is using this Mac`;
+    return { title, items: [
+      { label: title, enabled: false },
+      ...(recording ? [{ label: "Stop recording", action: () => void stopRecording() }] : []),
+      state.taken ? { label: "Hand back", action: () => control.handBack() } : { label: "Take control", action: () => control.take() },
+      { label: `Stop all computer use (${STOP_SHORTCUT_LABEL})`, action: () => void stopAll() },
+    ] };
+  }
+  /** Sends a question about a frame (and an area of it, cut out as its own picture) to a chat. */
+  async function askAbout(ctx: CrewFeatureContext, chat: CrewChat, frame: FrameRecord, area: PointRegion | null, question: string, details: string): Promise<void> {
+    const store = need().frames;
+    const valid = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
+    const spot = valid && area.width < 4 && area.height < 4;
+    const where = !valid ? "the whole screen" : spot ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`;
+    let part = "";
+    if (valid && !spot) {
+      const rect = { x: Math.min(area.x, frame.width - 1), y: Math.min(area.y, frame.height - 1), width: Math.min(area.width, frame.width - area.x), height: Math.min(area.height, frame.height - area.y) };
+      const cropped = await need().platform.crop({ data: await store.read(frame), mimeType: frame.mimeType, width: frame.width, height: frame.height, ...(frame.display ? { display: frame.display } : {}) }, rect);
+      const { record: piece } = await store.add(frame.conversationId, null, cropped, "The area you pointed at");
+      ctx.emit("frame", piece);
+      part = ` Picture ${piece.id} is that area alone.`;
+    }
+    await ctx.send(chat, `${question}\n\n(I pointed at ${where} of picture ${frame.id}, ${frame.width}×${frame.height} pixels.${part}${details} See them with computer_view_frame.)`);
+  }
+  /** The chat open in the app, for captures made from other apps. */
+  function focused(): FocusedChat | null {
+    const ctx = context;
+    if (!ctx || !focusedChat) return null;
+    const roster = ctx.roster();
+    const record = focusedChat.kind === "bot" ? roster.bots.find((bot) => bot.id === focusedChat!.id) : roster.channels.find((channel) => channel.id === focusedChat!.id);
+    return record ? { chat: focusedChat, conversationId: record.conversationId, name: record.name } : null;
+  }
+  function helperState() { return platform?.helper ? platform.helper.status : { status: "unavailable" as const, restarts: 0, problem: "This computer has no native helper." }; }
+  function applyAnywhere(): void {
+    if (!pointer) return;
+    pointer.setPointing(settings.enabled && settings.pointAnywhere);
+    pointer.setShowAndTell(settings.enabled && settings.showAndTell);
+  }
   const need = () => {
     if (!platform || !frames || !context) throw new Error("Computer use is still starting.");
     return { platform, frames, context };
@@ -104,6 +153,22 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       control.restoreActivity(await ctx.readJson<ActivityEntry[]>("activity.json", []));
       platform = await (options.platform ?? (async () => (await import("../crew/computer/electron-platform.js")).electronPlatform(process.env)))();
       applyShortcut();
+      const os = platform;
+      if (os.helper) {
+        pointer = new PointAnywhere({
+          helper: os.helper, driver: () => os.driver, focused, askNearPointer: (request) => os.askNearPointer(request),
+          save: async (conversationId, frame, caption) => {
+            const { record, unchanged } = await need().frames.add(conversationId, null, frame, caption);
+            if (!unchanged) ctx.emit("frame", record);
+            return record;
+          },
+          ask: (target, frame, region, question, details) => askAbout(ctx, target.chat, frame, region, question, details),
+          sendRecording: async (target, list, request) => { await ctx.send(target.chat, `${request}\n\n(I recorded what I did, one picture a second, oldest first: ${list.map((frame) => frame.id).join(", ")}. See them with computer_view_frame.)`); },
+          recordingChanged: (on) => { recording = on; os.indicator(indicatorFor(control.state())); ctx.emit("recording", on); },
+          report: (problem) => ctx.emit("problem", problem),
+        });
+        applyAnywhere();
+      }
     },
     instructions(plan, ctx) {
       const place = placeOf(plan.speaker);
@@ -127,6 +192,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       const deps = {
         driver: () => need().platform.driver, control, frames: store, sandboxes,
         sandboxFolder: (botId: string) => sandboxFolder(ctx, botId),
+        pointed: (at: { x: number; y: number }, name: string) => platform?.showPointer(at, name),
         displayFor: (botId: string) => displayOf(ctx.roster().bots.find((entry) => entry.id === botId)),
         framed: (record: Parameters<typeof ctx.emit>[1]) => ctx.emit("frame", record),
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
@@ -144,7 +210,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       async setSettings(ctx, change) {
         if (!change || typeof change !== "object") throw new Error("Invalid settings.");
         const next = { ...settings };
-        for (const key of ["enabled", "keepAwake"] as const) {
+        for (const key of ["enabled", "keepAwake", "pointAnywhere", "showAndTell"] as const) {
           const value = (change as Record<string, unknown>)[key];
           if (value === undefined) continue;
           if (typeof value !== "boolean") throw new Error("Invalid settings.");
@@ -154,6 +220,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         settings = next;
         if (!settings.enabled) await stopAll();
         applyShortcut();
+        applyAnywhere();
         ctx.emit("settings", settings);
         return overview();
       },
@@ -211,21 +278,10 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         if (typeof question !== "string" || !question.trim() || question.length > 4000) throw new Error("Write a question about what you pointed at.");
         const frame = isFrameId(frameId) ? await store.find(record.conversationId, frameId) : null;
         if (!frame) throw new Error("Capture the screen again, then point.");
-        const area = region && typeof region === "object" ? region as PointRegion : null;
-        const valid = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
-        const spot = valid && area.width < 4 && area.height < 4;
-        const where = !valid ? "the whole screen" : spot ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`;
-        // An area goes to the bot as its own picture too, cut from the capture.
-        let part = "";
-        if (valid && !spot) {
-          const rect = { x: Math.min(area.x, frame.width - 1), y: Math.min(area.y, frame.height - 1), width: Math.min(area.width, frame.width - area.x), height: Math.min(area.height, frame.height - area.y) };
-          const cropped = await need().platform.crop({ data: await store.read(frame), mimeType: frame.mimeType, width: frame.width, height: frame.height, ...(frame.display ? { display: frame.display } : {}) }, rect);
-          const { record: piece } = await store.add(record.conversationId, null, cropped, "The area you pointed at");
-          ctx.emit("frame", piece);
-          part = ` Picture ${piece.id} is that area alone.`;
-        }
-        await ctx.send({ kind: target.kind as "bot" | "channel", id: record.id }, `${question.trim()}\n\n(I pointed at ${where} of picture ${frame.id}, ${frame.width}×${frame.height} pixels.${part} See them with computer_view_frame.)`);
+        await askAbout(ctx, { kind: target.kind as "bot" | "channel", id: record.id }, frame, region && typeof region === "object" ? region as PointRegion : null, question.trim(), "");
       },
+      focus: async (_ctx, chat) => { focusedChat = chat && typeof chat === "object" ? chat as CrewChat : null; },
+      helper: async () => helperState(),
       activity: async () => control.recentActivity(),
       clearActivity: async () => { control.clearActivity(); },
     },

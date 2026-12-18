@@ -29,7 +29,7 @@ function fake(options: { ready?: boolean; hang?: boolean } = {}) {
         lines.push(line);
         const request = JSON.parse(line) as { id: number; cmd: string };
         if (options.hang && request.cmd === "ping") return;
-        const extra = request.cmd === "permissions" ? { accessibility: true, screen: false } : request.cmd === "pointer" ? { x: 5, y: 6 } : {};
+        const extra = request.cmd === "permissions" ? { accessibility: true, screen: false } : request.cmd === "pointer" ? { x: 5, y: 6 } : request.cmd === "element" ? { app: "Mail", role: "button", name: "Send" } : {};
         stdout.write(`${JSON.stringify({ id: request.id, ok: true, ...extra })}\n`);
       }, end: () => {} },
       kill: vi.fn(),
@@ -52,6 +52,7 @@ it("is unavailable without a binary, and answers commands once started", async (
   const helper = new NativeHelper({ path, spawn, pingMs: 1000 });
   expect(await helper.permissions()).toEqual({ accessibility: true, screen: false });
   expect(await helper.pointer()).toEqual({ x: 5, y: 6 });
+  expect(await helper.element(5, 6)).toEqual({ app: "Mail", role: "button", name: "Send" });
   await helper.input({ kind: "click", x: 1, y: 2 });
   expect(JSON.parse(children[0]!.lines.at(-1)!)).toMatchObject({ cmd: "input", action: { kind: "click", x: 1, y: 2 } });
   expect(helper.status.status).toBe("running");
