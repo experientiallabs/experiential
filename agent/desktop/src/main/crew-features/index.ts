@@ -1,3 +1,4 @@
+import { meetings } from "./meetings.js";
 import type { CrewFeature } from "./types.js";
 
 /**
@@ -6,4 +7,5 @@ import type { CrewFeature } from "./types.js";
  * See `renderer/crew/EXTENDING.md`.
  */
 export const crewFeatures: readonly CrewFeature[] = [
+  meetings,
 ];
