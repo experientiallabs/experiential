@@ -26,12 +26,14 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
-(to the renderer) and `send(chat, prompt)` (starts a run as if the user typed it).
+(to the renderer), `send(chat, prompt)` (starts a run as if the user typed it) and
+`stop(conversationId)` (ends a run as stopped).
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
 (`first-use`, the default, asks once per chat like a connector; `never` for tools that only touch
-Crew's own data) and `run(args, { plan, signal })` returning text. `plan` (`CrewRunPlan`) names
+Crew's own data) and `run(args, { plan, signal })` returning text, or `{ text, images }` with up to four PNG or JPEG
+pictures (base64) the model sees after the text. `plan` (`CrewRunPlan`) names
 the chat, the conversation, the answering bot (`speaker`), the channel and the teammates.
 
 Runs are concurrent: up to `EXP_CODE_DESKTOP_MAX_RUNS` (default 6) conversations work at once, one

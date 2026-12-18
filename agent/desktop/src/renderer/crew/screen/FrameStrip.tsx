@@ -20,7 +20,8 @@ export function stepLabel(tool: ToolView): string {
     : tool.name === "computer_open_app" ? args.name : tool.name === "computer_open_url" ? args.url
     : tool.name === "computer_type" && typeof args.text === "string" ? `"${args.text.length > 40 ? `${args.text.slice(0, 40)}...` : args.text}"`
     : tool.name === "request_hand_off" ? args.reason : tool.name === "sandbox_exec" ? args.command : undefined;
-  return typeof subject === "string" && subject ? `${verb} ${subject}` : verb;
+  if (typeof subject !== "string" || !subject) return verb;
+  return tool.name === "request_hand_off" || tool.name === "sandbox_exec" ? `${verb}: ${subject}` : `${verb} ${subject}`;
 }
 
 function Step({ conversationId, tool, running, ids }: { conversationId: string; tool: ToolView; running: boolean; ids: string[] }) {

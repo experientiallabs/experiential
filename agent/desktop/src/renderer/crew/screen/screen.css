@@ -64,7 +64,7 @@ button.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); }
 .screen-point-ask input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .screen-point-ask .button.primary { padding: 8px 14px; }
 
-.screen-control-bar { position: fixed; z-index: 60; top: 12px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; width: min(640px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--color-ink); color: var(--color-on-ink); font-size: 13px; box-shadow: 0 12px 40px rgb(0 0 0 / .24); }
+.screen-control-bar { position: fixed; z-index: 60; top: 60px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; width: min(640px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--color-ink); color: var(--color-on-ink); font-size: 13px; box-shadow: 0 12px 40px rgb(0 0 0 / .24); }
 .screen-control-bar .button { border-color: transparent; background: color-mix(in srgb, var(--color-on-ink) 14%, transparent); color: var(--color-on-ink); padding: 6px 10px; }
 .screen-control-bar .button.primary { background: var(--color-accent); color: var(--color-on-accent); font-size: 12px; }
 .screen-header { display: inline-flex; align-items: center; gap: 8px; max-width: 280px; padding: 2px 2px 2px 10px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; }

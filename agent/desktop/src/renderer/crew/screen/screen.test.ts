@@ -10,7 +10,7 @@ it("labels computer steps in plain words", () => {
   expect(stepLabel(tool("computer_key", { keys: "cmd+c" }))).toBe("Pressed cmd+c");
   expect(stepLabel(tool("computer_type", { text: "x".repeat(50), target: undefined }))).toBe(`Typed into "${"x".repeat(40)}..."`);
   expect(stepLabel(tool("computer_screenshot", {}))).toBe("Looked at the screen");
-  expect(stepLabel(tool("sandbox_exec", { command: "ls" }))).toBe("Ran in the sandbox ls");
+  expect(stepLabel(tool("sandbox_exec", { command: "ls" }))).toBe("Ran in the sandbox: ls");
 });
 
 it("finds frame ids in a tool's output and writes shortcuts as macOS symbols", () => {

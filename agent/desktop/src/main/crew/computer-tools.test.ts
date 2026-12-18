@@ -49,7 +49,7 @@ it("a screenshot returns the picture and saves it; a click maps picture pixels t
   expect(driver.actions.at(-1)).toEqual({ kind: "click", at: { x: 720, y: 450 }, button: "left", count: 1 });
   expect(clicked.text).toMatch(/^Clicked Send button\. Screenshot f-\S+ \(480×300\) shows the screen now\.$/);
   expect(clicked.images).toHaveLength(1);
-  expect((await frames.list("chat-1")).map((frame) => frame.caption)).toEqual(["Screenshot", "After click on Send button"]);
+  expect((await frames.list("chat-1")).map((frame) => frame.caption)).toEqual(["Screenshot", "Click · Send button"]);
   await expect(call("computer_click", { x: 9999, y: 1, target: "x" })).rejects.toThrow(/outside the latest screenshot/);
 });
 

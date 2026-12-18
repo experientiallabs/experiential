@@ -227,6 +227,31 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
+- **Computer use (this Mac).** A bot's **Screen** tab sets where it works: no computer, **This Mac**, or a
+  **private sandbox**. This Mac also needs **Settings → Computer use** turned on (it starts off) and
+  macOS's **Screen Recording** and **Accessibility** permissions for the app; the tab shows each one
+  that is missing with **Open System Settings**, and the tools refuse until both are granted. The bot
+  then sees the main display (`computer_screenshot`) and acts on it: click, move, drag, scroll, type
+  (pasted through the clipboard, which is put back), press keys, open an app or a web page, wait. Each
+  kind of action asks once per chat, naming what it touches; **Deny** skips it. Each action returns a
+  fresh picture to the model. Pictures are kept per chat (the latest 120) under
+  `crew/computer/frames/` and fold into one card of steps under the turn; select one to step through
+  the chat's pictures. One bot uses the screen at a time. **Take control** (Screen tab) holds every
+  bot's next action until **Hand back**; an action that waited is not run, and the bot is told to look
+  again. A bot can ask you to take over for a sign-in, a password or a payment (`request_hand_off`).
+  **⌘⇧Esc** from any app, the stop button in the chat header, or **Settings → Computer use → Stop now**
+  stops every bot's computer use and ends their runs as stopped. **Watch** shows a live picture while
+  the tab is open; **Point and ask** captures the screen, lets you drag over a part, and sends your
+  question with that picture. Settings lists every computer action bots took. Input goes through
+  macOS's own event API via `/usr/bin/osascript`; nothing is bundled and nothing leaves the computer
+  except the pictures, which go to the bot's model through the gateway. Linux has no This Mac yet.
+  `EXP_CODE_DESKTOP_COMPUTER=stub` replaces the screen with a simulated one (tests).
+- **Private sandbox.** With Docker Desktop or Podman running, a bot set to **Private sandbox** gets its own
+  Debian container (`exp-crew-<bot>`, 2 CPUs, 2 GB), created from its Screen tab and mounting only its
+  own folder at `/work`; it runs commands there with `sandbox_exec`. Start, stop, delete and open the
+  folder from the same tab. Crew installs no runtime and uses no hosted computer.
+- **Browser tab.** A bot's **Browser** tab shows whether browser access is on and whether this chat has
+  a Chrome tab group, with **Take control** to end the chat's access.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

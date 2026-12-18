@@ -95,7 +95,7 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
         const done = await quietStop(deps.control.run(meta(label, targetOf(args)), signal, async (active) => {
           const summary = await perform(driver, args, active);
           await pause(settle, active);
-          const after = await picture(driver, `After ${label.toLowerCase()}${targetOf(args) ? ` on ${targetOf(args)}` : ""}`, active);
+          const after = await picture(driver, `${label}${targetOf(args) ? ` · ${targetOf(args)}` : ""}`, active);
           return after.unchanged ? { text: `${summary} The screen looks the same as in ${after.record.id}.` }
             : { text: `${summary} Screenshot ${after.record.id} (${after.record.width}×${after.record.height}) shows the screen now.`, images: after.image };
         }));

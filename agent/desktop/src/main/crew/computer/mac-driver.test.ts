@@ -9,7 +9,7 @@ function apis(overrides: Partial<{ screen: string; trusted: boolean; empty: bool
     systemPreferences: { getMediaAccessStatus: vi.fn(() => overrides.screen ?? "granted"), isTrustedAccessibilityClient: vi.fn(() => overrides.trusted ?? true) },
     screen: { getPrimaryDisplay: () => ({ id: 1, size: { width: 1512, height: 945 } }) },
     clipboard: { readText: () => clipboard, writeText: (text: string) => { clipboard = text; } },
-    openExternal: vi.fn(async () => {}),
+    openExternal: vi.fn(async (_url: string) => {}),
   } satisfies MacApis;
   return { value, clipboard: () => clipboard };
 }
@@ -42,15 +42,15 @@ it("captures the main display at the asked width, and refuses an empty picture",
 
 it("sends input as Quartz events through osascript, and types by pasting with the clipboard put back", async () => {
   const mac = apis();
-  const script = vi.fn(async () => "ok");
-  const open = vi.fn(async () => {});
+  const script = vi.fn(async (_args: string[], _signal: AbortSignal) => "ok");
+  const open = vi.fn(async (_args: string[], _signal: AbortSignal) => {});
   const driver = new MacComputerDriver(mac.value, script, open);
   const signal = new AbortController().signal;
   await driver.click({ x: 10, y: 20 }, "right", 2, signal);
   await driver.key({ key: "t", code: 17, modifiers: ["cmd", "shift"] }, signal);
   await driver.type("hello", signal);
-  const actions = script.mock.calls.map(([args]) => JSON.parse((args as string[]).at(-1)!));
-  expect((script.mock.calls[0]![0] as string[]).slice(0, 3)).toEqual(["-l", "JavaScript", "-e"]);
+  const actions = script.mock.calls.map(([args]) => JSON.parse(args.at(-1)!));
+  expect(script.mock.calls[0]![0].slice(0, 3)).toEqual(["-l", "JavaScript", "-e"]);
   expect(actions).toEqual([
     { kind: "click", x: 10, y: 20, button: "right", count: 2 },
     { kind: "key", code: 17, modifiers: ["cmd", "shift"] },
