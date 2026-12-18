@@ -16,6 +16,8 @@ test("release signing fails closed before building, and previews never select an
   const preview = buildConfiguration({ ...options, release: false });
   assert.equal(preview.mac.identity, null);
   assert.equal(preview.mac.notarize, false);
+  // macOS shows these when it asks for the permissions computer use and voice need.
+  for (const key of ["NSScreenCaptureUsageDescription", "NSAccessibilityUsageDescription", "NSAppleEventsUsageDescription", "NSMicrophoneUsageDescription"]) assert.match(preview.mac.extendInfo[key], /\w/);
   const signed = buildConfiguration({ ...options, env: { ...options.env, APPLE_API_ISSUER: "issuer" } });
   assert.equal(signed.forceCodeSigning, true);
   assert.equal(signed.mac.notarize, true);

@@ -46,6 +46,14 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       category: "public.app-category.developer-tools",
       type: "distribution",
       hardenedRuntime: true,
+      // Shown by macOS when it asks for each permission. Crew's computer use needs Screen Recording and
+      // Accessibility; voice and show-and-tell narration use the microphone.
+      extendInfo: {
+        NSScreenCaptureUsageDescription: "Bots you allow can see your screen to work in your apps.",
+        NSAccessibilityUsageDescription: "Bots you allow can click and type in your apps, one approved action at a time.",
+        NSAppleEventsUsageDescription: "exp-code uses macOS scripting to send the input bots are allowed to make.",
+        NSMicrophoneUsageDescription: "exp-code listens only while you hold the talk key or record a show-and-tell.",
+      },
       notarize: release,
       ...(release ? {} : { identity: null }),
     },
