@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { makePdf } from "../src/main/crew-features/files.fixture.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 
@@ -144,7 +145,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     expect(JSON.stringify(second!.messages)).toContain("Laptop,1200");
 
     // The profile's Library tab lists the bot's files and turns on team edits.
-    await page.getByRole("tab", { name: "Library" }).click();
+    await openProfileTab(page, "Library");
     await expect(page.getByRole("region", { name: "In Launch team" })).toContainText("plan.md");
     await page.getByRole("switch", { name: /Can edit team files/ }).click();
     await expect(page.getByRole("switch", { name: /Can edit team files/ })).toBeChecked();

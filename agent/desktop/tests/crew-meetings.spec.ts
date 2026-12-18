@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "whisper-1", "deepgram-nova-3"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 
@@ -99,7 +100,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
 
     // A channel's shared plan, edited by hand.
     await sidebar.getByRole("button", { name: "Launch team", exact: true }).click();
-    await page.getByRole("tab", { name: "Plan" }).click();
+    await openProfileTab(page, "Plan");
     await page.getByRole("button", { name: "Write" }).click();
     await page.getByRole("textbox", { name: "Plan" }).fill("# Launch\n\n- Ship the beta");
     await page.getByRole("button", { name: "Save" }).click();
