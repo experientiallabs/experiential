@@ -7,6 +7,7 @@ import { BotAvatar, avatarState } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
 import { DepartmentMenu } from "./DepartmentsSection.js";
 import { MapComposer } from "./MapComposer.js";
+import { EdgeLines, HandOffFooter, mapEdges, useHandOffs } from "./MapEdges.js";
 import { act, api, membersOf, openDialog, reload, setMap } from "./store.js";
 
 const MIN_ZOOM = 0.3, MAX_ZOOM = 1.5, TILE = 288, GAP = 48;
@@ -21,19 +22,22 @@ function savedGeneral(): Point | null {
   try { const value = JSON.parse(localStorage.getItem(GENERAL_POSITION) ?? "null") as Point | null; return value && Number.isFinite(value.x) ? value : null; } catch { return null; }
 }
 
-function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onPointerDown, arrange, open }: {
+function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onPointerDown, arrange, open, linked, choose }: {
   bot: CrewBot; department: Department | null; chief: boolean; view: CrewView; ringed: boolean; flashing: boolean; dragging: boolean;
   onPointerDown: (event: ReactPointerEvent) => void; arrange: (delta: number) => void; open: () => void;
+  /** Connected to the chosen card by a hand-off. */
+  linked: boolean; choose: () => void;
 }) {
   const modelName = useModelName();
   const activity = view.activity({ kind: "bot", id: bot.id });
   const status = department?.paused ? { text: "Paused", tone: "paused" } : activity.awaitingApproval ? { text: "Waiting for you", tone: "approval" } : activity.working ? { text: "Working", tone: "working" } : activity.queued ? { text: "Queued", tone: "" } : null;
-  return <div className="crew-map-card" data-bot-id={bot.id} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
+  return <div className="crew-map-card" data-bot-id={bot.id} data-linked={linked ? "" : undefined} onFocus={choose} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
     tabIndex={0} aria-label={`${bot.name}${chief ? ", Chief of Staff" : ""}${status ? `, ${status.text}` : ""}. Drag to arrange or move. Alt+Up or Down reorders.`}
     onPointerDown={onPointerDown} onClick={open}
     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
     <div className="flex items-center gap-3">
-      <BotAvatar bot={bot} size={36} state={avatarState(activity)} />
+      <button type="button" className="rounded-full" aria-label={`Show ${bot.name}'s hand-offs`} onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} state={avatarState(activity)} /></button>
       <div className="min-w-0 flex-1">
         <strong className="block truncate text-[13px] font-semibold">{bot.name}</strong>
         <span className="block truncate text-[11px] text-muted">{chief ? `Chief of Staff${department ? ` · ${department.name}` : ""}` : bot.role || "Bot"}</span>
@@ -65,6 +69,10 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
   const fitted = useRef(false);
   /** The last pointer gesture moved something: its click is a drop, not a click on a card. */
   const dragged = useRef(false);
+  const plane = useRef<HTMLDivElement>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const edges = mapEdges(useHandOffs(), view);
+  const linked = new Set(chosen ? edges.flatMap((edge) => edge.fromId === chosen ? [edge.toId] : edge.toId === chosen ? [edge.fromId] : []) : []);
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const housed = new Set(list.flatMap((entry) => entry.botIds));
@@ -203,7 +211,8 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
     <div ref={canvas} tabIndex={-1} className="crew-map-canvas" aria-label="Departments canvas" onWheel={wheel}
       style={{ backgroundSize: `${16 * zoom}px ${16 * zoom}px`, backgroundPosition: `${pan.x}px ${pan.y}px` }}
       onPointerDown={begin("pan", "", pan)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-      <div className="crew-map-plane" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+      <div ref={plane} className="crew-map-plane" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+        <EdgeLines edges={edges} plane={plane} zoom={zoom} list={list} revision={JSON.stringify([moved, list.map((entry) => [entry.position, entry.botIds])])} />
         {tiles.map((tile) => <section key={tile.id} data-tile={tile.id} className="crew-map-tile" data-color={tile.department?.color ?? undefined}
           data-over={drag && drag.over === tile.id && drag.from !== tile.id ? "" : undefined} style={{ left: tile.at.x, top: tile.at.y }}
           aria-label={tile.department ? `${tile.department.name} department` : "Bots in no department"}>
@@ -221,6 +230,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
               ringed={tagged.includes(bot.id)} flashing={flash.includes(bot.id)} dragging={drag?.botId === bot.id}
               onPointerDown={(event) => { begin("card", bot.id, { x: 0, y: 0 })(event); setDrag({ botId: bot.id, from: tile.id, at: { x: event.clientX, y: event.clientY }, over: tile.id }); }}
               arrange={(delta) => arrange(tile, bot.id, delta)}
+              linked={linked.has(bot.id)} choose={() => setChosen(bot.id)}
               open={() => { if (!dragged.current) view.openSettings({ kind: "bot", id: bot.id }); dragged.current = false; }} />)
               : <p className="px-1 py-6 text-center text-xs leading-5 text-muted">{tile.department ? "Drag bots here, or add them from the department menu." : "Every bot belongs to a department."}</p>}
           </div>
@@ -237,6 +247,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
       <button className="crew-map-zoom-value" aria-label="Fit departments to view (0)" title="Fit departments to view (0)" onClick={fit}>{Math.round(zoom * 100)}%</button>
       <button className="icon-button" aria-label="Zoom in" onClick={() => zoomAt(1.2)}><Plus size={14} /></button>
     </div>
+    <HandOffFooter edges={edges} bots={view.roster.bots} view={view} />
     <MapComposer bots={view.roster.bots} departments={list} tagged={setTagged} report={view.report} sent={(ids) => { setFlash(ids); setTagged([]); announce(`Sent to ${ids.length} ${ids.length === 1 ? "bot" : "bots"}.`); }} />
     {menu && menuOf && <DepartmentMenu view={view} department={menuOf} index={list.indexOf(menuOf)} list={list} at={menu.at} close={closeMenu} />}
   </div>;
