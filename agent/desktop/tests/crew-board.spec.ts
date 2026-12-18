@@ -77,41 +77,47 @@ test("Crew board: a bot adds a card, a drag to Done survives a restart, work and
     await expect(board).toHaveCount(0);
 
     // A card the user adds and hands to Orin: its run's prompt carries the card, and its end moves it to Review.
-    await sidebar.getByRole("button", { name: "Board" }).click();
+    // A card the person assigns to Orin starts Orin's work without a click; the run's end moves it to Review.
+    await sidebar.getByRole("button", { name: /^Board/ }).click();
     await board.getByRole("button", { name: "New card", exact: true }).click();
     const create = page.getByRole("dialog", { name: "New card" });
     await create.getByLabel("Title").fill("Summarize the market notes");
     await create.getByLabel("Owner").selectOption({ label: "Orin" });
-    await create.getByRole("button", { name: "Add card" }).click();
     gateway.script([{ text: "Summary written." }]);
-    await board.getByRole("button", { name: "Summarize the market notes", exact: true }).click();
-    await page.getByRole("dialog", { name: "Card" }).getByRole("button", { name: "Ask Orin to work on it" }).click();
+    await create.getByRole("button", { name: "Add card" }).click();
     await expect(board.getByRole("region", { name: "Review" }).getByRole("button", { name: "Summarize the market notes", exact: true })).toBeVisible({ timeout: 30_000 });
     expect(lastUserText(gateway.completions().at(-1)!)).toContain("Summarize the market notes");
 
-    // A failed run becomes one card in Waiting on you; Try again resends to the same chat and closes it.
+    // At 1220 pixels the board fits: no sideways scrolling.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1220, 840));
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(1300);
+    await expect(board.getByRole("button", { name: /^Show Done/ })).toBeVisible();
+    expect(await page.evaluate(() => { const columns = document.querySelector(".board-columns")!; return columns.scrollWidth <= columns.clientWidth && document.documentElement.scrollWidth <= window.innerWidth; })).toBe(true);
+
+    // A failed run appears in Problems to look at; Try again resends to the same chat and closes it.
     await page.keyboard.press("Escape");
     await sidebar.getByRole("button", { name: "Wren", exact: true }).click();
     gateway.script([{ status: 400, error: "The model rejected this request." }]);
     await input.fill("Draft the plan");
     await input.press("Enter");
-    await expect(sidebar.getByRole("button", { name: "Board, 1 waiting on you" })).toBeVisible({ timeout: 30_000 });
-    await sidebar.getByRole("button", { name: "Board, 1 waiting on you" }).click();
-    const waiting = board.getByRole("region", { name: "Waiting on you" });
-    const problem = waiting.locator(".board-card", { hasText: "Wren:" });
-    await expect(problem).toBeVisible();
+    await expect(sidebar.getByRole("button", { name: "Problems to look at, 1 open" })).toBeVisible({ timeout: 30_000 });
+    await sidebar.getByRole("button", { name: "Problems to look at, 1 open" }).click();
+    const problems = page.getByRole("region", { name: "Problems to look at" });
+    const row = problems.getByRole("listitem", { name: /^Wren: The model rejected this request/ });
+    await expect(row).toContainText("in its own chat");
     gateway.script([{ text: "Done this time." }]);
-    await problem.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Try again" }).click();
-    await expect(done.locator(".board-card", { hasText: "Wren:" })).toBeVisible({ timeout: 30_000 });
+    await row.getByRole("button", { name: "Try again" }).click();
+    await expect(problems.getByRole("region", { name: "Closed problems" })).toContainText("Fixed", { timeout: 30_000 });
     expect(lastUserText(gateway.completions().at(-1)!)).toContain("Try again");
     expect(errors).toEqual([]);
 
     // The board survives a restart: the dragged card is still in Done.
     await app.close(); app = undefined;
-    const reopened = await launchCrew(root, gateway, (next) => expect(next.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Board" })).toBeVisible());
+    const reopened = await launchCrew(root, gateway, (next) => expect(next.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Board/ })).toBeVisible());
     app = reopened.app;
-    await reopened.page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Board" }).click();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1800, 900));
+    await expect.poll(() => reopened.page.evaluate(() => window.innerWidth)).toBeGreaterThan(1700);
+    await reopened.page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Board/ }).click();
     await expect(reopened.page.getByRole("region", { name: "Board", exact: true }).getByRole("region", { name: "Done" })
       .getByRole("button", { name: "Write the launch post", exact: true })).toBeVisible();
   } finally {
