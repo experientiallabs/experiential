@@ -37,7 +37,7 @@ export interface BoardCard {
 }
 export interface BoardFile { version: 1; cards: BoardCard[] }
 
-export const BOARD_LIMITS = { title: 120, detail: 4000, result: 2000, comment: 2000, comments: 100, history: 100, open: 200, done: 300 } as const;
+export const BOARD_LIMITS = { title: 120, detail: 4000, result: 2000, comment: 2000, comments: 100, history: 100, open: 200, done: 300, retries: 2 } as const;
 
 /** A move the state machine refuses. The message starts with the code bots and tests read. */
 export class BoardError extends Error {

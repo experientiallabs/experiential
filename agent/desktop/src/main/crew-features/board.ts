@@ -4,7 +4,7 @@ import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 import { BoardStore } from "./board-store.js";
 import { BOARD_INSTRUCTIONS, boardTools, shortId } from "./board-tools.js";
 import {
-  BoardError, addCard, addComment, cardDetail, cardResult, cardTitle, findCard, isStatus, moveCard,
+  BOARD_LIMITS, BoardError, addCard, addComment, cardDetail, cardResult, cardTitle, findCard, isStatus, moveCard,
   type BoardActor, type BoardCard, type BoardFile, type BoardStatus,
 } from "./board-model.js";
 
@@ -23,7 +23,7 @@ export interface BoardApi {
 }
 
 /** A problem card is retried at most this many times; after that the user decides. */
-export const RETRY_LIMIT = 2;
+export const RETRY_LIMIT = BOARD_LIMITS.retries;
 const USER: BoardActor = { kind: "user" };
 const APP: BoardActor = { kind: "app" };
 export const RETRY_MESSAGE = "Your last run stopped with an error. Try again from where you left off.";
