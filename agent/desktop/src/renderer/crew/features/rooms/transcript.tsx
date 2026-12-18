@@ -1,10 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { CrewBot } from "../../../../shared.js";
 import { MAX_GOAL_TURNS, type GoalRun, type RoomQueued, type RoomRow, type RoomRunMeta, type RoomState } from "../../../../crew-rooms.js";
-import { turnView } from "../../../events.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView, TurnProps } from "../../slots/types.js";
-import { goalStatusText, passed, relayed, relayLine } from "./model.js";
+import { goalStatusText, relayed, relayLine } from "./model.js";
 import { openThread, reloadChannel, roomsApi, useRoomState, viewRoom } from "./store.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -27,11 +26,8 @@ function RelayLine({ view, runId }: { view: CrewView; runId: string }) {
 
 function AfterTurn({ props }: { props: TurnProps }) {
   const meta = useRoomState(props.view.channel?.id, openThread(props.view))?.runs[props.turn.id];
-  const view = turnView(props.turn.events);
-  const pass = !props.running && passed(view.text);
   const names = (meta?.addressees ?? []).map((id) => botOf(props.view, id)?.name).filter(Boolean);
   const parts: ReactNode[] = [];
-  if (pass) parts.push(<span key="pass">{botOf(props.view, meta?.botId)?.name ?? "This bot"} passed</span>);
   if (meta?.routed) parts.push(<span key="routed" title="Who answers was picked by a small model">Picked automatically · {Math.round(meta.routed.probability * 100)}%</span>);
   if (names.length) parts.push(<span key="to">→ {names.join(", ")}</span>);
   if (!parts.length) return null;

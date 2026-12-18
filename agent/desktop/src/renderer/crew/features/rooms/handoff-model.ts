@@ -14,7 +14,7 @@ export function chipText(state: HandoffState, problem?: string): string {
     case "working": return "working";
     case "waiting": return "waiting on you";
     case "done": return "done";
-    case "failed": return problem ? `failed: ${problem}` : "could not finish";
+    case "failed": return problem ? `failed: ${problem.replace(/^\d{3} \([^)]*\):\s*/, "")}` : "could not finish";
     case "stopped": return "stopped";
   }
 }

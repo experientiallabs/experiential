@@ -11,6 +11,7 @@ describe("hand-off chips", () => {
     expect(handoffState(item({}), true, true)).toBe("waiting");
     expect(handoffState(item({}), false, false)).toBe("stopped");
     expect(chipText(handoffState(item({ status: "failed", problem: "no key" }), false, false), "no key")).toBe("failed: no key");
+    expect(chipText("failed", "400 (invalid_request_error): The page could not be opened.")).toBe("failed: The page could not be opened.");
     expect(doneWhen(item({}).task)).toBe("three sources");
     expect(filesIn("I wrote notes/plan.md and `report.csv`.")).toEqual(["notes/plan.md", "report.csv"]);
   });
