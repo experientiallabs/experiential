@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
@@ -267,7 +267,30 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     await expect(page.getByText("Noted.", { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(systemOf(gateway.completions().at(-1)!)).toContain("- [terms] GA: General availability.");
 
-    // Save as template hands the department to the default exporter, a template file.
+    // Save as template: the default exporter writes a Crew file of the department's bots and its
+    // group chat, which the import review reads back; the JSON template file is still offered.
+    const crewFile = join(root, "research.crew.md");
+    await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as unknown as typeof dialog.showSaveDialog; }, crewFile);
+    await menu("Save as template…");
+    const save = page.getByRole("dialog", { name: "Save Research as a template" });
+    const exporters = save.getByRole("radiogroup", { name: "Save as" });
+    await expect(exporters.getByRole("radio", { name: "Save a Crew file" })).toBeChecked();
+    await expect(exporters.getByRole("radio")).toHaveCount(3);
+    await page.screenshot({ path: testInfo.outputPath("departments-template-light.png") });
+    await save.getByRole("button", { name: "Save template" }).click();
+    await expect(save).toHaveCount(0);
+    const markdown = await readFile(crewFile, "utf8");
+    expect(markdown).toMatch(/^---\nformat: exp-crew\n/);
+    expect(markdown).toContain("kind: team");
+    const plan = await page.evaluate(async (text) => {
+      const [found] = await window.desktop.crew.invoke("share", "open", { type: "text", text, label: "research.crew.md" }) as { token: string; kind: string; name: string; bots: number; channels: number }[];
+      const review = await window.desktop.crew.invoke("share", "review", found!.token) as { bots: { source: string }[]; channels: { source: string }[] };
+      return { found, bots: review.bots.map((entry) => entry.source), channels: review.channels.map((entry) => entry.source) };
+    }, markdown);
+    expect(plan.found).toMatchObject({ kind: "team", name: "Research", bots: 2 });
+    expect(plan.bots.sort()).toEqual(["Orin", "Wren"]);
+    expect(plan.channels.length).toBe(plan.found!.channels);
+
     await page.evaluate(() => {
       const saved: { name: string; url: string }[] = (window as unknown as { saved: typeof saved }).saved = [];
       const blobs = (window as unknown as { blobs: Map<string, Blob> }).blobs = new Map();
@@ -276,7 +299,8 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
       HTMLAnchorElement.prototype.click = function () { saved.push({ name: this.download, url: this.href }); };
     });
     await menu("Save as template…");
-    await page.getByRole("dialog", { name: "Save Research as a template" }).getByRole("button", { name: "Save template" }).click();
+    await save.getByRole("radiogroup", { name: "Save as" }).getByRole("radio", { name: "Save a template file" }).check();
+    await save.getByRole("button", { name: "Save template" }).click();
     const file = await page.evaluate(async () => {
       const { saved, blobs } = window as unknown as { saved: { name: string; url: string }[]; blobs: Map<string, Blob> };
       const entry = saved[0]!;

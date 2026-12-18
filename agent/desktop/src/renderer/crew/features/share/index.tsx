@@ -24,6 +24,7 @@ import { libraryRows, openShare, useShareScreen } from "./store.js";
 import { useConnectors } from "../../../components/Connectors.js";
 import { Fragment } from "react";
 import { TemplateGallery } from "./TemplateGallery.js";
+import "./department-exporters.js";
 
 const api = crewFeature<ShareApi>("share");
 const isChannel = (record: CrewBot | CrewChannel): record is CrewChannel => "leadId" in record;

@@ -5,8 +5,13 @@ import type { CrewView } from "../../slots/types.js";
 import { defineSlot } from "../../slots/registry.js";
 import { Dialog } from "./dialogs.js";
 
-/** A way to save a department template: a file today; the sharing feature can add its own format. */
-export interface TemplateExporter { id: string; order?: number; label: string; export(template: DepartmentTemplate): Promise<void> }
+/** What an exporter saves: the department's template, the department itself and the window (its roster). */
+export interface TemplateSource { department: Department; view: CrewView }
+/**
+ * A way to save a department template. The lowest `order` is the default: the sharing feature's Crew
+ * file (bots, skills and the department's channels), then this JSON file of profiles.
+ */
+export interface TemplateExporter { id: string; order?: number; label: string; export(template: DepartmentTemplate, source: TemplateSource): Promise<void> }
 export const templateExporters = defineSlot<TemplateExporter>("department template exporter");
 
 /** A file name for a template: its name in lowercase words. */
@@ -32,7 +37,7 @@ export function SaveTemplate({ view, department }: { view: CrewView; department:
   const exporters = templateExporters.entries();
   let choice = exporters[0]?.id;
   return <Dialog title={`Save ${department.name} as a template`} action="Save template" disabled={!exporters.length}
-    submit={async () => { await exporters.find((entry) => entry.id === choice)?.export(template); }}>
+    submit={async () => { await exporters.find((entry) => entry.id === choice)?.export(template, { department, view }); }}>
     <p className="text-xs font-normal leading-5 text-muted">{template.bots.length} {template.bots.length === 1 ? "bot" : "bots"} with their profiles, the shared instructions and new bot defaults. Chats, files and connections stay here.</p>
     {exporters.length > 1 && <div className="crew-members" role="radiogroup" aria-label="Save as">
       {exporters.map((entry, index) => <label key={entry.id}><input type="radio" name="exporter" defaultChecked={index === 0} onChange={() => { choice = entry.id; }} />
