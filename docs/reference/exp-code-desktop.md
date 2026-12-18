@@ -227,6 +227,40 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
+- **Notifications.** A bot that finishes, needs an approval or an answer, or fails raises a system
+  banner unless its chat is open in the focused window; one banner per bot, a newer one replaces the
+  older, and a click opens that chat. **Settings → Notifications** turns each kind on or off, sets each
+  bot's or channel's rule (everything, only when it needs you, or off) and keeps a feed of recent
+  notices. The dock badge counts chats with an unread reply. Other Crew features notify through
+  `notifyCrew` in `main/crew-features/shell/index.ts`.
+- **Spending, caps and pausing.** Crew counts the credits each run used (the gateway's charge on every
+  model response; 1 credit = 1 cent) per bot, shown in **Settings → Spending** and a bot's **Usage**
+  tab, with a CSV export. A cap in credits per day, per month or in total, for one bot or for every bot
+  together, is checked before new work starts (a run that crosses it finishes). A bot at its cap, or
+  paused from its menu (**Pause bot**, **Pause every bot**, or the menu bar item), keeps new messages,
+  triggers included, under the message box until it is resumed or the cap is raised; pausing also stops
+  what it is doing. Bots read their own usage with the `usage_read` tool.
+- **Secrets.** **Settings → Secrets** keeps keys and tokens in the system keychain (Electron
+  safeStorage), with a `.env` import and a choice of which bots may use each. Values never reach the
+  window or a model: a bot lists the names with `secrets_list` and runs a command with some of them in
+  its environment through `secrets_run` (asks once per chat), whose output shows `[NAME]` in place of
+  any value.
+- **Startup and power.** **Settings → Startup and power**: open at login (installed builds; starts
+  hidden in the menu bar), the menu bar item (who works, who waits, pause every bot), keep running when
+  the window closes, and keep the computer awake while bots work (not on battery unless allowed).
+  `--hidden` starts Crew without its window; a second `--hidden` launch leaves it hidden.
+- **Links.** `exp-crew://bot/<id>`, `exp-crew://channel/<id>`, `exp-crew://thread/<conversation>?owner=<id>`
+  and `exp-crew://settings/<section>` bring the window forward and open that chat or page. They never
+  send, stop or create anything; a link that arrives while Crew starts opens once its bots are loaded.
+  **Copy link** is in every bot's and channel's menu. Installed builds register the scheme.
+- **Language.** **Settings → Language** follows the system or picks one of 19 languages; Persian turns
+  the window right to left. Crew's text lives in `renderer/crew/locales/`, English first; a unit test
+  fails on hard-coded English under `renderer/crew/` and on a pack missing a key or a placeholder.
+- **First run and diagnostics.** On an empty profile Crew asks your name (bots use it), helps make a
+  first bot or the ready crew, and sets notifications and keep-awake, then opens the chat
+  (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it). **Settings → Diagnostics** copies or saves a bug-report
+  file (versions, settings, recent runs and the log; no messages, files, names or secrets) and opens
+  Crew's data folder. `EXP_CODE_DESKTOP_NOTIFICATIONS=record` keeps banners in the app for tests.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

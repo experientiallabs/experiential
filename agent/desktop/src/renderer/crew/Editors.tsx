@@ -61,7 +61,7 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
       <ModelPicker models={models} promotionStatus={promotionStatus} value={draft.model} onChange={(model) => set({ model })} disabled={!models.length} />
     </div>
     <fieldset className="crew-field"><legend className="mb-1.5">{t("crew.editor.color")}</legend>
-      <div className="crew-colors">{crewColors.map((color) => <label key={color} aria-label={color}>
+      <div className="crew-colors">{crewColors.map((color) => <label key={color} aria-label={t(`color.${color}`)}>
         <input type="radio" name="bot-color" value={color} checked={draft.color === color} onChange={() => set({ color })} />
         <BotAvatar bot={{ name: draft.name || "?", color }} size={26} />
       </label>)}</div>

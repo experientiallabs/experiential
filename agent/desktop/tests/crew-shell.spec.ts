@@ -167,3 +167,30 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew shell: choosing another language changes Crew's text and stays after a restart", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-language-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
+    const page = await app.firstWindow();
+    await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
+    await page.getByRole("tab", { name: "Language", exact: true }).click();
+    await page.getByRole("combobox", { name: "Language" }).selectOption("de");
+    await expect(page.getByRole("tab", { name: "Mitteilungen", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Stell deine Crew zusammen" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Diese Crew erstellen" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.lang)).toBe("de");
+    // Persian turns the window right to left; the choice survives a restart.
+    await page.evaluate(() => window.desktop.crew.invoke("shell", "change", { language: "fa" }));
+    await expect.poll(() => page.evaluate(() => document.documentElement.dir)).toBe("rtl");
+    await app.close(); app = undefined;
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
+    await expect.poll(() => app!.firstWindow().then((next) => next.evaluate(() => document.documentElement.dir))).toBe("rtl");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
