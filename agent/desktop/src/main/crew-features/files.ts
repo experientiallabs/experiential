@@ -1,0 +1,289 @@
+import { copyFile, lstat, mkdir, rename as move, rm, stat } from "node:fs/promises";
+import { basename, dirname, extname } from "node:path";
+import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, walk } from "./files-paths.js";
+import { previewFile } from "./files-preview.js";
+import { FilesStore } from "./files-store.js";
+import { teamTools } from "./files-team-tools.js";
+import { FILES_FEATURE, type FilesActivity, type FilesApi, type FilesBotExtension, type FilesEntry, type FilesLibraryGroup, type FilesRootKey } from "./files-types.js";
+import { teamFilesDir, writeBytesAtomic } from "./knowledge-io.js";
+import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
+
+/**
+ * Files: the team folder everyone shares, every bot's and channel's working folder, a preview of
+ * each file, comments, and who changed what. A run's changes are found by comparing the folder
+ * before and after it, and credited to the bot that answered.
+ */
+
+const MB = 1024 * 1024;
+export const UPLOAD_LIMIT = 100 * MB;
+export const TEAM_LIMIT = 5 * 1024 * MB;
+const ROOT = /^(team|bot:[0-9a-f-]{36}|channel:[0-9a-f-]{36})$/;
+/** Names an interpreter or the system would run on a double click: saved and opened as text instead. */
+const RUNNABLE = /\.(sh|bash|zsh|command|tool|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|exe|msi|scr|com|app|jar|py|pyw|rb|pl|php|scpt|applescript|desktop|lnk|reg)$/i;
+
+interface Speaker { id: string; name: string }
+interface RunWatch { speaker: Speaker; conversationId: string; folders: { root: FilesRootKey; dir: string; before: Map<string, string> }[]; recorded: Set<string> }
+
+const stores = new WeakMap<object, FilesStore>();
+/** The bot answering each conversation's next run (from `tools(plan)`), and the runs being watched. */
+const speakers = new Map<string, Speaker>();
+const watches = new Map<string, RunWatch>();
+
+export function storeOf(ctx: CrewFeatureContext): FilesStore {
+  let store = stores.get(ctx);
+  if (!store) stores.set(ctx, store = new FilesStore(ctx));
+  return store;
+}
+
+function rootKey(value: unknown): FilesRootKey {
+  if (typeof value !== "string" || !ROOT.test(value)) throw new Error("Choose a folder.");
+  return value as FilesRootKey;
+}
+
+/** A folder's place on disk and its name in the Files view. */
+export async function folderOf(ctx: CrewFeatureContext, root: FilesRootKey): Promise<{ dir: string; label: string }> {
+  if (root === "team") {
+    const dir = teamFilesDir(ctx);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    return { dir, label: "Team files" };
+  }
+  const [kind, id] = root.split(":") as ["bot" | "channel", string];
+  const roster = ctx.roster();
+  const record = kind === "bot" ? roster.bots.find((bot) => bot.id === id) : roster.channels.find((channel) => channel.id === id);
+  if (!record) throw new Error(`This ${kind} no longer exists.`);
+  return { dir: await ctx.app.workingDirectory(record.conversationId), label: record.name };
+}
+
+function rootOfChat(chat: { kind: "bot" | "channel"; id: string }): FilesRootKey {
+  return `${chat.kind}:${chat.id}`;
+}
+
+async function entries(ctx: CrewFeatureContext, root: FilesRootKey, dir: string): Promise<{ files: FilesEntry[]; folders: string[]; truncated: boolean }> {
+  const [listing, latest] = await Promise.all([walk(dir), storeOf(ctx).latest(root)]);
+  return {
+    folders: listing.folders, truncated: listing.truncated,
+    files: listing.files.map((file) => {
+      const last = latest.get(file.path);
+      return { ...file, ...(last ? { last: { action: last.action, by: last.by, at: last.at } } : {}) };
+    }),
+  };
+}
+
+/** The absolute path of an existing regular file of a folder. */
+async function fileIn(ctx: CrewFeatureContext, root: FilesRootKey, path: unknown): Promise<{ absolute: string; path: string }> {
+  const relative = cleanRelative(path);
+  if (!relative) throw new Error("Choose a file.");
+  const absolute = await confined((await folderOf(ctx, root)).dir, relative);
+  const info = await lstat(absolute).catch(() => null);
+  if (!info?.isFile()) throw new Error("This file no longer exists.");
+  return { absolute, path: relative };
+}
+
+/** A free name in `folder` for `name`, adding " (2)", " (3)"... before the extension. */
+async function freeName(dir: string, folder: string, name: string): Promise<string> {
+  const extension = extname(name), stem = name.slice(0, name.length - extension.length);
+  for (let index = 1; index < 1000; index += 1) {
+    const candidate = `${folder ? `${folder}/` : ""}${index === 1 ? name : `${stem} (${index})${extension}`}`;
+    if (!await lstat(await confined(dir, candidate)).then(() => true, () => false)) return candidate;
+  }
+  throw new Error("This folder already has too many files with that name.");
+}
+
+async function teamRoom(dir: string, adding: number): Promise<void> {
+  if (adding > UPLOAD_LIMIT) throw new Error(`Files up to ${UPLOAD_LIMIT / MB} MB can be uploaded.`);
+  const used = (await walk(dir, 100_000)).files.reduce((sum, file) => sum + file.size, 0);
+  if (used + adding > TEAM_LIMIT) throw new Error("The team folder is full. Delete some files first.");
+}
+
+async function teamFolder(ctx: CrewFeatureContext, folder: unknown): Promise<{ dir: string; folder: string }> {
+  const dir = (await folderOf(ctx, "team")).dir;
+  const clean = cleanRelative(folder ?? "", "Folder");
+  if (clean) {
+    const info = await lstat(await confined(dir, clean)).catch(() => null);
+    if (!info?.isDirectory()) throw new Error("This folder no longer exists.");
+  }
+  return { dir, folder: clean };
+}
+
+const person = { kind: "person" } as const;
+
+async function library(ctx: CrewFeatureContext, botId: unknown): Promise<FilesLibraryGroup[]> {
+  if (typeof botId !== "string") throw new Error("Choose a bot.");
+  const own: FilesRootKey = `bot:${botId}`;
+  const groups: FilesLibraryGroup[] = [];
+  const mine = await folderOf(ctx, rootKey(own));
+  groups.push({ root: own, label: "Its folder", files: (await entries(ctx, own, mine.dir)).files });
+  for (const [root, paths] of await storeOf(ctx).writtenBy(botId)) {
+    if (root === own) continue;
+    const folder = await folderOf(ctx, root).catch(() => null);
+    if (!folder) continue;
+    const files: FilesEntry[] = [];
+    for (const [path, last] of paths) {
+      const info = await confined(folder.dir, path).then((absolute) => stat(absolute)).catch(() => null);
+      if (info?.isFile()) files.push({ path, size: info.size, modified: info.mtimeMs, last: { action: last.action, by: last.by, at: last.at } });
+    }
+    files.sort((a, b) => b.modified - a.modified);
+    if (files.length) groups.push({ root, label: root === "team" ? "In Team files" : `In ${folder.label}`, files });
+  }
+  return groups;
+}
+
+export const files = defineCrewFeature<FilesApi>({
+  id: FILES_FEATURE,
+  title: "Files",
+  handlers: {
+    list: async (ctx, root) => {
+      const key = rootKey(root);
+      const folder = await folderOf(ctx, key);
+      return { root: key, label: folder.label, ...(await entries(ctx, key, folder.dir)) };
+    },
+    library: (ctx, botId) => library(ctx, botId),
+    preview: async (ctx, root, path) => {
+      const file = await fileIn(ctx, rootKey(root), path);
+      return previewFile(file.absolute, file.path);
+    },
+    reveal: async (ctx, root, path) => {
+      const key = rootKey(root);
+      await ctx.app.reveal(path === null ? (await folderOf(ctx, key)).dir : (await fileIn(ctx, key, path)).absolute);
+    },
+    open: async (ctx, root, path) => {
+      const file = await fileIn(ctx, rootKey(root), path);
+      if (RUNNABLE.test(file.path)) throw new Error("This kind of file could run a program. Use Show in folder instead.");
+      await ctx.app.openPath(file.absolute);
+    },
+    activity: async (ctx, root) => (await storeOf(ctx).activity(root === null ? null : rootKey(root))).slice(-500).reverse(),
+    upload: async (ctx, folderArg) => {
+      const { dir, folder } = await teamFolder(ctx, folderArg);
+      const picked = await ctx.app.pickFiles({ title: "Upload to Team files", multiple: true });
+      const added: string[] = [];
+      for (const source of picked) {
+        const info = await stat(source);
+        if (!info.isFile()) continue;
+        await teamRoom(dir, info.size);
+        const path = await freeName(dir, folder, cleanName(basename(source)));
+        await copyFile(source, await confined(dir, path));
+        added.push(path);
+      }
+      await storeOf(ctx).record(added.map((path) => ({ root: "team", path, action: "uploaded", by: person })));
+      if (added.length) ctx.emit("changed", { root: "team" });
+      return added;
+    },
+    uploadBytes: async (ctx, folderArg, name, bytes) => {
+      if (!(bytes instanceof Uint8Array)) throw new Error("This file could not be read.");
+      const { dir, folder } = await teamFolder(ctx, folderArg);
+      await teamRoom(dir, bytes.byteLength);
+      const path = await freeName(dir, folder, cleanName(name));
+      await writeBytesAtomic(await confined(dir, path), bytes);
+      await storeOf(ctx).record([{ root: "team", path, action: "uploaded", by: person }]);
+      ctx.emit("changed", { root: "team" });
+      return path;
+    },
+    makeFolder: async (ctx, parent, name) => {
+      const { dir, folder } = await teamFolder(ctx, parent);
+      const path = `${folder ? `${folder}/` : ""}${cleanName(name)}`;
+      const absolute = await confined(dir, path);
+      if (await lstat(absolute).then(() => true, () => false)) throw new Error("Something with this name is already here.");
+      await mkdir(absolute, { mode: 0o700 });
+      await storeOf(ctx).record([{ root: "team", path, action: "folder", by: person }]);
+      ctx.emit("changed", { root: "team" });
+      return path;
+    },
+    rename: async (ctx, pathArg, name) => {
+      const dir = (await folderOf(ctx, "team")).dir;
+      const path = cleanRelative(pathArg);
+      if (!path) throw new Error("Choose a file or folder.");
+      const from = await confined(dir, path);
+      if (!await lstat(from).then(() => true, () => false)) throw new Error("This file no longer exists.");
+      const target = `${path.includes("/") ? `${dirname(path)}/` : ""}${cleanName(name)}`;
+      if (target === path) return path;
+      const to = await confined(dir, target);
+      if (await lstat(to).then(() => true, () => false)) throw new Error("Something with this name is already here.");
+      await move(from, to);
+      await storeOf(ctx).rename("team", path, target);
+      await storeOf(ctx).record([{ root: "team", path: target, from: path, action: "renamed", by: person }]);
+      ctx.emit("changed", { root: "team" });
+      return target;
+    },
+    remove: async (ctx, pathArg) => {
+      const dir = (await folderOf(ctx, "team")).dir;
+      const path = cleanRelative(pathArg);
+      if (!path) throw new Error("Choose a file or folder.");
+      const absolute = await confined(dir, path);
+      const info = await lstat(absolute).catch(() => null);
+      if (!info) throw new Error("This file no longer exists.");
+      if (!await ctx.app.confirm(`Delete ${basename(path)}?`, info.isDirectory() ? "This deletes the folder and everything in it. This can't be undone." : "This can't be undone.", "Delete")) return false;
+      await rm(absolute, { recursive: info.isDirectory(), force: false });
+      await storeOf(ctx).record([{ root: "team", path, action: "deleted", by: person }]);
+      ctx.emit("changed", { root: "team" });
+      return true;
+    },
+    download: async (ctx, root, path) => {
+      const file = await fileIn(ctx, rootKey(root), path);
+      const name = basename(file.path);
+      const target = await ctx.app.pickSaveTarget({ title: "Save a copy", defaultName: RUNNABLE.test(name) ? `${name}.txt` : name });
+      if (!target) return null;
+      await copyFile(file.absolute, target);
+      return target;
+    },
+    comments: async (ctx, root) => storeOf(ctx).comments(root === null ? null : rootKey(root)),
+    addComment: async (ctx, root, path, line, text) => {
+      const file = await fileIn(ctx, rootKey(root), path);
+      return storeOf(ctx).addComment(rootKey(root), file.path, typeof line === "number" ? line : null, text);
+    },
+    setComment: async (ctx, id, state) => {
+      if (state !== "open" && state !== "inserted" && state !== "resolved") throw new Error("Unknown comment state.");
+      await storeOf(ctx).updateComment(id, (comment) => ({ ...comment, state }));
+    },
+    removeComment: async (ctx, id) => { await storeOf(ctx).updateComment(id, () => null); },
+    setCanEditTeam: async (ctx, botId, allowed) => {
+      if (typeof botId !== "string" || !ctx.roster().bots.some((bot) => bot.id === botId)) throw new Error("This bot no longer exists.");
+      await ctx.setExtension({ kind: "bot", id: botId }, allowed === true ? { canEditTeamFiles: true } satisfies FilesBotExtension : undefined);
+    },
+  },
+  instructions: (plan, ctx) => {
+    const canEdit = canEditTeam(plan.speaker.extensions);
+    return `Team files: ${teamFilesDir(ctx)} is one folder shared by everyone on the team. Read it with team_files_list and team_files_read. `
+      + (canEdit ? "You may add or change files there with team_files_write; files in templates/ stay read-only." : "It is read-only for you: if something there should change, tell the person.");
+  },
+  tools: (plan, ctx) => {
+    speakers.set(plan.conversationId, { id: plan.speaker.id, name: plan.speaker.name });
+    return teamTools(ctx, canEditTeam(plan.speaker.extensions), async (path, action) => {
+      watches.get(plan.conversationId)?.recorded.add(path);
+      await storeOf(ctx).record([{ root: "team", path, action, by: { kind: "bot", id: plan.speaker.id, name: plan.speaker.name }, conversationId: plan.conversationId }]);
+      ctx.emit("changed", { root: "team" });
+    });
+  },
+  onRunStart: async (run, ctx) => {
+    const roster = ctx.roster();
+    const speaker = speakers.get(run.conversationId)
+      ?? (run.chat.kind === "bot" ? roster.bots.filter((bot) => bot.id === run.chat.id).map((bot) => ({ id: bot.id, name: bot.name }))[0] : undefined);
+    if (!speaker) return;
+    const roots: FilesRootKey[] = [rootOfChat(run.chat), "team"];
+    const folders = await Promise.all(roots.map(async (root) => {
+      const { dir } = await folderOf(ctx, root);
+      return { root, dir, before: await snapshot(dir) };
+    }));
+    watches.set(run.conversationId, { speaker, conversationId: run.conversationId, folders, recorded: new Set() });
+  },
+  onRunEnd: async (run, ctx) => {
+    const watch = watches.get(run.conversationId);
+    if (!watch) return;
+    watches.delete(run.conversationId);
+    const by = { kind: "bot" as const, id: watch.speaker.id, name: watch.speaker.name };
+    const changes: Omit<FilesActivity, "id" | "at">[] = [];
+    for (const folder of watch.folders) {
+      const diff = diffSnapshots(folder.before, await snapshot(folder.dir));
+      const skip = (path: string) => folder.root === "team" && watch.recorded.has(path);
+      for (const [action, paths] of [["created", diff.created], ["changed", diff.changed], ["deleted", diff.deleted]] as const) {
+        for (const path of paths) if (!skip(path)) changes.push({ root: folder.root, path, action, by, conversationId: watch.conversationId });
+      }
+    }
+    await storeOf(ctx).record(changes);
+    if (changes.length) ctx.emit("changed", { roots: [...new Set(changes.map((change) => change.root))] });
+  },
+  onRemoved: async (kind, record, ctx) => { await storeOf(ctx).forget(`${kind}:${record.id}`); },
+});
+
+function canEditTeam(extensions: Record<string, unknown>): boolean {
+  return (extensions[FILES_FEATURE] as FilesBotExtension | undefined)?.canEditTeamFiles === true;
+}

@@ -1,0 +1,117 @@
+import { randomUUID } from "node:crypto";
+import type { CrewFeatureContext } from "./types.js";
+import type { FilesActivity, FilesComment, FilesRootKey } from "./files-types.js";
+
+/**
+ * The Files feature's own records, in its data folder: the activity log (who changed what, and
+ * when) and file comments. Writes are serialized, because runs end concurrently.
+ */
+
+export const MAX_ACTIVITY = 5000;
+export const MAX_COMMENTS = 500;
+const COMMENT_CHARS = 4000;
+
+type Context = Pick<CrewFeatureContext, "readJson" | "writeJson">;
+
+export class FilesStore {
+  private writing: Promise<unknown> = Promise.resolve();
+  constructor(private readonly ctx: Context) {}
+
+  private change<T>(action: () => Promise<T>): Promise<T> {
+    const next = this.writing.then(action, action);
+    this.writing = next.catch(() => {});
+    return next;
+  }
+
+  async activity(root?: FilesRootKey | null): Promise<FilesActivity[]> {
+    const { entries } = await this.ctx.readJson<{ entries: FilesActivity[] }>("activity.json", { entries: [] });
+    return root ? entries.filter((entry) => entry.root === root) : entries;
+  }
+
+  /** Adds changes to the log, dropping the oldest past the limit. */
+  record(changes: Omit<FilesActivity, "id" | "at">[], at = Date.now()): Promise<void> {
+    if (!changes.length) return Promise.resolve();
+    return this.change(async () => {
+      const entries = await this.activity();
+      entries.push(...changes.map((change) => ({ id: randomUUID(), at, ...change })));
+      await this.ctx.writeJson("activity.json", { entries: entries.slice(-MAX_ACTIVITY) });
+    });
+  }
+
+  /** The latest change of each path of a folder. */
+  async latest(root: FilesRootKey): Promise<Map<string, FilesActivity>> {
+    const latest = new Map<string, FilesActivity>();
+    for (const entry of await this.activity(root)) {
+      if (entry.action === "deleted") latest.delete(entry.path);
+      else latest.set(entry.path, entry);
+      if (entry.action === "renamed" && entry.from) latest.delete(entry.from);
+    }
+    return latest;
+  }
+
+  /** Paths in each channel folder whose latest change a bot made: root, then paths. */
+  async writtenBy(botId: string): Promise<Map<FilesRootKey, Map<string, FilesActivity>>> {
+    const byRoot = new Map<FilesRootKey, Map<string, FilesActivity>>();
+    for (const entry of await this.activity()) {
+      const paths = byRoot.get(entry.root) ?? new Map<string, FilesActivity>();
+      byRoot.set(entry.root, paths);
+      if (entry.action === "deleted") { paths.delete(entry.path); continue; }
+      if (entry.action === "renamed" && entry.from) paths.delete(entry.from);
+      if (entry.by.kind === "bot" && entry.by.id === botId) paths.set(entry.path, entry);
+      else paths.delete(entry.path);
+    }
+    for (const [root, paths] of byRoot) if (!paths.size) byRoot.delete(root);
+    return byRoot;
+  }
+
+  /** Moves recorded history along with a renamed file or folder. */
+  rename(root: FilesRootKey, from: string, to: string): Promise<void> {
+    return this.change(async () => {
+      const move = (path: string) => path === from ? to : path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path;
+      const entries = (await this.activity()).map((entry) => entry.root === root ? { ...entry, path: move(entry.path) } : entry);
+      await this.ctx.writeJson("activity.json", { entries });
+      const comments = (await this.comments()).map((comment) => comment.root === root ? { ...comment, path: move(comment.path) } : comment);
+      await this.ctx.writeJson("comments.json", { comments });
+    });
+  }
+
+  /** Forgets a removed bot's or channel's folder. */
+  forget(root: FilesRootKey): Promise<void> {
+    return this.change(async () => {
+      await this.ctx.writeJson("activity.json", { entries: (await this.activity()).filter((entry) => entry.root !== root) });
+      await this.ctx.writeJson("comments.json", { comments: (await this.comments()).filter((comment) => comment.root !== root) });
+    });
+  }
+
+  async comments(root?: FilesRootKey | null): Promise<FilesComment[]> {
+    const { comments } = await this.ctx.readJson<{ comments: FilesComment[] }>("comments.json", { comments: [] });
+    return root ? comments.filter((comment) => comment.root === root) : comments;
+  }
+
+  addComment(root: FilesRootKey, path: string, line: number | null, text: unknown): Promise<FilesComment> {
+    if (typeof text !== "string" || !text.trim()) throw new Error("Write a comment.");
+    if (text.length > COMMENT_CHARS) throw new Error("This comment is too long.");
+    if (line !== null && (!Number.isInteger(line) || line < 1 || line > 10_000_000)) throw new Error("Choose a line of the file.");
+    return this.change(async () => {
+      const comments = await this.comments();
+      if (comments.filter((comment) => comment.state !== "resolved").length >= MAX_COMMENTS) throw new Error("There are too many open comments. Resolve some first.");
+      const comment: FilesComment = { id: randomUUID(), root, path, ...(line ? { line } : {}), text: text.trim(), createdAt: Date.now(), state: "open" };
+      // Resolved comments make room first, oldest first.
+      const kept = [...comments, comment];
+      for (let index = kept.findIndex((entry) => entry.state === "resolved"); kept.length > MAX_COMMENTS * 2 && index !== -1; index = kept.findIndex((entry) => entry.state === "resolved")) kept.splice(index, 1);
+      await this.ctx.writeJson("comments.json", { comments: kept });
+      return comment;
+    });
+  }
+
+  updateComment(id: unknown, update: (comment: FilesComment) => FilesComment | null): Promise<void> {
+    return this.change(async () => {
+      const comments = await this.comments();
+      const index = comments.findIndex((comment) => comment.id === id);
+      if (index === -1) throw new Error("This comment no longer exists.");
+      const next = update(comments[index]!);
+      if (next) comments[index] = next; else comments.splice(index, 1);
+      await this.ctx.writeJson("comments.json", { comments });
+    });
+  }
+}
