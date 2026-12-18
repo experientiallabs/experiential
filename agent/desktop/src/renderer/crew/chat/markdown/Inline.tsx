@@ -128,7 +128,7 @@ export function GatedImage({ src, alt }: { src: string; alt: string }) {
 function ReadyImage({ url, source, alt }: { url: string; source: string; alt: string }) {
   const [open, setOpen] = useState<{ images: LightboxImage[]; start: number } | null>(null);
   return <>
-    <img className="md-image md-image-open" src={url} alt={alt} data-source={source} role="button" tabIndex={0}
+    <img className="md-image" src={url} alt={alt} data-source={source} data-lightbox="" role="button" tabIndex={0}
       onClick={(event) => setOpen(lightboxOf(event.currentTarget))}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOpen(lightboxOf(event.currentTarget)); } }} />
     {open && <ImageLightbox images={open.images} start={open.start} close={() => setOpen(null)} />}
@@ -136,7 +136,7 @@ function ReadyImage({ url, source, alt }: { url: string; source: string; alt: st
 }
 /** The loaded pictures of the message `image` is in, and where `image` sits among them. */
 function lightboxOf(image: HTMLImageElement): { images: LightboxImage[]; start: number } {
-  const all = [...(image.closest("[data-message]") ?? image.parentElement ?? image).querySelectorAll<HTMLImageElement>("img.md-image-open")];
+  const all = [...(image.closest("[data-message]") ?? image.parentElement ?? image).querySelectorAll<HTMLImageElement>("img.md-image[data-lightbox]")];
   const list = all.length ? all : [image];
   return { images: list.map((entry) => ({ url: entry.src, source: entry.dataset.source ?? entry.src, alt: entry.alt })), start: Math.max(0, list.indexOf(image)) };
 }
