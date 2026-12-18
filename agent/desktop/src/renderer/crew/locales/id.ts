@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const id: Messages = {
   ...autoChatPacks["id"],
@@ -12,6 +13,7 @@ export const id: Messages = {
   ...p6MediaPacks["id"],
   ...chatSlotsPacks["id"],
   ...dedupePacks["id"],
+  ...knowledgePanesPacks["id"],
   "common.back": "Kembali",
   "common.cancel": "Batal",
   "common.continue": "Lanjutkan",
@@ -406,7 +408,6 @@ export const id: Messages = {
   "crew.empty.createCrew": "Buat crew ini",
   "crew.empty.footnote": "Bot berjalan di komputermu, masing-masing di foldernya sendiri, dan memanggil model lewat gateway Experiential kamu. Kamu bisa mengedit setiap bot nanti.",
 
-  "crew.preview.label": "Pratinjau {path}",
   "crew.preview.showInFolder": "Tampilkan di folder",
   "crew.preview.close": "Tutup pratinjau",
   "crew.preview.loading": "Memuat pratinjau...",

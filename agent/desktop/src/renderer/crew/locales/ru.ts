@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const ru: Messages = {
   ...autoChatPacks["ru"],
@@ -12,6 +13,7 @@ export const ru: Messages = {
   ...p6MediaPacks["ru"],
   ...chatSlotsPacks["ru"],
   ...dedupePacks["ru"],
+  ...knowledgePanesPacks["ru"],
   "common.back": "Назад",
   "common.cancel": "Отмена",
   "common.continue": "Продолжить",
@@ -422,7 +424,6 @@ export const ru: Messages = {
   "crew.empty.createCrew": "Создать эту команду",
   "crew.empty.footnote": "Боты работают на вашем компьютере, каждый в своей папке, и обращаются к моделям через ваш шлюз Experiential. Любого бота можно изменить позже.",
 
-  "crew.preview.label": "Просмотр {path}",
   "crew.preview.showInFolder": "Показать в папке",
   "crew.preview.close": "Закрыть просмотр",
   "crew.preview.loading": "Загрузка просмотра...",

@@ -3,6 +3,8 @@ import { Section } from "../../CrewSidebar.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
+import { paletteCommands } from "../../slots/palette.js";
+import { t } from "../../locales/use-locale.js";
 import { openProfileTab, profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
 import { sidebarSections } from "../../slots/sidebar.js";
@@ -53,3 +55,4 @@ chatMenuItems.register({ id: "skills-save", label: "Save as skill", appliesTo: [
 } });
 settingsSections.register({ id: "skills", label: "Skill learning", render: () => <SkillsSettings /> });
 overlays.register({ id: "skill-finder", render: () => <SkillFinder /> });
+paletteCommands.register({ id: "skills", order: 20, label: () => t("palette.skills"), keywords: () => [t("palette.skillsKeyword")], run: () => openFinder() });

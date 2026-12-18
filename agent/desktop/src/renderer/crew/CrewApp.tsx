@@ -35,7 +35,7 @@ import { ChannelHolds } from "./channel/Holds.js";
 import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { onOpenProfileTab } from "./slots/profile-tabs.js";
-import { useFilePreview } from "./FilePreview.js";
+import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";
@@ -113,7 +113,8 @@ export function CrewApp() {
   // A message sent while the chat works waits in Crew's queue (or goes into the turn) and starts when it can.
   const canSend = state.connected && !startingHere && !signingIn && !!lead && !(bot?.archivedAt);
   const defaultModel = state.models.find((model) => model.id === "experiential-large")?.id ?? state.models[0]?.id ?? "";
-  const preview = useFilePreview(conversationId);
+  // A file from the profile panel opens beside the chat, like a file link in a reply.
+  const openFile = useCallback((path: string) => { if (conversationId) openFilePane(conversationId, path); }, [conversationId]);
   const channelSpeakers = conversationId ? speakers[conversationId] ?? {} : {};
   const speakerOf = (runId: string) => roster.bots.find((entry) => entry.id === channelSpeakers[runId]) ?? lead;
 
@@ -304,9 +305,9 @@ export function CrewApp() {
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
     : bot && settingsPage?.botId === bot.id ? <BotSettingsPanel key={bot.id} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} />
     : bot ? <BotPanel bot={bot} conversation={state.conversations.find((entry) => entry.id === bot.conversationId)} connectors={connectors.rows} files={files}
-      canRun={canSend} launch={launch} openFile={preview.open} edit={() => shell.openSettings(bot.id)} tab={panelTab} setTab={setPanelTab}
+      canRun={canSend} launch={launch} openFile={openFile} edit={() => shell.openSettings(bot.id)} tab={panelTab} setTab={setPanelTab}
       remove={() => shell.removeBot(bot)} changed={(problem) => problem ? setError(problem) : void refresh().catch(() => {})} />
-    : channel ? <ChannelProfile channel={channel} bots={roster.bots} files={files} canRun={canSend} launch={launch} openFile={preview.open}
+    : channel ? <ChannelProfile channel={channel} bots={roster.bots} files={files} canRun={canSend} launch={launch} openFile={openFile}
       edit={() => setEditing({ kind: "channel", channel })} remove={() => shell.removeChannel(channel)} />
     : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">{t("crew.app.chooseChat")}</p></div>;
   const signedOut = !state.connected && roster.bots.length === 0;
@@ -328,7 +329,7 @@ export function CrewApp() {
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : mainView ? mainView.render(view)
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
-            starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={statusLine} openFile={preview.open} composerRef={composer}
+            starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={statusLine} openFile={openFile} composerRef={composer}
             notice={<>
               {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}</p>}
               {waitingChat && <button className="mb-3 text-xs text-accent" onClick={() => select("leadId" in waitingChat ? { kind: "channel", id: waitingChat.id } : { kind: "bot", id: waitingChat.id })}>
@@ -347,7 +348,6 @@ export function CrewApp() {
       {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}
-      {preview.dialog}
       {asking && <ConfirmDialog request={asking.request} answer={asking.answer} />}
       {dialog === "palette" && <CommandPalette close={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutSheet close={() => setDialog(null)} />}

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { TabRow, uniqueTabs } from "../TabRow.js";
 import { MoreHorizontal, Settings } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, SkillRef } from "../../../shared.js";
 import { ChiefBadge, ChiefLabel } from "../ChiefBadge.js";
@@ -6,6 +7,7 @@ import { BotAvatar, avatarState } from "../Avatar.js";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { onOpenProfileTab, profileTabs } from "../slots/profile-tabs.js";
+import type { ProfileTab } from "../slots/types.js";
 import { useCrewShell, type CrewPanelTab } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { ActivityTab } from "./ActivityTab.js";
@@ -26,6 +28,8 @@ export interface BotPanelProps {
 const builtIn: { id: CrewPanelTab; label: string }[] = [
   { id: "activity", label: "Activity" }, { id: "threads", label: "Threads" }, { id: "library", label: "Library" }, { id: "about", label: "About" },
 ];
+
+const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 function About({ bot, conversation, connectors }: Pick<BotPanelProps, "bot" | "conversation" | "connectors">) {
   const shell = useCrewShell();
@@ -54,20 +58,25 @@ export function BotPanel(props: BotPanelProps) {
   const modelName = useModelName();
   const [extra, setExtra] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const tablist = useRef<HTMLDivElement>(null);
-  const botTabs = profileTabs.entries().filter((entry) => entry.appliesTo.includes("bot"));
-  // A feature's bot files join the Library tab; the rest are tabs of their own.
-  const library = botTabs.filter((entry) => entry.inLibrary);
-  const features = botTabs.filter((entry) => !entry.inLibrary);
-  const tabs = [...builtIn, ...features.map((entry) => ({ id: entry.id, label: entry.label }))];
+  const all = profileTabs.entries().filter((entry) => entry.appliesTo.includes("bot"));
+  // A feature tab named like a panel tab ("Library") folds into it: one tab per name.
+  const foldsInto = (entry: ProfileTab) => entry.inLibrary ? "library" : builtIn.find((own) => sameLabel(own.label, entry.label))?.id;
+  const features = all.filter((entry) => !foldsInto(entry));
+  const folded = (id: CrewPanelTab) => all.filter((entry) => foldsInto(entry) === id);
+  const tabs = uniqueTabs([...builtIn, ...features.map((entry) => ({ id: entry.id, label: entry.label }))]);
   const feature = features.find((entry) => entry.id === extra);
   const current = feature ? feature.id : tab;
   // A tab the shell opens wins over a feature tab chosen before.
   useEffect(() => { setExtra(null); }, [tab]);
   useEffect(() => { setExtra(null); setMenu(null); }, [bot.id]);
-  // A feature asked for a tab (Memory from a bot's menu, say): open it here.
-  const chooseRef = useRef<(id: string) => void>(() => {});
-  useEffect(() => onOpenProfileTab((id) => chooseRef.current(id)), []);
+  // `openProfileTab(id)` from a feature (Memory, Skills, ...) opens that tab here.
+  const opener = useRef<(id: string) => void>(() => {});
+  opener.current = (id) => {
+    const entry = all.find((candidate) => candidate.id === id);
+    const target = entry ? foldsInto(entry) ?? entry.id : id;
+    if (tabs.some((candidate) => candidate.id === target)) choose(target);
+  };
+  useEffect(() => onOpenProfileTab((id) => opener.current(id)), []);
 
   const crew = window.desktop.crew, chat = { kind: "bot" as const, id: bot.id };
   const actions: MenuAction[] = [
@@ -79,19 +88,10 @@ export function BotPanel(props: BotPanelProps) {
   ];
 
   function choose(id: string) {
-    const target = library.some((entry) => entry.id === id) ? "library" : id;
+    const entry = all.find((candidate) => candidate.id === id);
+    const target = entry ? foldsInto(entry) ?? id : id;
     if (builtIn.some((entry) => entry.id === target)) { setExtra(null); setTab(target as CrewPanelTab); }
     else if (features.some((entry) => entry.id === target)) setExtra(target);
-  }
-  chooseRef.current = choose;
-  function arrows(event: KeyboardEvent<HTMLDivElement>) {
-    const index = tabs.findIndex((entry) => entry.id === current);
-    const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
-    if (next === null) return;
-    event.preventDefault();
-    const target = tabs[(next + tabs.length) % tabs.length]!;
-    choose(target.id);
-    tablist.current?.querySelector<HTMLButtonElement>(`#crew-bp-tab-${target.id}`)?.focus();
   }
   function escape(event: KeyboardEvent<HTMLElement>) {
     // Menus, fields and dialogs inside the panel own their Escape.
@@ -120,18 +120,14 @@ export function BotPanel(props: BotPanelProps) {
       <span>Paused. Messages wait until you resume.</span>
       <button type="button" className="crew-bp-link" onClick={() => void shell.run(() => crew.setFlags(chat, { paused: false }))}>Resume</button>
     </div>}
-    <div ref={tablist} className="crew-bp-tabs" role="tablist" aria-label={`${bot.name} sections`} onKeyDown={arrows}>
-      {tabs.map((entry) => <button key={entry.id} type="button" role="tab" id={`crew-bp-tab-${entry.id}`} aria-selected={current === entry.id}
-        aria-controls="crew-bp-tabpanel" tabIndex={current === entry.id ? 0 : -1} onClick={() => choose(entry.id)}>{entry.label}</button>)}
-    </div>
+    <TabRow tabs={tabs} selected={current} choose={choose} label={`${bot.name} sections`} idPrefix="crew-bp-tab-" panelId="crew-bp-tabpanel" className="crew-tabs crew-bp-tabs" />
     <div id="crew-bp-tabpanel" role="tabpanel" aria-labelledby={`crew-bp-tab-${current}`} className="crew-bp-body">
       {feature ? <Fragment key={feature.id}>{feature.render({ chat, bot, view })}</Fragment>
-        : tab === "activity" ? <ActivityTab bot={bot} />
-        : tab === "threads" ? <ThreadsTab bot={bot} />
-        : tab === "library" ? <LibraryTab {...props} files={library.length ? null : props.files}>
-          {library.map((entry) => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment>)}
-        </LibraryTab>
-        : <About bot={bot} conversation={props.conversation} connectors={props.connectors} />}
+        : tab === "library" ? <LibraryTab {...props} filesSection={folded("library").map((entry) => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment>)} />
+        : <>
+          {tab === "activity" ? <ActivityTab bot={bot} /> : tab === "threads" ? <ThreadsTab bot={bot} /> : <About bot={bot} conversation={props.conversation} connectors={props.connectors} />}
+          {folded(tab).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment>)}
+        </>}
     </div>
   </aside>;
 }

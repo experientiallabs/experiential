@@ -229,3 +229,16 @@ export interface SlashCommandItem {
  * chat, in registration order), so the list can follow the feature's own store.
  */
 export interface SlashCommandSource { id: string; order?: number; use(props: { chat: CrewChat; view: CrewView }): readonly SlashCommandItem[] }
+/** One command a feature adds to the command palette's Commands group. */
+export interface PaletteCommand {
+  id: string;
+  order?: number;
+  /** The row's text; a function so it follows the language. */
+  label(view: CrewView): string;
+  /** More words the search matches. */
+  keywords?(view: CrewView): string[];
+  /** Leaves the row out (nothing to open in this chat). */
+  hidden?(view: CrewView): boolean;
+  /** Runs after the palette closed and focus went back. */
+  run(view: CrewView): void;
+}

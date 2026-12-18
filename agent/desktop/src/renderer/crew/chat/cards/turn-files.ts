@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { openSidePane } from "../../slots/side-panes.js";
 import type { RunEvent, Turn } from "../../../../shared.js";
 
 /** A file the bot created or changed in one turn. */
@@ -48,17 +48,10 @@ export function fileSize(bytes: number | null): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// The file open beside the chat. One per window: any card can open it; the pane the builder places shows it.
-let open: { conversationId: string; path: string } | null = null;
-const listeners = new Set<() => void>();
-const notify = () => { for (const listener of listeners) listener(); };
+/** The side pane (`slots/side-panes.ts`) that shows a file of a chat's folder; `FilePane.tsx` registers it. */
+export const FILE_PANE = "chat-file";
+/** What the file pane shows: a path of the conversation's folder. */
+export interface FilePanePayload { path: string }
 
-/** Opens `path` of a conversation's folder in the pane beside the chat. */
-export function openFilePane(conversationId: string, path: string): void { open = { conversationId, path }; notify(); }
-/** Closes the pane. */
-export function closeFilePane(): void { open = null; notify(); }
-/** The file open beside the chat of `conversationId`, or null. */
-export function useFilePaneTarget(conversationId: string | null): string | null {
-  const target = useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => open, () => null);
-  return target && target.conversationId === conversationId ? target.path : null;
-}
+/** Opens `path` of a conversation's folder in the pane beside the chat (one pane per conversation, remembered). */
+export function openFilePane(conversationId: string, path: string): void { openSidePane(conversationId, FILE_PANE, { path } satisfies FilePanePayload); }

@@ -10,6 +10,7 @@ import { roomsHeadEn } from "./rooms-head.js";
 import { updatesEn } from "./updates.js";
 import { queueEn } from "./queue.js";
 import { p6MediaEn } from "./p6-media.js";
+import { knowledgePanesEn } from "./knowledge-panes.js";
 
 /** Every area's English text. Merged into `en`; each translated pack has its own copy of these keys. */
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn } as const;
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn } as const;

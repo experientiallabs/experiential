@@ -400,7 +400,6 @@ export const en = {
   "crew.empty.createCrew": "Create this crew",
   "crew.empty.footnote": "Bots run on your computer, each in its own folder, and call models through your Experiential gateway. You can edit every bot later.",
 
-  "crew.preview.label": "Preview {path}",
   "crew.preview.showInFolder": "Show in folder",
   "crew.preview.close": "Close preview",
   "crew.preview.loading": "Loading preview...",

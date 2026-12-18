@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const hi: Messages = {
   ...autoChatPacks["hi"],
@@ -12,6 +13,7 @@ export const hi: Messages = {
   ...p6MediaPacks["hi"],
   ...chatSlotsPacks["hi"],
   ...dedupePacks["hi"],
+  ...knowledgePanesPacks["hi"],
   "common.back": "वापस",
   "common.cancel": "रद्द करें",
   "common.continue": "जारी रखें",
@@ -406,7 +408,6 @@ export const hi: Messages = {
   "crew.empty.createCrew": "यह क्रू बनाएँ",
   "crew.empty.footnote": "बॉट आपके कंप्यूटर पर, हर एक अपने फ़ोल्डर में चलते हैं, और आपके Experiential गेटवे से मॉडल इस्तेमाल करते हैं। आप हर बॉट को बाद में संपादित कर सकते हैं।",
 
-  "crew.preview.label": "{path} का प्रीव्यू",
   "crew.preview.showInFolder": "फ़ोल्डर में दिखाएँ",
   "crew.preview.close": "प्रीव्यू बंद करें",
   "crew.preview.loading": "प्रीव्यू लोड हो रहा है...",

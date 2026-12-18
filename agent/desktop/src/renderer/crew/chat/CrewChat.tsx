@@ -18,7 +18,7 @@ import { closeActivityPanel, useActivityPanelOpen } from "./activity/panel-model
 import { PutBack } from "./ending/PutBack.js";
 import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
-import { ApprovalCard, ApprovalLevelChip, APPROVAL_BLOCKED_PLACEHOLDER, FilePane, PendingCards, QuestionCard, closeFilePane, openFilePane, useFilePaneTarget } from "./cards/index.js";
+import { ApprovalCard, ApprovalLevelChip, APPROVAL_BLOCKED_PLACEHOLDER, PendingCards, QuestionCard, openFilePane } from "./cards/index.js";
 import { FindBar } from "./FindBar.js";
 import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
@@ -67,13 +67,12 @@ export function CrewChat(props: CrewChatProps) {
   const [context, setContext] = useState<{ tokens: number; model: string | null }>({ tokens: 0, model: null });
   const [spoken, setSpoken] = useState("");
   const [seenBefore, setSeenBefore] = useState<string | null>(null);
-  const filePath = useFilePaneTarget(conversationId);
   const activityOpen = useActivityPanelOpen(conversationId);
   const side = useSidePane(conversationId);
   const sidePane = side ? sidePanes.entries().find((entry) => entry.id === side.id) : undefined;
-  // One pane beside the chat at a time: a feature's pane, the file pane or the Activity panel.
-  useEffect(() => { if (side) { closeFilePane(); closeActivityPanel(); } }, [side?.nonce]);
-  useEffect(() => { if (filePath || activityOpen) closeSidePane(conversationId); }, [filePath, activityOpen]);
+  // One pane beside the chat at a time: a side pane (a file, a picture, a feature's) or the Activity panel.
+  useEffect(() => { if (side) closeActivityPanel(); }, [side?.nonce]);
+  useEffect(() => { if (activityOpen) closeSidePane(conversationId); }, [activityOpen]);
   const chips = useFeatureChips(chat, view);
   const commands = useFeatureCommands(chat, view);
   const preferences = useChatPreferences();
@@ -83,7 +82,7 @@ export function CrewChat(props: CrewChatProps) {
   const pathKey = path.join(",");
   const lastRun = path.at(-1) ?? null;
 
-  useEffect(() => { setFinding(false); setFork(null); closeFilePane(); }, [conversationId]);
+  useEffect(() => { setFinding(false); setFork(null); }, [conversationId]);
   useEffect(() => { void window.desktop.skills(conversationId).then(setSkills, () => setSkills([])); }, [conversationId, running]);
   useEffect(() => { void chatApi.context(conversationId).then(setContext, () => {}); }, [conversationId, running, pathKey]);
   // The "New" divider marks the first reply the user had not seen when they opened the chat.
@@ -265,7 +264,6 @@ export function CrewChat(props: CrewChatProps) {
           status={props.status} />
       </div>
     </div>
-    {filePath && <FilePane conversationId={conversationId} path={filePath} onClose={closeFilePane} />}
     {side && sidePane && <SidePaneFrame key={`${conversationId}:${side.nonce}`} pane={sidePane}
       props={{ chat, conversationId, payload: side.payload, view, close: () => closeSidePane(conversationId) }} />}
     {activityOpen && <ActivityPanel conversationId={conversationId} turns={turns} close={closeActivityPanel} />}

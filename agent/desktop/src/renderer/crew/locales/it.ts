@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const it: Messages = {
   ...autoChatPacks["it"],
@@ -12,6 +13,7 @@ export const it: Messages = {
   ...p6MediaPacks["it"],
   ...chatSlotsPacks["it"],
   ...dedupePacks["it"],
+  ...knowledgePanesPacks["it"],
   "common.back": "Indietro",
   "common.cancel": "Annulla",
   "common.continue": "Continua",
@@ -406,7 +408,6 @@ export const it: Messages = {
   "crew.empty.createCrew": "Crea questa crew",
   "crew.empty.footnote": "I bot girano sul tuo computer, ognuno nella sua cartella, e chiamano i modelli tramite il tuo gateway Experiential. Puoi modificare ogni bot in seguito.",
 
-  "crew.preview.label": "Anteprima di {path}",
   "crew.preview.showInFolder": "Mostra nella cartella",
   "crew.preview.close": "Chiudi anteprima",
   "crew.preview.loading": "Caricamento anteprima...",

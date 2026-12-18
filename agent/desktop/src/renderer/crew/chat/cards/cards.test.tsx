@@ -12,7 +12,10 @@ import { ApprovalLevelChip, ApprovalLevelPanel } from "./ApprovalLevel.js";
 import { TeammateQuestion, answerYourselfText, changeAnswerText } from "./TeammateQuestion.js";
 import { handoffQuestions } from "../activity/handoffs.js";
 import { TurnFiles } from "./TurnFiles.js";
-import { FilePane } from "./FilePane.js";
+import "./FilePane.js";
+import { SidePaneFrame } from "../SidePaneFrame.js";
+import { sidePanes } from "../../slots/side-panes.js";
+import { FILE_PANE } from "./turn-files.js";
 import { parseTable } from "./table.js";
 import { turnFileChanges } from "./turn-files.js";
 import "./register.js";
@@ -94,9 +97,11 @@ it("parses tables within the preview limits and draws the file pane", () => {
   expect(parseTable("a\tb\r\n1\t2", "\t")).toEqual({ rows: [["a", "b"], ["1", "2"]], columns: 2 });
   expect(parseTable(Array.from({ length: 201 }, () => "x").join(","), ",")).toEqual({ tooLarge: "This table has more than 200 columns." });
   expect(parseTable("x\n".repeat(100_002), ",")).toMatchObject({ tooLarge: expect.stringContaining("100,000 rows") });
-  const html = renderToStaticMarkup(<FilePane conversationId="c" path="out/report.csv" onClose={() => {}} />);
-  expect(html).toContain("aria-label=\"report.csv beside the chat\"");
-  for (const label of ["Save a copy", "Show in folder", "Close", "Resize the file panel"]) expect(html).toContain(label);
+  const pane = sidePanes.entries().find((entry) => entry.id === FILE_PANE)!;
+  const props = { chat: { kind: "bot" as const, id: "b" }, conversationId: "c", payload: { path: "out/report.csv" }, view: {} as CrewView, close: () => {} };
+  const html = renderToStaticMarkup(<SidePaneFrame pane={pane} props={props} />);
+  expect(html).toContain("aria-label=\"report.csv\"");
+  for (const label of ["Save a copy", "Show in folder", "Close preview", "Resize panel"]) expect(html).toContain(label);
 });
 
 const multi = [{ question: "Which plan?", options: ["Basic", "Pro"] }, { question: "Which regions?", options: ["EU", "US"], multiple: true }];

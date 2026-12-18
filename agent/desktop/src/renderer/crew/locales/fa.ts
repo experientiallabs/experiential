@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const fa: Messages = {
   ...autoChatPacks["fa"],
@@ -12,6 +13,7 @@ export const fa: Messages = {
   ...p6MediaPacks["fa"],
   ...chatSlotsPacks["fa"],
   ...dedupePacks["fa"],
+  ...knowledgePanesPacks["fa"],
   "common.back": "بازگشت",
   "common.cancel": "لغو",
   "common.continue": "ادامه",
@@ -406,7 +408,6 @@ export const fa: Messages = {
   "crew.empty.createCrew": "ساخت این خدمه",
   "crew.empty.footnote": "بات‌ها روی رایانه شما، هر کدام در پوشه خودش، اجرا می‌شوند و مدل‌ها را از طریق درگاه Experiential شما فرا می‌خوانند. بعداً می‌توانید هر بات را ویرایش کنید.",
 
-  "crew.preview.label": "پیش‌نمایش {path}",
   "crew.preview.showInFolder": "نمایش در پوشه",
   "crew.preview.close": "بستن پیش‌نمایش",
   "crew.preview.loading": "در حال بارگذاری پیش‌نمایش...",

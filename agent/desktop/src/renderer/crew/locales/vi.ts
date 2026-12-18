@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const vi: Messages = {
   ...autoChatPacks["vi"],
@@ -12,6 +13,7 @@ export const vi: Messages = {
   ...p6MediaPacks["vi"],
   ...chatSlotsPacks["vi"],
   ...dedupePacks["vi"],
+  ...knowledgePanesPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",
@@ -406,7 +408,6 @@ export const vi: Messages = {
   "crew.empty.createCrew": "Tạo đội này",
   "crew.empty.footnote": "Bot chạy trên máy tính của bạn, mỗi bot trong thư mục riêng, và gọi mô hình qua cổng Experiential của bạn. Bạn có thể sửa từng bot sau.",
 
-  "crew.preview.label": "Xem trước {path}",
   "crew.preview.showInFolder": "Hiện trong thư mục",
   "crew.preview.close": "Đóng xem trước",
   "crew.preview.loading": "Đang tải bản xem trước...",

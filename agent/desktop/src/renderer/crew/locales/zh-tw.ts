@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const zhTw: Messages = {
   ...autoChatPacks["zh-tw"],
@@ -12,6 +13,7 @@ export const zhTw: Messages = {
   ...p6MediaPacks["zh-tw"],
   ...chatSlotsPacks["zh-tw"],
   ...dedupePacks["zh-tw"],
+  ...knowledgePanesPacks["zh-tw"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "繼續",
@@ -406,7 +408,6 @@ export const zhTw: Messages = {
   "crew.empty.createCrew": "建立這個團隊",
   "crew.empty.footnote": "機器人在你的電腦上執行，各自使用自己的資料夾，並透過你的 Experiential 閘道呼叫模型。之後你可以編輯每個機器人。",
 
-  "crew.preview.label": "預覽 {path}",
   "crew.preview.showInFolder": "在資料夾中顯示",
   "crew.preview.close": "關閉預覽",
   "crew.preview.loading": "正在載入預覽...",

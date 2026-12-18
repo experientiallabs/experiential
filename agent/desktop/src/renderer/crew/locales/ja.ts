@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const ja: Messages = {
   ...autoChatPacks["ja"],
@@ -12,6 +13,7 @@ export const ja: Messages = {
   ...p6MediaPacks["ja"],
   ...chatSlotsPacks["ja"],
   ...dedupePacks["ja"],
+  ...knowledgePanesPacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",
@@ -406,7 +408,6 @@ export const ja: Messages = {
   "crew.empty.createCrew": "このクルーを作成",
   "crew.empty.footnote": "ボットはあなたのコンピュータ上でそれぞれのフォルダを使って動き、Experiential ゲートウェイ経由でモデルを呼び出します。各ボットは後から編集できます。",
 
-  "crew.preview.label": "{path} をプレビュー",
   "crew.preview.showInFolder": "フォルダで表示",
   "crew.preview.close": "プレビューを閉じる",
   "crew.preview.loading": "プレビューを読み込み中…",

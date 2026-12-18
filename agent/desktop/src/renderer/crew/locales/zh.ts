@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const zh: Messages = {
   ...autoChatPacks["zh"],
@@ -12,6 +13,7 @@ export const zh: Messages = {
   ...p6MediaPacks["zh"],
   ...chatSlotsPacks["zh"],
   ...dedupePacks["zh"],
+  ...knowledgePanesPacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",
@@ -406,7 +408,6 @@ export const zh: Messages = {
   "crew.empty.createCrew": "创建这个团队",
   "crew.empty.footnote": "机器人在你的电脑上运行，各自使用自己的文件夹，并通过你的 Experiential 网关调用模型。之后你可以编辑每个机器人。",
 
-  "crew.preview.label": "预览 {path}",
   "crew.preview.showInFolder": "在文件夹中显示",
   "crew.preview.close": "关闭预览",
   "crew.preview.loading": "正在加载预览…",

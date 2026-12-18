@@ -5,6 +5,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const tr: Messages = {
   ...autoChatPacks["tr"],
@@ -12,6 +13,7 @@ export const tr: Messages = {
   ...p6MediaPacks["tr"],
   ...chatSlotsPacks["tr"],
   ...dedupePacks["tr"],
+  ...knowledgePanesPacks["tr"],
   "common.back": "Geri",
   "common.cancel": "İptal",
   "common.continue": "Devam",
@@ -406,7 +408,6 @@ export const tr: Messages = {
   "crew.empty.createCrew": "Bu ekibi oluştur",
   "crew.empty.footnote": "Botlar bilgisayarında, her biri kendi klasöründe çalışır ve modellere Experiential ağ geçidin üzerinden erişir. Her botu sonra düzenleyebilirsin.",
 
-  "crew.preview.label": "{path} önizlemesi",
   "crew.preview.showInFolder": "Klasörde göster",
   "crew.preview.close": "Önizlemeyi kapat",
   "crew.preview.loading": "Önizleme yükleniyor...",

@@ -6,6 +6,7 @@ import { BotAvatar, ChannelAvatar } from "../Avatar.js";
 import { isMac, useCrewShell, type CrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import type { CrewView } from "../slots/types.js";
+import { paletteCommands } from "../slots/palette.js";
 import { flatten, moveHighlight, rankEntries, type PaletteEntry } from "./rank.js";
 import { shortcutKeys, type CrewShortcutId } from "./shortcuts.js";
 import { KeyCaps } from "./ShortcutSheet.js";
@@ -78,6 +79,9 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
   command("appearance", "Toggle light/dark", act(toggleAppearance), undefined, ["theme", "appearance", "dark mode"]);
   command("shortcuts", "Keyboard shortcuts", shell.openShortcuts, "shortcuts", ["help", "keys"]);
   command("settings", "Settings", () => openSettings("general", returnFocus), "settings", ["preferences", "account"]);
+  for (const entry of paletteCommands.entries()) {
+    if (!entry.hidden?.(view)) command(`feature-${entry.id}`, entry.label(view), () => entry.run(view), undefined, entry.keywords?.(view) ?? []);
+  }
   return items;
 }
 
