@@ -1,6 +1,7 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { chatuiPacks } from "./areas/chatui.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -8,6 +9,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 export const fa: Messages = {
   ...autoChatPacks["fa"],
   ...queuePacks["fa"],
+  ...chatuiPacks["fa"],
   ...chatSlotsPacks["fa"],
   ...dedupePacks["fa"],
   "common.back": "بازگشت",

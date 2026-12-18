@@ -1,6 +1,7 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { chatuiPacks } from "./areas/chatui.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -8,6 +9,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 export const zhTw: Messages = {
   ...autoChatPacks["zh-tw"],
   ...queuePacks["zh-tw"],
+  ...chatuiPacks["zh-tw"],
   ...chatSlotsPacks["zh-tw"],
   ...dedupePacks["zh-tw"],
   "common.back": "返回",
