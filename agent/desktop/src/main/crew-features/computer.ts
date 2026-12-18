@@ -86,7 +86,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   const sandboxes = options.sandboxes ?? new LocalSandboxes();
   // Each private desktop is its own screen: its own lease, never the Mac's.
   const desktopControls = new Map<string, ComputerControl>();
-  const desktopControl = (botId: string) => desktopControls.get(botId) ?? desktopControls.set(botId, new ComputerControl()).get(botId)!;
+  const desktopControl = (botId: string) => desktopControls.get(botId)
+    ?? desktopControls.set(botId, new ComputerControl((state) => context?.emit("desktop", { botId, state }))).get(botId)!;
   const control = new ComputerControl((state) => {
     platform?.keepAwake(settings.keepAwake && (state.busy !== null || state.waiting.length > 0));
     platform?.indicator(indicatorFor(state));
