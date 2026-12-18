@@ -2,7 +2,8 @@ import { useState } from "react";
 import { FileCode2 } from "lucide-react";
 import type { CrewChat, Turn } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
-import { SavedAppsGrid, UndoToast } from "./SavedApps.js";
+import { SavedAppsGrid } from "./SavedApps.js";
+import { Button, EmptyState } from "../../../ui/index.js";
 import { api, messageOf, openLocalApps, reloadApps, useSavedApps } from "./store.js";
 import { useT } from "../../locales/use-locale.js";
 
@@ -34,11 +35,10 @@ export function PagesTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
         <button type="button" className="file-item min-w-0 flex-1" title={t("voice.apps.previewPath", { path })} onClick={() => openLocalApps({ kind: "preview", chat, path })}>
           <FileCode2 size={14} className="shrink-0 text-muted" /><span className="truncate">{path}</span>
         </button>
-        <button type="button" className="button" disabled={busy !== null} aria-label={t("voice.apps.savePath", { path })} onClick={() => void save(path)}>{busy === path ? t("voice.apps.saving") : t("voice.common.saveAsApp")}</button>
-      </div>) : <p className="text-xs leading-5 text-muted">{t("voice.apps.pagesEmpty")}</p>}
+        <Button size="sm" disabled={busy !== null} aria-label={t("voice.apps.savePath", { path })} onClick={() => void save(path)}>{busy === path ? t("voice.apps.saving") : t("voice.common.saveAsApp")}</Button>
+      </div>) : <EmptyState>{t("voice.apps.pagesEmpty")}</EmptyState>}
       {problem && <p role="alert" className="mt-2 text-xs text-danger">{problem}</p>}
     </section>
     {saved.length > 0 && <section aria-label={t("voice.apps.savedHere")}><h3>{t("voice.apps.saved")}</h3><SavedAppsGrid view={view} apps={saved} /></section>}
-    <UndoToast />
   </>;
 }

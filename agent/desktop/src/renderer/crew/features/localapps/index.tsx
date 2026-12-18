@@ -7,6 +7,7 @@ import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import type { CrewView } from "../../slots/types.js";
 import { AppFrame } from "./AppFrame.js";
+import { Button } from "../../../ui/index.js";
 import { AppView } from "./AppView.js";
 import { PagesTab } from "./PagesTab.js";
 import { PreviewPanel } from "./PreviewPanel.js";
@@ -28,10 +29,10 @@ function ShownPage({ output, view }: { output: string; view: CrewView }) {
     try { const app = await api.save(view.selected, path); await reloadApps(); setNote(t("voice.apps.savedAs", { name: app.name })); } catch (error) { setNote(messageOf(error)); }
   }
   return <section className="localapp-inline" aria-label={t("voice.apps.page", { path })}>
-    <header><span className="min-w-0 flex-1 truncate">{path}</span>
+    <header><span className="min-w-0 flex-1 truncate" dir="ltr">{path}</span>
       {note && <span role="status" className="text-muted">{note}</span>}
-      {view.selected && <button type="button" className="button" onClick={() => openLocalApps({ kind: "preview", chat: view.selected!, path })}>{t("voice.apps.preview")}</button>}
-      {view.selected && <button type="button" className="button" onClick={() => void save()}>{t("voice.common.saveAsApp")}</button>}
+      {view.selected && <Button size="sm" variant="ghost" onClick={() => openLocalApps({ kind: "preview", chat: view.selected!, path })}>{t("voice.apps.preview")}</Button>}
+      {view.selected && <Button size="sm" onClick={() => void save()}>{t("voice.common.saveAsApp")}</Button>}
     </header>
     <AppFrame src={src} title={path} height={360} bridge={{ openLink: api.openLink, message: view.insert }} />
   </section>;
