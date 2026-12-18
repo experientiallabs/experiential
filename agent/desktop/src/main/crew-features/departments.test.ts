@@ -43,7 +43,7 @@ beforeEach(async () => {
     root: join(root, "crew"), roster, emit: (event) => events.push(event), listen: vi.fn(),
     handle: (channel, action) => { handlers.set(channel, action); },
     send: vi.fn(async (chat, prompt) => { sent.push({ id: chat.id, prompt }); return conversations.values().next().value!; }),
-    stop: async (id) => { stopped.push(id); },
+    stop: async (id) => { stopped.push(id); }, working: () => false, connectorSessions: async () => [], workspace: async (id) => ({ path: join(root, id), private: true, updatedAt: 0 }),
   });
   await app.start();
 });

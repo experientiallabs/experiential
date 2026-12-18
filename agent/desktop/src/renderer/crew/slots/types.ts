@@ -48,6 +48,11 @@ export type MessageRenderer =
   | { id: string; order?: number; event: RunEventType; render(props: { event: RunEvent; turn: Turn; running: boolean; view: CrewView }): ReactNode;
       /** For "error" events: true when the card replaces the transcript's own error line. */
       replaces?(event: RunEvent): boolean };
+/**
+ * Draws the user's message of a turn. `bubble` is the usual bubble (or the previous entry's result);
+ * return it unchanged for turns the feature does not own, such as a run an automation started.
+ */
+export interface PromptRenderer { id: string; order?: number; render(props: { turn: Turn; prompt: string; bubble: ReactNode; view: CrewView }): ReactNode }
 /** A tab of the right-hand profile panel, beside About. */
 export interface ProfileTab {
   id: string;

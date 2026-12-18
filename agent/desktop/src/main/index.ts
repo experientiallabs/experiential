@@ -252,6 +252,20 @@ if (ownsLock) void app.whenReady().then(async () => {
         const gateway = desktopGateway(process.env, await credentials.read());
         return gateway ? { baseUrl: gateway.baseUrl, apiKey: gateway.apiKey } : null;
       },
+      connectorSessions: async (id, signal) => {
+        const names = new Map((await connectors.statuses()).map((status) => [status.id, status.name]));
+        const opened = await Promise.all((service.store.get(id).connectors ?? []).map(async (selection) => {
+          try {
+            const [session] = await connectors.sessions([selection], signal);
+            return session ? [{ id: selection.id, name: names.get(selection.id) ?? selection.id, session }] : [];
+          } catch { return []; }
+        }));
+        return opened.flat();
+      },
+      workspace: async (id) => {
+        const conversation = service.store.get(id);
+        return { path: await service.store.workingDirectory(id), private: conversation.temporary === true, updatedAt: conversation.updatedAt };
+      },
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

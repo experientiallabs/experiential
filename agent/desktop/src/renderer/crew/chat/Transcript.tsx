@@ -12,6 +12,7 @@ import { UserMessage } from "./UserMessage.js";
 import { chatApi, problemText } from "./useConversation.js";
 import { requestChat } from "./commands-bus.js";
 import { timelineSources, turnDecorations } from "../slots/turns.js";
+import { promptRenderers } from "../slots/prompts.js";
 import { useCrewView } from "../view.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
@@ -237,7 +238,10 @@ export function Transcript(props: TranscriptProps) {
           <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={`Message ${position + 1}`}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
-            {!hidePrompt && (prompt.text || prompt.attachments.length > 0) && <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
+            {/* Features may draw a prompt they own (an automation's request) instead of the usual message. */}
+            {!hidePrompt && (prompt.text || prompt.attachments.length > 0) && promptRenderers.entries().reduce<ReactNode>((bubble, entry) =>
+              <Fragment key={entry.id}>{entry.render({ turn, prompt: prompt.text, bubble, view: crew })}</Fragment>,
+              <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
@@ -246,7 +250,7 @@ export function Transcript(props: TranscriptProps) {
                 const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
                 if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
                 else report("Source unavailable or changed.");
-              }} />}
+              }} />)}
             <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               model={prompt.model}
               running={running} segments={segments} raw={raw.has(runId)}

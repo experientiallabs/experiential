@@ -1,4 +1,5 @@
-import type { RunEndStatus } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, RunEvent } from "../../../../src/runner/protocol.js";
+import type { ConnectorSession } from "../connector-tools.js";
 import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
 import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
 
@@ -46,7 +47,19 @@ export interface CrewFeatureContext {
   saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
   /** Removes a bot after the user confirms in the app's dialog; false when they decline. */
   removeBot(id: string): Promise<boolean>;
+  /**
+   * Opens the connectors a conversation may use, one session each. The caller closes them.
+   * A connector that cannot open is left out.
+   */
+  connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
+  /** Where a conversation works: its folder, whether the app owns it (a private folder), and its last activity. */
+  workspace(conversationId: string): Promise<CrewWorkspace>;
 }
+
+export interface CrewWorkspace { path: string; private: boolean; updatedAt: number }
+
+/** One connector's tools, opened for a feature (an app-event poll, for example). */
+export interface CrewConnectorSession { id: string; name: string; session: ConnectorSession }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
 export interface CrewRunEvent { chat: CrewChat; conversationId: string; runId: string }
@@ -102,6 +115,8 @@ export interface CrewFeature {
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;
   onRunStart?(run: CrewRunEvent, ctx: CrewFeatureContext): void | Promise<void>;
   onRunEnd?(run: CrewRunEvent & { status: RunEndStatus }, ctx: CrewFeatureContext): void | Promise<void>;
+  /** New events of a Crew run, in order (tool calls, model turns, the end). Keep it quick. */
+  onRunEvents?(run: CrewRunEvent, events: RunEvent[], ctx: CrewFeatureContext): void | Promise<void>;
   /** A bot or channel was removed; its conversation is already gone. */
   onRemoved?(kind: CrewChatKind, record: CrewBot | CrewChannel, ctx: CrewFeatureContext): void | Promise<void>;
   /**

@@ -6,6 +6,8 @@ import { updatesFeature } from "./updates/index.js";
 import type { CrewFeature } from "./types.js";
 import { departments } from "./departments.js";
 import { rooms } from "./rooms.js";
+import { automations } from "./automations.js";
+import { workflows } from "./workflows.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -20,4 +22,6 @@ export const crewFeatures: readonly CrewFeature[] = [
   appearanceFeature,
   departments,
   rooms,
+  automations,
+  workflows,
 ];

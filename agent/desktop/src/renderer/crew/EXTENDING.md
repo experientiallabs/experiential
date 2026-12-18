@@ -23,15 +23,16 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `holdSend(plan, ctx)` | Return true to keep a message instead of running it (the shell does this for paused or capped bots); send it later with `ctx.send`. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
-| `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
+| `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
 
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
 (to the renderer), `send(chat, prompt)` (starts a run as if the user typed it), `runTurn(request)`
 (one member's turn in a channel with its own instructions), `history(conversationId)`,
-`stop(conversationId)`, `working(conversationId)` and `gateway()` (the signed-in gateway root and
-key, for a feature's own model calls; models are reached only through it).
+`stop(conversationId)`, `working(conversationId)`, `connectorSessions(conversationId, signal)` (the
+chat's connectors, opened; close them), `workspace(conversationId)` and `gateway()` (the signed-in
+gateway root and key, for a feature's own model calls; models are reached only through it).
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
@@ -58,6 +59,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 |---|---|---|
 | `sidebarSections` (`sidebar.ts`) | `render(view)` | Sidebar, below Bots and Channels. `Section` from `CrewSidebar.tsx` gives the same heading. |
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
+| `promptRenderers` (`prompts.ts`) | `render({ turn, prompt, bubble, view })` | A turn's user message; return `bubble` for turns the feature does not own. |
 | `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |

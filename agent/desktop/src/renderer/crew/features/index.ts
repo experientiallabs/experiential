@@ -10,3 +10,7 @@ import "./inbox/index.js";
 import "./appearance/index.js";
 import "./rooms/index.js";
 import "./departments/index.js";
+import "./automations.js";
+import "./workflows.js";
+
+export {};

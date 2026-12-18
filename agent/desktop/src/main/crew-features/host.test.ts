@@ -47,6 +47,7 @@ function start(features = [hello]) {
   const app = new CrewFeatureHost(features, {
     root: join(root, "crew"), roster, emit: (event) => events.push(event), listen: (listener) => listeners.push(listener),
     handle: (channel, action) => { handlers.set(channel, action); }, send: vi.fn(),
+    stop: vi.fn(async () => {}), working: () => false, connectorSessions: async () => [], workspace: async () => ({ path: root, private: true, updatedAt: 0 }),
   });
   return { app, ready: app.start() };
 }
@@ -97,7 +98,7 @@ it("asks before a first-use tool, and refuses a tool named like exp-code's own",
   await expect(session!.call("ask_twice", { a: 1 }, new AbortController().signal, confirm)).rejects.toThrow(/declined/);
   expect(confirm).toHaveBeenCalledWith({ provider: "crew-asking", providerName: "Asking", account: "Nova", tool: "ask_twice", arguments: { a: 1 }, connectionId: "crew" }, expect.any(AbortSignal));
   const clash = defineCrewFeature({ id: "clash", title: "Clash", tools: () => [{ name: "bash", description: "d", parameters: {}, run: () => "" }] });
-  const other = new CrewFeatureHost([clash], { root, roster, emit: () => {}, listen: () => {}, handle: () => {}, send: vi.fn() });
+  const other = new CrewFeatureHost([clash], { root, roster, emit: () => {}, listen: () => {}, handle: () => {}, send: vi.fn(), stop: vi.fn(async () => {}), working: () => false, connectorSessions: async () => [], workspace: async () => ({ path: root, private: true, updatedAt: 0 }) });
   await expect(other.extend(plan)).rejects.toThrow(/"bash" is one of exp-code's own tools/);
 });
 

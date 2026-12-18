@@ -284,6 +284,41 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   nothing. Links like `exp-code://settings/connectors` open Settings.
   The chat's state beside its runs (versions, pins, reactions, queue, file copies, waiting cards) is
   kept in `crew/chat/`; approval levels in `tool-approvals.json`.
+- **Automations.** Bots act without a new message from you. A bot sets one up when you ask for
+  recurring, timed or event-driven work ("every weekday at 9, summarize my inbox", "remind me in two
+  minutes"), or you create one on the **Automations** page (sidebar). Three kinds: a **schedule** (once,
+  every N minutes, daily, weekdays, chosen weekdays, monthly, yearly or a five-field cron, in a time
+  zone); a **webhook** (`POST http://127.0.0.1:<port>/hooks/<token>` with `Authorization: Bearer
+  <secret>` or a GitHub `X-Hub-Signature-256`; the listener binds to loopback only, refuses browser
+  calls, and logs every call with its outcome; reach it from outside only through a tunnel you run);
+  and an **app event** (a read-only tool of a connected connector, checked at most every 15 minutes:
+  a changed answer starts a run, because no connector in the directory pushes events). Each run is an
+  ordinary turn in the bot's or channel's chat, marked with a run card. A run that is due while the
+  bot works is skipped or queued (the overlap setting); when the app was closed or asleep, the newest
+  missed occurrence within 12 hours runs late on the next start or wake and older ones are logged as
+  missed. Runs nobody watches stop after the automation's time limit (at most 4 hours), 400 model
+  requests, or 5 declined tools. A run that cannot start because you must sign in, add credits or
+  reconnect waits, marked **Needs you**, and starts once the cause clears. Bots can also **check back**
+  once at a chosen time, or **wait until** a URL answers, a file exists, a process ends or a teammate
+  finishes (no model call while waiting; 10 open waits per bot, 50 in all, 1 minute to 168 hours).
+  A **goal** ("work until done", started from the message box or set on an automation) keeps one chat
+  working turn after turn until the bot calls `goal_done`, you stop it, or its turn, credit or time
+  budget runs out (defaults 20 turns, 200 credits, 120 minutes). An automation can run a **program**
+  first (a JavaScript function body with the `shell` and `fetch` tools it declares, run locally in a
+  worker in the bot's folder): it decides whether the model runs and what it is told; a program a bot
+  wrote runs only after you approve its exact source. Routines can carry attached files (copied into
+  `automation-files/` before each run). A failed run is retried after 2, 10 and 30 minutes; a run
+  with no news for 15 minutes is stopped and retried; runs cut off when the app closed are retried
+  on the next start. App events that arrive while one waits join its run. **Idle reclaim** finds
+  rebuildable folders (npm packages, Python environments, build caches) in private bot folders
+  unused for 7 days; it reports them by default and deletes them only when set to automatic, and the
+  bot is told on its next run. Project folders are never touched. The page's **Health** report lists
+  what needs attention.
+  The bot tools are `trigger`, `trigger_info`, `delete_trigger` (with undo from the chat card),
+  `check_back`, `wait_until`, `list_waits`, `cancel_wait`, `goal_progress` and `goal_done`. Runs started by a webhook or app event
+  cannot change automations. Data lives in `crew/automations/` (webhook secrets encrypted with the OS
+  key store when available). The page can keep the computer awake while automations are due and
+  shows system notifications when unattended runs finish or need you.
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels. Channel rounds keep their

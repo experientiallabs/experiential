@@ -6,7 +6,7 @@ import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
-import type { CrewFeature, CrewFeatureContext, CrewGateway, CrewTool } from "./types.js";
+import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewGateway, CrewTool, CrewWorkspace } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -25,9 +25,11 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+  stop(conversationId: string): Promise<void>;
+  working(conversationId: string): boolean;
+  connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
+  workspace(conversationId: string): Promise<CrewWorkspace>;
   history?(conversationId: string): Promise<Turn[]>;
-  stop?(conversationId: string): Promise<void>;
-  working?(conversationId: string): boolean;
   gateway?(): Promise<CrewGateway | null>;
   newConversation?(project?: string): Promise<Conversation>;
   forkConversation?(conversationId: string): Promise<Conversation>;
@@ -89,8 +91,10 @@ export class CrewFeatureHost implements CrewHooks {
         return { conversationId: conversation.id, runId };
       },
       history: async (id) => this.app.history ? this.app.history(id) : [],
-      stop: async (id) => { await this.app.stop?.(id); },
-      working: (id) => this.app.working?.(id) ?? false,
+      stop: (id) => this.app.stop(id),
+      working: (id) => this.app.working(id),
+      connectorSessions: (id, signal) => this.app.connectorSessions(id, signal),
+      workspace: (id) => this.app.workspace(id),
       gateway: async () => this.app.gateway ? this.app.gateway() : null,
       newConversation: (project) => { if (!this.app.newConversation) throw new Error("Conversations are unavailable."); return this.app.newConversation(project); },
       forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
@@ -120,6 +124,7 @@ export class CrewFeatureHost implements CrewHooks {
         void this.app.roster.replied(run.conversationId).catch((error: Error) => this.report("Crew", error));
         this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEnd?.({ ...event, status: run.status }, ctx));
       },
+      events: (run, events) => this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEvents?.(event, events, ctx)),
       deleted: (conversationId) => this.each((feature, ctx) => feature.onConversationDeleted?.(conversationId, ctx)),
     });
     await Promise.all(this.features.map(async (feature) => {

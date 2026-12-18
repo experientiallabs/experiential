@@ -10,5 +10,6 @@ export function unusedContext(): Omit<CrewFeatureContext, "id" | "dataDir" | "re
     runTurn: unused("runTurn"), history: async () => [], stop: async () => {}, working: () => false, gateway: async () => null,
     newConversation: unused("newConversation"), forkConversation: unused("forkConversation"), deleteConversation: async () => {},
     saveChannel: unused("saveChannel"), saveBot: unused("saveBot"), removeBot: unused("removeBot"),
+    connectorSessions: async () => [], workspace: async () => ({ path: "/tmp", private: true, updatedAt: 0 }),
   };
 }

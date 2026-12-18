@@ -1,0 +1,38 @@
+/**
+ * Automations: what makes a bot or channel act on its own (schedules, webhooks, app events,
+ * check-backs and waits). The page, chat cards, profile tab and entry points register here; the
+ * components live in `../automations/`.
+ */
+import { AUTOMATION_TOOLS } from "../../../main/crew/automations/types.js";
+import { DeletedCard, RunHeader, RunPrompt, TriggerCard, WaitLine } from "../automations/ChatCards.js";
+import { GoalHeader, GoalStarter, GoalStrip } from "../automations/Goals.js";
+import { HeaderButton, Overlay, ProfileTab, SidebarEntry } from "../automations/Surfaces.js";
+import { openPage } from "../automations/store.js";
+import { chatMenuItems } from "../slots/chat-menu.js";
+import { composerAccessories } from "../slots/composer.js";
+import { headerActions } from "../slots/header.js";
+import { eventRenderer, messageRenderers, toolRenderer } from "../slots/messages.js";
+import { promptRenderers } from "../slots/prompts.js";
+import { overlays } from "../slots/overlays.js";
+import { profileTabs } from "../slots/profile-tabs.js";
+import { sidebarSections } from "../slots/sidebar.js";
+
+sidebarSections.register({ id: "automations", order: 110, render: () => <SidebarEntry key="automations" /> });
+overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
+chatMenuItems.register({ id: "automations", label: "Automations", appliesTo: ["bot", "channel"],
+  run: (record) => openPage({ filter: { kind: "leadId" in record ? "channel" : "bot", id: record.id }, panel: null, view: "list" }) });
+profileTabs.register({ id: "automations", label: "Automations", appliesTo: ["bot", "channel"], render: ({ chat, view }) => <ProfileTab chat={chat} view={view} /> });
+headerActions.register({ id: "automations", render: (view) => <HeaderButton key="automations" view={view} /> });
+messageRenderers.register(toolRenderer({ id: "automations-trigger", tool: AUTOMATION_TOOLS.trigger,
+  render: ({ tool, toolId, turn, view }) => <TriggerCard tool={tool} toolId={toolId} turn={turn} view={view} /> }));
+messageRenderers.register(toolRenderer({ id: "automations-delete", tool: AUTOMATION_TOOLS.remove,
+  render: ({ tool, toolId, turn }) => <DeletedCard tool={tool} toolId={toolId} turn={turn} /> }));
+messageRenderers.register(toolRenderer({ id: "automations-check-back", tool: AUTOMATION_TOOLS.checkBack,
+  render: ({ tool, toolId, turn }) => <WaitLine tool={tool} toolId={toolId} turn={turn} kind="check-back" /> }));
+messageRenderers.register(toolRenderer({ id: "automations-wait", tool: AUTOMATION_TOOLS.waitUntil,
+  render: ({ tool, toolId, turn }) => <WaitLine tool={tool} toolId={toolId} turn={turn} kind="wait" /> }));
+promptRenderers.register({ id: "automations-request", render: ({ turn, prompt, bubble }) => <RunPrompt turn={turn} prompt={prompt} bubble={bubble} /> });
+messageRenderers.register(eventRenderer({ id: "automations-run", event: "run_start", render: ({ event, turn }) => <RunHeader event={event} turn={turn} /> }));
+messageRenderers.register(eventRenderer({ id: "automations-goal", event: "run_start", render: ({ turn, view }) => <GoalStrip turn={turn} view={view} /> }));
+headerActions.register({ id: "automations-goal", order: 90, render: (view) => <GoalHeader key="automations-goal" view={view} /> });
+composerAccessories.register({ id: "automations-goal", render: ({ chat, view }) => <GoalStarter key="automations-goal" chat={chat} view={view} /> });
