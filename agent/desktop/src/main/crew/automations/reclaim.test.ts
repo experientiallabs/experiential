@@ -62,6 +62,6 @@ describe("idle reclaim", () => {
     broken.needs = { reason: "sign-in", detail: "Sign in again.", since: 0 };
     const report = healthReport(engine.snapshot({ webhookBase: "http://127.0.0.1:1", webhookProblem: null }));
     expect(report.automations.map((entry) => [entry.name, entry.level])).toEqual([["Broken", "problem"], ["Fine", "ok"]]);
-    expect(report.lines[0]).toBe("2 automations on, 0 paused ones.");
+    expect(report.lines[0]).toBe("2 automations on, none paused.");
   });
 });

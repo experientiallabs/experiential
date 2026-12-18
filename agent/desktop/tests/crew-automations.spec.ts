@@ -267,3 +267,33 @@ test("Crew automations: a program routine runs locally first and skips the model
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew automations: start a goal from the message box, see it in the header, stop it; read the health report", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-auto-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway); app = launched.app; const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await makeBot(page, "Nova");
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
+    // A slow first turn, so the goal is still working when the test stops it.
+    gateway.script([{ text: "Starting.", delayMs: 20_000 }]);
+    await page.getByRole("button", { name: "Work until done" }).click();
+    const starter = page.getByRole("dialog", { name: "Work until done" });
+    await starter.getByRole("textbox").fill("Tidy the notes folder");
+    await starter.getByRole("button", { name: "Start" }).click();
+    const header = page.getByLabel("Goal").first();
+    await expect(header).toContainText("Tidy the notes folder", { timeout: 30_000 });
+    await expect.poll(async () => (await snapshot(page)).goals[0]?.status).toBe("working");
+    await page.getByRole("button", { name: "Stop" }).first().click();
+    await expect.poll(async () => (await snapshot(page)).goals[0]?.status, { timeout: 30_000 }).toBe("stopped");
+
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    await page.getByRole("region", { name: "Automations" }).getByRole("button", { name: "Health" }).click();
+    await expect(page.getByRole("dialog", { name: "Health" })).toContainText("0 automations on");
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});

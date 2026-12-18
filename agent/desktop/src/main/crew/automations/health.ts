@@ -10,7 +10,7 @@ export function healthReport(snapshot: AutomationsSnapshot): HealthReport {
   const at = (value: number) => formatInstant(value, timeZone, now);
   const week = snapshot.runs.filter((run) => (run.endedAt ?? run.dueAt) >= now - WEEK);
   const lines = [
-    `${count(snapshot.automations.filter((entry) => entry.enabled).length, "automation")} on, ${count(snapshot.automations.filter((entry) => !entry.enabled).length, "paused one")}.`,
+    `${count(snapshot.automations.filter((entry) => entry.enabled).length, "automation")} on, ${(() => { const paused = snapshot.automations.filter((entry) => !entry.enabled).length; return paused ? `${paused} paused` : "none paused"; })()}.`,
     `This week: ${count(week.filter((run) => run.status === "done").length, "run")} done, ${count(week.filter((run) => run.status === "failed" || run.status === "limit").length, "run")} failed or stopped at a limit, ${count(week.filter((run) => run.status === "missed").length, "missed time")}, ${count(week.filter((run) => run.status === "skipped").length, "skipped run")}.`,
     snapshot.webhookProblem ? `Webhooks cannot receive: ${snapshot.webhookProblem}` : snapshot.webhookBase ? `Webhooks listen on ${snapshot.webhookBase} (this computer only).` : "The webhook listener is not running.",
     snapshot.settings.keepAwake ? "The computer stays awake while automations are due." : "The computer may sleep; runs it sleeps through are caught up late, within 12 hours.",
