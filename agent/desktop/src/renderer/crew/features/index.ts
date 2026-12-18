@@ -6,3 +6,4 @@
 import "./skills/index.js";
 import "./board/index.js";
 import "./memory/index.js";
+import "./files/index.js";
