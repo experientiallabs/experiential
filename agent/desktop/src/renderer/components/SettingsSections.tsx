@@ -5,17 +5,9 @@ import { BrandMark } from "./BrandMark.js";
 import { folderName } from "./ProjectList.js";
 import { catalog, SkillManager } from "./SkillsPanel.js";
 
-/** One labeled row: what the setting is on the left, its value or control on the right. */
-export function SettingsRow({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
-  return <div className="settings-row">
-    <div className="settings-row-copy"><div className="settings-row-title">{title}</div>{description && <p>{description}</p>}</div>
-    {children && <div className="settings-row-control">{children}</div>}
-  </div>;
-}
-
-export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
-  return <section className="settings-group" aria-label={title}>{title && <h4>{title}</h4>}<div className="settings-card">{children}</div></section>;
-}
+// The settings layout primitives live in the shared ui layer; the classic sheet uses the same ones.
+export { SettingsRow, SettingsSection as SettingsGroup } from "../ui/Settings.js";
+import { SettingsRow, SettingsSection as SettingsGroup } from "../ui/Settings.js";
 
 const credits = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 

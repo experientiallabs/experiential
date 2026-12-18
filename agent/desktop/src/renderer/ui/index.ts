@@ -1,0 +1,26 @@
+// The shared design-system layer. See UI.md for each component and the migration checklist.
+export { ApprovalCard, type ApprovalDecision } from "./ApprovalCard.js";
+export { Avatar, initialOf, type AvatarColor, type AvatarSize } from "./Avatar.js";
+export { Button, buttonClass, type ButtonSize, type ButtonVariant } from "./Button.js";
+export { Checkbox } from "./Checkbox.js";
+export { Chip } from "./Chip.js";
+export { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";
+export { Credits, creditsFromUsd, creditsLabel, formatCredits } from "./Credits.js";
+export { Dialog } from "./Dialog.js";
+export { EmptyState } from "./EmptyState.js";
+export { IconButton } from "./IconButton.js";
+export { Kbd, shortcutKeys } from "./Kbd.js";
+export { MediaViewer, type MediaItem } from "./MediaViewer.js";
+export { ContextMenu, Menu, MOD, useMenu, type MenuEntry, type MenuItem } from "./Menu.js";
+export { ModelName } from "./ModelName.js";
+export { Popover } from "./Popover.js";
+export { place, rectOf, useFloatingPosition, type Anchor, type Placement, type Rect } from "./position.js";
+export { RadioGroup, type RadioOption } from "./Radio.js";
+export { Segmented, type SegmentOption } from "./Segmented.js";
+export { Select, type SelectOption } from "./Select.js";
+export { SettingsRow, SettingsSection } from "./Settings.js";
+export { Badge, StatusDot, type Status } from "./StatusDot.js";
+export { Switch } from "./Switch.js";
+export { TabPanel, tabPanelId, Tabs, type Tab } from "./Tabs.js";
+export { ToastProvider, useToast, type ToastOptions } from "./Toast.js";
+export { englishUiWords, UiText, useUiText, type UiWords } from "./text.js";
