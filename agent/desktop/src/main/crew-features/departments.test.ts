@@ -1,0 +1,102 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Conversation, CrewBot, DesktopEvent } from "../../shared.js";
+import type { Department } from "../../crew-departments.js";
+import { CrewRosterStore, type CrewHost, type CrewRunPlan } from "../crew.js";
+import { departments, readDepartmentsFile } from "./departments.js";
+import { CrewFeatureHost } from "./host.js";
+
+let root: string;
+let roster: CrewRosterStore;
+let handlers: Map<string, (...args: unknown[]) => unknown>;
+let events: DesktopEvent[];
+let sent: { id: string; prompt: string }[];
+let app: CrewFeatureHost;
+const conversations = new Map<string, Conversation>();
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "crew-departments-"));
+  handlers = new Map(); events = []; sent = [];
+  const host: CrewHost = {
+    store: {
+      newConversation: async () => {
+        const conversation: Conversation = { id: randomUUID(), title: "New conversation", workspace: root, updatedAt: 0, runs: [], connectors: [] };
+        conversations.set(conversation.id, conversation);
+        return conversation;
+      },
+      get: (id) => conversations.get(id)!,
+      save: async () => {},
+      setConnectors: async (id) => conversations.get(id)!,
+    },
+    send: async (id) => conversations.get(id)!,
+    deleteConversation: async (id) => { conversations.delete(id); },
+    connectedAccounts: async () => [],
+    confirm: async () => true,
+  };
+  roster = new CrewRosterStore(join(root, "crew"), host);
+  await roster.load();
+  app = new CrewFeatureHost([departments], {
+    root: join(root, "crew"), roster, emit: (event) => events.push(event), listen: vi.fn(),
+    handle: (channel, action) => { handlers.set(channel, action); },
+    send: vi.fn(async (chat, prompt) => { sent.push({ id: chat.id, prompt }); return conversations.values().next().value!; }),
+  });
+  await app.start();
+});
+afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+const call = <T>(name: string, ...args: unknown[]) => handlers.get(`desktop:crew-departments:${name}`)!(...args) as Promise<T>;
+const bot = (name: string) => roster.saveBot(null, { name, role: "", personality: "", model: "m", color: "green" });
+const plan = (speaker: CrewBot): CrewRunPlan => ({ chat: { kind: "bot", id: speaker.id }, conversationId: speaker.conversationId, prompt: "hi", speaker, teammates: [] });
+
+it("creates departments whose bots are exclusive, and refuses duplicate or reserved names", async () => {
+  const [nova, orin, wren] = [await bot("Nova"), await bot("Orin"), await bot("Wren")];
+  const design = await call<Department>("create", "Design", [nova.id, orin.id]);
+  const research = await call<Department>("create", "Research", [orin.id]);
+  const list = await call<Department[]>("list");
+  expect(list.map((entry) => [entry.name, entry.botIds])).toEqual([["Design", [nova.id]], ["Research", [orin.id]]]);
+  await expect(call("create", " design ")).rejects.toThrow(/already exists/);
+  await expect(call("create", "General")).rejects.toThrow(/reserved/);
+  await expect(call("rename", design.id, "Research")).rejects.toThrow(/already exists/);
+  const moved = await call<Department[]>("moveBots", design.id, [wren.id, orin.id]);
+  expect(moved.find((entry) => entry.id === research.id)!.botIds).toEqual([]);
+  expect(moved.find((entry) => entry.id === design.id)!.botIds).toEqual([nova.id, wren.id, orin.id]);
+  expect((await call<Department[]>("setBots", design.id, [nova.id])).find((entry) => entry.id === design.id)!.botIds).toEqual([nova.id]);
+  expect(await readDepartmentsFile(join(root, "crew"))).toHaveLength(2);
+  expect(events.some((event) => event.type === "crew-feature" && event.name === "changed")).toBe(true);
+});
+
+it("adds shared instructions and the chief's role to a member's run, and drops a removed bot", async () => {
+  const [nova, orin] = [await bot("Nova"), await bot("Orin")];
+  const design = await call<Department>("create", "Design", [nova.id, orin.id]);
+  await expect(call("setChief", design.id, randomUUID())).rejects.toThrow(/one of the department's bots/);
+  await call("setChief", design.id, nova.id);
+  await call("setInstructions", design.id, "Ship on Fridays.");
+  await expect(call("setInstructions", design.id, "x".repeat(24_001))).rejects.toThrow(/24,000 bytes/);
+  const lead = await app.extend(plan(roster.bot(nova.id)));
+  expect(lead.instructions).toContain("Chief of Staff of the Design department");
+  expect(lead.instructions).toContain("Shared instructions for the Design department:\nShip on Fridays.");
+  expect((await app.extend(plan(roster.bot(orin.id)))).instructions).toContain("You belong to the Design department.");
+  await roster.removeBot(nova.id);
+  const [after] = await call<Department[]>("list");
+  expect(after!.botIds).toEqual([orin.id]);
+  expect(after!.chiefId).toBeNull();
+});
+
+it("reorders, arranges, colors, places and sends to each tagged bot's chat", async () => {
+  const [nova, orin] = [await bot("Nova"), await bot("Orin")];
+  const a = await call<Department>("create", "A", [nova.id, orin.id]);
+  const b = await call<Department>("create", "B");
+  expect((await call<Department[]>("reorder", [b.id, a.id])).map((entry) => entry.name)).toEqual(["B", "A"]);
+  expect((await call<Department>("arrange", a.id, [orin.id, nova.id])).botIds).toEqual([orin.id, nova.id]);
+  expect((await call<Department>("setColor", a.id, "violet")).color).toBe("violet");
+  await expect(call("setColor", a.id, "teal")).rejects.toThrow(/colors/);
+  expect((await call<Department>("setPosition", a.id, { x: 10.4, y: -3 })).position).toEqual({ x: 10, y: -3 });
+  expect((await call<Department>("setDefaults", a.id, { model: "fast", instructions: " " })).defaults).toEqual({ model: "fast" });
+  expect(await call("send", [nova.id, orin.id], " Status? ")).toBe(2);
+  expect(sent).toEqual([{ id: nova.id, prompt: "Status?" }, { id: orin.id, prompt: "Status?" }]);
+  await call("remove", b.id);
+  expect((await call<Department[]>("list")).map((entry) => entry.name)).toEqual(["A"]);
+});

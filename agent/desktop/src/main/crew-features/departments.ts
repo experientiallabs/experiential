@@ -1,0 +1,182 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { crewColors, type CrewColor } from "../../shared.js";
+import { byteLength, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
+import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
+
+const FILE = "departments.json";
+const ID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/;
+interface Saved { version: 1; departments: Department[] }
+/** The latest departments per context, for `instructions`, which runs synchronously; every saved change refreshes it. */
+const cached = new WeakMap<CrewFeatureContext, Department[]>();
+
+function isDepartment(value: unknown): value is Department {
+  const entry = value as Department;
+  return !!entry && typeof entry === "object" && typeof entry.id === "string" && typeof entry.name === "string"
+    && Array.isArray(entry.botIds) && entry.botIds.every((id) => typeof id === "string")
+    && (entry.chiefId === null || typeof entry.chiefId === "string") && typeof entry.instructions === "string"
+    && (entry.color === null || crewColors.includes(entry.color)) && Number.isFinite(entry.order)
+    && !!entry.defaults && typeof entry.defaults === "object";
+}
+
+/** Reads a departments file's list; a missing file is no departments, a damaged one is an error. */
+function parse(saved: unknown): Department[] {
+  if (saved === null) return [];
+  const list = (saved as Partial<Saved>)?.departments;
+  if (!Array.isArray(list) || !list.every(isDepartment)) throw new Error("The departments file is damaged. Move it aside to start again.");
+  return [...list].sort((a, b) => a.order - b.order);
+}
+
+/** The departments saved under a Crew data folder (`<crewRoot>/departments/departments.json`), in order; [] when none. */
+export async function readDepartmentsFile(crewRoot: string): Promise<Department[]> {
+  try { return parse(JSON.parse(await readFile(join(crewRoot, DEPARTMENTS_FEATURE, FILE), "utf8"))); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+}
+
+const fold = (name: string) => name.normalize("NFKC").trim().toLocaleLowerCase();
+
+function checkedName(value: unknown, others: readonly Department[]): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > MAX_DEPARTMENT_NAME || value.includes("\0")) {
+    throw new Error(`A department name has between 1 and ${MAX_DEPARTMENT_NAME} characters.`);
+  }
+  const name = value.trim();
+  if (others.some((entry) => fold(entry.name) === fold(name))) throw new Error("A department with that name already exists. Move bots into it from its menu instead.");
+  if (["general", "everyone", "all", "here"].includes(fold(name))) throw new Error(`"${name}" is reserved. Choose another name.`);
+  return name;
+}
+
+/** Departments keep only bots that exist, each in one department, and a chief that is one of its bots. */
+function normalize(list: Department[], botIds: ReadonlySet<string>): Department[] {
+  const seen = new Set<string>();
+  return list.map((entry, index) => {
+    const ids = entry.botIds.filter((id) => botIds.has(id) && !seen.has(id));
+    for (const id of ids) seen.add(id);
+    return { ...entry, botIds: ids, chiefId: entry.chiefId && ids.includes(entry.chiefId) ? entry.chiefId : null, order: index };
+  });
+}
+
+/** One department store per feature context: reads, then serialized whole-file writes. */
+function store(ctx: CrewFeatureContext) {
+  let writing: Promise<unknown> = Promise.resolve();
+  const read = async () => parse(await ctx.readJson<unknown>(FILE, null));
+  const botIds = () => new Set(ctx.roster().bots.map((bot) => bot.id));
+  function change<T>(action: (list: Department[]) => { list: Department[]; result: T } | Promise<{ list: Department[]; result: T }>): Promise<T> {
+    const next = writing.then(async () => {
+      const { list, result } = await action(normalize(await read(), botIds()));
+      const saved = normalize(list, botIds());
+      await ctx.writeJson(FILE, { version: 1, departments: saved } satisfies Saved);
+      cached.set(ctx, saved);
+      ctx.emit("changed");
+      return result;
+    });
+    writing = next.catch(() => {});
+    return next;
+  }
+  return { read: async () => normalize(await read(), botIds()), change };
+}
+type Store = ReturnType<typeof store>;
+const stores = new WeakMap<CrewFeatureContext, Store>();
+const of = (ctx: CrewFeatureContext) => stores.get(ctx) ?? (stores.set(ctx, store(ctx)), stores.get(ctx)!);
+
+function find(list: Department[], id: unknown): Department {
+  const entry = typeof id === "string" ? list.find((item) => item.id === id) : undefined;
+  if (!entry) throw new Error("This department no longer exists.");
+  return entry;
+}
+function checkedBots(ctx: CrewFeatureContext, value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 200 || !value.every((id) => typeof id === "string" && ID.test(id))) throw new Error("Choose bots from your crew.");
+  const known = new Set(ctx.roster().bots.map((bot) => bot.id));
+  const missing = value.find((id) => !known.has(id));
+  if (missing) throw new Error("One of these bots no longer exists.");
+  return [...new Set(value as string[])];
+}
+/** Each department with `ids` taken out. */
+const without = (list: Department[], ids: readonly string[]) => list.map((entry) => ({ ...entry, botIds: entry.botIds.filter((id) => !ids.includes(id)) }));
+/** Replaces one department, returning it as saved. */
+function update(ctx: CrewFeatureContext, id: unknown, edit: (entry: Department, list: Department[]) => Department): Promise<Department> {
+  return of(ctx).change((list) => {
+    const current = find(list, id);
+    const next = edit(structuredClone(current), list);
+    return { list: list.map((entry) => entry.id === current.id ? next : entry), result: next };
+  }).then(async (saved) => find(await of(ctx).read(), saved.id));
+}
+
+export const departments = defineCrewFeature<DepartmentsApi>({
+  id: DEPARTMENTS_FEATURE,
+  title: "Departments",
+  handlers: {
+    list: (ctx) => of(ctx).read(),
+    create: (ctx, name, ids) => of(ctx).change((list) => {
+      if (list.length >= MAX_DEPARTMENTS) throw new Error(`Crew keeps at most ${MAX_DEPARTMENTS} departments.`);
+      const moving = ids === undefined ? [] : checkedBots(ctx, ids);
+      const entry: Department = { id: randomUUID(), name: checkedName(name, list), color: null, chiefId: null, botIds: moving, instructions: "", defaults: {}, order: list.length };
+      return { list: [...without(list, moving), entry], result: entry };
+    }),
+    rename: (ctx, id, name) => update(ctx, id, (entry, list) => ({ ...entry, name: checkedName(name, list.filter((item) => item.id !== entry.id)) })),
+    remove: (ctx, id) => of(ctx).change((list) => ({ list: list.filter((entry) => entry.id !== find(list, id).id), result: undefined })),
+    setColor: (ctx, id, color) => update(ctx, id, (entry) => {
+      if (color !== null && !crewColors.includes(color as CrewColor)) throw new Error("Choose one of the colors.");
+      return { ...entry, color: color as CrewColor | null };
+    }),
+    moveBots: (ctx, id, ids) => of(ctx).change((list) => {
+      const target = find(list, id), moving = checkedBots(ctx, ids);
+      return { list: without(list, moving).map((entry) => entry.id === target.id ? { ...entry, botIds: [...entry.botIds, ...moving] } : entry), result: null };
+    }).then(() => of(ctx).read()),
+    setBots: (ctx, id, ids) => of(ctx).change((list) => {
+      const target = find(list, id), members = checkedBots(ctx, ids);
+      return { list: without(list, members).map((entry) => entry.id === target.id ? { ...entry, botIds: members } : entry), result: null };
+    }).then(() => of(ctx).read()),
+    release: (ctx, ids) => of(ctx).change((list) => ({ list: without(list, checkedBots(ctx, ids)), result: null })).then(() => of(ctx).read()),
+    setChief: (ctx, id, botId) => update(ctx, id, (entry) => {
+      if (botId !== null && (typeof botId !== "string" || !entry.botIds.includes(botId))) throw new Error("The Chief of Staff must be one of the department's bots.");
+      return { ...entry, chiefId: botId as string | null };
+    }),
+    setInstructions: (ctx, id, text) => update(ctx, id, (entry) => {
+      if (typeof text !== "string" || text.includes("\0")) throw new Error("Invalid instructions.");
+      if (byteLength(text) > MAX_DEPARTMENT_INSTRUCTIONS) throw new Error(`Shared instructions are capped at ${MAX_DEPARTMENT_INSTRUCTIONS.toLocaleString()} bytes.`);
+      return { ...entry, instructions: text.trim(), instructionsSavedAt: Date.now() };
+    }),
+    setDefaults: (ctx, id, value) => update(ctx, id, (entry) => {
+      const defaults = (value ?? {}) as DepartmentDefaults;
+      const model = typeof defaults.model === "string" && defaults.model.trim() ? defaults.model.trim().slice(0, 512) : undefined;
+      if (defaults.instructions !== undefined && (typeof defaults.instructions !== "string" || defaults.instructions.length > 4000)) throw new Error("Default instructions are at most 4,000 characters.");
+      const instructions = defaults.instructions?.trim() || undefined;
+      return { ...entry, defaults: { ...(model ? { model } : {}), ...(instructions ? { instructions } : {}) } };
+    }),
+    reorder: (ctx, ids) => of(ctx).change((list) => {
+      if (!Array.isArray(ids) || ids.length !== list.length || !list.every((entry) => ids.includes(entry.id))) throw new Error("The departments changed. Try again.");
+      return { list: (ids as string[]).map((id) => find(list, id)), result: null };
+    }).then(() => of(ctx).read()),
+    arrange: (ctx, id, ids) => update(ctx, id, (entry) => {
+      if (!Array.isArray(ids) || ids.length !== entry.botIds.length || !entry.botIds.every((bot) => ids.includes(bot))) throw new Error("The department's bots changed. Try again.");
+      return { ...entry, botIds: [...ids as string[]] };
+    }),
+    setPosition: (ctx, id, position) => update(ctx, id, (entry) => {
+      const { x, y } = (position ?? {}) as { x?: unknown; y?: unknown };
+      if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) throw new Error("Invalid position.");
+      return { ...entry, position: { x: Math.round(x), y: Math.round(y) } };
+    }),
+    send: async (ctx, ids, prompt) => {
+      const targets = checkedBots(ctx, ids);
+      if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Write a message first.");
+      if (!targets.length) throw new Error("Tag a bot with @, a department, or @everyone.");
+      // One after another: each start waits for a run slot in the app's own queue.
+      for (const id of targets) await ctx.send({ kind: "bot", id }, prompt.trim());
+      return targets.length;
+    },
+  },
+  instructions: (plan, ctx) => {
+    const entry = cached.get(ctx)?.find((item) => item.botIds.includes(plan.speaker.id));
+    if (!entry) return undefined;
+    return [
+      entry.chiefId === plan.speaker.id ? `You are the Chief of Staff of the ${entry.name} department: you coordinate its bots and combine their work into one answer.` : `You belong to the ${entry.name} department.`,
+      ...(entry.instructions ? ["", `Shared instructions for the ${entry.name} department:`, entry.instructions] : []),
+    ].join("\n");
+  },
+  onReady: async (ctx) => { cached.set(ctx, await of(ctx).read()); },
+  onRemoved: async (kind, record, ctx) => {
+    if (kind !== "bot") return;
+    await of(ctx).change((list) => ({ list: without(list, [record.id]), result: null }));
+  },
+});
