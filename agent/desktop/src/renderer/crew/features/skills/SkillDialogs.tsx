@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { TriangleAlert, X } from "lucide-react";
 import { useBackdropClose } from "../../../components/dialog-backdrop.js";
 import { problemText } from "./api.js";
+import { useT } from "../../locales/use-locale.js";
 
 /**
  * The skills feature's dialogs: one modal frame (Escape cancels unless busy, Tab stays inside, a
@@ -11,6 +12,7 @@ import { problemText } from "./api.js";
 function SkillsDialog({ title, close, busy = false, wide = false, children, footer, onSubmit, label }: {
   title: string; close: () => void; busy?: boolean; wide?: boolean; children: ReactNode; footer: ReactNode; onSubmit?: () => void; label?: string;
 }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(() => { if (!busy) dialog.current?.close(); });
   useEffect(() => {
@@ -20,7 +22,7 @@ function SkillsDialog({ title, close, busy = false, wide = false, children, foot
   return <dialog ref={dialog} className={`skills-dialog${wide ? " wide" : ""}`} aria-label={label ?? title} onClose={close} {...backdrop}
     onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (!busy) onSubmit?.(); }}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label="Close" disabled={busy} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("knowledge.skills.dialog.close")} disabled={busy} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="skills-dialog-body">{children}</div>
       <footer>{footer}</footer>
     </form>
@@ -33,34 +35,38 @@ export function Warnings({ warnings }: { warnings: readonly string[] }) {
 }
 
 /** Shows the full SKILL.md before a skill is switched on. Cancel has focus: enabling is a deliberate click. */
-export function ReviewDialog({ name, source, warnings, text, enable, discard, close, title, action = "Enable reviewed skill" }: {
+export function ReviewDialog({ name, source, warnings, text, enable, discard, close, title, action }: {
   name: string; source?: string; warnings: readonly string[]; text: string; title?: string; action?: string;
   /** Without `enable` the dialog only shows the skill. */
   enable?: () => Promise<void>; discard?: () => Promise<void>; close: () => void;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   async function act(action: () => Promise<void>) {
     setBusy(true); setProblem("");
     try { await action(); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
   }
-  return <SkillsDialog title={title ?? (enable ? `Review ${name} before enabling` : name)} close={close} busy={busy} wide footer={enable ? <>
-    {discard && <button type="button" className="button mr-auto" data-danger="" disabled={busy} onClick={() => void act(discard)}>Discard</button>}
-    <button type="button" className="button" data-autofocus disabled={busy} onClick={close}>Cancel</button>
-    <button type="button" className="button primary" disabled={busy} onClick={() => void act(enable)}>{action}</button>
-  </> : <button type="button" className="button" data-autofocus onClick={close}>Close</button>}>
-    {source && <p className="text-xs text-muted">Source: {source}</p>}
+  return <SkillsDialog title={title ?? (enable ? t("knowledge.skills.words.reviewNew", { name }) : name)} close={close} busy={busy} wide footer={enable ? <>
+    {discard && <button type="button" className="button mr-auto" data-danger="" disabled={busy} onClick={() => void act(discard)}>{t("knowledge.skills.dialog.discard")}</button>}
+    <button type="button" className="button" data-autofocus disabled={busy} onClick={close}>{t("common.cancel")}</button>
+    <button type="button" className="button primary" disabled={busy} onClick={() => void act(enable)}>{action ?? t("knowledge.skills.words.enableReviewed")}</button>
+  </> : <button type="button" className="button" data-autofocus onClick={close}>{t("knowledge.skills.dialog.close")}</button>}>
+    {source && <p className="text-xs text-muted">{t("knowledge.skills.dialog.source", { source })}</p>}
     <Warnings warnings={warnings} />
-    <pre className="skills-pre" tabIndex={0} aria-label="SKILL.md">{text}</pre>
+    <pre className="skills-pre" tabIndex={0} aria-label={t("knowledge.skills.dialog.skillFile")}>{text}</pre>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </SkillsDialog>;
 }
 
 /** One field and an action: a name, a path, or pasted SKILL.md text. */
-export function PromptDialog({ title, label, placeholder, initial = "", action, multiline = false, run, close }: {
+export function PromptDialog({ title, label, placeholder, initial = "", action, busyAction, multiline = false, run, close }: {
   title: string; label: string; placeholder?: string; initial?: string; action: string; multiline?: boolean;
+  /** The action button while it runs ("Importing..."); "Working..." when not given. */
+  busyAction?: string;
   run: (value: string) => Promise<void>; close: () => void;
 }) {
+  const t = useT();
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -70,8 +76,8 @@ export function PromptDialog({ title, label, placeholder, initial = "", action, 
     try { await run(value); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
   }
   return <SkillsDialog title={title} close={close} busy={busy} onSubmit={() => void submit()} wide={multiline} footer={<>
-    <button type="button" className="button" disabled={busy} onClick={close}>Cancel</button>
-    <button type="submit" className="button primary" disabled={busy || !value.trim()}>{busy ? `${action.replace(/e$/, "")}ing...` : action}</button>
+    <button type="button" className="button" disabled={busy} onClick={close}>{t("common.cancel")}</button>
+    <button type="submit" className="button primary" disabled={busy || !value.trim()}>{busy ? busyAction ?? t("knowledge.skills.dialog.working") : action}</button>
   </>}>
     <label className="skills-field"><span>{label}</span>
       {multiline ? <textarea data-autofocus rows={12} className="font-mono" value={value} placeholder={placeholder} onChange={(event) => setValue(event.target.value)}
@@ -84,6 +90,7 @@ export function PromptDialog({ title, label, placeholder, initial = "", action, 
 
 /** A skill written by hand: name, one line on what it does, and its instructions. On at once: the person wrote it. */
 export function NewSkillDialog({ where, create, close }: { where: string; create: (draft: { name: string; description: string; instructions: string }) => Promise<void>; close: () => void }) {
+  const t = useT();
   const [draft, setDraft] = useState({ name: "", description: "", instructions: "" });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -92,13 +99,13 @@ export function NewSkillDialog({ where, create, close }: { where: string; create
     setBusy(true); setProblem("");
     try { await create(draft); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
   }
-  return <SkillsDialog title={`New skill for ${where}`} close={close} busy={busy} wide onSubmit={() => void submit()} footer={<>
-    <button type="button" className="button" disabled={busy} onClick={close}>Cancel</button>
-    <button type="submit" className="button primary" disabled={busy || !draft.name.trim() || !draft.description.trim() || !draft.instructions.trim()}>Create skill</button>
+  return <SkillsDialog title={t("knowledge.skills.dialog.newTitle", { where })} close={close} busy={busy} wide onSubmit={() => void submit()} footer={<>
+    <button type="button" className="button" disabled={busy} onClick={close}>{t("common.cancel")}</button>
+    <button type="submit" className="button primary" disabled={busy || !draft.name.trim() || !draft.description.trim() || !draft.instructions.trim()}>{t("knowledge.skills.dialog.create")}</button>
   </>}>
-    <label className="skills-field"><span>Name</span><input data-autofocus maxLength={64} placeholder="weekly-report" value={draft.name} onChange={set("name")} /></label>
-    <label className="skills-field"><span>What it does, in one line</span><input maxLength={1024} value={draft.description} onChange={set("description")} /></label>
-    <label className="skills-field"><span>Instructions</span><textarea rows={9} maxLength={20_000} value={draft.instructions} onChange={set("instructions")} /></label>
+    <label className="skills-field"><span>{t("knowledge.skills.dialog.name")}</span><input data-autofocus maxLength={64} placeholder={t("knowledge.skills.dialog.namePlaceholder")} value={draft.name} onChange={set("name")} /></label>
+    <label className="skills-field"><span>{t("knowledge.skills.dialog.description")}</span><input maxLength={1024} value={draft.description} onChange={set("description")} /></label>
+    <label className="skills-field"><span>{t("knowledge.skills.dialog.instructions")}</span><textarea rows={9} maxLength={20_000} value={draft.instructions} onChange={set("instructions")} /></label>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </SkillsDialog>;
 }
@@ -113,6 +120,7 @@ export interface PluginReview {
 
 /** A plugin bundles several skills: each is listed with its warnings and can be left out. They all start off. */
 export function PluginDialog({ review, add, close }: { review: PluginReview; add: (names: string[]) => Promise<void>; close: () => void }) {
+  const t = useT();
   const [chosen, setChosen] = useState(() => new Set(review.skills.map((skill) => skill.name)));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -121,24 +129,25 @@ export function PluginDialog({ review, add, close }: { review: PluginReview; add
     setBusy(true); setProblem("");
     try { await add([...chosen]); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
   }
-  return <SkillsDialog title={`Add the plugin ${label}?`} close={close} busy={busy} wide onSubmit={() => void submit()} footer={<>
-    <button type="button" className="button" data-autofocus disabled={busy} onClick={close}>Cancel</button>
-    <button type="submit" className="button primary" disabled={busy || !chosen.size}>{chosen.size === 1 ? "Add 1 skill" : `Add ${chosen.size} skills`}</button>
+  return <SkillsDialog title={t("knowledge.skills.plugin.title", { name: label })} close={close} busy={busy} wide onSubmit={() => void submit()} footer={<>
+    <button type="button" className="button" data-autofocus disabled={busy} onClick={close}>{t("common.cancel")}</button>
+    <button type="submit" className="button primary" disabled={busy || !chosen.size}>{t("knowledge.skills.plugin.add", { count: chosen.size })}</button>
   </>}>
     {review.plugin.description && <p className="text-[13px] leading-5">{review.plugin.description}</p>}
-    <p className="text-xs text-muted">Each skill starts off. Review a skill to turn it on.</p>
-    <div className="skills-plugin-list" role="group" aria-label="Skills">
+    <p className="text-xs text-muted">{t("knowledge.skills.plugin.startsOff")}</p>
+    <div className="skills-plugin-list" role="group" aria-label={t("knowledge.skills.plugin.skills")}>
       {review.skills.map((skill) => <label key={skill.name} className="skills-plugin-row">
         <input type="checkbox" checked={chosen.has(skill.name)} onChange={(event) => {
           const next = new Set(chosen); if (event.target.checked) next.add(skill.name); else next.delete(skill.name); setChosen(next);
         }} />
         <span className="min-w-0 flex-1"><strong>{skill.name}</strong><span className="block text-xs text-muted">{skill.description}</span>
-          {skill.files.length > 1 && <span className="block text-xs text-muted">Uses {skill.files.length - 1} other {skill.files.length === 2 ? "file" : "files"} of the plugin</span>}
+          {skill.files.length > 1 && <span className="block text-xs text-muted">{t("knowledge.skills.plugin.uses", { count: skill.files.length - 1 })}</span>}
           {skill.warnings.length > 0 && <span className="skills-plugin-warning">{skill.warnings.join(". ")}.</span>}</span>
       </label>)}
     </div>
-    {review.leftOut.length > 0 && <p className="text-xs text-muted">Left out: {review.leftOut.slice(0, 5).map((item) => `${item.path} (${item.reason})`).join(", ")}{review.leftOut.length > 5 ? ` and ${review.leftOut.length - 5} more` : ""}.</p>}
-    {review.problems.length > 0 && <p className="text-xs text-danger">Not readable: {review.problems.slice(0, 3).join("; ")}.</p>}
+    {review.leftOut.length > 0 && <p className="text-xs text-muted">{t(review.leftOut.length > 5 ? "knowledge.skills.plugin.leftOutMore" : "knowledge.skills.plugin.leftOut",
+      { list: review.leftOut.slice(0, 5).map((item) => `${item.path} (${item.reason})`).join(", "), count: review.leftOut.length - 5 })}</p>}
+    {review.problems.length > 0 && <p className="text-xs text-danger">{t("knowledge.skills.plugin.unreadable", { list: review.problems.slice(0, 3).join("; ") })}</p>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </SkillsDialog>;
 }

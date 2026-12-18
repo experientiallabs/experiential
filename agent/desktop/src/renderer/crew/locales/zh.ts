@@ -4,12 +4,14 @@ import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePacks } from "./areas/knowledge-packs.js";
 
 export const zh: Messages = {
   ...autoChatPacks["zh"],
   ...queuePacks["zh"],
   ...chatSlotsPacks["zh"],
   ...dedupePacks["zh"],
+  ...knowledgePacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",

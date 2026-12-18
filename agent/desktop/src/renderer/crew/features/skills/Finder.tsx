@@ -10,6 +10,7 @@ import { crumbs, folderOf, isSkillLocation, parentOf, rowsAt, skillKeyOf, titleA
 import { useSkillDialogs } from "./useSkillDialogs.js";
 import { FinderDepartments } from "./FinderDepartments.js";
 import { useDepartmentMoves } from "./department-moves.js";
+import { useT } from "../../locales/use-locale.js";
 
 const remembered = (key: string, fallback: string) => { try { return localStorage.getItem(`exp-code.skill-finder.${key}`) ?? fallback; } catch { return fallback; } };
 const remember = (key: string, value: string) => { try { localStorage.setItem(`exp-code.skill-finder.${key}`, value); } catch { /* a preference only */ } };
@@ -25,6 +26,7 @@ export function SkillFinder() {
 }
 
 function FinderPage({ start }: { start: string }) {
+  const t = useT();
   const { data: snapshot, reload } = useSkillsData(() => skillsApi.snapshot(false), []);
   const [history, setHistory] = useState({ stack: ["root", start].filter((entry, index, all) => all.indexOf(entry) === index), index: start === "root" ? 0 : 1 });
   const location = history.stack[history.index]!;
@@ -77,38 +79,39 @@ function FinderPage({ start }: { start: string }) {
   function transfer(keys: string[], to: string, mode: "copy" | "move") { void act(skillsApi.transfer(keys, to, mode), false); }
   function remove(keys = keysOf()) {
     const removable = rows.filter((row) => keys.includes(row.key) && !row.readOnly && row.section === "own").map((row) => row.key);
-    if (!removable.length) return say("Built-in, shared and found skills cannot be removed here.", { error: true });
-    dialogs.confirm(removable.length === 1 ? `Remove ${removable[0]!.split("/").at(-1)}?` : `Remove ${removable.length} skills?`, "Cmd Z puts them back.", "Remove",
+    if (!removable.length) return say(t("knowledge.skills.finder.cannotRemove"), { error: true });
+    dialogs.confirm(removable.length === 1 ? t("knowledge.skills.finder.removeOne", { name: removable[0]!.split("/").at(-1)! }) : t("knowledge.skills.finder.removeMany", { count: removable.length }),
+      t(removable.length === 1 ? "knowledge.skills.finder.undoIt" : "knowledge.skills.finder.undoThem"), t("common.remove"),
       async () => { await act(skillsApi.remove(removable)); setSelected(new Set()); });
   }
   function copy(mode: "copy" | "move", keys = keysOf()) {
     if (!keys.length) return;
-    if (mode === "move" && rows.some((row) => keys.includes(row.key) && (row.readOnly || row.section === "shared"))) return say("Only a folder's own skills can be cut.", { error: true });
+    if (mode === "move" && rows.some((row) => keys.includes(row.key) && (row.readOnly || row.section === "shared"))) return say(t("knowledge.skills.finder.cutOnlyOwn"), { error: true });
     clipboard = { keys, mode };
     setCut(mode === "move" ? keys : []);
-    say(`${mode === "move" ? "Cut" : "Copied"} ${keys.length === 1 ? "1 skill" : `${keys.length} skills`}.`);
+    say(t(mode === "move" ? "knowledge.skills.finder.cut" : "knowledge.skills.finder.copied", { count: keys.length }));
   }
   async function paste(to = location) {
-    if (!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly)) return say("Open a bot or the library to paste.", { error: true });
+    if (!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly)) return say(t("knowledge.skills.finder.pasteWhere"), { error: true });
     if (clipboard) { const { keys, mode } = clipboard; if (mode === "move") { clipboard = null; setCut([]); } return transfer(keys, to, mode); }
     try {
       const text = await navigator.clipboard.readText();
       if (text.trim()) await dialogs.run(skillsApi.importText(to, text));
-    } catch { say("Nothing to paste.", { error: true }); }
+    } catch { say(t("knowledge.skills.finder.nothingToPaste"), { error: true }); }
   }
   const newSkill = (to = location) => writable || to !== location ? dialogs.create(to, titleAt(snapshot, to), (keys) => { setSelected(new Set(keys)); setAnchor(keys[0] ?? null); })
-    : say("Open a bot or the library to make a skill there.", { error: true });
+    : say(t("knowledge.skills.finder.newWhere"), { error: true });
   const duplicate = (key = active?.key) => { if (key && active && !active.readOnly && (active.section ?? "own") === "own") void act(skillsApi.duplicate(key)); };
 
   function addMenu(at: { x: number; y: number }, to = location) {
     const can = !!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly);
-    setMenu({ at, label: "Add", actions: [
-      ...(can ? [{ id: "new", label: "New skill...", run: () => newSkill(to) },
-        ...(clipboard ? [{ id: "paste", label: "Paste", run: () => void paste(to) }] : []),
-        { id: "paste-text", label: "Paste SKILL.md...", run: () => dialogs.paste(to) },
-        { id: "folder", label: "Import folder...", run: () => void dialogs.run(skillsApi.importFolder(to)) },
-        { id: "files", label: "Import files or archives...", run: () => void dialogs.run(skillsApi.importPicked(to)) }] : []),
-      { id: "link", label: "Link local folder...", separated: can, run: () => void act(skillsApi.link().then((result) => { reload(); return result; })) },
+    setMenu({ at, label: t("knowledge.add"), actions: [
+      ...(can ? [{ id: "new", label: t("knowledge.skills.menu.new"), run: () => newSkill(to) },
+        ...(clipboard ? [{ id: "paste", label: t("knowledge.skills.menu.paste"), run: () => void paste(to) }] : []),
+        { id: "paste-text", label: t("knowledge.skills.menu.pasteText"), run: () => dialogs.paste(to) },
+        { id: "folder", label: t("knowledge.skills.menu.importFolder"), run: () => void dialogs.run(skillsApi.importFolder(to)) },
+        { id: "files", label: t("knowledge.skills.menu.importFiles"), run: () => void dialogs.run(skillsApi.importPicked(to)) }] : []),
+      { id: "link", label: t("knowledge.skills.menu.link"), separated: can, run: () => void act(skillsApi.link().then((result) => { reload(); return result; })) },
     ] });
   }
   function rowMenu(at: { x: number; y: number }, row: Row) {
@@ -116,14 +119,14 @@ function FinderPage({ start }: { start: string }) {
     const keys = selected.has(row.key) ? [...selected] : [row.key];
     const own = row.section === "own" && !row.readOnly;
     const targets = (snapshot?.folders ?? []).filter((entry) => !entry.readOnly && entry.location !== row.location);
-    setMenu({ at, label: `${row.name} actions`, actions: [
-      { id: "open", label: "Open", run: () => go(`skill:${row.key}`) },
-      { id: "copy", label: "Copy", run: () => copy("copy", keys) },
-      ...(own ? [{ id: "cut", label: "Cut", run: () => copy("move", keys) }, { id: "duplicate", label: "Duplicate", run: () => duplicate(row.key) },
-        { id: "rename", label: "Rename", run: () => setRenaming(row.key) }] : []),
-      ...targets.slice(0, 8).map((target, index) => ({ id: `to-${target.location}`, label: `Copy to ${target.label}`, separated: index === 0, run: () => transfer(keys, target.location, "copy") })),
-      ...(row.origin === "found" ? [{ id: "reveal", label: "Show in folder", run: () => void skillsApi.reveal(row.key).catch((error) => say(problemText(error), { error: true })) }] : []),
-      ...(own ? [{ id: "remove", label: "Remove", danger: true, separated: true, run: () => remove(keys) }] : []),
+    setMenu({ at, label: t("knowledge.actions", { name: row.name }), actions: [
+      { id: "open", label: t("knowledge.skills.menu.open"), run: () => go(`skill:${row.key}`) },
+      { id: "copy", label: t("knowledge.skills.menu.copy"), run: () => copy("copy", keys) },
+      ...(own ? [{ id: "cut", label: t("knowledge.skills.menu.cut"), run: () => copy("move", keys) }, { id: "duplicate", label: t("knowledge.skills.menu.duplicate"), run: () => duplicate(row.key) },
+        { id: "rename", label: t("knowledge.rename"), run: () => setRenaming(row.key) }] : []),
+      ...targets.slice(0, 8).map((target, index) => ({ id: `to-${target.location}`, label: t("knowledge.skills.menu.copyTo", { folder: target.label }), separated: index === 0, run: () => transfer(keys, target.location, "copy") })),
+      ...(row.origin === "found" ? [{ id: "reveal", label: t("knowledge.skills.menu.reveal"), run: () => void skillsApi.reveal(row.key).catch((error) => say(problemText(error), { error: true })) }] : []),
+      ...(own ? [{ id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => remove(keys) }] : []),
     ] });
   }
 
@@ -169,35 +172,35 @@ function FinderPage({ start }: { start: string }) {
       return transfer(keys, to, event.altKey ? "copy" : "move");
     }
     if (!hasFiles(event.dataTransfer)) return;
-    if (!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly)) return say("Drop skills on a bot or the library.", { error: true });
+    if (!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly)) return say(t("knowledge.skills.finder.dropWhere"), { error: true });
     try { await dialogs.run(skillsApi.importFiles(to, await readDrop(event.dataTransfer))); } catch (error) { say(problemText(error), { error: true }); }
   }
 
   const count = isSkillLocation(location) ? (openSkill?.files.length ?? 0) : location === "root" && !query ? (snapshot?.folders.length ?? 0) : rows.length;
-  return <div ref={page} className="skill-finder" role="dialog" aria-modal="true" aria-label="Skill Finder" tabIndex={-1} onKeyDown={onKeyDown}>
+  return <div ref={page} className="skill-finder" role="dialog" aria-modal="true" aria-label={t("knowledge.skills.finder.title")} tabIndex={-1} onKeyDown={onKeyDown}>
     <header className="skill-finder-toolbar">
-      <button type="button" className="icon-button" aria-label="Back to chat" title="Back to chat" onClick={closeFinder}><ArrowLeft size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.backToChat")} title={t("knowledge.backToChat")} onClick={closeFinder}><ArrowLeft size={16} /></button>
       <span className="skill-finder-nav">
-        <button type="button" className="icon-button" aria-label="Back" title="Back (Cmd [)" disabled={history.index === 0} onClick={back}><ChevronLeft size={16} /></button>
-        <button type="button" className="icon-button" aria-label="Forward" title="Forward (Cmd ])" disabled={history.index >= history.stack.length - 1} onClick={forward}><ChevronRight size={16} /></button>
-        <button type="button" className="icon-button" aria-label="Enclosing folder" title="Enclosing folder (Cmd Up)" disabled={!parentOf(location)} onClick={up}><ArrowUp size={16} /></button>
+        <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.back")} title={t("knowledge.skills.finder.backHint")} disabled={history.index === 0} onClick={back}><ChevronLeft size={16} /></button>
+        <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.forward")} title={t("knowledge.skills.finder.forwardHint")} disabled={history.index >= history.stack.length - 1} onClick={forward}><ChevronRight size={16} /></button>
+        <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.up")} title={t("knowledge.skills.finder.upHint")} disabled={!parentOf(location)} onClick={up}><ArrowUp size={16} /></button>
       </span>
-      <select className="skill-finder-location" aria-label="Location" value={isSkillLocation(location) ? folder?.location ?? "root" : location} onChange={(event) => go(event.target.value)}>
-        <option value="root">All folders</option>
+      <select className="skill-finder-location" aria-label={t("knowledge.skills.finder.location")} value={isSkillLocation(location) ? folder?.location ?? "root" : location} onChange={(event) => go(event.target.value)}>
+        <option value="root">{t("knowledge.skills.finder.allFolders")}</option>
         {snapshot?.folders.map((entry) => <option key={entry.location} value={entry.location}>{entry.label}</option>)}
       </select>
       <h1 className="skill-finder-title">{titleAt(snapshot, location)}</h1>
-      <span className="skill-finder-segment" role="group" aria-label="View">
-        <button type="button" aria-label="List view" aria-pressed={view === "list"} onClick={() => { setView("list"); remember("view", "list"); }}><List size={15} /></button>
-        <button type="button" aria-label="Icon view" aria-pressed={view === "icons"} onClick={() => { setView("icons"); remember("view", "icons"); }}><LayoutGrid size={15} /></button>
+      <span className="skill-finder-segment" role="group" aria-label={t("knowledge.skills.finder.view")}>
+        <button type="button" aria-label={t("knowledge.skills.finder.listView")} aria-pressed={view === "list"} onClick={() => { setView("list"); remember("view", "list"); }}><List size={15} /></button>
+        <button type="button" aria-label={t("knowledge.skills.finder.iconView")} aria-pressed={view === "icons"} onClick={() => { setView("icons"); remember("view", "icons"); }}><LayoutGrid size={15} /></button>
       </span>
-      <button type="button" className="icon-button" aria-label="Toggle preview" aria-pressed={inspector} title="Toggle preview (Space)" onClick={() => setInspector((open) => { remember("inspector", open ? "closed" : "open"); return !open; })}><PanelRight size={16} /></button>
-      <button type="button" className="icon-button" aria-label="Rescan skills" title="Rescan skills" data-spinning={scanning ? "" : undefined}
+      <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.togglePreview")} aria-pressed={inspector} title={t("knowledge.skills.finder.togglePreviewHint")} onClick={() => setInspector((open) => { remember("inspector", open ? "closed" : "open"); return !open; })}><PanelRight size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.rescan")} title={t("knowledge.skills.finder.rescan")} data-spinning={scanning ? "" : undefined}
         onClick={() => { setScanning(true); void skillsApi.snapshot(true).then(reload, (error) => say(problemText(error), { error: true })).finally(() => setScanning(false)); }}><RotateCw size={15} /></button>
-      <button type="button" className="button" aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); addMenu({ x: box.left, y: box.bottom + 4 }); }}><Plus size={13} />Add</button>
+      <button type="button" className="button" aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); addMenu({ x: box.left, y: box.bottom + 4 }); }}><Plus size={13} />{t("knowledge.add")}</button>
       <label className="skill-finder-search"><Search size={14} aria-hidden="true" />
-        <input ref={search} type="search" placeholder="Search skills" aria-label="Search skills" value={query} onChange={(event) => setQuery(event.target.value)} />
-        {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={13} /></button>}
+        <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
+        {query && <button type="button" aria-label={t("knowledge.skills.finder.clearSearch")} onClick={() => setQuery("")}><X size={13} /></button>}
       </label>
     </header>
     <div className="skill-finder-body">
@@ -223,13 +226,13 @@ function FinderPage({ start }: { start: string }) {
           }}
           openFile={(_row, path) => { setFile(path); setInspector(true); }}
           menu={rowMenu} dropOn={(event, to) => void onDrop(event, to)} />
-        {dropping && <div className="skill-finder-drop" aria-hidden="true">{isSkillLocation(location) ? `Drop files into ${titleAt(snapshot, location)}` : "Drop to add skills here"}</div>}
+        {dropping && <div className="skill-finder-drop" aria-hidden="true">{isSkillLocation(location) ? t("knowledge.skills.finder.dropInto", { name: titleAt(snapshot, location) }) : t("knowledge.skills.finder.dropHere")}</div>}
       </main>
       {inspector && active && <FinderInspector key={active.key} item={active} file={file} setFile={setFile} snapshot={snapshot!} close={() => setInspector(false)}
         say={(text, error) => say(text, error ? { error: true } : { undo: true })} dialogs={dialogs} remove={() => remove([active.key])} duplicate={() => duplicate(active.key)} />}
     </div>
     <footer className="skill-finder-status">
-      <nav aria-label="Path" className="skill-finder-crumbs">
+      <nav aria-label={t("knowledge.skills.finder.path")} className="skill-finder-crumbs">
         {crumbs(snapshot, location).map((crumb, index, all) => <span key={crumb.location}>
           {index > 0 && <ChevronRight size={12} aria-hidden="true" />}
           <button type="button" aria-current={index === all.length - 1 ? "page" : undefined} onClick={() => go(crumb.location)}
@@ -241,8 +244,8 @@ function FinderPage({ start }: { start: string }) {
           const undo = notice.undo;
           setNotice(null);
           if (typeof undo === "function") undo(); else void act(skillsApi.undo(), false);
-        }}>Undo</button>}</span> : <span />}
-      <span className="skill-finder-count">{selected.size > 0 ? `${selected.size} selected` : count === 1 ? "1 item" : `${count} items`}</span>
+        }}>{t("knowledge.undo")}</button>}</span> : <span />}
+      <span className="skill-finder-count">{selected.size > 0 ? t("knowledge.skills.finder.selected", { count: selected.size }) : t("knowledge.skills.finder.items", { count })}</span>
     </footer>
     {menu && <ChatMenu label={menu.label} at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
     {dialogs.dialog}

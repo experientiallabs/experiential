@@ -1,4 +1,5 @@
 import type { FinderFolder, SkillItem, Snapshot } from "./api.js";
+import { t } from "../../locales/use-locale.js";
 
 /**
  * What the Skill Finder shows at a location, kept apart from the components so it can be tested.
@@ -20,14 +21,14 @@ export function folderOf(snapshot: Snapshot | null, location: string): FinderFol
 
 /** The scope column: who has the skill, or where it was found. */
 export function scopeLabel(item: SkillItem, snapshot: Snapshot): string {
-  if (item.origin === "found") return item.source ?? "This computer";
-  if (item.origin === "builtin") return "Built-in";
+  if (item.origin === "found") return item.source ?? t("knowledge.skills.scope.thisComputer");
+  if (item.origin === "builtin") return t("knowledge.skills.scope.builtin");
   if (item.location !== "library") return snapshot.folders.find((folder) => folder.location === item.location)?.label ?? "";
   const on = (item.availability ?? []).filter((entry) => entry.state === "on");
   const total = item.availability?.length ?? 0;
-  if (!on.length) return "No bots";
-  if (on.length === total) return "All bots";
-  return on.length === 1 ? on[0]!.label : `${on.length} bots`;
+  if (!on.length) return t("knowledge.skills.scope.noBots");
+  if (on.length === total) return t("knowledge.skills.scope.allBots");
+  return on.length === 1 ? on[0]!.label : t("knowledge.skills.scope.bots", { count: on.length });
 }
 
 const matches = (item: SkillItem, words: string[]) => words.every((word) => `${item.name} ${item.description} ${item.source ?? ""}`.toLowerCase().includes(word));
@@ -60,9 +61,9 @@ export function parentOf(location: string): string | null {
 }
 
 export function titleAt(snapshot: Snapshot | null, location: string): string {
-  if (location === "root") return "All folders";
+  if (location === "root") return t("knowledge.skills.finder.allFolders");
   if (isSkillLocation(location)) return skillKeyOf(location).split("/").at(-1)!;
-  return folderOf(snapshot, location)?.label ?? "Skills";
+  return folderOf(snapshot, location)?.label ?? t("knowledge.skills.finder.fallbackTitle");
 }
 
 /** The path shown in the status bar, each step a place to go or drop onto. */

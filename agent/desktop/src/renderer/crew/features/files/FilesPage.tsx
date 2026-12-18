@@ -11,6 +11,7 @@ import { describeActivity, formatWhen } from "./format.js";
 import { PreviewPane } from "./PreviewPane.js";
 import { FilesScope, useFilesScope } from "./FilesScope.js";
 import { filesPage, useFilesPage, type FilesPlace } from "./state.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<FilesApi>("files");
 export const chatKey = (chat: CrewChat) => `${chat.kind}:${chat.id}`;
@@ -35,6 +36,7 @@ type Loaded = { kind: "team"; listing: FilesListing } | { kind: "groups"; groups
 
 /** The Files page: folders on the left, the folder's files, and the open file's preview. */
 export function FilesPage({ view }: { view: CrewView }) {
+  const t = useT();
   const { place } = useFilesPage();
   const style = useChatArea();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -81,7 +83,7 @@ export function FilesPage({ view }: { view: CrewView }) {
     if (root === "team") {
       const chat = view.selected;
       const record = chat && (chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : roster.channels.find((channel) => channel.id === chat.id));
-      return chat && record ? { chat, name: record.name, place: `the team file ${openPath}` } : null;
+      return chat && record ? { chat, name: record.name, place: t("knowledge.files.teamFilePlace", { path: openPath ?? "" }) } : null;
     }
     const [kind, id] = root.split(":") as ["bot" | "channel", string];
     const record = kind === "bot" ? roster.bots.find((bot) => bot.id === id) : roster.channels.find((channel) => channel.id === id);
@@ -93,43 +95,43 @@ export function FilesPage({ view }: { view: CrewView }) {
       {avatar}<span className="truncate">{label}</span>
     </button>;
   const scope = useFilesScope(place.folder, (folder) => go({ root: "team", folder, path: null }), view.report);
-  const heading = place.root === "activity" ? "Activity" : place.root === "team" ? "Team files"
-    : roster.bots.find((bot) => `bot:${bot.id}` === place.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === place.root)?.name ?? "Files";
+  const heading = place.root === "activity" ? t("knowledge.files.activity") : place.root === "team" ? t("knowledge.files.team")
+    : roster.bots.find((bot) => `bot:${bot.id}` === place.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === place.root)?.name ?? t("knowledge.files.files");
 
-  return <div className="files-page" role="region" aria-label="Files page" style={style}>
+  return <div className="files-page" role="region" aria-label={t("knowledge.files.page")} style={style}>
     <header className="files-page-head">
-      <button ref={back} type="button" className="button" onClick={() => filesPage.close()}><ArrowLeft size={14} />Back to chat</button>
-      <h2>Files</h2>
+      <button ref={back} type="button" className="button" onClick={() => filesPage.close()}><ArrowLeft size={14} />{t("knowledge.backToChat")}</button>
+      <h2>{t("knowledge.files.files")}</h2>
     </header>
     <div className="files-page-body" data-preview={openPath ? "" : undefined}>
-      <nav className="files-nav" aria-label="Folders">
-        {navItem("team", "Team files")}
-        {navItem("activity", "Activity")}
-        {roster.bots.length > 0 && <h3>Bots</h3>}
+      <nav className="files-nav" aria-label={t("knowledge.files.folders")}>
+        {navItem("team", t("knowledge.files.team"))}
+        {navItem("activity", t("knowledge.files.activity"))}
+        {roster.bots.length > 0 && <h3>{t("knowledge.files.bots")}</h3>}
         {roster.bots.map((bot) => navItem(`bot:${bot.id}`, bot.name, <BotAvatar bot={bot} size={20} />))}
-        {roster.channels.length > 0 && <h3>Channels</h3>}
+        {roster.channels.length > 0 && <h3>{t("knowledge.files.channels")}</h3>}
         {roster.channels.map((channel) => navItem(`channel:${channel.id}`, channel.name, <ChannelAvatar size={20} />))}
       </nav>
       <section className="files-list" aria-label={heading}>
         {place.root !== "team" && <div className="files-toolbar">
           <h3 className="files-list-title">{heading}</h3>
-          {place.root !== "activity" && <button type="button" className="icon-button" aria-label="Show folder" title="Show in folder"
+          {place.root !== "activity" && <button type="button" className="icon-button" aria-label={t("knowledge.files.showFolder")} title={t("knowledge.files.reveal")}
             onClick={() => void api.reveal(place.root as FilesRootKey, null).catch((error: Error) => view.report(error.message))}><FolderOpen size={16} /></button>}
         </div>}
         {problem ? <p role="alert" className="files-empty">{problem}</p>
-          : !loaded ? <p className="files-empty">Loading...</p>
+          : !loaded ? <p className="files-empty">{t("knowledge.loading")}</p>
           : loaded.kind === "team" ? <TeamList files={loaded.listing.files} folders={loaded.listing.folders} folder={place.folder} selected={openRoot === "team" ? openPath : null}
             goFolder={(folder) => go({ root: "team", folder, path: null })} open={(path) => select("team", path)} report={view.report} changed={() => void load()}
             scope={<FilesScope scope={scope} />} emptyText={scope.emptyText} />
           : loaded.kind === "groups" ? <div className="files-list-body"><GroupedList groups={loaded.groups} selected={{ root: openRoot ?? "team", path: openPath }}
-            open={select} empty={place.root.startsWith("bot:") ? "Files this bot makes or changes, here and in channels, show up here." : "Files made in this channel show up here."} /></div>
+            open={select} empty={t(place.root.startsWith("bot:") ? "knowledge.files.botEmpty" : "knowledge.files.channelEmpty")} /></div>
           : <ol className="files-activity">
             {loaded.entries.length ? loaded.entries.map((item) => <li key={item.id}>
               <button type="button" disabled={item.action === "deleted" || item.action === "folder"} onClick={() => filesPage.open(item.root, item.path, item.root === "team" && item.path.includes("/") ? item.path.slice(0, item.path.lastIndexOf("/")) : "")}>
                 <span>{describeActivity(item)}</span>
-                <span className="files-meta">{item.root === "team" ? "Team files" : roster.bots.find((bot) => `bot:${bot.id}` === item.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === item.root)?.name ?? ""} · {formatWhen(item.at)}</span>
+                <span className="files-meta">{item.root === "team" ? t("knowledge.files.team") : roster.bots.find((bot) => `bot:${bot.id}` === item.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === item.root)?.name ?? ""} · {formatWhen(item.at)}</span>
               </button>
-            </li>) : <p className="files-empty">Changes to files show up here.</p>}
+            </li>) : <p className="files-empty">{t("knowledge.files.activityEmpty")}</p>}
           </ol>}
       </section>
       {openRoot && openPath && <PreviewPane key={`${openRoot}/${openPath}`} root={openRoot} path={openPath} entry={entry} target={targetFor(openRoot)} chatKey={chatKey}

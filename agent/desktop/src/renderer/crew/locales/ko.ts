@@ -4,12 +4,14 @@ import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { knowledgePacks } from "./areas/knowledge-packs.js";
 
 export const ko: Messages = {
   ...autoChatPacks["ko"],
   ...queuePacks["ko"],
   ...chatSlotsPacks["ko"],
   ...dedupePacks["ko"],
+  ...knowledgePacks["ko"],
   "common.back": "뒤로",
   "common.cancel": "취소",
   "common.continue": "계속",

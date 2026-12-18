@@ -2,6 +2,7 @@ import { openProfileTab } from "../../slots/profile-tabs.js";
 import { useEffect, useRef } from "react";
 import type { MemoryApi, MemoryOwner } from "../../../../main/crew-features/memory.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import { t } from "../../locales/use-locale.js";
 
 export type { MemoryOwner };
 export const memoryApi = crewFeature<MemoryApi>("memory");
@@ -27,7 +28,7 @@ const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" 
 export function when(iso: string, now = Date.now()): string {
   const at = Date.parse(iso);
   const minutes = Math.round((now - at) / 60_000);
-  if (minutes < 1) return "just now";
+  if (minutes < 1) return t("knowledge.justNow");
   if (minutes < 60) return relative.format(-minutes, "minute");
   return new Date(at).toDateString() === new Date(now).toDateString() ? clock.format(at) : day.format(at);
 }

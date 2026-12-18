@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import type { FilesPreview, FilesTable } from "../../../../main/crew-features/files-types.js";
 import { Markdown } from "../../../components/Markdown.js";
 import { diffLines, foldUnchanged } from "./diff.js";
+import { t as translate, useT } from "../../locales/use-locale.js";
 
 /** The preview pane's viewers, one per kind of file, and the boundary that keeps a broken one contained. */
 
@@ -17,19 +18,20 @@ export class ViewerBoundary extends Component<{ children: ReactNode; resetKey: s
   }
   componentDidCatch(error: Error, info: ErrorInfo) { console.error("Files viewer failed", error, info.componentStack); }
   render() {
-    return this.state.failed ? <p role="alert" className="files-note">The viewer didn't load. Close it and try again.</p> : this.props.children;
+    return this.state.failed ? <p role="alert" className="files-note">{translate("knowledge.files.viewerFailed")}</p> : this.props.children;
   }
 }
 
 /** Source text with line numbers; a line number starts a comment on that line. */
 export function LinesViewer({ text, wrap, commentLine }: { text: string; wrap: boolean; commentLine: (line: number) => void }) {
+  const t = useT();
   const lines = useMemo(() => text.replace(/\n$/, "").split("\n"), [text]);
   const shown = lines.slice(0, MAX_LINES);
   return <div className="files-lines" data-wrap={wrap ? "" : undefined}>
-    {lines.length > MAX_LINES && <p className="files-note">Showing the first {MAX_LINES.toLocaleString()} of {lines.length.toLocaleString()} lines.</p>}
+    {lines.length > MAX_LINES && <p className="files-note">{t("knowledge.files.firstLines", { shown: MAX_LINES, total: lines.length })}</p>}
     <table><tbody>
       {shown.map((line, index) => <tr key={index} data-line={index + 1}>
-        <td><button type="button" aria-label={`Comment on line ${index + 1}`} title="Comment on this line" onClick={() => commentLine(index + 1)}>{index + 1}</button></td>
+        <td><button type="button" aria-label={t("knowledge.files.commentLine", { line: String(index + 1) })} title={t("knowledge.files.commentThisLine")} onClick={() => commentLine(index + 1)}>{index + 1}</button></td>
         <td><code>{line || " "}</code></td>
       </tr>)}
     </tbody></table>
@@ -38,6 +40,7 @@ export function LinesViewer({ text, wrap, commentLine }: { text: string; wrap: b
 
 /** A table with search and sorting by column. */
 export function TableViewer({ table, sheet, sheets, sheetIndex, selectSheet }: { table: FilesTable; sheet?: string; sheets?: string[]; sheetIndex?: number; selectSheet?: (index: number) => void }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ column: number; descending: boolean } | null>(null);
   const [header, ...body] = table.rows;
@@ -52,18 +55,18 @@ export function TableViewer({ table, sheet, sheets, sheetIndex, selectSheet }: {
       return sort.descending ? -order : order;
     });
   }, [body, query, sort]);
-  const tabs = sheets && sheets.length > 1 && selectSheet && <div className="files-sheets" role="tablist" aria-label="Sheets">
+  const tabs = sheets && sheets.length > 1 && selectSheet && <div className="files-sheets" role="tablist" aria-label={t("knowledge.files.sheets")}>
     {sheets.map((name, index) => <button key={index} type="button" role="tab" aria-selected={index === (sheetIndex ?? 0)} onClick={() => selectSheet(index)}>{name}</button>)}
   </div>;
-  if (!header) return <>{tabs}<p className="files-note">This sheet is empty.</p></>;
+  if (!header) return <>{tabs}<p className="files-note">{t("knowledge.files.sheetEmpty")}</p></>;
   const total = Math.max(0, table.totalRows - 1);
   return <div className="files-table">
     {tabs}
     <div className="files-table-bar">
-      <input type="search" aria-label="Search the table" placeholder="Search rows" value={query} onChange={(event) => setQuery(event.target.value)} />
-      <span>{`${rows.length.toLocaleString()} of ${total.toLocaleString()} rows · ${table.columns} columns${sheet && !(sheets && sheets.length > 1) ? ` · ${sheet}` : ""}`}</span>
+      <input type="search" aria-label={t("knowledge.files.searchTable")} placeholder={t("knowledge.files.searchRows")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      <span>{sheet && !(sheets && sheets.length > 1) ? t("knowledge.files.rowsSheet", { shown: rows.length, total, columns: table.columns, sheet }) : t("knowledge.files.rows", { shown: rows.length, total, columns: table.columns })}</span>
     </div>
-    {table.truncated && <p className="files-note">Only the first rows and columns are shown here. Open the file to see all of it.</p>}
+    {table.truncated && <p className="files-note">{t("knowledge.files.truncated")}</p>}
     <div className="files-table-scroll">
       <table>
         <thead><tr>{Array.from({ length: table.columns }, (_value, column) => {
@@ -82,6 +85,7 @@ const MAX_MATCHES = 1000;
 
 /** A PDF's text with Find: matches marked, "N of M", previous and next. */
 function PdfView({ pages, text }: { pages: number; text: string }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const body = useRef<HTMLPreElement>(null);
@@ -103,34 +107,35 @@ function PdfView({ pages, text }: { pages: number; text: string }) {
   const count = parts?.count ?? 0;
   const step = (delta: number) => { if (count) setCurrent((current + delta + count) % count); };
   return <div className="files-document">
-    <p className="files-note">{`PDF · ${pages} ${pages === 1 ? "page" : "pages"}. Text only here; open it to see the layout.`}</p>
+    <p className="files-note">{t("knowledge.files.pdf", { count: pages })}</p>
     {text ? <>
       <div className="files-find">
-        <input type="search" aria-label="Find in document" placeholder="Find in document" value={query} onChange={(event) => setQuery(event.target.value)}
+        <input type="search" aria-label={t("knowledge.files.find")} placeholder={t("knowledge.files.find")} value={query} onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); } }} />
-        {parts && <span className="files-meta">{count ? `${current + 1} of ${count}${count === MAX_MATCHES ? "+" : ""}` : "No matches"}</span>}
-        <button type="button" className="icon-button" aria-label="Previous match" disabled={!count} onClick={() => step(-1)}><ChevronUp size={14} /></button>
-        <button type="button" className="icon-button" aria-label="Next match" disabled={!count} onClick={() => step(1)}><ChevronDown size={14} /></button>
+        {parts && <span className="files-meta">{count ? t(count === MAX_MATCHES ? "knowledge.files.matchMore" : "knowledge.files.match", { current: current + 1, count }) : t("knowledge.files.noMatches")}</span>}
+        <button type="button" className="icon-button" aria-label={t("knowledge.files.previousMatch")} disabled={!count} onClick={() => step(-1)}><ChevronUp size={14} /></button>
+        <button type="button" className="icon-button" aria-label={t("knowledge.files.nextMatch")} disabled={!count} onClick={() => step(1)}><ChevronDown size={14} /></button>
       </div>
       <pre ref={body} className="files-pdf-text">{parts ? parts.out.map((part, index) => typeof part === "string" ? part
         : <mark key={index} data-match={part.match} data-current={part.match === current ? "" : undefined}>{part.text}</mark>) : text}</pre>
-    </> : <p className="files-note">No readable text in this PDF.</p>}
+    </> : <p className="files-note">{t("knowledge.files.noPdfText")}</p>}
   </div>;
 }
 
 /** What changed between the kept copy and the file now, as one column of added and removed lines. */
 export function ChangesViewer({ before, after }: { before: string; after: string }) {
+  const t = useT();
   const diff = useMemo(() => diffLines(before, after), [before, after]);
-  if (!diff) return <p className="files-note">These versions are too long to compare here.</p>;
-  if (!diff.some((line) => line.kind !== "same")) return <p className="files-note">No changes in the text.</p>;
+  if (!diff) return <p className="files-note">{t("knowledge.files.tooLong")}</p>;
+  if (!diff.some((line) => line.kind !== "same")) return <p className="files-note">{t("knowledge.files.noTextChanges")}</p>;
   const added = diff.filter((line) => line.kind === "added").length, removed = diff.filter((line) => line.kind === "removed").length;
   return <div className="files-lines files-diff" data-wrap="">
-    <p className="files-note">{`${added} ${added === 1 ? "line" : "lines"} added, ${removed} removed`}</p>
+    <p className="files-note">{t("knowledge.files.diffSummary", { count: added, removed })}</p>
     <table><tbody>{foldUnchanged(diff).map((line, index) => "fold" in line
-      ? <tr key={index} className="files-diff-fold"><td colSpan={3}>{`${line.fold} unchanged ${line.fold === 1 ? "line" : "lines"}`}</td></tr>
+      ? <tr key={index} className="files-diff-fold"><td colSpan={3}>{t("knowledge.files.unchanged", { count: line.fold })}</td></tr>
       : <tr key={index} data-kind={line.kind}>
         <td>{line.kind === "added" ? "" : line.before}</td><td>{line.kind === "removed" ? "" : line.after}</td>
-        <td><span className="sr-only">{line.kind === "added" ? "Added: " : line.kind === "removed" ? "Removed: " : ""}</span><code>{line.text || " "}</code></td>
+        <td><span className="sr-only">{line.kind === "added" ? t("knowledge.files.addedLine") : line.kind === "removed" ? t("knowledge.files.removedLine") : ""}</span><code>{line.text || " "}</code></td>
       </tr>)}</tbody></table>
   </div>;
 }
@@ -142,7 +147,7 @@ export function Viewer({ preview, wrap, formatted, commentLine, selectSheet }: {
       return formatted ? <div className="files-markdown"><Markdown content={preview.text} /></div> : <LinesViewer text={preview.text} wrap={wrap} commentLine={commentLine} />;
     case "code": case "text": case "html":
       return <>
-        {preview.kind === "html" && <p className="files-note">Shown as source. Open it to see the page in your browser.</p>}
+        {preview.kind === "html" && <p className="files-note">{translate("knowledge.files.htmlSource")}</p>}
         <LinesViewer text={preview.text} wrap={wrap || preview.kind === "text"} commentLine={commentLine} />
       </>;
     case "image":

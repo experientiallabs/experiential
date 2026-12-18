@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { SkillsApi } from "../../../../main/crew-features/skills.js";
 import type { SkillItem } from "../../../../main/crew-features/skills-service.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import { t } from "../../locales/use-locale.js";
 
 export type { SkillItem };
 export type { SkillProposal } from "../../../../main/crew-features/skills.js";
@@ -38,33 +39,34 @@ export function useFinderState() {
 }
 
 const ORIGIN: Record<SkillItem["origin"], { label: string; hint: string }> = {
-  own: { label: "Own", hint: "Only this bot has it." },
-  learned: { label: "Learned", hint: "The bot proposed it and you enabled it." },
-  imported: { label: "Imported", hint: "Brought in from this computer." },
-  library: { label: "Library", hint: "In the shared library: every bot has it unless you turn it off here." },
-  builtin: { label: "Built-in", hint: "Comes with the app. Read-only; run it from the skill tiles." },
-  found: { label: "This computer", hint: "Found in another tool's skills folder. Read-only until you copy it into the library." },
+  own: { label: "knowledge.skills.origin.own", hint: "knowledge.skills.origin.ownHint" },
+  learned: { label: "knowledge.skills.origin.learned", hint: "knowledge.skills.origin.learnedHint" },
+  imported: { label: "knowledge.skills.origin.imported", hint: "knowledge.skills.origin.importedHint" },
+  library: { label: "knowledge.skills.origin.library", hint: "knowledge.skills.origin.libraryHint" },
+  builtin: { label: "knowledge.skills.origin.builtin", hint: "knowledge.skills.origin.builtinHint" },
+  found: { label: "knowledge.skills.origin.found", hint: "knowledge.skills.origin.foundHint" },
 };
-export const originOf = (item: Pick<SkillItem, "origin">) => ORIGIN[item.origin];
+export const originOf = (item: Pick<SkillItem, "origin">) => ({ label: t(ORIGIN[item.origin].label), hint: t(ORIGIN[item.origin].hint) });
 
 /** The person-facing title of a skill name: "weekly-report" reads "Weekly report". */
 export const titleOf = (name: string) => name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
 
 /** How a proposal reads in its card and review dialog. */
 export function proposalWords(proposal: Pick<SkillProposal, "action" | "name" | "newName" | "replaces">): { kind: string; title: string; action: string } {
+  const name = proposal.name, newName = proposal.newName ?? "";
   switch (proposal.action) {
-    case "update": return { kind: "Skill change", title: `Review the change to ${proposal.name}`, action: "Apply change" };
-    case "rename": return { kind: "Rename", title: `Rename ${proposal.name} to ${proposal.newName}?`, action: "Rename" };
-    case "delete": return { kind: "Delete", title: `Delete ${proposal.name}?`, action: "Delete skill" };
-    case "disable": return { kind: "Turn off", title: `Turn off ${proposal.name}?`, action: "Turn off" };
-    case "enable": return { kind: "Turn on", title: `Turn on ${proposal.name}?`, action: "Turn on" };
-    default: return { kind: proposal.replaces ? "Skill change" : "New skill", title: `Review ${proposal.name} before enabling`, action: "Enable reviewed skill" };
+    case "update": return { kind: t("knowledge.skills.words.change"), title: t("knowledge.skills.words.reviewChange", { name }), action: t("knowledge.skills.words.applyChange") };
+    case "rename": return { kind: t("knowledge.skills.words.rename"), title: t("knowledge.skills.words.renameTitle", { name, newName }), action: t("knowledge.skills.words.rename") };
+    case "delete": return { kind: t("knowledge.skills.words.delete"), title: t("knowledge.skills.words.deleteTitle", { name }), action: t("knowledge.skills.words.deleteSkill") };
+    case "disable": return { kind: t("knowledge.skills.words.turnOff"), title: t("knowledge.skills.words.turnOffTitle", { name }), action: t("knowledge.skills.words.turnOff") };
+    case "enable": return { kind: t("knowledge.skills.words.turnOn"), title: t("knowledge.skills.words.turnOnTitle", { name }), action: t("knowledge.skills.words.turnOn") };
+    default: return { kind: t(proposal.replaces ? "knowledge.skills.words.change" : "knowledge.skills.words.new"), title: t("knowledge.skills.words.reviewNew", { name }), action: t("knowledge.skills.words.enableReviewed") };
   }
 }
 
 /** "Used 3 times, last Dec 17" for a skill's use count. */
 export function usageLine(usage: { count: number; lastAt: number } | undefined): string {
-  if (!usage?.count) return "Not used yet";
+  if (!usage?.count) return t("knowledge.skills.usage.never");
   const last = new Date(usage.lastAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return usage.count === 1 ? `Used once, last ${last}` : `Used ${usage.count} times, last ${last}`;
+  return usage.count === 1 ? t("knowledge.skills.usage.once", { date: last }) : t("knowledge.skills.usage.times", { count: usage.count, date: last });
 }

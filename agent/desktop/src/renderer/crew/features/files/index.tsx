@@ -10,6 +10,7 @@ import { chatKey, FilesPage } from "./FilesPage.js";
 import { Library } from "./Library.js";
 import { filesPage, useFilesPage } from "./state.js";
 import { addCommentChip } from "../knowledge-slots/chips.js";
+import { t as translate, useT } from "../../locales/use-locale.js";
 
 /**
  * Files: a sidebar entry opening the Files page (team files, each bot's and channel's folder,
@@ -19,12 +20,13 @@ import { addCommentChip } from "../knowledge-slots/chips.js";
 const api = crewFeature<FilesApi>("files");
 
 function FilesNav() {
+  const t = useT();
   const { open, place } = useFilesPage();
-  return <Section title="Files">
-    <button type="button" className="crew-row" aria-label="Team files" aria-current={open && place.root === "team" ? "page" : undefined} onClick={() => filesPage.open("team")}>
-      <span className="crew-row-copy"><strong>Team files</strong><span>Shared with every bot</span></span></button>
-    <button type="button" className="crew-row" aria-label="Recent changes" aria-current={open && place.root === "activity" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
-      <span className="crew-row-copy"><strong>Recent changes</strong><span>Who changed which file</span></span></button>
+  return <Section title={t("knowledge.files.files")}>
+    <button type="button" className="crew-row" aria-label={t("knowledge.files.team")} aria-current={open && place.root === "team" ? "page" : undefined} onClick={() => filesPage.open("team")}>
+      <span className="crew-row-copy"><strong>{t("knowledge.files.team")}</strong><span>{t("knowledge.files.sharedWithEvery")}</span></span></button>
+    <button type="button" className="crew-row" aria-label={t("knowledge.files.recent")} aria-current={open && place.root === "activity" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
+      <span className="crew-row-copy"><strong>{t("knowledge.files.recent")}</strong><span>{t("knowledge.files.recentHint")}</span></span></button>
   </Section>;
 }
 
@@ -49,5 +51,6 @@ function FilesOverlay({ view }: { view: CrewView }) {
 
 sidebarSections.register({ id: "files", order: 70, render: () => <FilesNav key="files" /> });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
-profileTabs.register({ id: "files", label: "Library", appliesTo: ["bot"], inLibrary: true, render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
-profileTabs.register({ id: "files-channel", label: "Files", appliesTo: ["channel"], render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });
+// Slot labels are read at render, so a getter follows the window's language.
+profileTabs.register({ id: "files", get label() { return translate("knowledge.files.libraryTab"); }, appliesTo: ["bot"], inLibrary: true, render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
+profileTabs.register({ id: "files-channel", get label() { return translate("crew.profile.files"); }, appliesTo: ["channel"], render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });

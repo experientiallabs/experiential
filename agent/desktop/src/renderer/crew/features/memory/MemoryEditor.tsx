@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import type { FileRead } from "../../../../main/crew-features/memory.js";
 import { memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.js";
+import { useT } from "../../locales/use-locale.js";
 
 /**
  * One memory file as text: Save writes it only if nobody changed it since it was read. On a
@@ -10,6 +11,7 @@ import { memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.
 export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, showTitle = true }: {
   owner: MemoryOwner; path: string; title: string; readOnly?: boolean; placeholder: string; back?: () => void; showTitle?: boolean;
 }) {
+  const t = useT();
   const [file, setFile] = useState<FileRead | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [kept, setKept] = useState<string | null>(null);
@@ -54,27 +56,27 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
   const value = draft ?? file?.text ?? "";
   return <section className="memory-editor" aria-label={title}>
     {showTitle && <div className="memory-editor-head">
-      {back && <button type="button" className="memory-back" onClick={back} aria-label="Back to memory"><ChevronLeft size={14} />Back</button>}
+      {back && <button type="button" className="memory-back" onClick={back} aria-label={t("knowledge.memory.backToMemory")}><ChevronLeft size={14} />{t("common.back")}</button>}
       <h3 className="memory-editor-title">{title}</h3>
     </div>}
     {conflict && <div role="alert" className="memory-notice">
-      <p>{title} changed while you were editing.</p>
+      <p>{t("knowledge.memory.conflict", { title })}</p>
       <div className="flex gap-2">
-        <button type="button" className="button memory-small" onClick={reload}>Reload</button>
-        <button type="button" className="button memory-small" onClick={() => void save(conflict)}>Overwrite with mine</button>
+        <button type="button" className="button memory-small" onClick={reload}>{t("knowledge.memory.reload")}</button>
+        <button type="button" className="button memory-small" onClick={() => void save(conflict)}>{t("knowledge.memory.overwrite")}</button>
       </div>
     </div>}
-    <textarea ref={area} className="memory-textarea" aria-label={`${title} text`} value={value} readOnly={readOnly} placeholder={placeholder} spellCheck
+    <textarea ref={area} className="memory-textarea" aria-label={t("knowledge.memory.textOf", { title })} value={value} readOnly={readOnly} placeholder={placeholder} spellCheck
       disabled={!file} onChange={(event) => { setDraft(event.target.value); setSaved(false); }}
       onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "s") { event.preventDefault(); void save(); } }} />
     {!readOnly && <div className="memory-editor-actions">
-      <button type="button" className="button memory-small memory-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving..." : "Save"}</button>
-      <button type="button" className="button memory-small" disabled={!dirty || saving} onClick={() => { setDraft(null); setConflict(null); }}>Discard changes</button>
-      <span className="memory-meta ml-auto" role="status">{saved ? "Saved" : dirty ? "Unsaved" : ""}</span>
+      <button type="button" className="button memory-small memory-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? t("knowledge.memory.savingFile") : t("common.save")}</button>
+      <button type="button" className="button memory-small" disabled={!dirty || saving} onClick={() => { setDraft(null); setConflict(null); }}>{t("knowledge.memory.discardChanges")}</button>
+      <span className="memory-meta ml-auto" role="status">{saved ? t("knowledge.memory.saved") : dirty ? t("knowledge.memory.unsaved") : ""}</span>
     </div>}
     {kept !== null && <div className="memory-kept">
-      <div className="flex items-center justify-between gap-2"><p className="memory-meta">Your draft, kept so nothing is lost</p>
-        <button type="button" className="memory-link" onClick={() => setKept(null)}>Dismiss</button></div>
+      <div className="flex items-center justify-between gap-2"><p className="memory-meta">{t("knowledge.memory.kept")}</p>
+        <button type="button" className="memory-link" onClick={() => setKept(null)}>{t("knowledge.dismiss")}</button></div>
       <pre>{kept}</pre>
     </div>}
     {problem && <p role="alert" className="memory-problem">{problem}</p>}

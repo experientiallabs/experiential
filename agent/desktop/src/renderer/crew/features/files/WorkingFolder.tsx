@@ -4,6 +4,7 @@ import type { FilesApi, FilesFolderInfo } from "../../../../main/crew-features/f
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<FilesApi>("files");
 
@@ -16,6 +17,7 @@ const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) 
 
 /** Where a bot or channel works: its private folder or one of the person's, with Change and Show in folder. */
 export function WorkingFolder({ chat, view, working }: { chat: CrewChat; view: CrewView; working: boolean }) {
+  const t = useT();
   const [info, setInfo] = useState<FilesFolderInfo | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,23 +42,23 @@ export function WorkingFolder({ chat, view, working }: { chat: CrewChat; view: C
   }
   const actions: MenuAction[] = [
     ...(info?.recent ?? []).map((path) => ({ id: `recent-${path}`, label: folderName(path), run: () => void move({ kind: "project", path }) })),
-    { id: "choose", label: "Choose a folder...", separated: (info?.recent.length ?? 0) > 0, run: () => void choose() },
-    ...(info?.kind === "project" ? [{ id: "private", label: "Use a private folder", run: () => void move({ kind: "private" }) }] : []),
+    { id: "choose", label: t("knowledge.files.chooseFolder"), separated: (info?.recent.length ?? 0) > 0, run: () => void choose() },
+    ...(info?.kind === "project" ? [{ id: "private", label: t("knowledge.files.usePrivate"), run: () => void move({ kind: "private" }) }] : []),
   ];
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     setMenu({ x: box.left, y: box.bottom + 4 });
   };
   const root = `${chat.kind}:${chat.id}` as const;
-  return <section className="files-folder" aria-label="Working folder">
+  return <section className="files-folder" aria-label={t("knowledge.files.workingFolder")}>
     <div className="files-folder-copy">
-      <strong>Working folder</strong>
-      <span className="files-meta truncate" title={info?.path}>{!info ? "Loading..." : info.kind === "private" ? "Its own private folder" : shortPath(info.path)}</span>
+      <strong>{t("knowledge.files.workingFolder")}</strong>
+      <span className="files-meta truncate" title={info?.path}>{!info ? t("knowledge.loading") : info.kind === "private" ? t("knowledge.files.privateFolder") : shortPath(info.path)}</span>
     </div>
     <div className="files-links">
-      <button type="button" aria-haspopup="menu" disabled={busy || working} title={working ? "Wait until it finishes" : undefined} onClick={open}>Change...</button>
-      <button type="button" onClick={() => void api.reveal(root, null).catch((error: Error) => view.report(error.message))}>Show in folder</button>
+      <button type="button" aria-haspopup="menu" disabled={busy || working} title={working ? t("knowledge.files.waitFinish") : undefined} onClick={open}>{t("knowledge.files.change")}</button>
+      <button type="button" onClick={() => void api.reveal(root, null).catch((error: Error) => view.report(error.message))}>{t("knowledge.files.reveal")}</button>
     </div>
-    {menu && <ChatMenu label="Working folder" at={menu} actions={actions} close={close} />}
+    {menu && <ChatMenu label={t("knowledge.files.workingFolder")} at={menu} actions={actions} close={close} />}
   </section>;
 }
