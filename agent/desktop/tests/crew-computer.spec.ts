@@ -232,8 +232,18 @@ test("Computer use: missing permissions show as not granted, with a way to grant
     await expect(permissions.getByText("Not granted")).toHaveCount(2);
     await expect(permissions.getByRole("button", { name: "Open System Settings" })).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeDisabled();
-    await expect(page.getByRole("note")).toContainText("can't see pictures of the screen");
+    const note = page.getByRole("note").filter({ hasText: "can't see pictures" });
+    await expect(note).toContainText("gets no screen tools");
     await page.screenshot({ path: testInfo.outputPath("computer-permissions-light.png") });
+
+    // A model without pictures gets no screen tools, unless the user allows it for this chat.
+    gateway.script([{ text: "I can't see screens." }]);
+    await send(page, "Look at my screen");
+    await expect(page.getByText("I can't see screens.")).toBeVisible({ timeout: 30_000 });
+    expect(JSON.stringify(gateway.completions().at(-1)!.tools)).not.toContain("computer_screenshot");
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("Your model can't see pictures");
+    await note.getByRole("button", { name: "Allow in this chat" }).click();
+    await expect(note).toContainText("still gets the screen tools in this chat");
 
     // Without the permissions the bot's tools refuse instead of acting.
     gateway.script([{ calls: [{ name: "computer_screenshot", arguments: {} }] }, { text: "I need your permission first." }]);

@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopModel } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
 export type { CrewRunPlan };
@@ -25,6 +25,8 @@ export interface CrewFeatureContext {
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
   /** Stops a conversation's run (or withdraws its queued start); it ends as stopped. */
   stop(conversationId: string): Promise<void>;
+  /** A model of the last catalog read (its capabilities, such as `vision`), or undefined when unknown. */
+  model(id: string): DesktopModel | undefined;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

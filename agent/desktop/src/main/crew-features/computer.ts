@@ -54,6 +54,10 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   let recording = false;
   const stopRecording = async () => { await pointer?.stopRecording(); };
   const pins = new Pins(async (saved) => { await context?.writeJson("pins.json", saved); context?.emit("pins", null); });
+  // Chats where the user lets a model without picture input use the screen anyway.
+  let visionOverrides = new Set<string>();
+  /** A model the catalog says takes no pictures gets no screen tools, unless the user allows it for the chat. */
+  const blind = (ctx: CrewFeatureContext, plan: CrewRunPlan) => ctx.model(plan.speaker.model)?.vision === false && !visionOverrides.has(plan.conversationId);
   /** Where a run works: the user's pin for the chat, else the bot's Works on. */
   const surfaceOf = (plan: CrewRunPlan) => surfaceFor(placeOf(plan.speaker), pins.get(plan.conversationId));
   const steps = new StepsStore(async () => context ? context.readJson<SavedSteps[]>("steps.json", []) : [], async (list) => { await context?.writeJson("steps.json", list); context?.emit("steps", null); });
@@ -188,6 +192,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       settings = { ...DEFAULT_SETTINGS, ...await ctx.readJson<Partial<ComputerSettings>>("settings.json", {}) };
       control.restoreActivity(await ctx.readJson<ActivityEntry[]>("activity.json", []));
       pins.load(await ctx.readJson<Record<string, Pin>>("pins.json", {}));
+      visionOverrides = new Set(await ctx.readJson<string[]>("vision-overrides.json", []));
       platform = await (options.platform ?? (async () => (await import("../crew/computer/electron-platform.js")).electronPlatform(process.env)))();
       applyShortcut();
       const os = platform;
@@ -209,6 +214,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     },
     instructions(plan, ctx) {
       const { surface, auto } = surfaceOf(plan);
+      if ((surface || auto) && blind(ctx, plan)) return `Your model can't see pictures, so you have no screen tools here.${surface === "sandbox" || auto ? " You can still run commands in your sandbox with sandbox_exec." : ""} If the task needs the screen, tell the user to choose a model that sees pictures, or to allow it for this chat in your Screen tab.`;
       if (auto) return AUTO_INSTRUCTIONS;
       if (surface === "mac" && settings.enabled) return MAC_INSTRUCTIONS;
       if (surface === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
@@ -246,7 +252,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         run: async (args, { signal }) => replay(ctx, plan.speaker, await steps.find(plan.speaker.id, args.name), signal),
       };
       const tools: CrewTool[] = [];
-      if (auto) {
+      if ((surface || auto) && blind(ctx, plan)) {
+        if (surface === "sandbox" || auto) tools.push(...computerTools(plan, { ...deps, desktop: undefined }, "sandbox"));
+      } else if (auto) {
         // Auto: one set of screen tools that acts on whichever computer the bot picked for this chat.
         const picked = () => { const choice = pins.get(plan.conversationId); if (!choice || choice.place === "off") throw new Error("Pick a computer first with computer_select."); return choice.place as Surface; };
         const deskDriver = () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id);
@@ -291,6 +299,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     async onConversationDeleted(conversationId) {
       await frames?.remove(conversationId);
       if (pins.get(conversationId)) await pins.set(conversationId, null);
+      if (visionOverrides.delete(conversationId) && context) await context.writeJson("vision-overrides.json", [...visionOverrides]);
     },
     handlers: {
       overview: () => overview(),
@@ -320,6 +329,14 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       },
       relaunch: async () => { need().platform.relaunch(); },
       pin: async (ctx, conversationId) => pins.get(conversationOf(ctx, conversationId)) ?? null,
+      visionOverride: async (ctx, conversationId) => visionOverrides.has(conversationOf(ctx, conversationId)),
+      async setVisionOverride(ctx, conversationId, allowed) {
+        const id = conversationOf(ctx, conversationId);
+        if (typeof allowed !== "boolean") throw new Error("Choose whether to allow it.");
+        if (allowed) visionOverrides.add(id); else visionOverrides.delete(id);
+        await ctx.writeJson("vision-overrides.json", [...visionOverrides]);
+        ctx.emit("pins", null);
+      },
       async setPin(ctx, conversationId, place) {
         const id = conversationOf(ctx, conversationId);
         if (place !== null && place !== "off" && place !== "mac" && place !== "sandbox") throw new Error("Choose where this chat works.");

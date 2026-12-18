@@ -62,6 +62,9 @@ export interface ComputerApi {
   /** This chat's pin: where it works regardless of the bot's setting (null: follow the bot). */
   pin(conversationId: string): Promise<Pin | null>;
   setPin(conversationId: string, place: Pin["place"] | null): Promise<void>;
+  /** Whether this chat lets a model without picture input use the screen anyway. */
+  visionOverride(conversationId: string): Promise<boolean>;
+  setVisionOverride(conversationId: string, allowed: boolean): Promise<void>;
   frames(conversationId: string): Promise<FrameRecord[]>;
   frame(conversationId: string, id: string): Promise<string>;
   /** A fresh, small picture of the screen for the live preview; null when it did not change. */

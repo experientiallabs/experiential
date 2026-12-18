@@ -36,6 +36,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
+let models: { id: string; vision?: boolean }[] = [];
 async function start(granted = true) {
   const platform = memoryPlatform(new StubComputerDriver(granted));
   const sandboxes = { status: vi.fn(async () => ({ state: "missing" })), remove: vi.fn() } as unknown as LocalSandboxes;
@@ -43,7 +44,7 @@ async function start(granted = true) {
   const send = vi.fn(async () => conversations.values().next().value!);
   const stop = vi.fn(async () => {});
   const app = new CrewFeatureHost([feature], {
-    root: join(root, "crew"), roster, emit: () => {}, listen: () => {}, handle: (channel, action) => { handlers.set(channel, action); }, send, stop,
+    root: join(root, "crew"), roster, emit: () => {}, listen: () => {}, handle: (channel, action) => { handlers.set(channel, action); }, send, stop, models: () => models,
   });
   await app.start();
   const call = (name: string, ...args: unknown[]) => handlers.get(`desktop:crew-computer:${name}`)!(...args);
@@ -204,4 +205,17 @@ it("a bot may ask for a computer, the user may turn its shell off, and Settings 
   expect(await call("computers")).toEqual([{ botId: bot.id, name: "Nova", place: "mac", working: false, frame: null }]);
   await call("setSettings", { savedSteps: false });
   await expect(call("saveSteps", bot.id, "x", [])).rejects.toThrow(/off in Settings/);
+});
+
+it("withholds the screen tools from a model that takes no pictures, unless the chat allows it", async () => {
+  const { call, bot, names } = await start();
+  await call("setSettings", { enabled: true });
+  await call("setPlace", bot.id, "mac");
+  models = [{ id: "m", vision: false }];
+  try {
+    expect(await names()).not.toContain("computer_click");
+    await call("setVisionOverride", bot.conversationId, true);
+    expect(await call("visionOverride", bot.conversationId)).toBe(true);
+    expect(await names()).toContain("computer_click");
+  } finally { models = []; }
 });

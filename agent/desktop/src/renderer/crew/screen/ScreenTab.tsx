@@ -30,6 +30,8 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   useEffect(() => setCurrent(overview), [overview]);
   const frames = useFrames(bot.conversationId);
   const pin = usePin(bot.conversationId);
+  const [allowBlind, setAllowBlind] = useState(false);
+  useEffect(() => { void computerApi.visionOverride(bot.conversationId).then(setAllowBlind, () => {}); }, [bot.conversationId]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const loadActivity = () => void computerApi.activity().then((list) => setActivity(list.filter((entry) => entry.botId === bot.id).slice(0, 6)), () => {});
   useEffect(loadActivity, [bot.id]);
@@ -66,9 +68,10 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
       </div>
     </section>
     {pin?.by === "user" && <p className="screen-callout text-xs" role="note">This chat is pinned to {placeWords[pin.place]}. Change it below the message box.</p>}
-    {place !== "off" && model?.vision === false && <p className="screen-callout text-xs" role="note">
-      {modelName(bot.model)} can't see pictures of the screen. Choose a model that can in Edit.
-    </p>}
+    {place !== "off" && model?.vision === false && <div className="screen-callout text-xs" role="note">
+      <span className="min-w-0 flex-1">{allowBlind ? `${modelName(bot.model)} can't see pictures; ${bot.name} still gets the screen tools in this chat.` : `${modelName(bot.model)} can't see pictures, so ${bot.name} gets no screen tools. Choose a model that can in Edit.`}</span>
+      <button type="button" className="button" onClick={() => void computerApi.setVisionOverride(bot.conversationId, !allowBlind).then(() => setAllowBlind(!allowBlind), (error: Error) => report(error.message))}>{allowBlind ? "Withhold again" : "Allow in this chat"}</button>
+    </div>}
     {(place === "mac" || place === "auto") && <section aria-label="Computer access">
       {!current.settings.enabled && <div className="screen-callout">
         <span className="min-w-0 flex-1 text-xs">Computer use is off for the app.</span>

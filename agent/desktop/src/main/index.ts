@@ -183,6 +183,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         return crew.send(chat, prompt);
       },
       stop: (conversationId) => service.stop(conversationId),
+      models: () => service.knownModels(),
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

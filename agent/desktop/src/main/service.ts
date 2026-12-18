@@ -8,7 +8,7 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunAgent, RunEndStatus, RunEvent } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
@@ -98,6 +98,8 @@ export class DesktopService {
     this.limit = runLimit(env);
   }
   listen(listener: RunListener): void { this.listeners.push(listener); }
+  /** The models of the last catalog read, for hosts that decide per model (does it see pictures?). */
+  knownModels(): DesktopModel[] { return this.catalog.known; }
   private notify(action: (listener: RunListener) => void): void {
     for (const listener of this.listeners) {
       try { action(listener); } catch (error) { this.emit({ type: "error", message: (error as Error).message }); }

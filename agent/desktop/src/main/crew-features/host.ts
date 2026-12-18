@@ -1,7 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
-import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent } from "../../shared.js";
+import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type DesktopModel } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
@@ -26,6 +26,8 @@ export interface CrewFeatureApp {
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
   stop(conversationId: string): Promise<void>;
+  /** The last catalog's models, without waiting. */
+  models?(): DesktopModel[];
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -79,6 +81,7 @@ export class CrewFeatureHost implements CrewHooks {
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt) => this.app.send(chat, prompt),
       stop: (conversationId) => this.app.stop(conversationId),
+      model: (id) => this.app.models?.().find((entry) => entry.id === id),
     };
     this.contexts.set(feature.id, context);
     return context;
