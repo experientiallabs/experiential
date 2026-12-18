@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { Button, SettingsRow, SettingsSection } from "../../../ui/index.js";
 import type { BackupApi, BackupStatus, BackupSummary } from "../../../../main/crew-features/backup.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
@@ -14,12 +15,7 @@ const names = (list: string[]) => list.length > 4 ? t("sharing.backup.more", { l
 /** "3 bots." or "3 bots: a, b, c." */
 const counted = (what: string, list: string[]) => list.length ? t("sharing.backup.listed", { what, names: names(list) }) : t("sharing.backup.counted", { what });
 
-function Row({ title, line, children }: { title: string; line?: string; children?: ReactNode }) {
-  return <div className="settings-row">
-    <div className="settings-row-copy"><span className="settings-row-title">{title}</span>{line && <p>{line}</p>}</div>
-    {children && <div className="settings-row-control">{children}</div>}
-  </div>;
-}
+const Row = SettingsRow;
 
 /** Export with an optional password (asked twice). */
 function ExportPanel({ status, close }: { status: BackupStatus; close: () => void }) {
@@ -39,7 +35,7 @@ function ExportPanel({ status, close }: { status: BackupStatus; close: () => voi
   if (saved) return <div className="backup-panel" role="status">
     <strong>{t("sharing.backup.saved")}</strong>
     <p>{t("sharing.backup.savedLine", { bots: bots(saved.summary.bots.length), channels: channels(saved.summary.channels.length), size: bytes(saved.summary.bytes), path: saved.path })}</p>
-    <div className="backup-actions"><button type="button" className="button" onClick={close}>{t("sharing.done")}</button></div>
+    <div className="backup-actions"><Button onClick={close}>{t("sharing.done")}</Button></div>
   </div>;
   return <form className="backup-panel" aria-label={t("sharing.backup.export")} onSubmit={(event) => { event.preventDefault(); if (!mismatch) void save(); }}>
     <div className="backup-fields">
@@ -50,8 +46,8 @@ function ExportPanel({ status, close }: { status: BackupStatus; close: () => voi
     {password && mismatch && again && <p className="text-danger">{t("sharing.backup.differ")}</p>}
     {problem && <p role="alert" className="text-danger">{problem}</p>}
     <div className="backup-actions">
-      <button type="button" className="button" onClick={close}>{t("common.cancel")}</button>
-      <button type="submit" className="button primary" disabled={busy || (Boolean(password) && mismatch)}>{busy ? t("sharing.backup.saving") : t("sharing.backup.save")}</button>
+      <Button onClick={close}>{t("common.cancel")}</Button>
+      <Button type="submit" variant="primary" disabled={busy || (Boolean(password) && mismatch)}>{busy ? t("sharing.backup.saving") : t("sharing.backup.save")}</Button>
     </div>
   </form>;
 }
@@ -93,10 +89,10 @@ function RestorePanel({ view, done, close }: { view: CrewView; done: (status: Ba
     </div>}
     {problem && <p role="alert" className="text-danger">{problem}</p>}
     <div className="backup-actions">
-      <button type="button" className="button" onClick={close}>{t("common.cancel")}</button>
-      {!summary && <button type="button" className="button" disabled={busy} onClick={() => void choose()}>{file ? t("sharing.backup.another") : t("sharing.chooseFile")}</button>}
-      {file && !summary && file.encrypted && <button type="submit" className="button primary" disabled={busy || !password}>{t("sharing.backup.unlock")}</button>}
-      {summary && file && <button type="button" className="button primary" disabled={busy} onClick={() => void run(async () => done(await api.stageRestore(file.token)))}>{t("sharing.backup.replace")}</button>}
+      <Button onClick={close}>{t("common.cancel")}</Button>
+      {!summary && <Button disabled={busy} onClick={() => void choose()}>{file ? t("sharing.backup.another") : t("sharing.chooseFile")}</Button>}
+      {file && !summary && file.encrypted && <Button type="submit" variant="primary" disabled={busy || !password}>{t("sharing.backup.unlock")}</Button>}
+      {summary && file && <Button variant="primary" disabled={busy} onClick={() => void run(async () => done(await api.stageRestore(file.token)))}>{t("sharing.backup.replace")}</Button>}
     </div>
   </form>;
 }
@@ -112,32 +108,30 @@ export function BackupSettings({ view }: { view: CrewView }) {
   const act = (action: () => Promise<unknown>) => void action().then(load, (error) => setProblem(messageOf(error)));
   if (!status) return problem ? <p role="alert" className="text-xs text-danger">{problem}</p> : null;
   return <div className="flex flex-col gap-8">
-    {status.outcome && <section className="settings-group" aria-label={t("sharing.backup.last")}>
-      <div className="settings-card"><Row title={status.outcome.ok ? t("sharing.backup.restored") : t("sharing.backup.failed")}
-        line={status.outcome.ok ? t("sharing.backup.cameBack", { bots: bots(status.outcome.bots ?? 0), channels: channels(status.outcome.channels ?? 0), when: when(status.outcome.at) }) : status.outcome.message}>
-        <button type="button" className="button" onClick={() => act(() => api.dismissOutcome())}>{t("sharing.backup.dismiss")}</button>
-      </Row></div>
-    </section>}
-    {status.pending && <section className="settings-group" aria-label={t("sharing.backup.waitingLabel")}>
-      <div className="settings-card backup-pending"><Row title={t("sharing.backup.waiting")}
-        line={t("sharing.backup.waitingLine", { when: when(status.pending.summary.createdAt), bots: bots(status.pending.summary.bots.length) })}>
-        <button type="button" className="button" onClick={() => act(() => api.cancelRestore())}>{t("sharing.backup.cancelRestore")}</button>
-        <button type="button" className="button primary" onClick={() => act(() => api.restart())}>{t("sharing.backup.restart")}</button>
-      </Row></div>
-    </section>}
-    <section className="settings-group" aria-label={t("sharing.backup.section")}>
-      <div className="settings-card">
-        <Row title={t("sharing.backup.export")} line={t("sharing.backup.exportLine")}>
-          {panel !== "export" && <button type="button" className="button" onClick={() => setPanel("export")}>{t("sharing.exportAction")}</button>}
-        </Row>
-        {panel === "export" && <ExportPanel status={status} close={() => setPanel(null)} />}
-        <Row title={t("sharing.backup.restore")} line={t("sharing.backup.restoreLine")}>
-          {panel !== "restore" && <button type="button" className="button" disabled={Boolean(status.pending)} onClick={() => setPanel("restore")}>{t("sharing.chooseFile")}</button>}
-        </Row>
-        {panel === "restore" && <RestorePanel view={view} close={() => setPanel(null)} done={(next) => { setStatus(next); setPanel(null); }} />}
-      </div>
-      <p className="mt-2 text-xs text-muted">{t("sharing.backup.note")}</p>
-    </section>
+    {status.outcome && <SettingsSection title={t("sharing.backup.last")}>
+      <Row title={status.outcome.ok ? t("sharing.backup.restored") : t("sharing.backup.failed")}
+        description={status.outcome.ok ? t("sharing.backup.cameBack", { bots: bots(status.outcome.bots ?? 0), channels: channels(status.outcome.channels ?? 0), when: when(status.outcome.at) }) : status.outcome.message}>
+        <Button onClick={() => act(() => api.dismissOutcome())}>{t("sharing.backup.dismiss")}</Button>
+      </Row>
+    </SettingsSection>}
+    {status.pending && <SettingsSection title={t("sharing.backup.waitingLabel")}>
+      <Row title={t("sharing.backup.waiting")}
+        description={t("sharing.backup.waitingLine", { when: when(status.pending.summary.createdAt), bots: bots(status.pending.summary.bots.length) })}>
+        <Button onClick={() => act(() => api.cancelRestore())}>{t("sharing.backup.cancelRestore")}</Button>
+        <Button variant="primary" onClick={() => act(() => api.restart())}>{t("sharing.backup.restart")}</Button>
+      </Row>
+    </SettingsSection>}
+    <div className="flex flex-col gap-2"><SettingsSection>
+      <Row title={t("sharing.backup.export")} description={t("sharing.backup.exportLine")}>
+        {panel !== "export" && <Button onClick={() => setPanel("export")}>{t("sharing.exportAction")}</Button>}
+      </Row>
+      {panel === "export" && <ExportPanel status={status} close={() => setPanel(null)} />}
+      <Row title={t("sharing.backup.restore")} description={status.pending ? t("sharing.backup.restoreWaiting") : t("sharing.backup.restoreLine")}>
+        {panel !== "restore" && !status.pending && <Button onClick={() => setPanel("restore")}>{t("sharing.chooseFile")}</Button>}
+      </Row>
+      {panel === "restore" && <RestorePanel view={view} close={() => setPanel(null)} done={(next) => { setStatus(next); setPanel(null); }} />}
+    </SettingsSection>
+    <p className="text-xs text-muted">{t("sharing.backup.note")}</p></div>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </div>;
 }

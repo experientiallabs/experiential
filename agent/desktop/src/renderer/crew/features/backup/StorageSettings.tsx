@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Button, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { RefreshCw } from "lucide-react";
 import type { BackupApi, CleanupResult, LogCleanup, StorageUsage } from "../../../../main/crew-features/backup.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
@@ -23,17 +24,15 @@ function Limit({ label, unit, value, fallback, min, max, step, change }: {
     if (Number.isFinite(number) && number >= min && number <= max) change(number);
     else setDraft(String(value ?? fallback));
   };
-  return <div className="settings-row">
-    <label className="storage-limit">
-      <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label={label} checked={value !== null} onChange={(event) => change(event.target.checked ? Number(draft) || fallback : null)} />
-      <span className="settings-row-title">{label}</span>
-    </label>
-    <div className="settings-row-control">
-      <input className="storage-number" type="number" inputMode="decimal" aria-label={`${label}, ${unit}`} min={min} max={max} step={step} value={draft} disabled={value === null}
+  const id = useId();
+  return <SettingsRow title={label} controlId={id}>
+    {value !== null && <>
+      <input className="storage-number" type="number" inputMode="decimal" aria-label={`${label}, ${unit}`} min={min} max={max} step={step} value={draft}
         onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }} />
       <span className="text-xs text-muted">{unit}</span>
-    </div>
-  </div>;
+    </>}
+    <Switch id={id} label={label} checked={value !== null} onChange={(event) => change(event.target.checked ? Number(draft) || fallback : null)} />
+  </SettingsRow>;
 }
 
 /** Settings → Storage: what Crew's folders use, per bot and channel, and the event log cleanup. */
@@ -64,7 +63,7 @@ export function StorageSettings() {
     <section className="settings-group" aria-label={t("sharing.storage.used")}>
       <div className="storage-heading">
         <h4>{t("sharing.storage.used")}</h4>
-        <button type="button" className="storage-measure" disabled={measuring} onClick={measure}><RefreshCw size={13} aria-hidden="true" />{measuring ? t("sharing.storage.measuring") : t("sharing.storage.measure")}</button>
+        <Button size="sm" variant="ghost" disabled={measuring} icon={<RefreshCw size={13} />} onClick={measure}>{measuring ? t("sharing.storage.measuring") : t("sharing.storage.measure")}</Button>
       </div>
       {usage && <>
         <p className="storage-total">{totalBefore}<strong>{bytes(total)}</strong>{totalAfter}</p>
@@ -75,31 +74,25 @@ export function StorageSettings() {
         <p className="mt-2 text-xs text-muted">{t("sharing.storage.measured", { when: ago(usage.measuredAt) })}</p>
       </>}
     </section>
-    {usage && usage.chats.length > 0 && <section className="settings-group" aria-label={t("sharing.storage.what")}>
-      <h4>{t("sharing.storage.what")}</h4>
-      <div className="settings-card">
+    {usage && usage.chats.length > 0 && <SettingsSection title={t("sharing.storage.what")}>
         {usage.chats.map((chat) => <div className="storage-line" key={chat.id}>
           <span className="storage-chat">{chat.kind === "channel" ? `#${chat.name}` : chat.name}</span>
           <span className="storage-detail">{chat.files ? t("sharing.storage.ofFiles", { size: bytes(chat.files) }) : ""}</span>
           <span className="settings-value">{bytes(chat.history + chat.files)}</span>
         </div>)}
-      </div>
-    </section>}
-    {cleanup && <section className="settings-group" aria-label={t("sharing.storage.cleanup")}>
-      <h4>{t("sharing.storage.cleanup")}</h4>
-      <div className="settings-card">
+    </SettingsSection>}
+    {cleanup && <div className="flex flex-col gap-2"><SettingsSection title={t("sharing.storage.cleanup")}>
         <Limit label={t("sharing.storage.deleteAfter")} unit={t("sharing.storage.days")} value={cleanup.deleteAfterDays} fallback={90} min={1} max={3650} step={1}
           change={(days) => save({ ...cleanup, deleteAfterDays: days === null ? null : Math.round(days) })} />
         <Limit label={t("sharing.storage.trim")} unit={t("sharing.storage.mib")} value={cleanup.trimMiB} fallback={64} min={0.25} max={4096} step={0.25}
           change={(mib) => save({ ...cleanup, trimMiB: mib })} />
-        <div className="settings-row">
-          <div className="settings-row-copy"><p>{t("sharing.storage.cleanupLine")}</p></div>
-          <div className="settings-row-control"><button type="button" className="button" disabled={cleanup.deleteAfterDays === null && cleanup.trimMiB === null}
-            onClick={() => void api.cleanNow().then((result) => { setCleaned(result); measure(); }, (error) => setProblem(messageOf(error)))}>{t("sharing.storage.cleanNow")}</button></div>
-        </div>
-      </div>
-      {cleaned && <p role="status" className="mt-2 text-xs text-muted">{cleaned.removed + cleaned.trimmed ? t("sharing.storage.cleaned", { removed: cleaned.removed, trimmed: cleaned.trimmed, size: bytes(cleaned.freed) }) : t("sharing.storage.nothing")}</p>}
-    </section>}
+        <SettingsRow title={t("sharing.storage.cleanNow")} description={t("sharing.storage.cleanupLine")}>
+          {(cleanup.deleteAfterDays !== null || cleanup.trimMiB !== null) && <Button
+            onClick={() => void api.cleanNow().then((result) => { setCleaned(result); measure(); }, (error) => setProblem(messageOf(error)))}>{t("sharing.storage.clean")}</Button>}
+        </SettingsRow>
+      </SettingsSection>
+      {cleaned && <p role="status" className="text-xs text-muted">{cleaned.removed + cleaned.trimmed ? t("sharing.storage.cleaned", { removed: cleaned.removed, trimmed: cleaned.trimmed, size: bytes(cleaned.freed) }) : t("sharing.storage.nothing")}</p>}
+    </div>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </div>;
 }

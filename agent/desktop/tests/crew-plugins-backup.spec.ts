@@ -97,7 +97,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     await expect(review.getByText("PreToolUse")).toBeVisible();
     await expect(review.getByText("critic")).toBeVisible();
     await shots(app, page, "plugin-review");
-    await review.getByRole("checkbox", { name: "Turn on tidy" }).check();
+    await review.getByRole("switch", { name: "Turn on tidy" }).check();
     await review.getByRole("button", { name: "Add plugin" }).click();
     const inspector = page.getByRole("dialog", { name: "Writing kit" });
     await expect(inspector.getByRole("switch", { name: "Use this plugin" })).toBeChecked();

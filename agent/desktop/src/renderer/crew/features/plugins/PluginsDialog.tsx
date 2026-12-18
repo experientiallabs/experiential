@@ -5,6 +5,7 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf, Problem, ShareDialog } from "../share/ShareDialog.js";
 import { openPlugins, type PluginsScreen } from "./store.js";
+import { Button, EmptyState, Select, Switch } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<PluginsApi>("plugins");
@@ -28,13 +29,12 @@ export function usePlugins(view: CrewView): [InstalledPlugin[] | null, () => voi
 function TargetPicker({ view, target, change, disabled }: { view: CrewView; target: PluginTarget; change: (target: PluginTarget) => void; disabled?: boolean }) {
   const t = useT();
   const value = target.kind === "app" ? "app" : target.botId;
-  return <label className="plugins-target">
-    <span>{t("sharing.plugins.skillsGoTo")}</span>
-    <select className="plugins-select" value={value} disabled={disabled} onChange={(event) => change(event.target.value === "app" ? { kind: "app" } : { kind: "bot", botId: event.target.value })}>
-      <option value="app">{t("sharing.plugins.everyBot")}</option>
-      {view.roster.bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-    </select>
-  </label>;
+  return <div className="plugins-target">
+    <span aria-hidden="true">{t("sharing.plugins.skillsGoTo")}</span>
+    <Select label={t("sharing.plugins.skillsGoTo")} value={value} disabled={disabled} className="plugins-select"
+      onChange={(next) => change(next === "app" ? { kind: "app" } : { kind: "bot", botId: next })}
+      options={[{ value: "app", label: t("sharing.plugins.everyBot") }, ...view.roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
+  </div>;
 }
 
 /** Opens the folder picker and, when a folder is chosen, its review. */
@@ -52,10 +52,10 @@ function PluginList({ view, close }: { view: CrewView; close: () => void }) {
   const [problem, setProblem] = useState("");
   return <ShareDialog title={t("sharing.plugins.title")} close={close} footer={<>
     <TargetPicker view={view} target={target} change={setTarget} />
-    <button type="button" className="button primary" onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.plugins.addAction")}</button>
+    <Button variant="primary" onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.plugins.addAction")}</Button>
   </>}>
     <p className="share-lede">{t("sharing.plugins.lede")}</p>
-    {list && list.length === 0 && <p className="text-xs text-muted">{t("sharing.plugins.none")}</p>}
+    {list && list.length === 0 && <EmptyState>{t("sharing.plugins.none")}</EmptyState>}
     {list && list.length > 0 && <div className="share-list" aria-label={t("sharing.plugins.added")}>
       {list.map((plugin) => {
         const on = plugin.skills.filter((skill) => skill.on).length;
@@ -114,7 +114,7 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
       {skill.usesPluginFiles && <span className="share-attention">{t("sharing.plugins.usesFiles")}</span>}
       {skill.error && <span className="share-attention">{t("sharing.plugins.notAdded", { reason: skill.error })}</span>}
     </span>
-    {!skill.error && <label className="plugins-check"><input type="checkbox" checked={on.has(skill.name)} aria-label={t("sharing.plugins.turnOnNamed", { name: skill.name })} onChange={(event) => setOn(toggle(on, skill.name, event.target.checked))} />{on.has(skill.name) ? t("sharing.plugins.on") : t("sharing.plugins.startsOff")}</label>}
+    {!skill.error && <Switch className="mt-0.5" checked={on.has(skill.name)} label={t("sharing.plugins.turnOnNamed", { name: skill.name })} onChange={(event) => setOn(toggle(on, skill.name, event.target.checked))} />}
   </div>;
 
   return <ShareDialog title={t("sharing.plugins.reviewTitle", { name: plan.name })} back={() => openPlugins({ kind: "list" })} close={close} footer={<>
@@ -127,16 +127,16 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
     {plan.commands.length > 0 && <section className="flex flex-col gap-1" aria-label={t("sharing.plugins.commands")}>
       <h3>{t("sharing.plugins.commandsHead", { count: plan.commands.length })}</h3><div className="share-list">{plan.commands.map(row)}</div>
     </section>}
-    {!plan.skills.length && !plan.commands.length && <p className="text-xs text-muted">{t("sharing.plugins.empty")}</p>}
+    {!plan.skills.length && !plan.commands.length && <EmptyState>{t("sharing.plugins.empty")}</EmptyState>}
     {plan.servers.length > 0 && <section className="flex flex-col gap-1" aria-label={t("sharing.plugins.servers")}>
       <h3>{t("sharing.plugins.serversHead", { count: plan.servers.length })}</h3>
       <div className="share-list">{plan.servers.map((server) => <div className="share-row" key={server.name}>
         <span className="share-row-copy">
           <strong>{server.name}</strong>
-          {server.where && <span className="plugins-where">{server.where}</span>}
+          {server.where && <span className="plugins-where" dir="ltr">{server.where}</span>}
           {server.error && <span className="share-attention">{t("sharing.plugins.notAdded", { reason: server.error })}</span>}
         </span>
-        {server.spec && <label className="plugins-check"><input type="checkbox" checked={servers.has(server.name)} aria-label={t("sharing.plugins.addNamed", { name: server.name })} onChange={(event) => setServers(toggle(servers, server.name, event.target.checked))} />{t("sharing.plugins.addOne")}</label>}
+        {server.spec && <Switch className="mt-0.5" checked={servers.has(server.name)} label={t("sharing.plugins.addNamed", { name: server.name })} onChange={(event) => setServers(toggle(servers, server.name, event.target.checked))} />}
       </div>)}</div>
     </section>}
     {plan.notAdded.length > 0 && <section className="flex flex-col gap-1" aria-label={t("sharing.plugins.notAddedLabel")}>
@@ -166,31 +166,31 @@ function PluginInspector({ view, id, close }: { view: CrewView; id: string; clos
   if (!plugin) return null;
   const anyOn = plugin.skills.some((skill) => skill.on);
   return <ShareDialog title={plugin.name} back={() => openPlugins({ kind: "list" })} close={close} footer={confirming ? <>
-    <span className="mr-auto text-xs text-muted">{t("sharing.plugins.removeLine")}</span>
-    <button type="button" className="button" onClick={() => setConfirming(false)}>{t("sharing.plugins.keep")}</button>
-    <button type="button" className="button plugins-danger" disabled={busy} onClick={() => void run(async () => { await api.remove(plugin.id); openPlugins({ kind: "list" }); })}>{t("sharing.plugins.remove")}</button>
-  </> : <button type="button" className="button mr-auto" onClick={() => setConfirming(true)}>{t("sharing.plugins.removeAction")}</button>}>
+    <span className="me-auto text-xs text-muted">{t("sharing.plugins.removeLine")}</span>
+    <Button onClick={() => setConfirming(false)}>{t("sharing.plugins.keep")}</Button>
+    <Button variant="danger" disabled={busy} onClick={() => void run(async () => { await api.remove(plugin.id); openPlugins({ kind: "list" }); })}>{t("sharing.plugins.remove")}</Button>
+  </> : <Button className="me-auto" onClick={() => setConfirming(true)}>{t("sharing.plugins.removeAction")}</Button>}>
     {plugin.description && <p className="share-lede">{plugin.description}</p>}
     <label className="plugins-master">
       <span className="share-row-copy"><strong>{t("sharing.plugins.use")}</strong><span>{plugin.target.kind === "app" ? t("sharing.plugins.goesEvery") : t("sharing.plugins.goesBot", { name: targetName(view, plugin.target) })}</span></span>
-      <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label={t("sharing.plugins.use")} checked={plugin.enabled && anyOn} disabled={busy}
+      <Switch label={t("sharing.plugins.use")} checked={plugin.enabled && anyOn} disabled={busy}
         onChange={(event) => void run(() => api.setEnabled(plugin.id, event.target.checked))} />
     </label>
     {!anyOn && <p className="text-xs text-muted">{t("sharing.plugins.allOff")}</p>}
     <section className="flex flex-col gap-1" aria-label={t("sharing.plugins.skills")}>
-      <h3>{t("sharing.plugins.skillsCount", { count: plugin.skills.length })}</h3>
+      <h3>{t("sharing.skills")} <span className="font-normal">{plugin.skills.length}</span></h3>
       <div className="share-list">{plugin.skills.map((skill) => <label className="share-row cursor-pointer" key={skill.name}>
         <span className="share-row-copy">
           <strong>{skill.kind === "command" ? `/${skill.name}` : skill.name}</strong>
           <span>{skill.kind === "command" ? t("sharing.plugins.personOnly") : skill.description}</span>
           {skill.problem && <span className="share-attention">{skill.problem}</span>}
         </span>
-        <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label={t("sharing.plugins.skillOn", { name: skill.name })} checked={skill.on} disabled={busy}
+        <Switch label={t("sharing.plugins.skillOn", { name: skill.name })} checked={skill.on} disabled={busy}
           onChange={(event) => void run(() => api.setSkill(plugin.id, skill.name, event.target.checked))} />
       </label>)}</div>
     </section>
     {plugin.connectors.length > 0 && <p className="text-xs leading-5 text-muted">{t("sharing.plugins.connectors", { names: plugin.connectors.join(", ") })}</p>}
-    {plugin.notAdded.length > 0 && <p className="text-xs leading-5 text-muted">{t("sharing.plugins.notAddedList", { list: plugin.notAdded.map((part) => `${t(part.kind === "agents" ? "sharing.plugins.agents" : "sharing.plugins.hooks")} (${part.names.join(", ")})`).join("; ") })}</p>}
+    {plugin.notAdded.length > 0 && <p className="text-xs leading-5 text-muted">{t("sharing.plugins.notAddedList", { list: plugin.notAdded.map((part) => t(part.kind === "agents" ? "sharing.plugins.agentCount" : "sharing.plugins.hookCount", { count: part.names.length })).join(", ") })}</p>}
     <Problem text={problem} />
   </ShareDialog>;
 }
