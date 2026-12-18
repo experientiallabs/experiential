@@ -182,6 +182,25 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
         return crew.send(chat, prompt);
       },
+      services: {
+        workingDirectory: (id) => service.store.workingDirectory(id),
+        gateway: async () => {
+          const gateway = desktopGateway(process.env, await credentials.read());
+          return gateway ? { baseUrl: gateway.baseUrl, apiKey: gateway.apiKey } : null;
+        },
+        skills: service.skills,
+        reveal: async (path) => shell.showItemInFolder(path),
+        openPath: async (path) => { const problem = await shell.openPath(path); if (problem) throw new Error(problem); },
+        pickFiles: async ({ title, filters, folders, multiple }) => {
+          const result = await dialog.showOpenDialog(window!, { title, filters, properties: [folders ? "openDirectory" : "openFile", ...(multiple ? ["multiSelections" as const] : [])] });
+          return result.canceled ? [] : result.filePaths;
+        },
+        pickSaveTarget: async ({ title, defaultName }) => {
+          const result = await dialog.showSaveDialog(window!, { title, defaultPath: defaultName });
+          return result.canceled || !result.filePath ? null : result.filePath;
+        },
+        confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
+      },
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

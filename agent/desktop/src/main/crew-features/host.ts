@@ -6,7 +6,7 @@ import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
-import type { CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
+import type { CrewAppServices, CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -25,7 +25,17 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** Services features may reach; tests that do not use them may leave them out. */
+  services?: CrewAppServices;
 }
+
+const unavailable = (name: string) => () => Promise.reject(new Error(`${name} is not available here.`));
+/** Stand-ins for a host started without app services (unit tests of other features). */
+const NO_SERVICES: CrewAppServices = {
+  workingDirectory: unavailable("The working folder"), gateway: async () => null,
+  skills: { list: unavailable("Skills"), read: unavailable("Skills"), save: unavailable("Skills"), remove: unavailable("Skills") },
+  reveal: unavailable("Show in folder"), openPath: unavailable("Open"), pickFiles: async () => [], pickSaveTarget: async () => null, confirm: async () => false,
+};
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
 export function checkFeatures(features: readonly CrewFeature[]): void {
@@ -77,6 +87,7 @@ export class CrewFeatureHost implements CrewHooks {
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt) => this.app.send(chat, prompt),
+      app: this.app.services ?? NO_SERVICES,
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -132,7 +143,7 @@ export class CrewFeatureHost implements CrewHooks {
     const names = new Set<string>();
     for (const feature of this.features) {
       const ctx = this.context(feature);
-      const text = feature.instructions?.(plan, ctx)?.trim();
+      const text = (await feature.instructions?.(plan, ctx))?.trim();
       if (text) instructions.push(text);
       const offered = feature.tools?.(plan, ctx) ?? [];
       for (const tool of offered) {

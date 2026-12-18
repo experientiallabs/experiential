@@ -27,6 +27,10 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
 (to the renderer) and `send(chat, prompt)` (starts a run as if the user typed it).
+`ctx.app` reaches shared app services: `workingDirectory(conversationId)`, `gateway()` (the
+signed-in `/v1` root and key, or null), `skills` (the skill libraries), `reveal(path)`,
+`openPath(path)`, `pickFiles(...)`, `pickSaveTarget(...)` and `confirm(...)`. `instructions` may
+return a promise.
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`

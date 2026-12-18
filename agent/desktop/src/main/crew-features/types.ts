@@ -1,6 +1,7 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
+import type { DesktopSkills } from "../skills.js";
 
 export type { CrewRunPlan };
 
@@ -23,6 +24,34 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** The app's services a feature may reach (files, skills, the gateway, native dialogs). */
+  readonly app: CrewAppServices;
+}
+
+/** The gateway a feature calls with the signed-in user's own key: `baseUrl` ends in `/v1`. */
+export interface CrewGateway { baseUrl: string; apiKey: string }
+
+/**
+ * App services shared by every feature. Kept narrow and injected, so features stay testable
+ * without Electron; tests pass fakes.
+ */
+export interface CrewAppServices {
+  /** The folder a conversation's runs work in (a bot's private folder, or a channel's). */
+  workingDirectory(conversationId: string): Promise<string>;
+  /** The signed-in gateway, or null when the user is signed out. */
+  gateway(): Promise<CrewGateway | null>;
+  /** The skill libraries (per conversation, app-wide and built in). */
+  skills: Pick<DesktopSkills, "list" | "read" | "save" | "remove">;
+  /** Shows a file or folder in the system file manager. */
+  reveal(path: string): Promise<void>;
+  /** Opens a file with its default app (a PDF in the system viewer, for example). */
+  openPath(path: string): Promise<void>;
+  /** Native open dialog; [] when cancelled. */
+  pickFiles(options: { title: string; filters?: { name: string; extensions: string[] }[]; folders?: boolean; multiple?: boolean }): Promise<string[]>;
+  /** Native save dialog; null when cancelled. */
+  pickSaveTarget(options: { title: string; defaultName: string }): Promise<string | null>;
+  /** A yes/no question in a native dialog; destructive actions confirm here. */
+  confirm(message: string, detail: string, action: string): Promise<boolean>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -68,7 +97,7 @@ export interface CrewFeature {
   /** Tools this run's bots may call. */
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
   /** Standing instructions added to this run, after the bot's own. */
-  instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
+  instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */
   migrateExtension?(value: unknown, kind: CrewChatKind): unknown;
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;
