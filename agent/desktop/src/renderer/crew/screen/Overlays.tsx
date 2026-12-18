@@ -46,9 +46,9 @@ function Thumb({ conversationId, frame, current, pick }: { conversationId: strin
 }
 
 /** The live screen, filling the window (watch only). */
-function Watch() {
+function Watch({ displayId }: { displayId: string | null }) {
   const ref = useModal();
-  const live = useLivePreview(true);
+  const live = useLivePreview(true, displayId);
   return <dialog ref={ref} className="screen-dialog screen-viewer" aria-label="Watching this Mac" onClose={() => screenOverlay.close()}>
     <header>
       <strong className="flex-1">Watching this Mac</strong>
@@ -60,7 +60,7 @@ function Watch() {
 }
 
 /** Point and ask: capture the screen, drag over the part you mean (or click a spot), and ask the bot about it. */
-function PointAndAsk({ conversationId, chat, name }: { conversationId: string; chat: { kind: "bot" | "channel"; id: string }; name: string }) {
+function PointAndAsk({ conversationId, chat, name, displayId }: { conversationId: string; chat: { kind: "bot" | "channel"; id: string }; name: string; displayId: string | null }) {
   const ref = useModal();
   const [capture, setCapture] = useState<(FrameRecord & { dataUrl: string }) | null>(null);
   const [problem, setProblem] = useState("");
@@ -69,7 +69,7 @@ function PointAndAsk({ conversationId, chat, name }: { conversationId: string; c
   const [sending, setSending] = useState(false);
   const start = useRef<{ x: number; y: number } | null>(null);
   const image = useRef<HTMLImageElement>(null);
-  useEffect(() => { void computerApi.pointCapture(conversationId).then(setCapture, (error: Error) => setProblem(error.message)); }, [conversationId]);
+  useEffect(() => { void computerApi.pointCapture(conversationId, displayId).then(setCapture, (error: Error) => setProblem(error.message)); }, [conversationId, displayId]);
   const toFrame = (event: ReactPointerEvent) => {
     const box = image.current!.getBoundingClientRect();
     const scale = capture!.width / box.width;
@@ -111,8 +111,8 @@ export function ScreenOverlayHost() {
   if (!overlay) return null;
   switch (overlay.kind) {
     case "frames": return <FrameQueue key={overlay.frameId} conversationId={overlay.conversationId} frameId={overlay.frameId} />;
-    case "watch": return <Watch />;
-    case "point": return <PointAndAsk key={overlay.conversationId} conversationId={overlay.conversationId} chat={overlay.chat} name={overlay.name} />;
+    case "watch": return <Watch displayId={overlay.displayId ?? null} />;
+    case "point": return <PointAndAsk key={overlay.conversationId} conversationId={overlay.conversationId} chat={overlay.chat} name={overlay.name} displayId={overlay.displayId ?? null} />;
   }
 }
 

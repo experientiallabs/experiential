@@ -6,7 +6,7 @@ import { ComputerControl, type ActivityEntry } from "../crew/computer/control.js
 import { FrameStore, isFrameId } from "../crew/computer/frames.js";
 import type { ComputerPlatform } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
-import { COMPUTER_PLACES, type ComputerPlace } from "../crew/computer/types.js";
+import { COMPUTER_PLACES, displaysOf, type ComputerPlace } from "../crew/computer/types.js";
 import { computerTools, frameViewer } from "../crew/computer-tools.js";
 import { sandboxDesktopDriver } from "./sandbox-desktop.js";
 import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./types.js";
@@ -16,6 +16,7 @@ export const STOP_SHORTCUT = "CommandOrControl+Shift+Escape";
 const PREVIEW_WIDTH = 960;
 const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true };
 
+export const displayOf = (bot: CrewBot | undefined): string | undefined => (bot?.extensions.computer as ComputerExtension | undefined)?.display;
 export const placeOf = (bot: CrewBot | undefined): ComputerPlace => {
   const place = (bot?.extensions.computer as ComputerExtension | undefined)?.place;
   return place && COMPUTER_PLACES.includes(place) ? place : "off";
@@ -83,7 +84,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   }
   async function overview(): Promise<ComputerOverview> {
     const { platform: os } = need();
-    return { settings, permissions: await os.driver.permissions(), control: control.state(), shortcut: { accelerator: STOP_SHORTCUT, registered: shortcutRegistered }, driver: os.driver.kind };
+    let displays: ReturnType<typeof displaysOf> = [];
+    try { displays = displaysOf(os.driver); } catch { /* A platform without a screen lists none. */ }
+    return { settings, permissions: await os.driver.permissions(), control: control.state(), shortcut: { accelerator: STOP_SHORTCUT, registered: shortcutRegistered }, driver: os.driver.kind, displays };
   }
   async function screenAllowed(): Promise<void> {
     const permissions = await need().platform.driver.permissions();
@@ -124,6 +127,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       const deps = {
         driver: () => need().platform.driver, control, frames: store, sandboxes,
         sandboxFolder: (botId: string) => sandboxFolder(ctx, botId),
+        displayFor: (botId: string) => displayOf(ctx.roster().bots.find((entry) => entry.id === botId)),
         framed: (record: Parameters<typeof ctx.emit>[1]) => ctx.emit("frame", record),
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
         desktop: { driver: () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id), control: desktopControl(plan.speaker.id) },
@@ -162,7 +166,14 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       async setPlace(ctx, botId, place) {
         const bot = botOf(ctx, botId);
         if (typeof place !== "string" || !COMPUTER_PLACES.includes(place as ComputerPlace)) throw new Error("Choose where the bot works.");
-        await ctx.setExtension({ kind: "bot", id: bot.id }, place === "off" ? undefined : { place: place as ComputerPlace } satisfies ComputerExtension);
+        const display = displayOf(bot);
+        await ctx.setExtension({ kind: "bot", id: bot.id }, place === "off" ? undefined : { place: place as ComputerPlace, ...(display ? { display } : {}) } satisfies ComputerExtension);
+      },
+      async setDisplay(ctx, botId, displayId) {
+        const bot = botOf(ctx, botId);
+        if (displayId !== null && (typeof displayId !== "string" || !displaysOf(need().platform.driver).some((entry) => entry.id === displayId))) throw new Error("That display is not connected.");
+        const place = placeOf(bot);
+        await ctx.setExtension({ kind: "bot", id: bot.id }, { place, ...(displayId ? { display: displayId } : {}) } satisfies ComputerExtension);
       },
       frames: async (ctx, conversationId) => need().frames.list(conversationOf(ctx, conversationId)),
       async frame(ctx, conversationId, id) {
@@ -170,9 +181,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         if (!record) throw new Error("This picture is no longer saved.");
         return need().frames.dataUrl(record);
       },
-      async preview(_ctx, since) {
+      async preview(_ctx, since, displayId) {
         await screenAllowed();
-        const frame = await need().platform.driver.capture(PREVIEW_WIDTH, "jpeg", AbortSignal.timeout(10_000));
+        const frame = await need().platform.driver.capture(PREVIEW_WIDTH, "jpeg", AbortSignal.timeout(10_000), typeof displayId === "string" ? displayId : undefined);
         const hash = createHash("sha256").update(frame.data).digest("hex").slice(0, 24);
         if (hash === since) return null;
         return { dataUrl: `data:${frame.mimeType};base64,${frame.data.toString("base64")}`, width: frame.width, height: frame.height, at: Date.now(), hash };
@@ -182,11 +193,11 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       stopAll: () => stopAll(),
       completeHandOff: async (_ctx, id) => { if (typeof id === "string") control.completeHandOff(id); },
       declineHandOff: async (_ctx, id) => { if (typeof id === "string") control.declineHandOff(id); },
-      async pointCapture(ctx, conversationId) {
+      async pointCapture(ctx, conversationId, displayId) {
         const conversation = conversationOf(ctx, conversationId);
         await screenAllowed();
         const { platform: os, frames: store } = need();
-        const frame = await os.driver.capture(1280, "jpeg", AbortSignal.timeout(10_000));
+        const frame = await os.driver.capture(1280, "jpeg", AbortSignal.timeout(10_000), typeof displayId === "string" ? displayId : undefined);
         const { record } = await store.add(conversation, null, frame, "The part of the screen you pointed at");
         return { ...record, dataUrl: await store.dataUrl(record) };
       },
@@ -201,10 +212,19 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         const frame = isFrameId(frameId) ? await store.find(record.conversationId, frameId) : null;
         if (!frame) throw new Error("Capture the screen again, then point.");
         const area = region && typeof region === "object" ? region as PointRegion : null;
-        const where = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)
-          ? area.width < 4 && area.height < 4 ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`
-          : "the whole screen";
-        await ctx.send({ kind: target.kind as "bot" | "channel", id: record.id }, `${question.trim()}\n\n(I pointed at ${where} of picture ${frame.id}, ${frame.width}×${frame.height} pixels. See it with computer_view_frame.)`);
+        const valid = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
+        const spot = valid && area.width < 4 && area.height < 4;
+        const where = !valid ? "the whole screen" : spot ? `the spot at ${Math.round(area.x)},${Math.round(area.y)}` : `the area from ${Math.round(area.x)},${Math.round(area.y)} to ${Math.round(area.x + area.width)},${Math.round(area.y + area.height)}`;
+        // An area goes to the bot as its own picture too, cut from the capture.
+        let part = "";
+        if (valid && !spot) {
+          const rect = { x: Math.min(area.x, frame.width - 1), y: Math.min(area.y, frame.height - 1), width: Math.min(area.width, frame.width - area.x), height: Math.min(area.height, frame.height - area.y) };
+          const cropped = await need().platform.crop({ data: await store.read(frame), mimeType: frame.mimeType, width: frame.width, height: frame.height, ...(frame.display ? { display: frame.display } : {}) }, rect);
+          const { record: piece } = await store.add(record.conversationId, null, cropped, "The area you pointed at");
+          ctx.emit("frame", piece);
+          part = ` Picture ${piece.id} is that area alone.`;
+        }
+        await ctx.send({ kind: target.kind as "bot" | "channel", id: record.id }, `${question.trim()}\n\n(I pointed at ${where} of picture ${frame.id}, ${frame.width}×${frame.height} pixels.${part} See them with computer_view_frame.)`);
       },
       activity: async () => control.recentActivity(),
       clearActivity: async () => { control.clearActivity(); },

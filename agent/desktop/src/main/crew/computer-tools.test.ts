@@ -42,7 +42,7 @@ it("a screenshot returns the picture and saves it; a click maps picture pixels t
   const { call, driver, frames, framed } = setup();
   await expect(call("computer_click", { x: 1, y: 1, target: "Send" })).rejects.toThrow(/Take a screenshot first/);
   const shot = await call("computer_screenshot") as CrewToolResult;
-  expect(shot.text).toMatch(/^Screenshot f-[a-z0-9]+-[a-f0-9]{8} \(480×300 pixels\)\.$/);
+  expect(shot.text).toMatch(/^Screenshot f-[a-z0-9]+-[a-f0-9]{8} \(480×300 pixels\)\. Displays: 1 Built-in display \(this one\), 2 Studio display\.$/);
   expect(shot.images).toEqual([{ data: expect.any(String), mimeType: "image/png" }]);
   expect(framed).toHaveBeenCalledTimes(1);
   const clicked = await call("computer_click", { x: 240, y: 150, target: "Send button" }) as CrewToolResult;
@@ -115,4 +115,14 @@ it("a sandbox bot with a private desktop gets the screen tools on its desktop, u
   await tools.get("computer_click")!.run({ x: 10, y: 10, target: "Terminal" }, { plan, signal: signal() });
   expect(desktop.actions).toHaveLength(1);
   expect(desktopControl.recentActivity()).toHaveLength(2);
+});
+
+it("looks at another display when asked, and maps clicks on it to that display's points", async () => {
+  const { call, driver } = setup();
+  await expect(call("computer_screenshot", { display: "9" })).rejects.toThrow(/No display "9"/);
+  const shot = await call("computer_screenshot", { display: "2" }) as CrewToolResult;
+  expect(shot.text).toContain("(480×270 pixels)");
+  expect(shot.text).toContain("2 Studio display (this one)");
+  await call("computer_click", { x: 240, y: 135, target: "Window on the second display" });
+  expect(driver.actions.at(-1)).toMatchObject({ kind: "click", at: { x: 1440 + 960, y: 540 } });
 });

@@ -35,7 +35,7 @@ it("asks macOS for a permission, else opens the right System Settings pane", asy
 it("captures the main display at the asked width, and refuses an empty picture", async () => {
   const mac = apis();
   const frame = await new MacComputerDriver(mac.value).capture(1280, "jpeg", new AbortController().signal);
-  expect(frame).toEqual({ data: Buffer.from("jpeg"), mimeType: "image/jpeg", width: 1280, height: 800 });
+  expect(frame).toEqual({ data: Buffer.from("jpeg"), mimeType: "image/jpeg", width: 1280, height: 800, display: { id: "1", name: "Display 1", x: 0, y: 0, width: 1512, height: 945, primary: true } });
   expect(mac.value.desktopCapturer.getSources).toHaveBeenCalledWith({ types: ["screen"], thumbnailSize: { width: 1280, height: 800 } });
   await expect(new MacComputerDriver(apis({ empty: true }).value).capture(1280, "png", new AbortController().signal)).rejects.toThrow(/Screen Recording/);
 });
@@ -73,4 +73,16 @@ it("sends input through the native helper when the build has one, typing without
   expect(sent).toEqual([{ kind: "type", text: "héllo" }, { kind: "click", x: 3, y: 4, button: "left", count: 1 }]);
   expect(script).not.toHaveBeenCalled();
   expect(mac.clipboard()).toBe("the user's clipboard");
+});
+
+it("lists every display and captures the one asked for", async () => {
+  const mac = apis();
+  const value = { ...mac.value, screen: { ...mac.value.screen,
+    getAllDisplays: () => [{ id: 1, label: "Built-in", size: { width: 1512, height: 945 }, bounds: { x: 0, y: 0, width: 1512, height: 945 } },
+      { id: 2, label: "Studio", size: { width: 2560, height: 1440 }, bounds: { x: 1512, y: -200, width: 2560, height: 1440 } }] } };
+  const driver = new MacComputerDriver(value);
+  expect(driver.displays().map((display) => [display.id, display.name, display.x, display.primary])).toEqual([["1", "Built-in", 0, true], ["2", "Studio", 1512, false]]);
+  const frame = await driver.capture(1280, "png", new AbortController().signal, "2");
+  expect(frame.display).toMatchObject({ id: "2", y: -200 });
+  expect(value.desktopCapturer.getSources).toHaveBeenLastCalledWith({ types: ["screen"], thumbnailSize: { width: 1280, height: 720 } });
 });

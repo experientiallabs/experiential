@@ -2,7 +2,7 @@ import type { CrewRunPlan, CrewTool, CrewToolResult } from "../crew-features/typ
 import { type ComputerControl, type ComputerActionMeta } from "./computer/control.js";
 import type { FrameRecord, FrameStore } from "./computer/frames.js";
 import type { LocalSandboxes } from "./computer/sandbox.js";
-import { parseKeys, permissionsReady, type ComputerDriver, type MouseButton, type Point } from "./computer/types.js";
+import { displaysOf, parseKeys, permissionsReady, type ComputerDriver, type MouseButton, type Point } from "./computer/types.js";
 
 /** Width of the pictures the model sees. Click coordinates are pixels of this picture. */
 export const MODEL_FRAME_WIDTH = 1280;
@@ -24,6 +24,8 @@ export interface ComputerToolsDeps {
   desktop?: { driver: () => ComputerDriver; control: ComputerControl };
   /** What the tool descriptions call the screen. */
   screenName?: string;
+  /** The display the bot looks at unless it names one (its Screen tab choice). */
+  displayFor?(botId: string): string | undefined;
 }
 
 const number = (value: unknown, name: string): number => {
@@ -63,8 +65,10 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     if (!permissionsReady(permissions)) throw new Error("Computer use needs Screen Recording and Accessibility for this app. Ask the user to allow them in the bot's Screen tab.");
     return driver;
   }
-  async function picture(driver: ComputerDriver, caption: string, signal: AbortSignal): Promise<{ record: FrameRecord; unchanged: boolean; image: CrewToolResult["images"] }> {
-    const frame = await driver.capture(MODEL_FRAME_WIDTH, "jpeg", signal);
+  async function picture(driver: ComputerDriver, caption: string, signal: AbortSignal, displayId?: string): Promise<{ record: FrameRecord; unchanged: boolean; image: CrewToolResult["images"] }> {
+    // Actions look again at the display the bot last saw; a screenshot may name another.
+    const display = displayId ?? (await deps.frames.latest(plan.conversationId))?.display?.id ?? deps.displayFor?.(bot.id);
+    const frame = await driver.capture(MODEL_FRAME_WIDTH, "jpeg", signal, display);
     const saved = await deps.frames.add(plan.conversationId, bot.id, frame, caption);
     if (!saved.unchanged) deps.framed(saved.record);
     return { ...saved, image: [{ data: frame.data.toString("base64"), mimeType: frame.mimeType }] };
@@ -74,8 +78,8 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     const latest = await deps.frames.latest(plan.conversationId);
     if (!latest) throw new Error("Take a screenshot first; coordinates are pixels of the latest screenshot.");
     if (x < 0 || y < 0 || x > latest.width || y > latest.height) throw new Error(`That point is outside the latest screenshot (${latest.width}×${latest.height}).`);
-    const screen = driver.screenSize();
-    return { x: Math.round(x * screen.width / latest.width), y: Math.round(y * screen.height / latest.height) };
+    const display = latest.display ?? displaysOf(driver).find((entry) => entry.primary)!;
+    return { x: Math.round(display.x + x * display.width / latest.width), y: Math.round(display.y + y * display.height / latest.height) };
   }
   /** Runs one input action under the screen lease, then shows the model what changed. */
   function act(name: string, label: string, description: string, properties: Record<string, unknown>, required: string[],
@@ -117,13 +121,17 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     {
       name: "computer_screenshot", readOnly: true,
       description: `See ${screen} now. Returns a picture; every other computer tool takes pixel coordinates from the latest one.`,
-      parameters: { type: "object", properties: {}, additionalProperties: false },
-      async run(_args, { signal }) {
+      parameters: { type: "object", properties: { display: { type: "string", description: "A display id, to look at another display (see the list in the answer)" } }, additionalProperties: false },
+      async run(args, { signal }) {
         const driver = await ready();
-        const done = await (deps.control.run(meta("Screenshot"), signal, (active) => picture(driver, "Screenshot", active), true));
+        const displays = displaysOf(driver);
+        const asked = typeof args.display === "string" && args.display ? args.display : deps.displayFor?.(bot.id);
+        if (typeof args.display === "string" && args.display && !displays.some((entry) => entry.id === args.display)) throw new Error(`No display "${args.display}". Displays: ${displays.map((entry) => entry.id).join(", ")}.`);
+        const done = await (deps.control.run(meta("Screenshot"), signal, (active) => picture(driver, "Screenshot", active, asked && displays.some((entry) => entry.id === asked) ? asked : undefined), true));
         if ("paused" in done) return PAUSED;
         const { record, unchanged, image } = done.ok;
-        return { text: `Screenshot ${record.id} (${record.width}×${record.height} pixels).${unchanged ? " Nothing changed since the last one." : ""}`, images: image };
+        const others = displays.length > 1 ? ` Displays: ${displays.map((entry) => `${entry.id} ${entry.name}${entry.id === record.display?.id ? " (this one)" : ""}`).join(", ")}.` : "";
+        return { text: `Screenshot ${record.id} (${record.width}×${record.height} pixels).${unchanged ? " Nothing changed since the last one." : ""}${others}`, images: image };
       },
     },
     act("computer_click", "Click", "Click a point of the screen. Double-click with clicks: 2.",

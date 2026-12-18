@@ -2,12 +2,12 @@ import type { CrewChat } from "../../../shared.js";
 import type { ActivityEntry, ComputerControlState } from "./control.js";
 import type { FrameRecord } from "./frames.js";
 import type { SandboxStatus } from "./sandbox.js";
-import type { ComputerPermissions, ComputerPlace } from "./types.js";
+import type { ComputerPermissions, ComputerPlace, DisplayInfo } from "./types.js";
 
-export type { ActivityEntry, ComputerControlState, ComputerPermissions, ComputerPlace, FrameRecord, SandboxStatus };
+export type { ActivityEntry, ComputerControlState, ComputerPermissions, ComputerPlace, DisplayInfo, FrameRecord, SandboxStatus };
 
 /** A bot's computer setting, saved as `extensions.computer` on the bot. */
-export interface ComputerExtension { place: ComputerPlace }
+export interface ComputerExtension { place: ComputerPlace; /** The display the bot looks at first (its id); the main one when absent. */ display?: string }
 
 /** Settings that apply to every bot. Computer use starts off: the user turns it on. */
 export interface ComputerSettings { enabled: boolean; keepAwake: boolean }
@@ -20,6 +20,7 @@ export interface ComputerOverview {
   shortcut: { accelerator: string; registered: boolean };
   /** "stub" in tests: the screen is simulated. */
   driver: "mac" | "stub";
+  displays: DisplayInfo[];
 }
 
 export interface PreviewFrame { dataUrl: string; width: number; height: number; at: number }
@@ -33,10 +34,11 @@ export interface ComputerApi {
   requestAccess(kind: "screen" | "accessibility"): Promise<ComputerOverview>;
   relaunch(): Promise<void>;
   setPlace(botId: string, place: ComputerPlace): Promise<void>;
+  setDisplay(botId: string, displayId: string | null): Promise<void>;
   frames(conversationId: string): Promise<FrameRecord[]>;
   frame(conversationId: string, id: string): Promise<string>;
   /** A fresh, small picture of the screen for the live preview; null when it did not change. */
-  preview(since: string | null): Promise<(PreviewFrame & { hash: string }) | null>;
+  preview(since: string | null, displayId?: string | null): Promise<(PreviewFrame & { hash: string }) | null>;
   take(): Promise<void>;
   handBack(): Promise<void>;
   /** The stop switch. Returns how many chats it stopped. */
@@ -44,7 +46,7 @@ export interface ComputerApi {
   completeHandOff(id: string): Promise<void>;
   declineHandOff(id: string): Promise<void>;
   /** Captures the screen for point and ask; saved in the chat so the bot can see it. */
-  pointCapture(conversationId: string): Promise<FrameRecord & { dataUrl: string }>;
+  pointCapture(conversationId: string, displayId?: string | null): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: PointRegion | null, question: string): Promise<void>;
   activity(): Promise<ActivityEntry[]>;
   clearActivity(): Promise<void>;

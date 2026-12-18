@@ -65,8 +65,8 @@ export function useFrameUrl(conversationId: string | null, id: string | null): s
 /** Which full-window screen view is open: the picture queue or point and ask. One at a time. */
 export type ScreenOverlay =
   | { kind: "frames"; conversationId: string; frameId: string; ids?: string[] }
-  | { kind: "point"; conversationId: string; chat: { kind: "bot" | "channel"; id: string }; name: string }
-  | { kind: "watch" };
+  | { kind: "point"; conversationId: string; chat: { kind: "bot" | "channel"; id: string }; name: string; displayId?: string | null }
+  | { kind: "watch"; displayId?: string | null };
 let overlay: ScreenOverlay | null = null;
 const listeners = new Set<() => void>();
 export const screenOverlay = {

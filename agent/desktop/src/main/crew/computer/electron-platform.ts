@@ -1,4 +1,4 @@
-import { app, clipboard, desktopCapturer, globalShortcut, powerSaveBlocker, screen, shell, systemPreferences } from "electron";
+import { app, clipboard, desktopCapturer, globalShortcut, nativeImage, powerSaveBlocker, screen, shell, systemPreferences } from "electron";
 import { nativeHelper } from "../native/index.js";
 import { MacComputerDriver, openCommand, osascript } from "./mac-driver.js";
 import { memoryPlatform, stubDriverFor, UnsupportedDriver, type ComputerPlatform } from "./platform.js";
@@ -23,5 +23,10 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
     },
     openPath: async (path) => { const problem = await shell.openPath(path); if (problem) throw new Error("Could not open that folder."); },
     relaunch: () => { app.relaunch(); app.exit(0); },
+    crop: async (frame, rect) => {
+      const image = nativeImage.createFromBuffer(frame.data).crop({ x: Math.round(rect.x), y: Math.round(rect.y), width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) });
+      const size = image.getSize();
+      return { data: image.toJPEG(85), mimeType: "image/jpeg", ...size, ...(frame.display ? { display: frame.display } : {}) };
+    },
   };
 }

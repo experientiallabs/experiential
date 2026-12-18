@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
 import type { NativeHelper } from "../native/helper.js";
-import type { CapturedFrame, ComputerDriver, ComputerPermissions, MouseButton, ParsedKeys, Point, ScreenAccess, Size } from "./types.js";
+import type { CapturedFrame, ComputerDriver, DisplayInfo, ComputerPermissions, MouseButton, ParsedKeys, Point, ScreenAccess, Size } from "./types.js";
 
 /** The Electron main-process APIs the macOS driver uses, injected so the driver loads without Electron. */
 export interface MacApis {
   desktopCapturer: { getSources(options: { types: ("screen" | "window")[]; thumbnailSize: { width: number; height: number } }): Promise<{ id: string; display_id: string; thumbnail: { isEmpty(): boolean; getSize(): Size; toPNG(): Buffer; toJPEG(quality: number): Buffer } }[]> };
   systemPreferences: { getMediaAccessStatus(kind: "screen"): string; isTrustedAccessibilityClient(prompt: boolean): boolean };
-  screen: { getPrimaryDisplay(): { id: number; size: Size } };
+  screen: {
+    getPrimaryDisplay(): { id: number; size: Size; bounds?: { x: number; y: number; width: number; height: number }; label?: string };
+    getAllDisplays?(): { id: number; size: Size; bounds: { x: number; y: number; width: number; height: number }; label?: string }[];
+  };
   clipboard: { readText(): string | Promise<string>; writeText(text: string): void | Promise<void> };
   openExternal(url: string): Promise<void>;
 }
@@ -115,18 +118,25 @@ export class MacComputerDriver implements ComputerDriver {
     await this.apis.openExternal(SETTINGS_URLS.screen);
   }
   screenSize(): Size { return this.apis.screen.getPrimaryDisplay().size; }
-  async capture(maxWidth: number, format: "png" | "jpeg", signal: AbortSignal): Promise<CapturedFrame> {
+  displays(): DisplayInfo[] {
+    const primary = this.apis.screen.getPrimaryDisplay();
+    const all = this.apis.screen.getAllDisplays?.() ?? [{ ...primary, bounds: primary.bounds ?? { x: 0, y: 0, ...primary.size } }];
+    return all.map((display, index) => ({ id: String(display.id), name: display.label || `Display ${index + 1}`, ...display.bounds, primary: display.id === primary.id }));
+  }
+  async capture(maxWidth: number, format: "png" | "jpeg", signal: AbortSignal, displayId?: string): Promise<CapturedFrame> {
     signal.throwIfAborted();
-    const display = this.apis.screen.getPrimaryDisplay();
-    const width = Math.min(maxWidth, display.size.width);
-    const height = Math.round(width * display.size.height / display.size.width);
+    const displays = this.displays();
+    const display = displays.find((entry) => entry.id === displayId) ?? displays.find((entry) => entry.primary) ?? displays[0]!;
+    const width = Math.min(maxWidth, display.width);
+    const height = Math.round(width * display.height / display.width);
     const sources = await this.apis.desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width, height } });
     signal.throwIfAborted();
-    const source = sources.find((entry) => entry.display_id === String(display.id)) ?? sources[0];
+    const source = sources.find((entry) => entry.display_id === display.id) ?? (display.primary ? sources[0] : undefined);
     // Without Screen Recording, macOS returns an empty picture (or only the desktop) instead of an error.
     if (!source || source.thumbnail.isEmpty()) throw new Error("macOS returned no picture of the screen. Check Screen Recording in System Settings.");
     const size = source.thumbnail.getSize();
-    return format === "png" ? { data: source.thumbnail.toPNG(), mimeType: "image/png", ...size } : { data: source.thumbnail.toJPEG(72), mimeType: "image/jpeg", ...size };
+    const data = format === "png" ? source.thumbnail.toPNG() : source.thumbnail.toJPEG(72);
+    return { data, mimeType: format === "png" ? "image/png" : "image/jpeg", ...size, display };
   }
   private async input(action: Record<string, unknown>, signal: AbortSignal): Promise<string> {
     signal.throwIfAborted();

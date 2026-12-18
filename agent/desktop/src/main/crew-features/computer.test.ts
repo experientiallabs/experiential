@@ -99,7 +99,10 @@ it("point and ask sends the question with the captured picture's id; previews sk
   await expect(call("ask", { kind: "bot", id: bot.id }, "f-nope", null, "?")).rejects.toThrow(/Capture the screen again/);
   const first = await call("preview", null) as { hash: string };
   expect(await call("preview", first.hash)).toBeNull();
-  expect(await call("frames", bot.conversationId)).toHaveLength(1);
+  // The area went along as its own, cropped picture.
+  const frames = await call("frames", bot.conversationId) as { id: string; caption: string; width: number; height: number }[];
+  expect(frames.map((frame) => [frame.caption, frame.width, frame.height])).toEqual([["The part of the screen you pointed at", 480, 300], ["The area you pointed at", 100, 50]]);
+  expect(send).toHaveBeenCalledWith(expect.anything(), expect.stringContaining(`Picture ${frames[1]!.id} is that area alone.`));
   await expect(call("frames", "not-a-chat")).rejects.toThrow(/no longer exists/);
 });
 

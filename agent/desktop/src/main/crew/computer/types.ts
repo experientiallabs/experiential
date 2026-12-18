@@ -17,8 +17,11 @@ export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 export type MouseButton = "left" | "right" | "middle";
 
-/** One picture of the screen, scaled down for the model and the panel. */
-export interface CapturedFrame { data: Buffer; mimeType: "image/png" | "image/jpeg"; width: number; height: number }
+/** One display, in global screen points (origin top left of the main display). */
+export interface DisplayInfo { id: string; name: string; x: number; y: number; width: number; height: number; primary: boolean }
+
+/** One picture of the screen, scaled down for the model and the panel. `display` is the display it shows. */
+export interface CapturedFrame { data: Buffer; mimeType: "image/png" | "image/jpeg"; width: number; height: number; display?: DisplayInfo }
 
 /**
  * Drives one screen. Points are in the screen's own coordinates (macOS points, origin top left of
@@ -31,7 +34,10 @@ export interface ComputerDriver {
   requestAccess(kind: "screen" | "accessibility"): Promise<void>;
   /** The main display's size in points. */
   screenSize(): Size;
-  capture(maxWidth: number, format: "png" | "jpeg", signal: AbortSignal): Promise<CapturedFrame>;
+  /** Every display, when the driver has several (the main one when it lacks this). */
+  displays?(): DisplayInfo[];
+  /** A picture of one display (the main one by default). */
+  capture(maxWidth: number, format: "png" | "jpeg", signal: AbortSignal, displayId?: string): Promise<CapturedFrame>;
   click(at: Point, button: MouseButton, count: number, signal: AbortSignal): Promise<void>;
   move(to: Point, signal: AbortSignal): Promise<void>;
   drag(from: Point, to: Point, signal: AbortSignal): Promise<void>;
@@ -74,4 +80,12 @@ export function parseKeys(value: unknown): ParsedKeys {
   const code = KEY_CODES[key];
   if (code === undefined) throw new Error(`"${key}" is not a key the computer tools can press. Use computer_type for text.`);
   return { key, code, modifiers };
+}
+
+/** The driver's displays, or its one screen as the main display. */
+export function displaysOf(driver: ComputerDriver): DisplayInfo[] {
+  const listed = driver.displays?.() ?? [];
+  if (listed.length) return listed;
+  const size = driver.screenSize();
+  return [{ id: "main", name: "Screen", x: 0, y: 0, width: size.width, height: size.height, primary: true }];
 }

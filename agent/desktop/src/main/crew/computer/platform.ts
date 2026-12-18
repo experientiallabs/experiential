@@ -1,5 +1,9 @@
 import { StubComputerDriver } from "./stub-driver.js";
-import type { ComputerDriver, ComputerPermissions, Size } from "./types.js";
+import { encodePng } from "./png.js";
+import type { CapturedFrame, ComputerDriver, ComputerPermissions, Size } from "./types.js";
+
+/** A part of a picture, in its pixels. */
+export interface CropRect { x: number; y: number; width: number; height: number }
 
 /** What the computer feature needs from the operating system, injected so it runs in tests without Electron. */
 export interface ComputerPlatform {
@@ -12,6 +16,8 @@ export interface ComputerPlatform {
   openPath(path: string): Promise<void>;
   /** Restarts the app: macOS applies a new Screen Recording grant only to a fresh process. */
   relaunch(): void;
+  /** Cuts a part out of a picture (point and ask sends the part the user meant). */
+  crop(frame: CapturedFrame, rect: CropRect): Promise<CapturedFrame>;
 }
 
 /** A computer that cannot be driven (Linux, for now): it says so instead of failing later. */
@@ -51,5 +57,10 @@ export function memoryPlatform(driver: ComputerDriver): ComputerPlatform & { sho
     registerShortcut: (accelerator, action) => { shortcuts.set(accelerator, action); return true; },
     unregisterShortcut: (accelerator) => { shortcuts.delete(accelerator); },
     keepAwake: () => {}, openPath: async () => {}, relaunch: () => {},
+    // The simulated screen has no real pixels to cut: a plain picture of the part's size stands in.
+    crop: async (frame, rect) => {
+      const width = Math.max(1, Math.round(rect.width)), height = Math.max(1, Math.round(rect.height));
+      return { data: encodePng(width, height, new Uint8Array(width * height * 3).fill(200)), mimeType: "image/png", width, height, ...(frame.display ? { display: frame.display } : {}) };
+    },
   };
 }

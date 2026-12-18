@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CapturedFrame } from "./types.js";
+import type { CapturedFrame, DisplayInfo } from "./types.js";
 
 /** A saved picture of the screen: what the transcript, the Screen tab and point-and-ask show. */
 export interface FrameRecord {
@@ -14,8 +14,10 @@ export interface FrameRecord {
   height: number;
   mimeType: "image/png" | "image/jpeg";
   hash: string;
-  /** What the frame shows: "Screenshot", "After click on Send", "Pointed at". */
+  /** What the frame shows: "Screenshot", "Click · Send", "Pointed at". */
   caption: string;
+  /** The display it shows, so picture pixels map back to screen points. */
+  display?: DisplayInfo;
 }
 
 const FRAME_ID = /^f-[a-z0-9]{6,16}-[a-f0-9]{8}$/;
@@ -56,6 +58,7 @@ export class FrameStore {
     const record: FrameRecord = {
       id: `f-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`, conversationId, botId, at: Date.now(),
       width: frame.width, height: frame.height, mimeType: frame.mimeType, hash, caption: caption.slice(0, 160),
+      ...(frame.display ? { display: frame.display } : {}),
     };
     const folder = this.folder(conversationId);
     const run = this.writing.then(async () => {

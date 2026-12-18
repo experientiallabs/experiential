@@ -1,5 +1,5 @@
 import { encodePng } from "./png.js";
-import type { CapturedFrame, ComputerDriver, ComputerPermissions, MouseButton, ParsedKeys, Point, Size } from "./types.js";
+import type { CapturedFrame, ComputerDriver, DisplayInfo, ComputerPermissions, MouseButton, ParsedKeys, Point, Size } from "./types.js";
 
 /** One action the stub performed, for tests to read back. */
 export type StubAction =
@@ -13,6 +13,11 @@ export type StubAction =
   | { kind: "open-url"; url: string };
 
 const SCREEN: Size = { width: 1440, height: 900 };
+/** Two displays side by side: the main one, and a larger one to its right. */
+export const STUB_DISPLAYS: DisplayInfo[] = [
+  { id: "1", name: "Built-in display", x: 0, y: 0, ...SCREEN, primary: true },
+  { id: "2", name: "Studio display", x: 1440, y: 0, width: 1920, height: 1080, primary: false },
+];
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal.aborted) { reject(signal.reason); return; }
   const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
@@ -36,25 +41,27 @@ export class StubComputerDriver implements ComputerDriver {
   }
   async requestAccess(): Promise<void> {}
   screenSize(): Size { return SCREEN; }
-  async capture(maxWidth: number, _format: "png" | "jpeg", signal: AbortSignal): Promise<CapturedFrame> {
+  displays(): DisplayInfo[] { return STUB_DISPLAYS.map((display) => ({ ...display })); }
+  async capture(maxWidth: number, _format: "png" | "jpeg", signal: AbortSignal, displayId?: string): Promise<CapturedFrame> {
     signal.throwIfAborted();
+    const display = STUB_DISPLAYS.find((entry) => entry.id === displayId) ?? STUB_DISPLAYS[0]!;
     const width = Math.min(maxWidth, 480);
-    const height = Math.round(width * SCREEN.height / SCREEN.width);
+    const height = Math.round(width * display.height / display.width);
     const shade = (this.actions.length * 37) % 80;
     const pixels = new Uint8Array(width * height * 3);
-    const px = Math.round(this.pointer.x * width / SCREEN.width);
-    const py = Math.round(this.pointer.y * height / SCREEN.height);
+    const px = Math.round((this.pointer.x - display.x) * width / display.width);
+    const py = Math.round((this.pointer.y - display.y) * height / display.height);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 3;
         const bar = y < 14;
         const near = Math.abs(x - px) <= 4 && Math.abs(y - py) <= 4;
-        pixels[i] = near ? 22 : bar ? 236 : 40 + shade;
+        pixels[i] = near ? 22 : bar ? 236 : (display.primary ? 40 : 90) + shade;
         pixels[i + 1] = near ? 138 : bar ? 236 : 70 + shade;
         pixels[i + 2] = near ? 73 : bar ? 236 : 120 + shade;
       }
     }
-    return { data: encodePng(width, height, pixels), mimeType: "image/png", width, height };
+    return { data: encodePng(width, height, pixels), mimeType: "image/png", width, height, display: { ...display } };
   }
   private async act(action: StubAction, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
