@@ -194,6 +194,10 @@ if (ownsLock) void app.whenReady().then(async () => {
         }));
         return opened.flat();
       },
+      workspace: async (id) => {
+        const conversation = service.store.get(id);
+        return { path: await service.store.workingDirectory(id), private: conversation.temporary === true, updatedAt: conversation.updatedAt };
+      },
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

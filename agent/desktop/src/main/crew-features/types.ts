@@ -33,7 +33,11 @@ export interface CrewFeatureContext {
    * A connector that cannot open is left out.
    */
   connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
+  /** Where a conversation works: its folder, whether the app owns it (a private folder), and its last activity. */
+  workspace(conversationId: string): Promise<CrewWorkspace>;
 }
+
+export interface CrewWorkspace { path: string; private: boolean; updatedAt: number }
 
 /** One connector's tools, opened for a feature (an app-event poll, for example). */
 export interface CrewConnectorSession { id: string; name: string; session: ConnectorSession }

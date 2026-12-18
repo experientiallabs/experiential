@@ -9,9 +9,11 @@ export interface AutomationSystem {
   onWake(listener: () => void): void;
   /** A system notification, unless the app window has focus. Clicking it calls `opened`. */
   notify(title: string, body: string, opened: () => void): void;
+  /** Asks the user for files; empty when cancelled. */
+  chooseFiles(title: string): Promise<string[]>;
 }
 
-const none: AutomationSystem = { box: null, keepAwake: () => {}, onWake: () => {}, notify: () => {} };
+const none: AutomationSystem = { box: null, keepAwake: () => {}, onWake: () => {}, notify: () => {}, chooseFiles: async () => [] };
 
 /** Electron's power, notification and encryption APIs, loaded only inside the app. */
 export async function loadSystem(): Promise<AutomationSystem> {
@@ -19,7 +21,7 @@ export async function loadSystem(): Promise<AutomationSystem> {
   try { electron = await import("electron"); } catch { return none; }
   // Outside Electron the package exports the binary's path, not the API.
   if (!electron || typeof electron !== "object" || !electron.powerSaveBlocker) return none;
-  const { app, BrowserWindow, Notification, powerMonitor, powerSaveBlocker, safeStorage } = electron;
+  const { app, BrowserWindow, dialog, Notification, powerMonitor, powerSaveBlocker, safeStorage } = electron;
   let blocker: number | null = null;
   // Checked on each use, not at startup: the OS key store is touched only when a webhook needs it.
   const protectedStore = () => safeStorage.isEncryptionAvailable() && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend()));
@@ -36,6 +38,12 @@ export async function loadSystem(): Promise<AutomationSystem> {
     onWake(listener) {
       powerMonitor.on("resume", listener);
       powerMonitor.on("unlock-screen", listener);
+    },
+    async chooseFiles(title) {
+      const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+      const options = { title, properties: ["openFile", "multiSelections"] as ("openFile" | "multiSelections")[] };
+      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+      return result.canceled ? [] : result.filePaths;
     },
     notify(title, body, opened) {
       if (!Notification.isSupported() || BrowserWindow.getFocusedWindow()) return;

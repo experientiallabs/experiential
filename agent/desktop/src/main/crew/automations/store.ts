@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import { checkedSchedule, isTimeZone } from "./schedule.js";
-import type { Automation, AutomationDraft, AutomationRun, AutomationSettings, Wait, WebhookCall } from "./types.js";
+import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, type AppEventRecord, type Automation, type AutomationDraft, type AutomationRun, type AutomationSettings, type GoalBudget, type GoalRun, type ReclaimReport, type ScriptSettings, type Wait, type WebhookCall } from "./types.js";
 
 /** The feature context's file access, so the store can be tested without the feature host. */
 export interface JsonFiles {
@@ -18,7 +18,16 @@ const RUNS_PER_AUTOMATION = 50;
 const MAX_RUNS = 1000;
 const CALLS_PER_WEBHOOK = 100;
 const UNDO_MS = 10 * 60_000;
-export const DEFAULT_SETTINGS: AutomationSettings = { keepAwake: false, webhookPort: 0, notify: true };
+export const DEFAULT_SETTINGS: AutomationSettings = { keepAwake: false, webhookPort: 0, notify: true, reclaim: "report", reclaimIdleDays: 7 };
+const EVENTS_PER_AUTOMATION = 50;
+const MAX_GOALS = 200;
+export const sourceHash = (source: string) => createHash("sha256").update(source).digest("hex");
+
+/** Checks a goal budget from an editor or tool: whole numbers inside the limits. */
+export function checkedBudget(value: Partial<GoalBudget> | undefined, base: GoalBudget): GoalBudget {
+  const pick = (key: keyof GoalBudget, label: string) => integer(value?.[key] ?? base[key], 1, GOAL_LIMITS[key], label);
+  return { maxTurns: pick("maxTurns", "Turns"), maxCredits: pick("maxCredits", "Credits"), maxMinutes: pick("maxMinutes", "Minutes") };
+}
 
 const text = (value: unknown, max: number, label: string, required = true): string => {
   if (value === undefined && !required) return "";
@@ -39,6 +48,9 @@ export class AutomationStore {
   runs: AutomationRun[] = [];
   calls: WebhookCall[] = [];
   waits: Wait[] = [];
+  appEvents: AppEventRecord[] = [];
+  goals: GoalRun[] = [];
+  reclaim: ReclaimReport | null = null;
   settings: AutomationSettings = { ...DEFAULT_SETTINGS };
   missed = 0;
   /** Delivery ids seen by webhooks, newest last, so a retried delivery starts one run. */
@@ -64,6 +76,10 @@ export class AutomationStore {
       this.deliveries = calls.deliveries ?? [];
       this.waits = (await this.files.readJson<{ waits?: Wait[] }>("waits.json", {})).waits ?? [];
       this.secrets = (await this.files.readJson<{ secrets?: Record<string, string> }>("secrets.json", {})).secrets ?? {};
+      this.appEvents = (await this.files.readJson<{ events?: AppEventRecord[] }>("events.json", {})).events ?? [];
+      this.goals = (await this.files.readJson<{ goals?: GoalRun[] }>("goals.json", {})).goals ?? [];
+      this.reclaim = (await this.files.readJson<{ report?: ReclaimReport | null }>("reclaim.json", {})).report ?? null;
+      for (const automation of this.automations) automation.durationMinutes ??= 30;
     } catch (error) {
       this.problem = `Automations could not be read: ${(error as Error).message}`;
     }
@@ -105,6 +121,22 @@ export class AutomationStore {
   }
   saveWaits(): Promise<void> {
     return this.queue(() => this.files.writeJson("waits.json", { waits: this.waits }));
+  }
+  saveEvents(): Promise<void> {
+    const counts = new Map<string, number>();
+    this.appEvents = [...this.appEvents].reverse().filter((event) => {
+      const count = counts.get(event.automationId) ?? 0;
+      counts.set(event.automationId, count + 1);
+      return count < EVENTS_PER_AUTOMATION;
+    }).reverse();
+    return this.queue(() => this.files.writeJson("events.json", { events: this.appEvents }));
+  }
+  saveGoals(): Promise<void> {
+    this.goals = this.goals.slice(-MAX_GOALS);
+    return this.queue(() => this.files.writeJson("goals.json", { goals: this.goals }));
+  }
+  saveReclaim(): Promise<void> {
+    return this.queue(() => this.files.writeJson("reclaim.json", { report: this.reclaim }));
   }
   private saveSecrets(): Promise<void> {
     return this.queue(() => this.files.writeJson("secrets.json", { secrets: this.secrets }));
@@ -154,7 +186,14 @@ export class AutomationStore {
       continuity: draft.continuity ?? current?.continuity ?? false,
       runOnStartup: draft.runOnStartup ?? current?.runOnStartup ?? false,
       timeoutMinutes: integer(draft.timeoutMinutes ?? current?.timeoutMinutes ?? 60, 1, 240, "The run limit in minutes"),
+      durationMinutes: integer(draft.durationMinutes ?? current?.durationMinutes ?? 30, 5, 240, "The expected length in minutes"),
+      ...(current?.attachments?.length ? { attachments: current.attachments } : {}),
+      ...(current?.retryAt ? { retryAt: current.retryAt } : {}),
     };
+    const goal = draft.goal === null ? undefined : draft.goal !== undefined ? checkedBudget(draft.goal, current?.goal ?? DEFAULT_GOAL_BUDGET) : current?.goal;
+    if (goal) result.goal = goal;
+    const script = draft.script === null ? undefined : draft.script !== undefined ? checkedScript(draft.script, current?.script) : current?.script;
+    if (script) result.script = script;
     if (typeof result.enabled !== "boolean" || typeof result.continuity !== "boolean" || typeof result.runOnStartup !== "boolean") throw new Error("Invalid switch value.");
     if (!["skip", "queue"].includes(result.overlap)) throw new Error("Choose what happens when a run is still going.");
     if (kind === "schedule") {
@@ -191,9 +230,26 @@ export class AutomationStore {
     return result;
   }
 
+  /** A user's save approves its script; a bot's change leaves it waiting for the user. */
+  private approve(automation: Automation, by: "user" | "bot", now: number): void {
+    if (!automation.script) return;
+    const hash = sourceHash(automation.script.source);
+    if (by === "user") automation.script.approvedHash = hash;
+    if (automation.script.approvedHash === hash) {
+      if (automation.needs?.reason === "approval") delete automation.needs;
+    } else automation.needs = { reason: "approval", detail: "Approve its program on the Automations page before it runs.", since: now };
+  }
+  async approveScript(id: string, now: number): Promise<void> {
+    const automation = this.get(id);
+    if (!automation.script) throw new Error("This automation has no program.");
+    this.approve(automation, "user", now);
+    await this.saveAutomations();
+  }
+
   async create(draft: AutomationDraft, roster: CrewRoster, createdBy: "user" | "bot", now: number): Promise<{ automation: Automation; secret?: string; undo: string }> {
     if (this.automations.length >= MAX_AUTOMATIONS) throw new Error(`There are already ${MAX_AUTOMATIONS} automations. Delete one first.`);
     const automation: Automation = { id: randomUUID(), ...this.checkedDraft(draft, roster, now), createdAt: now, updatedAt: now, createdBy, failures: 0, checkedAt: now };
+    this.approve(automation, createdBy, now);
     this.automations.push(automation);
     let secret: string | undefined;
     if (automation.kind === "webhook") {
@@ -205,13 +261,14 @@ export class AutomationStore {
     return { automation, ...(secret ? { secret } : {}), undo: this.remember(null, automation.id) };
   }
 
-  async update(id: string, draft: AutomationDraft, roster: CrewRoster, now: number): Promise<{ automation: Automation; undo: string }> {
+  async update(id: string, draft: AutomationDraft, roster: CrewRoster, now: number, by: "user" | "bot" = "user"): Promise<{ automation: Automation; undo: string }> {
     const current = this.get(id);
     const before = structuredClone(current);
     const next: Automation = { ...current, ...this.checkedDraft(draft, roster, now, current), updatedAt: now };
     // A changed schedule starts counting from now, so old times are not reported as missed.
     if (JSON.stringify(next.schedule) !== JSON.stringify(current.schedule) || (next.enabled && !current.enabled)) next.checkedAt = now;
-    if (next.enabled && !current.enabled) { next.failures = 0; delete next.needs; }
+    if (next.enabled && !current.enabled) { next.failures = 0; delete next.needs; delete next.retryAt; }
+    if (draft.script !== undefined) this.approve(next, by, now);
     this.automations = this.automations.map((entry) => entry.id === id ? next : entry);
     await this.saveAutomations();
     return { automation: next, undo: this.remember(before, id) };
@@ -258,4 +315,13 @@ export class AutomationStore {
   forChat(chat: CrewChat): Automation[] {
     return this.automations.filter((automation) => automation.chat.kind === chat.kind && automation.chat.id === chat.id);
   }
+}
+
+/** Checks a program from an editor or tool. */
+export function checkedScript(value: { source?: unknown; tools?: unknown; args?: unknown }, current?: ScriptSettings): ScriptSettings {
+  const source = text(value.source, 20_000, "The program");
+  if (!Array.isArray(value.tools) || !value.tools.every((tool) => tool === "shell" || tool === "fetch")) throw new Error("A program may use shell and fetch.");
+  const args = value.args ?? current?.args ?? {};
+  if (typeof args !== "object" || Array.isArray(args) || Object.keys(args).length > 20 || !Object.entries(args).every(([key, entry]) => /^\w{1,40}$/.test(key) && typeof entry === "string" && entry.length <= 2000)) throw new Error("Program arguments are up to 20 names with text values.");
+  return { source, tools: [...new Set(value.tools as ScriptSettings["tools"])], args: args as Record<string, string>, ...(current?.approvedHash ? { approvedHash: current.approvedHash } : {}) };
 }

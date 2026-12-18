@@ -1,9 +1,14 @@
 import { AppEventPoller } from "../crew/automations/app-events.js";
-import { AutomationEngine } from "../crew/automations/engine.js";
+import { AutomationEngine, conversationOf } from "../crew/automations/engine.js";
+import { GoalManager } from "../crew/automations/goals.js";
+import { healthReport } from "../crew/automations/health.js";
+import { addAttachments, prepareRun, removeAttachment, removeOrphanAttachments } from "../crew/automations/prepare.js";
+import { Reclaimer } from "../crew/automations/reclaim.js";
+import { runScript } from "../crew/automations/script.js";
 import { AutomationStore, plainBox } from "../crew/automations/store.js";
 import { loadSystem, type AutomationSystem } from "../crew/automations/system.js";
 import { automationInstructions, automationTools, type ToolHost } from "../crew/automations/tools.js";
-import { AUTOMATION_EVENTS, AUTOMATIONS_FEATURE, type Automation, type AutomationDraft, type AutomationSettings, type AutomationsApi } from "../crew/automations/types.js";
+import { AUTOMATION_EVENTS, AUTOMATIONS_FEATURE, type Automation, type AutomationDraft, type AutomationSettings, type AutomationsApi, type GoalBudget, type ReclaimMode } from "../crew/automations/types.js";
 import { WaitWatcher } from "../crew/automations/waits.js";
 import { WebhookListener } from "../crew/automations/webhooks.js";
 import type { CrewChat } from "../../crew-types.js";
@@ -16,7 +21,7 @@ import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 export interface AutomationsTestApi { testAdvanceClock(ms: number): Promise<number> }
 
 interface Running {
-  store: AutomationStore; engine: AutomationEngine; webhooks: WebhookListener; waits: WaitWatcher; apps: AppEventPoller;
+  store: AutomationStore; engine: AutomationEngine; webhooks: WebhookListener; waits: WaitWatcher; apps: AppEventPoller; goals: GoalManager; reclaimer: Reclaimer;
   tools: ToolHost; system: AutomationSystem; offset: number;
 }
 let running: Running | null = null;
@@ -42,13 +47,20 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt), stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
     notify: (title, body, chat) => { if (store.settings.notify) system.notify(title, body, () => ctx.emit("open-chat", chat)); },
     keepAwake: (on) => system.keepAwake(on),
+    prepare: async (automation, run, conversationId) => prepareRun(ctx.dataDir, automation, run, (await ctx.workspace(conversationId)).path),
+    startGoal: async (automation, run, prompt) => {
+      await goals.start(automation.chat, automation.instructions, automation.goal, { automationId: automation.id, runId: run.id, prompt });
+    },
   });
+  const goals = new GoalManager(store, engine, { now, roster, changed, stop: (id) => ctx.stop(id),
+    notify: (title, body, chat) => { if (store.settings.notify) system.notify(title, body, () => ctx.emit("open-chat", chat)); } });
+  const reclaimer = new Reclaimer(store, { now, roster, changed, workspace: (id) => ctx.workspace(id), working: (id) => ctx.working(id) });
   const webhooks = new WebhookListener(store, engine, now, changed);
   const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report });
   const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
   const afterChange = async () => { changed(); await engine.tick(); };
   const tools: ToolHost = {
-    now, roster, engine, waits, webhookBase: () => webhooks.base,
+    goals, now, roster, engine, waits, webhookBase: () => webhooks.base,
     changed: afterChange,
     remove: async (id) => {
       await engine.dropPending(id, "Removed when the automation was deleted.");
@@ -58,8 +70,12 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     },
     runNow: async (automation) => { await engine.fire(automation, "manual", now()); },
   };
-  Object.assign(self, { store, engine, webhooks, waits, apps, tools, system });
+  Object.assign(self, { store, engine, webhooks, waits, apps, tools, system, goals, reclaimer });
   if (!store.problem) {
+    await goals.recover();
+    reclaimer.start();
+    // Files of automations deleted more than a day ago (past any undo) are removed.
+    void removeOrphanAttachments(ctx.dataDir, new Set(store.automations.map((entry) => entry.id)), now() - 86_400_000).catch(() => {});
     await webhooks.start();
     await engine.start();
     waits.start();
@@ -134,6 +150,11 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
       const next: AutomationSettings = { ...store.settings };
       if (input.keepAwake !== undefined) { if (typeof input.keepAwake !== "boolean") throw new Error("Invalid switch value."); next.keepAwake = input.keepAwake; }
       if (input.notify !== undefined) { if (typeof input.notify !== "boolean") throw new Error("Invalid switch value."); next.notify = input.notify; }
+      if (input.reclaim !== undefined) { if (!(["off", "report", "auto"] as ReclaimMode[]).includes(input.reclaim)) throw new Error("Choose off, report or automatically."); next.reclaim = input.reclaim; }
+      if (input.reclaimIdleDays !== undefined) {
+        if (!Number.isInteger(input.reclaimIdleDays) || input.reclaimIdleDays < 1 || input.reclaimIdleDays > 90) throw new Error("Idle days must be a whole number from 1 to 90.");
+        next.reclaimIdleDays = input.reclaimIdleDays;
+      }
       if (input.webhookPort !== undefined) {
         if (!Number.isInteger(input.webhookPort) || input.webhookPort < 1024 || input.webhookPort > 65535) throw new Error("Choose a port from 1024 to 65535.");
         next.webhookPort = input.webhookPort;
@@ -147,6 +168,40 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
     },
     appSources: (_ctx, chat) => state().apps.sources(checkedChat(chat)),
     dismissMissed: async () => { const { store, tools } = state(); store.missed = 0; await store.saveAutomations(); await tools.changed(); },
+    startGoal: (_ctx, chat, goal, budget) => state().goals.start(checkedChat(chat), goal, (budget ?? undefined) as Partial<GoalBudget> | undefined),
+    stopGoal: (_ctx, id) => state().goals.stop(id),
+    approveScript: async (_ctx, id) => { const { store, tools } = state(); await store.approveScript(String(id), tools.now()); await tools.changed(); },
+    testScript: async (ctx, id) => {
+      const { store } = state();
+      const automation = store.get(id);
+      if (!automation.script) throw new Error("This automation has no program.");
+      const conversationId = conversationOf(ctx.roster(), automation.chat);
+      if (!conversationId) throw new Error("Its bot or channel no longer exists.");
+      // The user asked for this run from the page, so it counts as their approval of this source.
+      await store.approveScript(automation.id, Date.now());
+      const result = await runScript(automation.script, (await ctx.workspace(conversationId)).path);
+      return { output: result.output, run: result.run, ...(result.note ? { note: result.note } : {}) };
+    },
+    addAttachments: async (ctx, id) => {
+      const { store, system, tools } = state();
+      const automation = store.get(id);
+      const paths = await system.chooseFiles(`Attach files to ${automation.name}`);
+      if (!paths.length) return automation;
+      automation.attachments = await addAttachments(ctx.dataDir, automation, paths);
+      await store.saveAutomations();
+      await tools.changed();
+      return automation;
+    },
+    removeAttachment: async (ctx, id, name) => {
+      const { store, tools } = state();
+      const automation = store.get(id);
+      automation.attachments = await removeAttachment(ctx.dataDir, automation, String(name));
+      await store.saveAutomations();
+      await tools.changed();
+      return automation;
+    },
+    health: () => { const { engine, webhooks } = state(); return healthReport(engine.snapshot({ webhookBase: webhooks.base, webhookProblem: webhooks.problem })); },
+    reclaimNow: (_ctx, remove) => state().reclaimer.run(remove === true ? true : undefined),
     testAdvanceClock: async (_ctx, ms) => {
       if (process.env.EXP_CODE_CREW_TEST_CLOCK !== "1") throw new Error("The test clock is off.");
       if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) throw new Error("Move the clock forward.");
@@ -159,7 +214,11 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
     },
   },
   tools: (plan) => running && !running.store.problem ? automationTools(plan, running.store, running.tools) : [],
-  instructions: (plan) => running && !running.store.problem ? automationInstructions(plan, running.store, running.tools) : undefined,
+  instructions: (plan) => {
+    if (!running || running.store.problem) return undefined;
+    const reclaimed = running.reclaimer.noteFor(plan.chat);
+    return [automationInstructions(plan, running.store, running.tools), reclaimed].filter(Boolean).join("\n");
+  },
   onRunStart: (run) => { running?.engine.runStarted(run.conversationId, run.runId); },
   onRunEvents: (run, events) => { running?.engine.runEvents(run.conversationId, run.runId, events); },
   onRunEnd: async (run) => {
@@ -174,6 +233,7 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
     for (const automation of removed) { await engine.dropPending(automation.id, "Its bot was removed."); await store.remove(automation.id); }
     const waits = store.waits.filter((wait) => gone(wait.chat) || wait.botId === record.id);
     if (waits.length) { store.waits = store.waits.filter((wait) => !waits.includes(wait)); await store.saveWaits(); }
+    for (const goal of running.goals.workingFor(gone)) await running.goals.stop(goal.id).catch(() => {});
     if (removed.length || waits.length) ctx.emit(AUTOMATION_EVENTS.changed);
   },
 });

@@ -5,6 +5,7 @@ import { AutomationStore } from "./store.js";
 import { bot, fakeHost, memoryFiles } from "./test-support.js";
 import { automationInstructions, automationTools, draftFromArgs, type ToolHost } from "./tools.js";
 import { WaitWatcher, type WaitProbes } from "./waits.js";
+import { GoalManager } from "./goals.js";
 
 const nova = bot("Nova"), orin = bot("Orin", "00000000-0000-4000-8000-0000000000aa");
 const roster = { bots: [nova, orin], channels: [] };
@@ -16,7 +17,8 @@ async function setup(probes?: Partial<WaitProbes>) {
   const engine = new AutomationEngine(store, host);
   const waits = new WaitWatcher(store, engine, { now: host.now, roster: host.roster, working: host.working, changed: () => {}, report: () => {} },
     { url: async () => false, file: async () => false, process: async () => true, ...probes });
-  const toolHost: ToolHost = { now: host.now, roster: host.roster, engine, waits, webhookBase: () => "http://127.0.0.1:4000",
+  const goals = new GoalManager(store, engine, { now: host.now, roster: host.roster, changed: () => {}, stop: host.stop });
+  const toolHost: ToolHost = { goals, now: host.now, roster: host.roster, engine, waits, webhookBase: () => "http://127.0.0.1:4000",
     changed: async () => {}, remove: (id) => store.remove(id), runNow: async (automation) => { await engine.fire(automation, "manual", host.now()); } };
   const plan: CrewRunPlan = { chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
   const tools = Object.fromEntries(automationTools(plan, store, toolHost).map((tool) => [tool.name, tool]));

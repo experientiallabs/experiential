@@ -1,6 +1,8 @@
 import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import type { CrewRunPlan, CrewTool } from "../../crew-features/types.js";
+import { appEventSentence } from "./app-sentences.js";
 import type { AutomationEngine } from "./engine.js";
+import type { GoalManager } from "./goals.js";
 import { describeSchedule, formatInstant, WEEKDAY_NAMES } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
 import { AUTOMATION_TOOLS, RESULT_KEYS, WAIT_LIMITS, type Automation, type AutomationDraft, type Schedule } from "./types.js";
@@ -8,6 +10,7 @@ import { checkedCondition, describeCondition, type WaitWatcher } from "./waits.j
 
 /** What the tools reach, beyond the store. */
 export interface ToolHost {
+  goals: GoalManager;
   now(): number;
   roster(): CrewRoster;
   engine: AutomationEngine;
@@ -46,6 +49,17 @@ export function draftFromArgs(args: Record<string, unknown>, now: number): Autom
   if (typeof args.continuity === "boolean") draft.continuity = args.continuity;
   if (typeof args.run_on_startup === "boolean") draft.runOnStartup = args.run_on_startup;
   if (typeof args.timeout_minutes === "number") draft.timeoutMinutes = args.timeout_minutes;
+  if (typeof args.duration_minutes === "number") draft.durationMinutes = args.duration_minutes;
+  if (args.goal === null) draft.goal = null;
+  else if (args.goal && typeof args.goal === "object") {
+    const goal = args.goal as Record<string, unknown>;
+    draft.goal = { ...(typeof goal.max_turns === "number" ? { maxTurns: goal.max_turns } : {}), ...(typeof goal.max_credits === "number" ? { maxCredits: goal.max_credits } : {}), ...(typeof goal.max_minutes === "number" ? { maxMinutes: goal.max_minutes } : {}) } as AutomationDraft["goal"];
+  }
+  if (args.script === null) draft.script = null;
+  else if (args.script && typeof args.script === "object") {
+    const script = args.script as Record<string, unknown>;
+    draft.script = { source: String(script.source ?? ""), tools: Array.isArray(script.tools) ? script.tools as ("shell" | "fetch")[] : [], ...(script.args && typeof script.args === "object" ? { args: script.args as Record<string, string> } : {}) };
+  }
   const input = args.schedule;
   if (input && typeof input === "object") {
     const schedule = { ...(input as Record<string, unknown>) };
@@ -71,7 +85,7 @@ export function sentence(automation: Automation, roster: CrewRoster): string {
   const who = (automation.chat.kind === "bot" ? roster.bots.find((bot) => bot.id === automation.chat.id)?.name : roster.channels.find((channel) => channel.id === automation.chat.id)?.name) ?? "A deleted bot";
   const when = automation.kind === "schedule" && automation.schedule ? describeSchedule(automation.schedule, automation.timeZone)
     : automation.kind === "webhook" ? `When its webhook is called${automation.webhook?.eventTypes.length ? ` (${automation.webhook.eventTypes.join(", ")})` : ""}`
-    : `When ${automation.app?.connectorName ?? "an app"} changes`;
+    : automation.app ? appEventSentence(automation.app) : "When an app changes";
   return `${when}, ${who}: ${automation.name}`;
 }
 
@@ -108,6 +122,7 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
       lines.push(base ? `Address (this computer only): ${base}/hooks/${automation.webhook.token}` : "The webhook listener is not running; the Automations page says why.");
       if (secretNote) lines.push("The secret is shown on the Automations page. Never ask the user to paste it into the chat.");
     }
+    if (automation.needs?.reason === "approval") lines.push("Its program waits for the user to approve it on the Automations page; tell them.");
     if (undo) lines.push(`${RESULT_KEYS.undo}: ${undo}`);
     return lines.join("\n");
   };
@@ -144,6 +159,9 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
         overlap: { type: "string", enum: ["skip", "queue"], description: "When the previous run still works: skip this one, or run after it." },
         continuity: { type: "boolean", description: "Read what the previous run reported." },
         run_on_startup: { type: "boolean" }, timeout_minutes: { type: "number", description: "1 to 240; default 60." },
+        duration_minutes: { type: "number", description: "How long a run usually takes, 5 to 240; shown on the calendar." },
+        goal: { type: "object", description: "Run each time as a goal: keep working, turn after turn, until done or this budget runs out. null removes it.", properties: { max_turns: { type: "number" }, max_credits: { type: "number" }, max_minutes: { type: "number" } } },
+        script: { type: "object", description: "A program that runs first (JavaScript async function body with args, shell(cmd), fetchText(url), log(...)); it returns false to skip the model, or text for you. The user must approve it before it runs. null removes it.", properties: { source: { type: "string" }, tools: { type: "array", items: { type: "string", enum: ["shell", "fetch"] } }, args: { type: "object" } } },
         webhook_event_types: { type: "array", items: { type: "string" } },
         webhook_payload_filter: { type: "object", properties: { path: { type: "string" }, equals: { type: "string" } } },
         app: { type: "object", description: "For kind app: a connector id, one of its read-only tools, its arguments, and minutes between checks (at least 15).", properties: { connector: { type: "string" }, tool: { type: "string" }, args: { type: "object" }, every_minutes: { type: "number" } } },
@@ -162,7 +180,7 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
           }
           case "update": {
             const current = owned(args.trigger_id);
-            const { automation, undo } = await store.update(current.id, draftFromArgs(args, now), host.roster(), now);
+            const { automation, undo } = await store.update(current.id, draftFromArgs(args, now), host.roster(), now, "bot");
             await host.changed(automation);
             return describe(automation, "Updated", undo);
           }
@@ -238,6 +256,17 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
         return waits.length ? waits.map((wait) => `${wait.id}: ${wait.label}; until ${describeCondition(wait.condition, roster)}; made ${formatInstant(wait.createdAt, zone(), now)}; ends ${formatInstant(wait.endsAt, zone(), now)}${wait.problem ? `; last check: ${wait.problem}` : ""}`).join("\n") : "No open waits.";
       },
     },
+    ...(host.goals.working(plan.conversationId) ? [{
+      name: AUTOMATION_TOOLS.goalProgress, approval: "never" as const,
+      description: "Say in one line where you are on the goal this chat is working toward. Call it at the end of each turn.",
+      parameters: { type: "object", properties: { note: { type: "string" } }, required: ["note"] },
+      run: async (args: Record<string, unknown>) => { const goal = await host.goals.progress(plan.conversationId, args.note); return `Noted. Turn ${goal.turns + 1} of ${goal.budget.maxTurns}.\n${RESULT_KEYS.goal}: ${goal.id}`; },
+    }, {
+      name: AUTOMATION_TOOLS.goalDone, approval: "never" as const,
+      description: "Finish the goal this chat is working toward: call it when the goal is fully done, or when only the user can unblock it. Give a short summary.",
+      parameters: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] },
+      run: (args: Record<string, unknown>) => { const goal = host.goals.done(plan.conversationId, args.summary); return `The goal ends when this turn ends.\n${RESULT_KEYS.goal}: ${goal.id}`; },
+    }] : []),
     {
       name: AUTOMATION_TOOLS.cancelWait, approval: "never",
       description: "Stop one of this chat's waits or check-backs.",

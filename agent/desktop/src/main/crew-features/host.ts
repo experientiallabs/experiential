@@ -6,7 +6,7 @@ import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
-import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
+import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewTool, CrewWorkspace } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -28,6 +28,7 @@ export interface CrewFeatureApp {
   stop(conversationId: string): Promise<void>;
   working(conversationId: string): boolean;
   connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
+  workspace(conversationId: string): Promise<CrewWorkspace>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -83,6 +84,7 @@ export class CrewFeatureHost implements CrewHooks {
       stop: (id) => this.app.stop(id),
       working: (id) => this.app.working(id),
       connectorSessions: (id, signal) => this.app.connectorSessions(id, signal),
+      workspace: (id) => this.app.workspace(id),
     };
     this.contexts.set(feature.id, context);
     return context;

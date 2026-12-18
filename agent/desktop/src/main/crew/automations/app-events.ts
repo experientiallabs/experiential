@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import type { CrewConnectorSession } from "../../crew-features/types.js";
 import { conversationOf, type AutomationEngine } from "./engine.js";
@@ -74,7 +74,9 @@ export class AppEventPoller {
       await this.store.saveAutomations();
       if (!previous) return "baseline";
       if (previous === digest) return "same";
-      await this.engine.fire(automation, "app", now, `${app.connectorName} ${app.tool} now returns:\n${output.slice(0, EVENT_TEXT)}`);
+      const run = await this.engine.fire(automation, "app", now, `${app.connectorName} ${app.tool} now returns:\n${output.slice(0, EVENT_TEXT)}`);
+      this.store.appEvents.push({ id: randomUUID(), automationId: automation.id, at: now, preview: output.slice(0, 400), runId: run.id, batched: (run.events ?? 1) > 1 });
+      await this.store.saveEvents();
       return "event";
     } catch (error) {
       app.lastPolledAt = now;

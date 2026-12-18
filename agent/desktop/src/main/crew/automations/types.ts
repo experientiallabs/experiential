@@ -52,6 +52,26 @@ export interface AppEventSettings {
   lastPolledAt?: number;
 }
 
+/** A local program that runs before (or instead of) the model, with the tools it declares. */
+export interface ScriptSettings {
+  /** JavaScript run in a sandboxed worker: an async function body that may call the declared tools. */
+  source: string;
+  /** What the script may use: `shell` runs a command in the bot's folder; `fetch` reads http(s) addresses. */
+  tools: ("shell" | "fetch")[];
+  /** A script a bot wrote runs only after the user approved this exact source (its SHA-256). */
+  approvedHash?: string;
+  /** Text arguments the script reads as `args`. */
+  args: Record<string, string>;
+}
+
+/** A goal: keep working, turn after turn, until the bot says it is done or a budget runs out. */
+export interface GoalBudget { maxTurns: number; maxCredits: number; maxMinutes: number }
+export const DEFAULT_GOAL_BUDGET: GoalBudget = { maxTurns: 20, maxCredits: 200, maxMinutes: 120 };
+export const GOAL_LIMITS: GoalBudget = { maxTurns: 100, maxCredits: 5000, maxMinutes: 240 };
+
+/** A file the user attached to a routine; copied into the bot's folder (`automation-files/`) before each run. */
+export interface AttachmentRef { name: string; bytes: number }
+
 export type AutomationKind = "schedule" | "webhook" | "app";
 /** What to do when a run is due while the previous one still works. */
 export type OverlapPolicy = "skip" | "queue";
@@ -80,6 +100,15 @@ export interface Automation {
   runOnStartup: boolean;
   /** Each run stops after this many minutes (1..240). */
   timeoutMinutes: number;
+  /** How long a run is expected to take: the length of its calendar block (5..240). */
+  durationMinutes: number;
+  /** Runs as a goal: keeps working until done or this budget runs out. */
+  goal?: GoalBudget;
+  /** Runs this program first; it decides whether the model runs (and with what note). */
+  script?: ScriptSettings;
+  attachments?: AttachmentRef[];
+  /** A retry after a failed run is due at this time. */
+  retryAt?: number;
   createdAt: number;
   updatedAt: number;
   createdBy: "user" | "bot";
@@ -92,8 +121,8 @@ export interface Automation {
 }
 
 export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped" | "limit" | "missed" | "skipped" | "refused";
-/** `check-back` and `wait`: a follow-up turn a bot asked for; its `automationId` is the wait's id. */
-export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait";
+/** `check-back` and `wait`: a follow-up turn a bot asked for; its `automationId` is the wait's id. `goal`: a goal the user started in chat; its `automationId` is the goal's id. */
+export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal";
 
 /** One fire of an automation, kept in the history (newest 50 per automation, 1000 in all). */
 export interface AutomationRun {
@@ -114,7 +143,46 @@ export interface AutomationRun {
   runId?: string;
   /** The bot's final reply, shortened: the next run's continuity note and the run card's preview. */
   summary?: string;
+  /** Credits the run used (1 credit = 1 cent). */
+  credits?: number;
+  /** For a script routine: what the script printed or decided, shortened. */
+  scriptOutput?: string;
+  /** App events batched into this run. */
+  events?: number;
 }
+
+/** One change an app-event poll found (newest 50 per automation). */
+export interface AppEventRecord { id: string; automationId: string; at: number; preview: string; runId?: string; batched: boolean }
+
+export type GoalStatus = "working" | "done" | "stopped" | "limit" | "failed";
+/** A goal: a loop of turns in one chat until the bot calls `goal_done` or the budget runs out. */
+export interface GoalRun {
+  id: string;
+  chat: CrewChat;
+  conversationId: string;
+  goal: string;
+  status: GoalStatus;
+  budget: GoalBudget;
+  turns: number;
+  credits: number;
+  startedAt: number;
+  endedAt?: number;
+  /** The bot's last progress note, or its summary when done. */
+  progress?: string;
+  detail?: string;
+  /** Set when an automation started it. */
+  automationId?: string;
+  runIds: string[];
+}
+
+export type ReclaimMode = "off" | "report" | "auto";
+/** One folder idle reclaim found in a bot's own folder: rebuildable installs and caches. */
+export interface ReclaimItem { chat: CrewChat; path: string; kind: string; bytes: number }
+export interface ReclaimReport { at: number; mode: ReclaimMode; items: ReclaimItem[]; freedBytes: number }
+
+/** What a health report says about one automation. */
+export interface AutomationHealth { id: string; name: string; level: "ok" | "warning" | "problem"; lines: string[] }
+export interface HealthReport { at: number; lines: string[]; automations: AutomationHealth[] }
 
 /** A webhook call, accepted or not (newest 100 per webhook). */
 export interface WebhookCall {
@@ -169,6 +237,10 @@ export interface AutomationSettings {
   webhookPort: number;
   /** Show a system notification when an unattended run finishes, fails or needs the user. */
   notify: boolean;
+  /** Idle reclaim of rebuildable folders (node_modules, virtual environments, caches) in bots' own folders. */
+  reclaim: ReclaimMode;
+  /** A bot's folder counts as idle after this many days without a run (1..90). */
+  reclaimIdleDays: number;
 }
 
 /** The Automations page's snapshot. */
@@ -180,6 +252,9 @@ export interface AutomationsSnapshot {
   /** `http://127.0.0.1:<port>`, or null while the listener is not running. */
   webhookBase: string | null;
   webhookProblem: string | null;
+  goals: GoalRun[];
+  appEvents: AppEventRecord[];
+  reclaim: ReclaimReport | null;
   /** Missed occurrences found on the last catch-up (shown once on the page). */
   missed: number;
   /** Set when the store could not be read: the page is read-only until this clears. */
@@ -203,6 +278,11 @@ export interface AutomationDraft {
   continuity?: boolean;
   runOnStartup?: boolean;
   timeoutMinutes?: number;
+  durationMinutes?: number;
+  /** Null removes it. */
+  goal?: GoalBudget | null;
+  /** Null removes it. A changed source needs approval again unless the user saved it. */
+  script?: { source: string; tools: ScriptSettings["tools"]; args?: Record<string, string> } | null;
 }
 
 /** A connector the bot may poll, with its read-only tools. */
@@ -234,15 +314,28 @@ export interface AutomationsApi {
   appSources(chat: CrewChat): Promise<AppEventSource[]>;
   /** Clears the once-shown missed-runs count. */
   dismissMissed(): Promise<void>;
+  /** Starts a goal in a bot or channel: it works until done or the budget runs out. */
+  startGoal(chat: CrewChat, goal: string, budget?: Partial<GoalBudget>): Promise<GoalRun>;
+  stopGoal(id: string): Promise<void>;
+  /** Approves a script routine's current source so it may run. */
+  approveScript(id: string): Promise<void>;
+  /** Runs the script now without the model, and returns what it printed and decided. */
+  testScript(id: string): Promise<{ output: string; run: boolean; note?: string }>;
+  /** Opens a file chooser and attaches the chosen files (up to 10, 10 MB each). */
+  addAttachments(id: string): Promise<Automation>;
+  removeAttachment(id: string, name: string): Promise<Automation>;
+  health(): Promise<HealthReport>;
+  /** Looks for idle folders now; deletes them only in `auto` mode or when `remove` is true. */
+  reclaimNow(remove?: boolean): Promise<ReclaimReport>;
 }
 
 /**
  * Tool results carry these lines so chat cards can find the live record:
  * `automation_id: <id>`, `wait_id: <id>`, `undo_token: <token>`.
  */
-export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token" } as const;
+export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token", goal: "goal_id" } as const;
 /** Tool names, for chat cards. */
-export const AUTOMATION_TOOLS = { info: "trigger_info", trigger: "trigger", remove: "delete_trigger", waitUntil: "wait_until", listWaits: "list_waits", cancelWait: "cancel_wait", checkBack: "check_back" } as const;
+export const AUTOMATION_TOOLS = { info: "trigger_info", trigger: "trigger", remove: "delete_trigger", waitUntil: "wait_until", listWaits: "list_waits", cancelWait: "cancel_wait", checkBack: "check_back", goalDone: "goal_done", goalProgress: "goal_progress" } as const;
 
 /** Events the host emits (`useCrewFeatureEvent("automations", name, ...)`). */
 export const AUTOMATION_EVENTS = { changed: "changed", open: "open" } as const;
