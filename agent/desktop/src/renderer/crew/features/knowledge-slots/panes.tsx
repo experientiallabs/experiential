@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Copy, Download, ExternalLink, FolderOpen, Maximize2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FolderOpen, Maximize2 } from "lucide-react";
+import type { AttachmentsApi } from "../../../../main/crew-features/attachments.js";
 import type { FilesApi, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { closeSidePane, openSidePane, sidePanes } from "../../slots/side-panes.js";
@@ -10,17 +11,26 @@ import { problemText, voiceApi } from "../voice/api.js";
 import { chatMedia, openViewer, useMediaUrl, type MediaItem } from "../voice/media-store.js";
 
 const files = crewFeature<FilesApi>("files");
+const attachments = crewFeature<AttachmentsApi>("attachments");
 const baseName = (path: string) => path.split("/").at(-1) ?? path;
 
 /** What the file pane shows: a file of the team folder, a bot's folder or a channel's. */
 export interface FilePanePayload { root: FilesRootKey; path: string }
-/** What the media pane shows: a picture or clip of the chat's folder. */
-export interface MediaPanePayload { item: MediaItem }
+/** What the media pane shows: a picture or clip of the chat's folder, and the list it steps through (default: the chat's media). */
+export interface MediaPanePayload { item: MediaItem; items?: MediaItem[] }
 
 /** Opens a file of the Files feature beside a conversation's chat. */
 export const openFileBeside = (conversationId: string, payload: FilePanePayload) => openSidePane(conversationId, "files-preview", payload);
 /** Shows a picture or clip beside the chat instead of the full-window viewer. */
-export const openMediaBeside = (conversationId: string, item: MediaItem) => openSidePane(conversationId, "media", { item } satisfies MediaPanePayload);
+export const openMediaBeside = (conversationId: string, item: MediaItem, items?: MediaItem[]) =>
+  openSidePane(conversationId, "media", { item, ...(items ? { items } : {}) } satisfies MediaPanePayload);
+/** The pictures and clips the pane steps through, and where its item sits among them. */
+function mediaList(props: SidePaneProps): { list: MediaItem[]; index: number } {
+  const { item, items } = props.payload as MediaPanePayload;
+  const all = items ?? chatMedia(props.view.turns);
+  const index = all.findIndex((entry) => entry.path === item.path);
+  return index < 0 ? { list: [item], index: 0 } : { list: all, index };
+}
 
 function FileBody({ payload }: { payload: FilePanePayload }) {
   const t = useT();
@@ -65,7 +75,16 @@ function MediaBody({ props }: { props: SidePaneProps }) {
   const name = baseName(item.path);
   if (problem) return <p role="alert" className="files-note knowledge-pane-body">{t("knowledge.media.unplayable")}</p>;
   if (!url) return <p className="files-note knowledge-pane-body">{t("knowledge.pane.loading")}</p>;
-  return <div className="knowledge-media" onWheel={(event) => { if (item.kind === "image") zoomTo(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)); }}>
+  const { list, index } = mediaList(props);
+  const step = (delta: number) => {
+    openMediaBeside(props.conversationId, list[(index + delta + list.length) % list.length]!, (props.payload as MediaPanePayload).items);
+    // The pane redraws for the next item: keep focus on the same arrow.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pane="media"] .knowledge-media-step[data-side="${delta > 0 ? "right" : "left"}"]`)?.focus());
+  };
+  return <div className="knowledge-media" onWheel={(event) => { if (item.kind === "image") zoomTo(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)); }}
+    onKeyDown={(event) => { if (list.length > 1 && (event.key === "ArrowLeft" || event.key === "ArrowRight") && !(event.target as HTMLElement).closest("video, audio")) { event.preventDefault(); step(event.key === "ArrowRight" ? 1 : -1); } }}>
+    {list.length > 1 && <button type="button" className="icon-button knowledge-media-step" data-side="left" aria-label={t("attach.previous")} onClick={() => step(-1)}><ChevronLeft size={18} /></button>}
+    {list.length > 1 && <button type="button" className="icon-button knowledge-media-step" data-side="right" aria-label={t("attach.next")} onClick={() => step(1)}><ChevronRight size={18} /></button>}
     {item.kind === "video" ? <video src={url} controls aria-label={name} />
       : item.kind === "audio" ? <audio src={url} controls aria-label={name} />
       : <img src={url} alt={name} title={t("knowledge.media.zoomHint")} style={{ transform: `scale(${zoom})` }} onDoubleClick={() => zoomTo(zoom > 1 ? 1 : 2)} />}
@@ -81,9 +100,13 @@ sidePanes.register({
     const { item } = props.payload as MediaPanePayload;
     const { conversationId, view } = props;
     const report = (error: unknown) => view.report(problemText(error));
+    const { list, index } = mediaList(props);
     return <>
+      {list.length > 1 && <span className="crew-card-meta mr-1 shrink-0" aria-live="polite">{t("attach.position", { index: index + 1, total: list.length })}</span>}
+      <button type="button" className="icon-button" aria-label={t("attach.openOriginal")} title={t("attach.openOriginal")}
+        onClick={() => void attachments.open(conversationId, item.path).catch(report)}><ExternalLink size={15} /></button>
       <button type="button" className="icon-button" aria-label={t("knowledge.media.fullView")} title={t("knowledge.media.fullView")}
-        onClick={() => { closeSidePane(conversationId, "media"); openViewer(conversationId, chatMedia(view.turns).some((entry) => entry.path === item.path) ? chatMedia(view.turns) : [item], item.path); }}><Maximize2 size={15} /></button>
+        onClick={() => { closeSidePane(conversationId, "media"); openViewer(conversationId, list, item.path); }}><Maximize2 size={15} /></button>
       {item.kind === "image" && <button type="button" className="icon-button" aria-label={t("knowledge.media.copy")} title={t("knowledge.media.copy")}
         onClick={() => void voiceApi.copyImage(conversationId, item.path).catch(report)}><Copy size={15} /></button>}
       <button type="button" className="icon-button" aria-label={t("knowledge.media.download")} title={t("knowledge.media.download")}
