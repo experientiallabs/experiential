@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_ID, CREW_FEATURE_ID, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewRoster, type SkillRef } from "../shared.js";
-import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker } from "./crew-prompts.js";
-import { checkedBot, checkedFolder, ID, isExtensions, MAX_CHANNEL_MEMBERS, migrateRoster, ROSTER_VERSION, text } from "./crew-roster.js";
+import { totalmem } from "node:os";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSettings, type SkillRef } from "../shared.js";
+import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, everyBotRules } from "./crew-prompts.js";
+import { checkedBot, checkedFolder, checkedSettings, defaultBotSettings, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_RULES, MAX_THREADS, migrateRoster, ROSTER_VERSION, text } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
 
@@ -21,6 +22,22 @@ export interface CrewRunPlan {
   teammates: CrewBot[];
 }
 
+/** The parallel thread limit of a bot without its own: min(16, max(3, memory / 2 GB)). */
+export function defaultThreadLimit(memory = totalmem()): number {
+  return Math.min(MAX_THREAD_LIMIT, Math.max(3, Math.floor(memory / 2 ** 31)));
+}
+
+/** Starts the work of a message, or holds it until it can start. Set once by the run scheduler. */
+export interface CrewScheduler {
+  submit(plan: CrewRunPlan, skill: SkillRef | undefined): Promise<Conversation>;
+  /** A bot's work must stop now (it was paused, archived or removed). */
+  halt(botId: string): Promise<void>;
+  /** A bot or conversation is gone: its waiting messages go too. */
+  forget(match: { botId?: string; conversationId?: string }): Promise<void>;
+  /** Something that holds messages changed (a bot was resumed or restored, or a limit rose). */
+  wake(): void;
+}
+
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
 export interface CrewHost {
   store: {
@@ -28,6 +45,7 @@ export interface CrewHost {
     get(id: string): Conversation;
     save(): Promise<void>;
     setConnectors(id: string, connectors: ConnectorSelection[]): Promise<Conversation>;
+    setArchived?(id: string, archived: boolean): Promise<void>;
   };
   send(target: string, prompt: string, model: string, skill: SkillRef | undefined, additions: RunAdditions): Promise<Conversation>;
   deleteConversation(id: string): Promise<void>;
@@ -54,8 +72,12 @@ export class CrewRosterStore {
   private channels: CrewChannel[] = [];
   /** Which bot answered each channel run: conversation id, then run id. */
   private speakerLog: Record<string, Record<string, string>> = {};
+  private rules = "";
+  /** Bots removed in the last few seconds, which `restoreBot` can still bring back. */
+  private removing = new Map<string, { bot: CrewBot; index: number; channels: Record<string, number>; timer: ReturnType<typeof setTimeout> }>();
   private writing: Promise<unknown> = Promise.resolve();
   hooks: CrewHooks | null = null;
+  scheduler: CrewScheduler | null = null;
   constructor(readonly root: string, private readonly host: CrewHost) {}
 
   async load(): Promise<void> {
@@ -69,7 +91,14 @@ export class CrewRosterStore {
     const roster = migrateRoster(saved);
     this.bots = roster.bots;
     this.channels = roster.channels;
+    this.rules = roster.rules;
     if ((saved as { version?: unknown }).version !== ROSTER_VERSION) await this.persist(this.bots, this.channels);
+    // Removals the app closed before finishing.
+    try {
+      const pending = JSON.parse(await readFile(join(this.root, "removed.json"), "utf8")) as unknown;
+      if (Array.isArray(pending)) for (const id of pending) if (typeof id === "string" && ID.test(id)) await this.host.deleteConversation(id).catch(() => {});
+    } catch { /* Nothing was being removed. */ }
+    await writeJson(join(this.root, "removed.json"), []);
     try {
       const log = JSON.parse(await readFile(join(this.root, "speakers.json"), "utf8")) as unknown;
       if (log && typeof log === "object" && !Array.isArray(log)) this.speakerLog = log as typeof this.speakerLog;
@@ -79,10 +108,12 @@ export class CrewRosterStore {
   roster(): CrewRoster {
     return { bots: this.bots.map(copy), channels: this.channels.map(copy) };
   }
-  /** The bot or channel whose conversation this is. */
+  /** The bot or channel whose conversation this is; a bot's other threads name the thread. */
   chatFor(conversationId: string): CrewChat | null {
     const bot = this.bots.find((entry) => entry.conversationId === conversationId);
     if (bot) return { kind: "bot", id: bot.id };
+    const owner = this.bots.find((entry) => entry.threads.includes(conversationId));
+    if (owner) return { kind: "bot", id: owner.id, thread: conversationId };
     const channel = this.channels.find((entry) => entry.conversationId === conversationId);
     return channel ? { kind: "channel", id: channel.id } : null;
   }
@@ -93,10 +124,11 @@ export class CrewRosterStore {
     this.writing = result.catch(() => {});
     return result;
   }
-  private async persist(bots: CrewBot[], channels: CrewChannel[]): Promise<void> {
-    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, bots, channels });
+  private async persist(bots: CrewBot[], channels: CrewChannel[], rules = this.rules): Promise<void> {
+    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, rules, bots, channels });
     this.bots = bots;
     this.channels = channels;
+    this.rules = rules;
   }
   bot(id: string): CrewBot {
     const bot = this.bots.find((entry) => entry.id === id);
@@ -130,12 +162,13 @@ export class CrewRosterStore {
     conversation.title = title;
     await this.host.store.save();
   }
-  private async createBot(draft: ReturnType<typeof checkedBot>, extensions: CrewBot["extensions"], from?: CrewBot): Promise<CrewBot> {
+  private async createBot(draft: ReturnType<typeof checkedBot>, extensions: CrewBot["extensions"], from?: CrewBot, settings: CrewBotSettings = defaultBotSettings()): Promise<CrewBot> {
     const clash = this.bots.find((bot) => agentName(bot) === agentName(draft));
     if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
     const connectors = from ? this.host.store.get(from.conversationId).connectors ?? [] : [];
     const conversation = await this.host.store.newConversation(undefined, connectors);
-    const bot: CrewBot = { id: randomUUID(), ...draft, pinned: false, hidden: false, unread: false, conversationId: conversation.id, createdAt: Date.now(), extensions };
+    const bot: CrewBot = { id: randomUUID(), ...draft, pinned: false, hidden: false, unread: false, paused: false, archivedAt: null,
+      conversationId: conversation.id, threads: [], settings, createdAt: Date.now(), extensions };
     try {
       await this.titled(conversation.id, bot.name);
       if (from) await this.host.copySkills?.(from.conversationId, conversation.id);
@@ -150,16 +183,28 @@ export class CrewRosterStore {
   saveBot(id: string | null, value: unknown): Promise<CrewBot> {
     return this.change(async () => {
       const draft = checkedBot(value);
-      if (id === null) return this.createBot(draft, {});
+      const settings = (value as { settings?: unknown }).settings;
+      if (id === null) return this.createBot(draft, {}, undefined, checkedSettings(settings));
       const current = this.bot(checkedId(id));
       const clash = this.bots.find((bot) => bot.id !== current.id && agentName(bot) === agentName(draft));
       if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
       // A draft without a picture keeps the bot's own.
-      const updated: CrewBot = { ...current, ...draft, avatar: (value as { avatar?: unknown }).avatar === undefined ? current.avatar : draft.avatar };
+      const updated: CrewBot = { ...current, ...draft, avatar: (value as { avatar?: unknown }).avatar === undefined ? current.avatar : draft.avatar,
+        settings: checkedSettings(settings, current.settings) };
+      if (updated.settings.threadLimit !== current.settings.threadLimit) queueMicrotask(() => this.scheduler?.wake());
       await this.persist(this.bots.map((bot) => bot.id === updated.id ? updated : bot), this.channels);
       await this.titled(updated.conversationId, updated.name);
       return copy(updated);
     });
+  }
+
+  /** Saves one change to a bot, keeping every field the patch leaves out. */
+  patchBot(id: string, patch: unknown): Promise<CrewBot> {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) return Promise.reject(new Error("Invalid change."));
+    const current = this.bot(checkedId(id));
+    const { name, role, personality, model, color, avatar } = current;
+    const { settings, ...profile } = patch as Record<string, unknown>;
+    return this.saveBot(current.id, { name, role, personality, model, color, avatar, ...profile, settings: settings ?? {} });
   }
 
   /** A new bot with the same profile, skills, connectors and feature data, named "<name> 2" (or the next free number). */
@@ -170,24 +215,191 @@ export class CrewRosterStore {
       let number = 2;
       while (this.bots.some((bot) => agentName(bot) === agentName({ name: `${base} ${number}` }))) number += 1;
       const { name: _name, role, personality, model, color, avatar } = source;
-      return this.createBot({ name: `${base} ${number}`, role, personality, model, color, avatar }, structuredClone(source.extensions), source);
+      return this.createBot({ name: `${base} ${number}`, role, personality, model, color, avatar }, structuredClone(source.extensions), source, structuredClone(source.settings));
     });
   }
 
+  /**
+   * Takes a bot out of the roster now and deletes it, its conversations and their files after
+   * `CREW_UNDO_MS`, unless `restoreBot` brings it back first. Its work stops at once.
+   */
   async removeBot(id: string): Promise<boolean> {
-    // Features hear of a removal after the roster saved it, so their hooks may change the roster too.
     const removed = await this.change(async () => {
       const bot = this.bot(checkedId(id));
       const leads = this.channels.filter((channel) => channel.leadId === bot.id);
       if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead or remove the channel first.`);
-      if (!await this.host.confirm(`Remove ${bot.name}?`, "This permanently deletes the bot, its conversation, its skills and the files in its folder.", "Remove bot")) return false;
-      await this.host.deleteConversation(bot.conversationId);
+      const index = this.bots.indexOf(bot);
+      const channels = Object.fromEntries(this.channels.flatMap((channel) => channel.memberIds.includes(bot.id) ? [[channel.id, channel.memberIds.indexOf(bot.id)]] : []));
       await this.persist(this.bots.filter((entry) => entry.id !== bot.id),
         this.channels.map((channel) => ({ ...channel, memberIds: channel.memberIds.filter((member) => member !== bot.id) })));
+      const timer = setTimeout(() => void this.purge(bot.id).catch(() => {}), CREW_UNDO_MS);
+      this.removing.set(bot.id, { bot, index, channels, timer });
+      await this.savePending();
       return bot;
     });
-    if (removed) await this.hooks?.removed("bot", removed);
-    return removed !== false;
+    await this.scheduler?.halt(removed.id);
+    return true;
+  }
+  private savePending(): Promise<void> {
+    return writeJson(join(this.root, "removed.json"), [...this.removing.values()].flatMap(({ bot }) => [bot.conversationId, ...bot.threads]));
+  }
+  /** Finishes a removal: the bot's conversations, waiting messages and feature data go. */
+  private async purge(id: string): Promise<void> {
+    const entry = this.removing.get(id);
+    if (!entry) return;
+    this.removing.delete(id);
+    await this.scheduler?.forget({ botId: id });
+    for (const conversation of [entry.bot.conversationId, ...entry.bot.threads]) await this.host.deleteConversation(conversation).catch(() => {});
+    await this.change(() => this.savePending());
+    await this.hooks?.removed("bot", entry.bot);
+  }
+  /** Brings back a bot removed in the last few seconds, in its place and its channels. */
+  restoreBot(id: string): Promise<boolean> {
+    return this.change(async () => {
+      const entry = this.removing.get(checkedId(id));
+      if (!entry) return false;
+      clearTimeout(entry.timer);
+      this.removing.delete(entry.bot.id);
+      const bots = [...this.bots];
+      bots.splice(Math.min(entry.index, bots.length), 0, entry.bot);
+      const channels = this.channels.map((channel) => {
+        const at = entry.channels[channel.id];
+        if (at === undefined || channel.memberIds.includes(entry.bot.id) || channel.memberIds.length >= MAX_CHANNEL_MEMBERS) return channel;
+        const memberIds = [...channel.memberIds];
+        memberIds.splice(at, 0, entry.bot.id);
+        return { ...channel, memberIds };
+      });
+      await this.persist(bots, channels);
+      await this.savePending();
+      this.host.changed?.();
+      return true;
+    });
+  }
+  /** Finishes every pending removal now (the app is closing). */
+  async flushRemovals(): Promise<void> {
+    for (const [id, entry] of [...this.removing]) { clearTimeout(entry.timer); await this.purge(id); }
+  }
+
+  /** An archived bot leaves the sidebar and starts no work; restoring it brings it back as it was. */
+  async archiveBot(id: string, archived: unknown): Promise<void> {
+    if (typeof archived !== "boolean") throw new Error("Invalid change.");
+    const bot = this.bot(checkedId(id));
+    if (archived) {
+      const leads = this.channels.filter((channel) => channel.leadId === bot.id);
+      if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead before archiving it.`);
+    }
+    await this.update({ kind: "bot", id: bot.id }, (record) => { record.archivedAt = archived ? Date.now() : null; if (!archived) record.paused = false; });
+    if (archived) await this.scheduler?.halt(bot.id); else this.scheduler?.wake();
+    this.host.changed?.();
+  }
+
+  /** Pauses or resumes every bot that is not archived. */
+  async pauseAll(paused: unknown): Promise<void> {
+    if (typeof paused !== "boolean") throw new Error("Invalid change.");
+    await this.change(() => this.persist(this.bots.map((bot) => bot.archivedAt === null ? { ...bot, paused } : bot), this.channels));
+    if (paused) for (const bot of this.bots) await this.scheduler?.halt(bot.id);
+    else this.scheduler?.wake();
+    this.host.changed?.();
+  }
+
+  /** Moves a bot or channel before or after another of the same kind; the file keeps sidebar order. */
+  move(value: unknown): Promise<void> {
+    return this.change(async () => {
+      const move = (value ?? {}) as Partial<CrewMove>;
+      if (move.edge !== "before" && move.edge !== "after") throw new Error("Invalid move.");
+      const id = checkedId(move.id), target = checkedId(move.target);
+      const reorder = <T extends { id: string }>(records: T[]): T[] => {
+        const moving = records.find((record) => record.id === id);
+        if (!moving || !records.some((record) => record.id === target)) throw new Error("This bot or channel no longer exists.");
+        if (id === target) return records;
+        const rest = records.filter((record) => record.id !== id);
+        const at = rest.findIndex((record) => record.id === target) + (move.edge === "after" ? 1 : 0);
+        return [...rest.slice(0, at), moving, ...rest.slice(at)];
+      };
+      if (move.kind === "bot") await this.persist(reorder(this.bots), this.channels);
+      else if (move.kind === "channel") await this.persist(this.bots, reorder(this.channels));
+      else throw new Error("Invalid move.");
+    });
+  }
+
+  /** A bot's thread by its conversation id, checked to belong to the bot. */
+  private thread(chat: CrewChat): { bot: CrewBot; conversationId: string } {
+    if (chat?.kind !== "bot") throw new Error("Only bots have threads.");
+    const bot = this.bot(checkedId(chat.id));
+    if (chat.thread === undefined || chat.thread === bot.conversationId) return { bot, conversationId: bot.conversationId };
+    const id = checkedId(chat.thread);
+    if (!bot.threads.includes(id)) throw new Error("This thread no longer exists.");
+    return { bot, conversationId: id };
+  }
+  /** Starts another conversation with a bot, in its working folder unless `folder` says otherwise. */
+  newThread(botId: string, folder?: unknown): Promise<CrewChat> {
+    return this.change(async () => {
+      const bot = this.bot(checkedId(botId));
+      if (bot.threads.length >= MAX_THREADS) throw new Error(`${bot.name} has ${MAX_THREADS} threads. Delete some before starting another.`);
+      const place: CrewFolder = folder === undefined ? bot.settings.folder : checkedFolder(folder);
+      const connectors = this.host.store.get(bot.conversationId).connectors ?? [];
+      const conversation = await this.host.store.newConversation(place.kind === "project" ? place.path : undefined, connectors);
+      try {
+        await this.host.copySkills?.(bot.conversationId, conversation.id);
+        await this.persist(this.bots.map((entry) => entry.id === bot.id ? { ...entry, threads: [...entry.threads, conversation.id] } : entry), this.channels);
+      } catch (error) {
+        await this.host.deleteConversation(conversation.id).catch(() => {});
+        throw error;
+      }
+      return { kind: "bot" as const, id: bot.id, thread: conversation.id };
+    });
+  }
+  async renameThread(chat: CrewChat, title: unknown): Promise<void> {
+    const { conversationId } = this.thread(chat);
+    await this.titled(conversationId, text(title, 80, "Title"));
+    this.host.changed?.();
+  }
+  /** Makes a thread the bot's main conversation; the old main one becomes a thread. */
+  setMainThread(chat: CrewChat): Promise<void> {
+    return this.change(async () => {
+      const { bot, conversationId } = this.thread(chat);
+      if (conversationId === bot.conversationId) return;
+      await this.persist(this.bots.map((entry) => entry.id === bot.id
+        ? { ...entry, conversationId, threads: [...entry.threads.filter((id) => id !== conversationId), bot.conversationId] } : entry), this.channels);
+    });
+  }
+  async archiveThread(chat: CrewChat, archived: unknown): Promise<void> {
+    if (typeof archived !== "boolean") throw new Error("Invalid change.");
+    const { bot, conversationId } = this.thread(chat);
+    if (conversationId === bot.conversationId) throw new Error(`Choose another main thread for ${bot.name} first.`);
+    await this.host.store.setArchived?.(conversationId, archived);
+    this.host.changed?.();
+  }
+  async deleteThread(chat: CrewChat): Promise<boolean> {
+    const { bot, conversationId } = this.thread(chat);
+    if (conversationId === bot.conversationId) throw new Error(`Choose another main thread for ${bot.name} first.`);
+    const title = this.host.store.get(conversationId).title;
+    if (!await this.host.confirm(`Delete “${title}”?`, `This permanently deletes this conversation with ${bot.name} and the files in its folder.`, "Delete thread")) return false;
+    await this.scheduler?.forget({ conversationId });
+    await this.host.deleteConversation(conversationId);
+    await this.change(() => this.persist(this.bots.map((entry) => entry.id === bot.id ? { ...entry, threads: entry.threads.filter((id) => id !== conversationId) } : entry), this.channels));
+    return true;
+  }
+
+  settings(): CrewSettings { return { rules: this.rules, defaultThreadLimit: defaultThreadLimit() }; }
+  saveSettings(value: unknown): Promise<CrewSettings> {
+    return this.change(async () => {
+      const rules = text((value as { rules?: unknown } | null)?.rules ?? "", MAX_RULES, "Rules for every bot", false);
+      await this.persist(this.bots, this.channels, rules);
+      return this.settings();
+    });
+  }
+  /** The most threads this bot runs at once. */
+  threadLimit(bot: CrewBot): number { return bot.settings.threadLimit ?? defaultThreadLimit(); }
+  /** Every conversation the bot answers in directly: its main conversation and threads. */
+  conversationsOf(bot: CrewBot): string[] { return [bot.conversationId, ...bot.threads]; }
+  /** Whether tools in this conversation run without asking: its bot (or every member of its channel) allows it. */
+  trusts(conversationId: string): boolean {
+    const chat = this.chatFor(conversationId);
+    if (!chat) return false;
+    if (chat.kind === "bot") return this.bot(chat.id).settings.approval === "allow";
+    const channel = this.channel(chat.id);
+    return [channel.leadId, ...channel.memberIds].every((id) => this.bots.find((bot) => bot.id === id)?.settings.approval !== "ask");
   }
 
   private checkedChannel(value: unknown, current?: CrewChannel): Omit<CrewChannel, "id" | "pinned" | "unread" | "conversationId" | "createdAt" | "extensions"> {
@@ -233,6 +445,7 @@ export class CrewRosterStore {
       const channel = this.channel(checkedId(id));
       const files = channel.folder.kind === "project" ? "Your project files are kept." : "This deletes its private folder.";
       if (!await this.host.confirm(`Remove the channel “${channel.name}”?`, `This deletes the channel's group chat. ${files} Its bots and their own conversations are kept.`, "Remove channel")) return false;
+      await this.scheduler?.forget({ conversationId: channel.conversationId });
       await this.host.deleteConversation(channel.conversationId);
       await this.persist(this.bots, this.channels.filter((entry) => entry.id !== channel.id));
       delete this.speakerLog[channel.conversationId];
@@ -244,13 +457,17 @@ export class CrewRosterStore {
   }
 
   async setFlags(chat: CrewChat, flags: CrewFlags): Promise<void> {
-    const { pinned, hidden } = flags ?? {};
-    if ((pinned !== undefined && typeof pinned !== "boolean") || (hidden !== undefined && typeof hidden !== "boolean")) throw new Error("Invalid flags.");
-    if (hidden !== undefined && chat?.kind !== "bot") throw new Error("Only bots can be hidden.");
-    return this.update(chat, (record) => {
+    const { pinned, hidden, unread, paused } = flags ?? {};
+    if (![pinned, hidden, unread, paused].every((value) => value === undefined || typeof value === "boolean")) throw new Error("Invalid flags.");
+    if ((hidden !== undefined || paused !== undefined) && chat?.kind !== "bot") throw new Error("Only bots can be hidden or paused.");
+    await this.update(chat, (record) => {
       if (pinned !== undefined) record.pinned = pinned;
       if (hidden !== undefined) record.hidden = hidden;
+      if (unread !== undefined) record.unread = unread;
+      if (paused !== undefined) record.paused = paused;
     });
+    if (paused === true) await this.scheduler?.halt(chat.id);
+    if (paused === false) this.scheduler?.wake();
   }
   markRead(chat: CrewChat): Promise<void> {
     return this.update(chat, (record) => { record.unread = false; });
@@ -304,26 +521,37 @@ export class CrewRosterStore {
     return this.host.store.setConnectors(bot.conversationId, accounts.filter((account) => ids.includes(account.id)));
   }
 
-  private plan(chat: CrewChat, prompt: string): CrewRunPlan {
+  /** Who answers a message now, and where. Throws when no one can (an archived bot, a missing thread). */
+  plan(chat: CrewChat, prompt: string): CrewRunPlan {
     if (chat?.kind === "bot") {
-      const bot = this.bot(checkedId(chat.id));
-      return { chat: { kind: "bot", id: bot.id }, conversationId: bot.conversationId, prompt, speaker: bot, teammates: [] };
+      const { bot, conversationId } = this.thread(chat);
+      if (bot.archivedAt !== null) throw new Error(`${bot.name} is archived. Restore it to send a message.`);
+      return { chat: { kind: "bot", id: bot.id, ...(conversationId === bot.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt, speaker: bot, teammates: [] };
     }
     if (chat?.kind !== "channel") throw new Error("Choose a bot or a channel.");
     const channel = this.channel(checkedId(chat.id));
-    const members = [channel.leadId, ...channel.memberIds].flatMap((id) => this.bots.filter((bot) => bot.id === id));
+    // Archived and paused members sit the message out; the lead always answers.
+    const members = [channel.leadId, ...channel.memberIds].flatMap((id) => this.bots.filter((bot) => bot.id === id && (id === channel.leadId || (bot.archivedAt === null && !bot.paused))));
     const runs = this.speakerLog[channel.conversationId] ?? {};
     const last = this.host.store.get(channel.conversationId).runs.findLast((run) => runs[run]);
     const speaker = channelSpeaker(channel, members, prompt, last && runs[last]);
     return { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt, speaker, channel, teammates: members.filter((bot) => bot !== speaker) };
   }
 
+  /** Sends a message: it starts now, or waits in the scheduler's queue for its bot. */
   async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
     const plan = this.plan(chat, prompt);
+    return this.scheduler ? this.scheduler.submit(plan, skill) : this.start(plan, skill);
+  }
+
+  /** Starts a planned message now. The scheduler calls it when the message's turn comes. */
+  async start(plan: CrewRunPlan, skill?: SkillRef): Promise<Conversation> {
+    const prompt = plan.prompt;
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
       : { instructions: botInstructions(plan.speaker) };
+    base.instructions = [base.instructions, everyBotRules(this.rules, plan.speaker)].filter(Boolean).join("\n\n");
     if (plan.channel) {
       // The speaker's run lends its tools to its teammates, so the channel gets every member's accounts.
       const chosen = new Map<ConnectorId, ConnectorSelection>();
@@ -335,6 +563,8 @@ export class CrewRosterStore {
       ...base,
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
+      reasoningEffort: plan.speaker.settings.reasoningEffort,
+      fallbackModels: plan.speaker.settings.fallbackModels.filter((model) => model !== plan.speaker.model),
     };
     const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1);

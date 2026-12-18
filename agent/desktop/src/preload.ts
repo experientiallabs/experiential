@@ -50,6 +50,23 @@ const api: DesktopApi = {
     speakers: (id) => ipcRenderer.invoke("desktop:crew-speakers", id),
     setConnectors: (botId, connectors) => ipcRenderer.invoke("desktop:crew-set-connectors", botId, connectors),
     send: (chat, prompt, skill) => ipcRenderer.invoke("desktop:crew-send", chat, prompt, skill),
+    patchBot: (id, patch) => ipcRenderer.invoke("desktop:crew-patch-bot", id, patch),
+    restoreBot: (id) => ipcRenderer.invoke("desktop:crew-restore-bot", id),
+    archiveBot: (id, archived) => ipcRenderer.invoke("desktop:crew-archive-bot", id, archived),
+    pauseAll: (paused) => ipcRenderer.invoke("desktop:crew-pause-all", paused),
+    move: (move) => ipcRenderer.invoke("desktop:crew-move", move),
+    newThread: (botId, folder) => ipcRenderer.invoke("desktop:crew-new-thread", botId, folder),
+    renameThread: (chat, title) => ipcRenderer.invoke("desktop:crew-rename-thread", chat, title),
+    setMainThread: (chat) => ipcRenderer.invoke("desktop:crew-set-main-thread", chat),
+    archiveThread: (chat, archived) => ipcRenderer.invoke("desktop:crew-archive-thread", chat, archived),
+    deleteThread: (chat) => ipcRenderer.invoke("desktop:crew-delete-thread", chat),
+    settings: () => ipcRenderer.invoke("desktop:crew-settings"),
+    saveSettings: (settings) => ipcRenderer.invoke("desktop:crew-save-settings", settings),
+    queue: () => ipcRenderer.invoke("desktop:crew-queue"),
+    cancelQueued: (id) => ipcRenderer.invoke("desktop:crew-cancel-queued", id),
+    steerQueued: (id) => ipcRenderer.invoke("desktop:crew-steer-queued", id),
+    retryQueued: (id) => ipcRenderer.invoke("desktop:crew-retry-queued", id),
+    stopBot: (id) => ipcRenderer.invoke("desktop:crew-stop-bot", id),
     // One generic door for every feature, so preload never changes per feature. The host registers
     // only the handlers its features declared; any other channel is refused there.
     invoke: (feature, name, ...args) => {

@@ -14,6 +14,8 @@ interface Pending {
 export class ToolApprovals {
   private grants = new Map<string, Set<string>>();
   private pending = new Map<string, Pending>();
+  /** Conversations whose tools run without asking (a Crew bot set to allow every tool). */
+  trusted: (conversationId: string) => boolean = () => false;
   constructor(private changed: () => void) {}
   /** The first waiting request, of one conversation when given. */
   current(conversationId?: string): ToolApproval | null {
@@ -26,7 +28,7 @@ export class ToolApprovals {
   confirm(chat: Pick<Conversation, "id" | "title">, { connectionId, ...request }: ScopedRequest, signal: AbortSignal): Promise<boolean> {
     const key = JSON.stringify([request.provider, connectionId, request.tool]);
     if (signal.aborted) return Promise.resolve(false);
-    if (this.grants.get(chat.id)?.has(key)) return Promise.resolve(true);
+    if (this.grants.get(chat.id)?.has(key) || this.trusted(chat.id)) return Promise.resolve(true);
     const id = randomUUID();
     const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title };
     return new Promise(resolve => {

@@ -292,6 +292,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   }
 
   const agentDir = join(options.sessionDir, "agent");
+  // Backup models: each retry of a failed model request moves to the next one, and the run stays on it.
+  const fallbacks = (spec.fallbackModels ?? []).filter((model) => typeof model === "string" && model !== spec.model);
+  let servingModel = spec.model;
   const reasons = await modelReasons(spec, gateway, options.fetch, agentDir);
   const runnerModels: ListedModel[] = [{ id: spec.model, vision: spec.vision, reasoning: reasons, maxTokens: DEFAULT_MAX_TOKENS }];
   const settingsManager = SettingsManager.inMemory(
@@ -315,7 +318,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     const extra: Record<string, unknown> = {};
     if (spec.reasoningEffort !== null) extra.reasoning_effort = spec.reasoningEffort;
     if (reasons) extra.include_reasoning = true;
-    if (Object.keys(extra).length > 0) pi.on("before_provider_request", (event) => ({ ...(event.payload as Record<string, unknown>), ...extra }));
+    // After a retried failure the run asks its next backup model (see `auto_retry_start`).
+    if (Object.keys(extra).length > 0 || fallbacks.length > 0) pi.on("before_provider_request", (event) => {
+      const payload = { ...(event.payload as Record<string, unknown>), ...extra };
+      if (servingModel !== spec.model && payload.model === spec.model) payload.model = servingModel;
+      return payload;
+    });
     // The conversation's standing instructions: a system prompt section on every run, never a
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
@@ -483,9 +491,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       case "turn_end":
         refreshFiles();
         break;
-      case "auto_retry_start":
+      case "auto_retry_start": {
         pendingError = undefined;
+        const next = fallbacks[fallbacks.indexOf(servingModel) + 1];
+        if (next !== undefined) servingModel = next;
         break;
+      }
       case "message_end": {
         const message = event.message;
         if (message.role === "user" && running) {

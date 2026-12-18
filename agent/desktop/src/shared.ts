@@ -1,6 +1,6 @@
 import type { RunEvent, RunEventType } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
-import type { CrewApi } from "./crew-types.js";
+import type { CrewApi, CrewQueueItem } from "./crew-types.js";
 
 export * from "./crew-types.js";
 
@@ -138,6 +138,8 @@ export type DesktopEvent =
   | ({ type: "state" } & RunSlots)
   /** Crew's roster changed in the host (a reply arrived for a bot, for example). */
   | { type: "crew-roster" }
+  /** Crew's waiting messages changed. */
+  | { type: "crew-queue"; items: CrewQueueItem[] }
   /** An event a Crew feature's host module sent to its renderer module. */
   | { type: "crew-feature"; feature: string; name: string; payload: unknown }
   | { type: "error"; message: string };

@@ -75,3 +75,17 @@ export function channelSpeaker(channel: CrewChannel, members: readonly CrewBot[]
   if (channel.responder === "auto") return members.find((bot) => bot.id === lastSpeakerId) ?? lead;
   return lead;
 }
+
+const replyStyles = {
+  default: "",
+  brief: "Keep replies brief: a few sentences or a short list, unless the user asks for more.",
+  detailed: "Give thorough, detailed replies that explain your reasoning and what you did.",
+} as const;
+
+/** The rules the user set for every bot, and this bot's reply style; empty when there are none. */
+export function everyBotRules(rules: string, bot: CrewBot): string {
+  return [
+    ...(rules.trim() ? ["Rules the user set for every bot:", rules.trim()] : []),
+    ...(replyStyles[bot.settings.replyStyle] ? [replyStyles[bot.settings.replyStyle]] : []),
+  ].join("\n");
+}

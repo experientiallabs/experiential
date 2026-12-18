@@ -330,6 +330,19 @@ describe("runner", () => {
     expect(gateway.completions()[0]?.reasoning_effort).toBe("low");
   });
 
+  it("switches to the next backup model when the model is unavailable, and stays on it", async () => {
+    writeSpec({ fallbackModels: ["backup-model", "fake-model", "last-model"] });
+    const result = await run([{ status: 503, error: "upstream overloaded" }, { calls: [{ name: "bash", arguments: { command: "true" } }] }, { text: "Answered by the backup." }]);
+    expect(result).toBe("complete");
+    expect(gateway.completions().map((body) => body.model)).toEqual(["fake-model", "backup-model", "backup-model"]);
+  }, 20_000);
+
+  it("keeps its own model when it has no backup", async () => {
+    writeSpec();
+    await run([{ status: 503, error: "upstream overloaded" }, { text: "ok" }]);
+    expect(gateway.completions().map((body) => body.model)).toEqual(["fake-model", "fake-model"]);
+  }, 20_000);
+
   it("logs streamed reasoning as thinking events", async () => {
     writeSpec();
     await run([{ reasoning: "Checking divisors of 91.", text: "No." }]);

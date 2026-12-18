@@ -62,6 +62,11 @@ export interface RunSpec {
    * here; the runner never reads agent definition files.
    */
   agents?: RunAgent[] | null;
+  /**
+   * Gateway models the run switches to, in order, when its model's request fails with an error the
+   * agent retries (overloaded, rate limited or a server error). Null or absent: no backup.
+   */
+  fallbackModels?: string[] | null;
 }
 
 /** One agent a run may delegate to. */
