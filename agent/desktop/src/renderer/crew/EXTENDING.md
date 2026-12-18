@@ -130,8 +130,13 @@ A bot's or channel's working folder changes through `window.desktop.crew.setFold
 Bots: `name`, `role`, `personality`, `model`, `color`, `avatar` (`initial` or an `image` data
 URL), `pinned`, `hidden`, `unread`, `paused`, `archivedAt`, `conversationId` (the main conversation),
 `threads` (its other conversations), `settings` (reasoning effort, backup models, thread limit,
-reply style, tool approval mode, working folder), `extensions`. A `CrewChat` for a bot may name a
-`thread`. Records are in sidebar order. Voice settings, for example,
+reply style, tool approval, working folder), `extensions`. A `CrewChat` for a bot may name a
+`thread`. `settings.approval` (`{ level: "ask" | "edits" | "full", allowlist }`) is the bot's one
+tool approval: its chats and threads use it, a channel uses its answering bot's (the lead until a
+member answers), and teammates it delegates to work inside its run at its level. The chip under the
+message box and the Permissions section of the bot settings panel are the same control
+(`BotApprovalSettings` / `ApprovalLevelPanel`); saved "Always allow" grants are per-tool exceptions
+beside it. Do not keep an approval level in a feature's extension. Records are in sidebar order. Voice settings, for example,
 belong in a voice feature's `extensions.voice`. Channels: `name`, `leadId`, `memberIds` (up to
 seven), `instructions` (shared by every member), `folder` (a project folder or a private one,
 fixed at creation), `responder` (`lead`, `mentioned` or `auto`), `pinned`, `unread`,
