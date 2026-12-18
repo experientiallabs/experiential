@@ -79,6 +79,48 @@ export function departmentTemplate(department: Department, bots: readonly CrewBo
   };
 }
 
+/** What a department remembers: facts every bot of it shares. */
+export const MEMORY_KINDS = ["people", "places", "decisions", "terms"] as const;
+export type MemoryKind = typeof MEMORY_KINDS[number];
+export const MEMORY_LIMITS = { name: 120, detail: 600, aliases: 8, versions: 50, entries: 400 } as const;
+/** Accepted entries load into each turn up to this many bytes, pinned first; the rest stay searchable. */
+export const MEMORY_LOAD_BYTES = 6000;
+export interface MemoryDraft { kind: MemoryKind; name: string; detail: string; aliases?: string[] }
+export interface MemoryEntry extends Required<MemoryDraft> {
+  id: string;
+  pinned: boolean;
+  /** `pending`: a bot proposed it and it waits for the user's review. */
+  status: "accepted" | "pending";
+  /** A pending proposal to forget an accepted entry (its id). */
+  forgets?: string;
+  /** "user" or the proposing bot's id. */
+  from: string;
+  /** What the bot read that made it propose this. */
+  quote?: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Earlier texts, newest last. */
+  versions: { name: string; detail: string; aliases: string[]; at: number; by: string }[];
+}
+/** One line per entry as the bots read it. */
+export function memoryLine(entry: MemoryEntry): string {
+  return `- [${entry.kind}] ${entry.name}${entry.aliases.length ? ` (also ${entry.aliases.join(", ")})` : ""}: ${entry.detail}`;
+}
+/** The accepted entries that load into a turn: pinned first, then newest, within the byte budget. */
+export function loadedMemory(entries: readonly MemoryEntry[]): { lines: string[]; loaded: number; total: number } {
+  const accepted = entries.filter((entry) => entry.status === "accepted")
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+  const lines: string[] = [];
+  let budget = MEMORY_LOAD_BYTES;
+  for (const entry of accepted) {
+    const line = memoryLine(entry), size = byteLength(line) + 1;
+    if (size > budget) continue;
+    budget -= size;
+    lines.push(line);
+  }
+  return { lines, loaded: lines.length, total: accepted.length };
+}
+
 /** The bots of every paused department. */
 export function pausedBotIds(departments: readonly Department[]): Set<string> {
   return new Set(departments.filter((entry) => entry.paused).flatMap((entry) => entry.botIds));
@@ -115,6 +157,16 @@ export interface DepartmentsApi {
   setCoordination(value: Coordination): Promise<Coordination>;
   /** The latest hand-offs between bots, oldest first (at most 200). */
   handOffs(): Promise<HandOff[]>;
+  memory(id: string): Promise<MemoryEntry[]>;
+  addMemory(id: string, draft: MemoryDraft): Promise<MemoryEntry[]>;
+  /** Changes an entry; `seen` is the updatedAt the user edited, refused when it changed meanwhile. */
+  editMemory(id: string, entryId: string, draft: MemoryDraft, seen: number): Promise<MemoryEntry[]>;
+  removeMemory(id: string, entryId: string): Promise<MemoryEntry[]>;
+  pinMemory(id: string, entryId: string, pinned: boolean): Promise<MemoryEntry[]>;
+  /** Remembers a pending proposal (or forgets what it proposes to forget). */
+  acceptMemory(id: string, entryId: string): Promise<MemoryEntry[]>;
+  skipMemory(id: string, entryId: string): Promise<MemoryEntry[]>;
+  restoreMemory(id: string, entryId: string, version: number): Promise<MemoryEntry[]>;
   /** Sends one message to each bot's own chat, as if the user typed it there. */
   send(botIds: string[], prompt: string): Promise<number>;
 }

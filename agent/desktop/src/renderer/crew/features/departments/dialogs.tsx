@@ -10,6 +10,7 @@ import { api, departmentOf, message, openDialog, reload, type DepartmentDialog }
 import { CoordinationDialog } from "./coordination.js";
 import { SaveTemplate } from "./templates.js";
 import { BulkSettings } from "./bulk.js";
+import { MemoryDialog } from "./memory.js";
 
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -201,6 +202,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "rename": return department ? <Rename department={department} /> : null;
     case "delete": return department ? <Delete department={department} /> : null;
     case "new-bot": return department ? <NewBot view={view} department={department} /> : null;
+    case "memory": return department ? <MemoryDialog view={view} department={department} /> : null;
     case "bulk": return department ? <BulkSettings view={view} department={department} /> : null;
     case "template": return department ? <SaveTemplate view={view} department={department} /> : null;
     case "coordination": return <CoordinationDialog view={view} list={list} />;

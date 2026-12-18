@@ -132,3 +132,28 @@ it("hands work to another bot's chat within the coordination rule and refuses ou
   expect(await ask("Wren")).toMatch(/^Handed to Wren/);
   expect((await call<{ toId: string }[]>("handOffs")).map((entry) => entry.toId)).toEqual([orin.id, wren.id]);
 });
+
+it("remembers facts for a department: user entries at once, bot proposals after review, loaded into its bots' turns", async () => {
+  const nova = await bot("Nova");
+  const a = await call<Department>("create", "A", [nova.id]);
+  type Entry = { id: string; status: string; name: string; updatedAt: number; versions: unknown[]; pinned: boolean };
+  let entries = await call<Entry[]>("addMemory", a.id, { kind: "people", name: "Dana", detail: "Owns pricing." });
+  expect(entries).toMatchObject([{ status: "accepted", name: "Dana" }]);
+  await expect(call("addMemory", a.id, { kind: "pets", name: "x", detail: "y" })).rejects.toThrow(/People, Places/);
+  const tools = (await app.extend(plan(roster.bot(nova.id)))).tools!;
+  const memory = tools.find((session) => session.tools.some((tool) => tool.name === "propose_team_memory"))!;
+  await memory.call("propose_team_memory", { kind: "terms", name: "GA", detail: "General availability." }, new AbortController().signal, async () => true);
+  entries = await call<Entry[]>("memory", a.id);
+  const pending = entries.find((entry) => entry.status === "pending")!;
+  expect((await app.extend(plan(roster.bot(nova.id)))).instructions).not.toContain("GA");
+  entries = await call<Entry[]>("acceptMemory", a.id, pending.id);
+  const instructions = (await app.extend(plan(roster.bot(nova.id)))).instructions!;
+  expect(instructions).toContain("What the A department remembers:");
+  expect(instructions).toContain("- [terms] GA: General availability.");
+  const dana = entries.find((entry) => entry.name === "Dana")!;
+  await expect(call("editMemory", a.id, dana.id, { kind: "people", name: "Dana", detail: "Owns sales." }, 0)).rejects.toThrow(/changed while you were editing/);
+  entries = await call<Entry[]>("editMemory", a.id, dana.id, { kind: "people", name: "Dana", detail: "Owns sales." }, dana.updatedAt);
+  expect(entries.find((entry) => entry.id === dana.id)!.versions).toHaveLength(1);
+  entries = await call<Entry[]>("restoreMemory", a.id, dana.id, 0);
+  expect(JSON.stringify(entries)).toContain("Owns pricing.");
+});
