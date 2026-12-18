@@ -55,7 +55,12 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
   closeRef.current = close;
   useEffect(() => {
     if (parentClose) return;
-    const outside = (event: PointerEvent) => { if (!(event.target as Element | null)?.closest?.("[data-ui-menu]")) closeRef.current(); };
+    // A press on the button that opened the menu is left to that button's own toggle, so a second click closes it instead of reopening it.
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.("[data-ui-menu]") || (opener.current instanceof HTMLElement && opener.current !== document.body && target instanceof Node && opener.current.contains(target))) return;
+      closeRef.current();
+    };
     const dismiss = () => closeRef.current();
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("blur", dismiss);

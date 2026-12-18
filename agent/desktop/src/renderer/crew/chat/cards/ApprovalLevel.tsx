@@ -114,17 +114,19 @@ export function ApprovalLevelChip({ conversationId, botName }: { conversationId:
   const [settings, setSettings] = useApprovalSettings(conversationId);
   const [open, setOpen] = useState<Anchor | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
+  // A press on the chip closes the open panel first (an outside press); the click that follows must not reopen it.
+  const closedAt = useRef(0);
   const view = useContext(CrewViewContext);
   const working = !!view?.selected && view.conversationId === conversationId && view.activity(view.selected).working;
   if (!conversationId || !settings) return null;
   const level = settings.level;
   // In a channel the answering bot's level applies, so the chip names that bot.
   const name = settings.owner?.name ?? botName;
-  const close = () => { setOpen(null); chip.current?.focus(); };
+  const close = () => { closedAt.current = performance.now(); setOpen(null); chip.current?.focus(); };
   return <>
     <button ref={chip} type="button" className="crew-chip crew-approval-chip" data-level={level} aria-haspopup="dialog" aria-expanded={!!open}
       aria-label={t("chatui.approvalLevel.chip", { name, level: t(LABELS[level]) })} title={t("chatui.approvalLevel.before", { name })}
-      onClick={(event) => setOpen(open ? null : composerAnchor(event.currentTarget))}>
+      onClick={(event) => { if (open) close(); else if (performance.now() - closedAt.current > 300) setOpen(composerAnchor(event.currentTarget)); }}>
       <ShieldCheck size={13} aria-hidden />{t(LABELS[level])}<ChevronDown size={12} aria-hidden />
     </button>
     {open && <Popover anchor={open} side="above" width={340} label={t("chatui.approvalLevel.before", { name })} close={close} className="crew-approval-popover">

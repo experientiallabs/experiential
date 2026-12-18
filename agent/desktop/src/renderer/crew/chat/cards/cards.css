@@ -78,3 +78,6 @@
 .crew-teammate-question { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-teammate-question .crew-card-meta { display: flex; align-items: center; gap: 4px; }
 .crew-side-pane { max-width: 50%; }
+/* A field beside a small button in a card shares its 28px height. */
+.crew-card-other { align-items: center; }
+.crew-card-other input, .crew-card-other .crew-card-input { height: 28px; padding: 0 8px; }

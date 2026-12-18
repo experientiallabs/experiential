@@ -76,7 +76,7 @@ export function ForkPanel({ fork, chat, speaker, close, report }: { fork: OpenFo
           models={view.state.models} openCredits={() => void window.desktop.openCredits()} retry={() => void chatApi.regenerate(chat, turn.id).catch(() => {})} switchModel={() => {}} />}
         markdown={(text, streaming) => <RichMarkdown content={text} streaming={streaming} conversationId={id} />}
         empty={<p className="pt-8 text-center text-[13px] text-muted">{fork.side ? t("chatui.fork.sideEmpty") : t("chatui.fork.forkEmpty")}</p>} />}
-    <div className="shrink-0 px-4 pb-4 pt-2">
+    <div className="shrink-0 px-4 pb-5 pt-3">
       <CrewComposer ref={composer} draftKey={`fork:${id}`} conversationId={id} name={speaker?.name ?? t("chatui.fork.theBot")} mentionable={[]} skills={[]} models={view.state.models}
         botModel={speaker?.model ?? ""} modelName={modelName} connected={view.state.connected} working={working} running={activeRunId !== null} blocked={null}
         queue={queue} context={{ percent: null, tokens: 0, window: null }} editLast={() => false} command={command}

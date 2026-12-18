@@ -240,7 +240,7 @@ export function CrewChat(props: CrewChatProps) {
         markdown={(text, streaming) => <RichMarkdown content={text} streaming={streaming} conversationId={conversationId} botNames={view.roster.bots.map((bot) => bot.name)}
           onInsert={(value) => props.composerRef.current?.insert(value)} onOpenFile={(file) => openFilePane(conversationId, file)} />}
         empty={props.empty}
-        after={running && activeRunId ? <div className="mt-6"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
+        after={running && activeRunId ? <div className="-mt-2"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
           speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} chat={chat} models={view.state.models} report={report} /></div>
           : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? t("chatui.chat.queuedWait") : ""}</p>} />
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
