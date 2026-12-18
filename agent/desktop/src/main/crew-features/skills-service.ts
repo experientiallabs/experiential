@@ -131,12 +131,20 @@ export class SkillsService {
     const folders: FinderFolder[] = [];
     const places = this.store.places();
     const library = await this.store.entries(places[0]!);
+    // Department grants decide who has a granted library skill, whatever its own switches say.
+    const views = new Map(await Promise.all(places.flatMap((place) => place.kind === "chat" ? [this.grantView(place.conversationId).then((view) => [place.id, view] as const)] : [])));
+    const stateFor = (other: Extract<Place, { kind: "chat" }>, name: string): "on" | "off" | "unassigned" => {
+      const view = views.get(other.id);
+      if (view?.hidden.has(name)) return "unassigned";
+      if ((this.store.state.off[other.conversationId] ?? []).includes(name)) return "off";
+      if (view?.granted.has(name)) return "on";
+      return (this.store.state.unassigned[other.conversationId] ?? []).includes(name) ? "unassigned" : "on";
+    };
     for (const place of places) {
       const entries = place.kind === "library" ? library : await this.store.entries(place);
       for (const [name, stored] of entries) {
         items.push(this.item(place, name, stored, place.kind !== "library" ? {} : { availability: places.slice(1).flatMap((other) => other.kind !== "chat" ? [] : [{
-          location: other.id, label: other.label,
-          state: (this.store.state.unassigned[other.conversationId] ?? []).includes(name) ? "unassigned" as const : (this.store.state.off[other.conversationId] ?? []).includes(name) ? "off" as const : "on" as const,
+          location: other.id, label: other.label, state: stateFor(other, name),
         }]) }));
       }
       folders.push({ location: place.id, label: place.label, group: place.kind === "library" ? "library" : place.chat.kind === "bot" ? "bots" : "channels",

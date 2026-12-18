@@ -223,7 +223,11 @@ export const files = defineCrewFeature<FilesApi>({
       if (!department) throw new Error("This department no longer exists.");
       const { dir } = await teamFolder(ctx, "");
       const path = departmentFolderPath(department.name);
-      await mkdir(await confined(dir, path), { recursive: true, mode: 0o700 });
+      const absolute = await confined(dir, path);
+      if (!await lstat(absolute).then(() => true, () => false)) {
+        await mkdir(absolute, { recursive: true, mode: 0o700 });
+        ctx.emit("changed", { root: "team" });
+      }
       return path;
     },
     makeFolder: async (ctx, parent, name) => {
