@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import { localPresets, type LocalPreset } from "../../connector-directory.js";
 import type { ConnectorStatus } from "../../shared.js";
 import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "./ConnectorAccounts.js";
 import { ConnectorServerForm } from "./ConnectorServerForm.js";
-import { ConnectorMark, hasConnectorMark, useOptionalToast } from "./Connectors.js";
+import { ConnectorMark, hasConnectorMark } from "./Connectors.js";
 import { Menu, Switch, useMenu } from "../ui/index.js";
 
 /** A server over this many tools is reached through tool search (main/connector-menu.ts). */
@@ -72,13 +72,15 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
-  const toast = useOptionalToast();
+  // A confirmation is a passing line, not page text: it clears itself (toasts sit under the modal sheet).
+  const [notice, setNotice] = useState("");
+  useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 5000); return () => clearTimeout(timer); }, [notice]);
   const menu = useMenu();
   const grants = useToolGrants({ provider: row.id });
   const on = row.enabled !== false;
   async function act(action: () => Promise<unknown>, done?: string) {
-    setWorking(true); setProblem("");
-    try { await action(); if (done) toast?.push(done); }
+    setWorking(true); setProblem(""); setNotice("");
+    try { await action(); if (done) setNotice(done); }
     catch (error) { setProblem(message(error)); }
     finally { setWorking(false); }
   }
@@ -121,6 +123,7 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
     </div>}
     {on && row.server?.signsIn && <ConnectorAccounts row={row} signedIn={signedIn} canAdd />}
     <ToolGrantList grants={grants} />
+    {notice && <p className="connector-note" role="status">{notice}</p>}
     {problem && <p role="alert" className="connector-note connector-problem">{problem}</p>}
   </li>;
 }

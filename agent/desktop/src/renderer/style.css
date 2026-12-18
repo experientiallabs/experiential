@@ -94,6 +94,8 @@ button, summary, select { -webkit-app-region: no-drag; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
 button:focus-visible, summary:focus-visible, select:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 3px; }
+/* Fields take the same 2px accent ring, never the browser's own (zero specificity: a field that draws its ring on a wrapper wins). */
+:where(input, textarea, [contenteditable="true"]):focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .app-layout { display: flex; height: 100%; overflow: hidden; background: var(--color-surface); }
