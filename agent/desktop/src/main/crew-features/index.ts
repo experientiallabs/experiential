@@ -1,5 +1,6 @@
 import type { CrewFeature } from "./types.js";
 import { computer } from "./computer.js";
+import { sandboxDesktop } from "./sandbox-desktop.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -8,4 +9,5 @@ import { computer } from "./computer.js";
  */
 export const crewFeatures: readonly CrewFeature[] = [
   computer,
+  sandboxDesktop,
 ];

@@ -4,3 +4,4 @@
  * See `../EXTENDING.md`.
  */
 import "./computer.js";
+import "./sandbox-desktop.js";

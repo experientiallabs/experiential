@@ -61,3 +61,19 @@ it("reports no runtime when none is installed or its engine is not running", asy
   sandboxes.refresh();
   expect(await empty.detect()).toBeNull();
 });
+
+it("runs every bot's commands in one container when private desktops are shared", async () => {
+  const { setSandboxIsolation, containerFor, SHARED_SANDBOX } = await import("./sandbox.js");
+  const docker = fakeDocker({ exists: true, running: true });
+  const sandboxes = new LocalSandboxes(docker.exec, { PATH: bin });
+  try {
+    setSandboxIsolation("shared");
+    expect(containerFor("Bot-1")).toBe(SHARED_SANDBOX);
+    await sandboxes.run("Bot-1", "true", 5000, new AbortController().signal);
+    expect(docker.calls.at(-1)).toEqual(["exec", "--workdir", "/work", SHARED_SANDBOX, "sh", "-lc", "true"]);
+    // Deleting a bot never deletes the shared container.
+    await sandboxes.remove("Bot-1");
+    expect(docker.calls.find((args) => args[0] === "rm")).toEqual(["rm", "--force", sandboxName("Bot-1")]);
+  } finally { setSandboxIsolation("per-bot"); }
+  expect(containerFor("Bot-1")).toBe(sandboxName("Bot-1"));
+});

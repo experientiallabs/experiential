@@ -26,6 +26,7 @@
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
+    "@novnc/novnc": "1.7.0",
     "clsx": "2.1.1",
     "lucide-react": "1.85.0",
     "playwright-core": "1.66.0-alpha-2026-12-06",
