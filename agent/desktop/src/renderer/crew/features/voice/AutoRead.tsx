@@ -3,6 +3,7 @@ import type { CrewBot, RunEvent } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, currentSettings, loadSettings } from "./api.js";
 import { call } from "./call-store.js";
+import { refreshFirstClip } from "./MediaCards.js";
 import { speaker } from "./speaker.js";
 
 /**
@@ -29,6 +30,7 @@ export function AutoRead({ view }: { view: CrewView }) {
       }
       if (!ended || ended.type !== "run_end") return;
       texts.delete(key);
+      refreshFirstClip();
       if (ended.status !== "complete" || !entry.text.trim() || call.on(event.conversationId)) return;
       void (async () => {
         const { roster } = latest.current;

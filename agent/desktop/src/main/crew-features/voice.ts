@@ -7,72 +7,10 @@ import {
   checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_VOICE_NOTE_CHARS, redactSecrets, VOICE_FEATURE,
   type BotVoice, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
 } from "../../crew-media.js";
-import type { CrewBot } from "../../shared.js";
-import { workspaceFile } from "../storage.js";
 import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
-import { VoiceGateway } from "./voice-gateway.js";
-
-/** The largest file a media card or the viewer reads (a long clip). */
-const MAX_MEDIA_BYTES = 150 * 1024 * 1024;
-const MAX_AVATAR_SOURCE_BYTES = 10 * 1024 * 1024;
-const MAX_ATTACHED_TOTAL_BYTES = 40 * 1024 * 1024;
-const AVATAR_PIXELS = 256;
-const MAX_CALLS = 200;
-const ID = /^[0-9a-f-]{36}$/;
-
-const MEDIA_TYPES: Record<string, string> = {
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-  ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".aac": "audio/aac",
-  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".txt": "text/plain",
-};
-
-const text = (value: unknown, what: string, max: number) => {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} is missing.`);
-  if (value.length > max) throw new Error(`${what} is longer than ${max} characters.`);
-  return value.trim();
-};
-const bytesOf = (value: unknown, what: string) => {
-  if (value instanceof Uint8Array) return value;
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  throw new Error(`${what} is not a file.`);
-};
-
-/** Shared by every handler: the settings file, the gateway calls and in-flight speech. */
-class VoiceHost {
-  readonly calls = new Map<string, AbortController>();
-  /** Pictures attached to each chat's next message: path and size. */
-  readonly attached = new Map<string, { path: string; bytes: number }[]>();
-  private gatewayClient: VoiceGateway | undefined;
-  constructor(readonly fetchImpl: typeof globalThis.fetch = globalThis.fetch) {}
-  gateway(ctx: CrewFeatureContext) { return this.gatewayClient ??= new VoiceGateway(() => ctx.gateway(), this.fetchImpl); }
-  /** The last settings read, for the synchronous instructions hook. */
-  latest: MediaSettings = DEFAULT_MEDIA_SETTINGS;
-  async settings(ctx: CrewFeatureContext): Promise<MediaSettings> { return this.latest = checkedSettings(await ctx.readJson("settings.json", DEFAULT_MEDIA_SETTINGS)); }
-  bot(ctx: CrewFeatureContext, id: unknown): CrewBot {
-    const bot = ctx.roster().bots.find((entry) => entry.id === id);
-    if (!bot) throw new Error("That bot no longer exists.");
-    return bot;
-  }
-  botVoice(bot: CrewBot | undefined): BotVoice { return checkedBotVoice(bot?.extensions[VOICE_FEATURE]); }
-  async file(ctx: CrewFeatureContext, conversationId: unknown, path: unknown): Promise<string> {
-    if (typeof conversationId !== "string" || !ctx.chatFor(conversationId)) throw new Error("That chat no longer exists.");
-    return workspaceFile(await ctx.workingDirectory(conversationId), path);
-  }
-}
-
-/** Shrinks a picture to a square avatar data URL the roster accepts. */
-function avatarDataUrl(bytes: Uint8Array): string {
-  if (bytes.byteLength > MAX_AVATAR_SOURCE_BYTES) throw new Error("Pick a picture smaller than 10 MB.");
-  const source = nativeImage.createFromBuffer(Buffer.from(bytes));
-  const size = source.getSize();
-  if (source.isEmpty() || size.width < 64 || size.height < 64) throw new Error("Pick a PNG, JPEG, GIF or WebP picture at least 64 pixels wide.");
-  const side = Math.min(size.width, size.height);
-  const square = source.crop({ x: Math.floor((size.width - side) / 2), y: Math.floor((size.height - side) / 2), width: side, height: side });
-  const small = square.resize({ width: AVATAR_PIXELS, height: AVATAR_PIXELS, quality: "best" });
-  const png = small.toPNG();
-  return png.byteLength < 280_000 ? `data:image/png;base64,${png.toString("base64")}` : `data:image/jpeg;base64,${small.toJPEG(88).toString("base64")}`;
-}
+import { avatarDataUrl, bytesOf, ID, MAX_CALLS, MAX_MEDIA_BYTES, MEDIA_TYPES, text, VoiceHost } from "./voice-host.js";
+import { countClips, mediaHandlers, pictureModel, runMedia, widgetTool } from "./voice-media.js";
 
 /** The media instructions a bot runs with. */
 function mediaInstructions(plan: CrewRunPlan, settings: MediaSettings, bot: BotVoice): string {
@@ -93,6 +31,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
     id: VOICE_FEATURE,
     title: "Voice",
     handlers: {
+      ...mediaHandlers(host),
       catalog: (ctx) => host.gateway(ctx).catalog(true),
       settings: (ctx) => host.settings(ctx),
       saveSettings: async (ctx, patch) => {
@@ -155,32 +94,15 @@ export function createVoiceFeature(host = new VoiceHost()) {
         const audio = new Uint8Array(await readFile(join(ctx.dataDir, "notes", `${id}.mp3`)));
         return { note, audio, mimeType: sniffMime(audio)?.mime ?? "audio/mpeg" };
       },
-      attachImage: async (ctx, conversationId, name, data) => {
-        if (typeof conversationId !== "string" || !ctx.chatFor(conversationId)) throw new Error("That chat no longer exists.");
-        const bytes = bytesOf(data, "The image");
-        if (bytes.byteLength > MAX_ATTACHED_IMAGE_BYTES) throw new Error("Images are limited to 10 MB each.");
-        const kind = sniffMime(bytes);
-        if (!kind?.mime.startsWith("image/")) throw new Error("Could not read the clipboard image. Paste a PNG, JPEG, GIF or WebP picture.");
-        const pending = host.attached.get(conversationId) ?? [];
-        if (pending.length >= MAX_ATTACHED_IMAGES) throw new Error(`Attach at most ${MAX_ATTACHED_IMAGES} images to one message.`);
-        if (pending.reduce((sum, entry) => sum + entry.bytes, 0) + bytes.byteLength > MAX_ATTACHED_TOTAL_BYTES) throw new Error("Attach at most 40 MB of images to one message.");
-        const stem = (typeof name === "string" ? basename(name, extname(name)) : "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "image";
-        const folder = join(await ctx.workingDirectory(conversationId), "attachments");
-        await mkdir(folder, { recursive: true, mode: 0o700 });
-        const file = `${stem}-${randomUUID().slice(0, 6)}.${kind.ext}`;
-        await writeFile(join(folder, file), bytes, { mode: 0o600, flag: "wx" });
-        const path = `attachments/${file}`;
-        host.attached.set(conversationId, [...pending, { path, bytes: bytes.byteLength }]);
-        return path;
-      },
       detachImage: async (ctx, conversationId, path) => {
         if (typeof conversationId !== "string" || typeof path !== "string") return;
         const pending = host.attached.get(conversationId) ?? [];
         if (!pending.some((entry) => entry.path === path)) return;
-        host.attached.set(conversationId, pending.filter((entry) => entry.path !== path));
-        await rm(await host.file(ctx, conversationId, path), { force: true });
+        const gone = pending.filter((entry) => entry.path === path || entry.stillOf === path);
+        host.attached.set(conversationId, pending.filter((entry) => !gone.includes(entry)));
+        for (const entry of gone) await rm(await host.file(ctx, conversationId, entry.path), { force: true }).catch(() => {});
       },
-      attachedImages: (_ctx, conversationId) => typeof conversationId === "string" ? (host.attached.get(conversationId) ?? []).map((entry) => entry.path) : [],
+      attachedImages: (_ctx, conversationId) => typeof conversationId === "string" ? (host.attached.get(conversationId) ?? []).filter((entry) => !entry.stillOf).map((entry) => entry.path) : [],
       generateAvatar: async (ctx, botId, direction) => {
         const bot = host.bot(ctx, botId);
         const prompt = `A friendly square profile picture for an assistant named ${bot.name}${bot.role ? `, ${bot.role}` : ""}. ${text(direction, "The direction", 500)} Centered subject, simple background, no text or letters.`;
@@ -188,20 +110,6 @@ export function createVoiceFeature(host = new VoiceHost()) {
         return avatarDataUrl(await host.gateway(ctx).image(effectiveVoice(host.botVoice(bot), settings).imageModel, prompt));
       },
       avatarFromImage: (_ctx, data) => avatarDataUrl(bytesOf(data, "The picture")),
-      testImages: async (ctx) => {
-        const settings = await host.settings(ctx);
-        const catalog = await host.gateway(ctx).catalog(true);
-        if (catalog.problem) return `Could not read the model list: ${catalog.problem}`;
-        if (!catalog.image.length) return "No image model is available to this key.";
-        return settings.imageModel && !catalog.image.includes(settings.imageModel) ? `${settings.imageModel} is not available to this key. Bots will use ${catalog.image[0]}.` : "Ready.";
-      },
-      testVideo: async (ctx) => {
-        const settings = await host.settings(ctx);
-        const catalog = await host.gateway(ctx).catalog(true);
-        if (catalog.problem) return `Could not read the model list: ${catalog.problem}`;
-        if (!catalog.video.length) return "No video model is available to this key.";
-        return settings.videoModel && !catalog.video.includes(settings.videoModel) ? `${settings.videoModel} is not available to this key. Bots will use ${catalog.video[0]}.` : "Ready.";
-      },
       calls: async (ctx, conversationId) => {
         if (typeof conversationId !== "string" || !ID.test(conversationId)) return [];
         return ctx.readJson<CallRecord[]>(`calls-${conversationId}.json`, []);
@@ -223,7 +131,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
         await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));
       },
     },
-    tools: (plan, ctx) => [{
+    tools: (plan, ctx) => [widgetTool(ctx), {
       name: "attach_file",
       description: "Show the user a picture, clip or audio file from your folder at full size in the chat (PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV). Use it for a file you made or changed yourself; media you generate with generate_image or generate_video is shown already.",
       parameters: { type: "object", properties: { path: { type: "string", description: "The file, relative to your folder." } }, required: ["path"], additionalProperties: false },
@@ -258,7 +166,11 @@ export function createVoiceFeature(host = new VoiceHost()) {
     } satisfies CrewTool] : [])],
     instructions: (plan) => {
       const pictures = host.attached.get(plan.conversationId) ?? [];
-      const attached = pictures.length ? `\n- With this message the user attached: ${pictures.map((entry) => entry.path).join(", ")}. Look at them with read before answering.` : "";
+      const shown = pictures.filter((entry) => !entry.stillOf).map((entry) => {
+        const stills = pictures.filter((still) => still.stillOf === entry.path).map((still) => still.path);
+        return stills.length ? `${entry.path} (a clip; stills from it: ${stills.join(", ")})` : entry.path;
+      });
+      const attached = shown.length ? `\n- With this message the user attached: ${shown.join(", ")}. Look at the pictures with read before answering.` : "";
       return mediaInstructions(plan, host.latest, host.botVoice(plan.speaker)) + attached;
     },
     onRunStart: (run, ctx) => {
@@ -266,7 +178,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
       host.attached.delete(run.conversationId);
       ctx.emit("attachments", { conversationId: run.conversationId });
     },
-    onReady: async (ctx) => { await host.settings(ctx); },
+    onReady: async (ctx) => { talkTarget = ctx; await host.settings(ctx); },
     media: async (plan, ctx) => {
       const settings = await host.settings(ctx);
       const voice = effectiveVoice(host.botVoice(plan.speaker), settings);
@@ -274,11 +186,14 @@ export function createVoiceFeature(host = new VoiceHost()) {
       const speech = catalog ? settings.speechModel && catalog.speech.includes(settings.speechModel) ? settings.speechModel : catalog.speech[0] : undefined;
       const transcription = catalog ? settings.transcriptionModel && catalog.transcription.includes(settings.transcriptionModel) ? settings.transcriptionModel : catalog.transcription[0] : undefined;
       return {
+        ...await runMedia(host, plan, ctx),
         ...(voice.imageModel ? { image: voice.imageModel } : {}), ...(voice.videoModel ? { video: voice.videoModel } : {}),
         ...(speech ? { speech } : {}), ...(transcription ? { transcription } : {}), ...(voice.voice && speech ? { voice: voice.voice } : {}),
       };
     },
-    onRunEnd: (run, ctx) => {
+    model: (plan, ctx) => pictureModel(host, plan, ctx),
+    onRunEnd: async (run, ctx) => {
+      await countClips(ctx, run.conversationId, run.runId).catch(() => {});
       if (BrowserWindow.getFocusedWindow() || !Notification.isSupported() || run.status === "aborted") return;
       const bot = run.chat.kind === "bot" ? ctx.roster().bots.find((entry) => entry.id === run.chat.id) : undefined;
       const channel = run.chat.kind === "channel" ? ctx.roster().channels.find((entry) => entry.id === run.chat.id) : undefined;
@@ -293,4 +208,14 @@ export function createVoiceFeature(host = new VoiceHost()) {
 }
 
 export const voice = createVoiceFeature();
+
+/** Where the global talk key reports to, once the feature is ready. */
+let talkTarget: CrewFeatureContext | null = null;
+/**
+ * The global hold-to-talk hook: a native key helper calls it when the talk key goes down or up in
+ * any app. The renderer talks on the call in progress, else dictates into the open chat.
+ */
+export function talkKeyChanged(state: "down" | "up"): void {
+  talkTarget?.emit("talk-key", { state });
+}
 export { mediaInstructions, VoiceHost };

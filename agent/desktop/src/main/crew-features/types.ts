@@ -1,6 +1,6 @@
 import type { RunEndStatus, RunMediaDefaults } from "../../../../src/runner/protocol.js";
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, Turn } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
 export type { CrewRunPlan };
@@ -28,6 +28,8 @@ export interface CrewFeatureContext {
   gateway(): Promise<GatewayConfig>;
   /** A conversation's working folder (the bot's or channel's files). */
   workingDirectory(conversationId: string): Promise<string>;
+  /** A conversation's runs and their events, as the chat shows them. */
+  history(conversationId: string): Promise<Turn[]>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -72,6 +74,8 @@ export interface CrewFeature {
   handlers?: Record<string, CrewHandler>;
   /** Tools this run's bots may call. */
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
+  /** A model for this run instead of the speaker's own (the last feature that names one wins). */
+  model?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /** Default media models and speech voice for this run's media tools (later features win per field). */
   media?(plan: CrewRunPlan, ctx: CrewFeatureContext): RunMediaDefaults | undefined | Promise<RunMediaDefaults | undefined>;
   /** Standing instructions added to this run, after the bot's own. */

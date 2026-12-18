@@ -3,7 +3,9 @@ import type { ConnectorId, Conversation, SkillRef } from "./shared.js";
 export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate"] as const;
 export type CrewColor = typeof crewColors[number];
 /** How a bot is drawn: its initial on its color, or a small picture. */
-export type CrewAvatar = { kind: "initial" } | { kind: "image"; dataUrl: string };
+/** A picture is cropped to a circle (the default), a rounded square or a square. */
+export type CrewAvatarShape = "circle" | "rounded" | "square";
+export type CrewAvatar = { kind: "initial" } | { kind: "image"; dataUrl: string; shape?: CrewAvatarShape };
 /**
  * Data Crew features keep on a bot or a channel, by feature id. Each feature owns its own key and
  * its value's shape; the roster stores it verbatim and never reads it. Voice settings, for example,

@@ -5,6 +5,7 @@ import { crewAgentName, type CrewBot, type CrewChat, type DesktopEvent, type Run
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, currentSettings, loadSettings, problemText, voiceApi } from "./api.js";
 import { microphoneProblem, Recorder } from "./recorder.js";
+import { mark } from "./probe.js";
 import { speaker } from "./speaker.js";
 
 export type CallPhase = "connecting" | "listening" | "hearing" | "transcribing" | "working" | "speaking" | "approval";
@@ -158,6 +159,7 @@ class Call {
     if (!recorder || !state) return;
     const audio = recorder.heard() ? recorder.take() : null;
     if (!audio) { this.listen(); return; }
+    mark("turn-ended");
     recorder.setMuted(true);
     const generation = this.generation;
     this.patch({ phase: "transcribing", holding: false });
@@ -170,6 +172,7 @@ class Call {
       return;
     }
     if (generation !== this.generation) return;
+    mark("transcribed", text);
     if (!text.trim()) { this.listen(); return; }
     this.patch({ caption: text, problem: null });
     if (hangUpPhrase(text)) { await this.hangUp(); return; }
@@ -193,6 +196,7 @@ class Call {
     try {
       const conversation = await window.desktop.crew.send(state.chat, message);
       const runId = conversation.runs.at(-1);
+      mark("sent", runId);
       if (runId && !this.runs.includes(runId)) this.runs.push(runId);
       await view.refresh();
     } catch (error) {
@@ -209,12 +213,14 @@ class Call {
     for (const entry of event.events) {
       if (store.has(entry.seq)) continue;
       store.set(entry.seq, entry);
+      if (entry.type === "text" && ![...store.values()].some((other) => other.type === "text" && other.seq < entry.seq)) mark("reply-started", event.runId);
       if (entry.type === "tool_start" && state.phase === "working" && Date.now() - this.lastNarration > NARRATE_EVERY_MS && !speaker.speaking()) {
         this.lastNarration = Date.now();
         const doing = NARRATION[entry.name];
         if (doing) void this.say(`${doing[0]!.toUpperCase()}${doing.slice(1)}.`, this.botFor(event.runId), true).then(() => { if (this.state?.phase === "speaking") this.patch({ phase: "working" }); });
       }
       if (entry.type === "run_end" && !this.spokenRuns.has(event.runId)) {
+        mark("reply-ended", event.runId);
         this.spokenRuns.add(event.runId);
         void this.reply(event.runId, [...store.values()].sort((a, b) => a.seq - b.seq));
       }
@@ -307,6 +313,16 @@ class Call {
 }
 
 export const call = new Call();
+
+/**
+ * The global talk key (a native helper reports the hold and release of a key held in any app).
+ * Holding talks on the call in progress, else dictates into the open chat; releasing sends.
+ * The helper is wired in the integration pass: it emits the voice feature's `talk-key` event.
+ */
+export function talkKey(state: "down" | "up", dictate: { start(): void; stop(): void }): void {
+  if (call.active()) { call.hold(state === "down"); return; }
+  if (state === "down") dictate.start(); else dictate.stop();
+}
 export const callActive = () => call.active();
 export function useCall(): CallSnapshot | null { return useSyncExternalStore(call.subscribe, call.get); }
 

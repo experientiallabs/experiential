@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { ImagePlus, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { PLAYBACK_RATES, voiceLabel, type BotVoice } from "../../../../crew-media.js";
-import type { CrewAvatar, CrewBot } from "../../../../shared.js";
+import type { CrewAvatar, CrewAvatarShape, CrewBot } from "../../../../shared.js";
+import { AvatarCrop, SHAPES } from "./AvatarCrop.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
@@ -20,10 +21,13 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const [busy, setBusy] = useState<"generating" | "uploading" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  const done = async (job: () => Promise<string>, kind: "generating" | "uploading") => {
+  const [cropping, setCropping] = useState<File | null>(null);
+  const shape: CrewAvatarShape = bot.avatar.kind === "image" ? bot.avatar.shape ?? "circle" : "circle";
+  const picture = (dataUrl: string, next: CrewAvatarShape): CrewAvatar => next === "circle" ? { kind: "image", dataUrl } : { kind: "image", dataUrl, shape: next };
+  const done = async (job: () => Promise<string>, kind: "generating" | "uploading", next = shape) => {
     setBusy(kind); setProblem(null);
-    try { await setAvatar(bot, { kind: "image", dataUrl: await job() }); await view.refresh(); }
-    catch (error) { setProblem(problemText(error)); }
+    try { await setAvatar(bot, picture(await job(), next)); await view.refresh(); }
+    catch (error) { setProblem(problemText(error)); throw error; }
     finally { setBusy(null); }
   };
   return <section aria-label="Picture">
@@ -35,9 +39,17 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
         {bot.avatar.kind === "image" && <button type="button" className="button" disabled={!!busy} onClick={() => void setAvatar(bot, { kind: "initial" }).then(() => view.refresh(), (error) => setProblem(problemText(error)))}><Trash2 size={13} />Remove</button>}
       </div>
       <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload a picture"
-        onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ""; if (picked) void done(async () => voiceApi.avatarFromImage(new Uint8Array(await picked.arrayBuffer())), "uploading"); }} />
+        onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ""; if (picked && picked.size > 10 * 1024 * 1024) setProblem("Pick a picture smaller than 10 MB."); else if (picked) setCropping(picked); }} />
     </div>
-    <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (direction.trim()) void done(() => voiceApi.generateAvatar(bot.id, direction), "generating"); }}>
+    {bot.avatar.kind === "image" && <div className="appearance-options mt-3" role="radiogroup" aria-label="Picture shape">
+      {SHAPES.map((option) => <label key={option.value} className="appearance-choice">
+        <input type="radio" name={`shape-${bot.id}`} checked={shape === option.value} onChange={() => { if (bot.avatar.kind === "image") void setAvatar(bot, picture(bot.avatar.dataUrl, option.value)).then(() => view.refresh(), (error) => setProblem(problemText(error))); }} />
+        <span>{option.label}</span>
+      </label>)}
+    </div>}
+    {cropping && <AvatarCrop file={cropping} shape={shape} close={() => setCropping(null)}
+      save={async (png, next) => { await done(() => voiceApi.avatarFromImage(png), "uploading", next); setCropping(null); }} />}
+    <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (direction.trim()) void done(() => voiceApi.generateAvatar(bot.id, direction), "generating").catch(() => {}); }}>
       <input className="crew-input min-w-0 flex-1" aria-label="Describe the picture" placeholder="Describe a picture, e.g. a calm fox in a scarf" maxLength={500} value={direction} onChange={(event) => setDirection(event.target.value)} />
       <button type="submit" className="button" disabled={!!busy || !direction.trim()}>{busy === "generating" ? <LoaderCircle size={13} className="animate-spin" /> : <Sparkles size={13} />}{busy === "generating" ? "Generating" : "Generate"}</button>
     </form>

@@ -4,7 +4,10 @@ import { clock, type CallRecord } from "../../../../crew-media.js";
 import type { CrewBot, Turn } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
-import { call, useCall, useRecordVersion, type CallPhase } from "./call-store.js";
+import { call, talkKey, useCall, useRecordVersion, type CallPhase } from "./call-store.js";
+import { dictation } from "./Dictation.js";
+import { Section } from "../../CrewSidebar.js";
+import { useCrewFeatureEvent } from "../../view.js";
 import { VoicePicker } from "./VoicePicker.js";
 
 const PHASES: Record<CallPhase, string> = {
@@ -160,3 +163,29 @@ function CallSheet({ record, earlier, close }: { record: CallRecord; earlier: bo
   </dialog>;
 }
 
+
+/** The sidebar while a call is on: who, how long, back to the chat, hang up. */
+export function CallPresence({ view }: { view: CrewView }) {
+  const state = useCall();
+  useTicker(!!state);
+  if (!state) return null;
+  const phase = state.muted ? "Muted" : PHASES[state.phase];
+  return <Section title="On a call">
+    <div className="crew-row crew-call-presence">
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Back to the call with ${state.name}`} onClick={() => view.select(state.chat)}>
+        <span className="crew-call-meter" aria-hidden="true">{[0.5, 0.9, 0.7].map((weight, index) => <span key={index} style={{ transform: `scaleY(${state.phase === "speaking" ? 0.8 : 0.2 + Math.min(1, state.level * weight) * 0.8})` }} />)}</span>
+        <span className="crew-row-copy"><strong>{state.name}</strong><span>{phase} · {clock((Date.now() - state.startedAt) / 1000)}</span></span>
+      </button>
+      <button type="button" className="crew-call-hangup" aria-label={`Hang up on ${state.name}`} onClick={() => void call.hangUp()}><PhoneOff size={14} /></button>
+    </div>
+  </Section>;
+}
+
+/** Listens for the global talk key the native helper reports. */
+export function TalkKey() {
+  useCrewFeatureEvent("voice", "talk-key", (payload) => {
+    const state = (payload as { state?: unknown }).state;
+    if (state === "down" || state === "up") talkKey(state, { start: () => void dictation.start(), stop: () => void dictation.stop() });
+  });
+  return null;
+}

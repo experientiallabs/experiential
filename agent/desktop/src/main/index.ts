@@ -71,11 +71,19 @@ async function openWindow(): Promise<void> {
   };
   isolated.protocol.handle("exp-code", async (request) => {
     const url = new URL(request.url);
+    // A Crew widget page (`exp-code://frame/<feature>/<id>`): its own origin, sandboxed, no network.
+    const frame = variant === "crew" && url.host === "frame" ? /^\/([a-z][a-z0-9-]{0,40})\/([0-9a-f-]{36})$/.exec(url.pathname) : null;
+    if (frame && request.method === "GET") {
+      const page = await readFile(join(app.getPath("userData"), "crew", frame[1]!, "frames", `${frame[2]}.html`)).catch(() => null);
+      if (!page) return new Response("Not found", { status: 404 });
+      return new Response(new Uint8Array(page), { headers: { "content-type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'" } });
+    }
     const asset = url.host === "app" ? assets[url.pathname] : undefined;
     if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
       "content-type": asset[1],
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; media-src blob:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; media-src blob:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://frame",
       "X-Content-Type-Options": "nosniff",
     } });
   });
@@ -187,8 +195,9 @@ if (ownsLock) void app.whenReady().then(async () => {
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt);
+        return crew.send(chat, prompt, undefined, "feature");
       },
+      history: (conversationId) => service.store.history(conversationId),
       gateway: () => service.gatewayConfig(),
       workingDirectory: (conversationId) => service.store.workingDirectory(conversationId),
     }).start();

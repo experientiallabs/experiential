@@ -2,7 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
 import type { RunMediaDefaults } from "../../../../src/runner/protocol.js";
-import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent } from "../../shared.js";
+import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type Turn } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
@@ -31,6 +31,7 @@ export interface CrewFeatureApp {
   gateway(): Promise<GatewayConfig>;
   /** A conversation's working folder. */
   workingDirectory(conversationId: string): Promise<string>;
+  history(conversationId: string): Promise<Turn[]>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -85,6 +86,7 @@ export class CrewFeatureHost implements CrewHooks {
       send: (chat, prompt) => this.app.send(chat, prompt),
       gateway: () => this.app.gateway(),
       workingDirectory: (conversationId) => this.app.workingDirectory(conversationId),
+      history: (conversationId) => this.app.history(conversationId),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -139,8 +141,10 @@ export class CrewFeatureHost implements CrewHooks {
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
     let media: RunMediaDefaults | undefined;
+    let model: string | undefined;
     for (const feature of this.features) {
       const ctx = this.context(feature);
+      model = await feature.model?.(plan, ctx) ?? model;
       const defaults = await feature.media?.(plan, ctx);
       if (defaults) media = { ...media, ...defaults };
       const text = feature.instructions?.(plan, ctx)?.trim();
@@ -153,7 +157,7 @@ export class CrewFeatureHost implements CrewHooks {
       }
       if (offered.length) tools.push(toolSession(feature, offered, plan));
     }
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(media ? { media } : {}) };
+    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(media ? { media } : {}), ...(model ? { model } : {}) };
   }
 }
 

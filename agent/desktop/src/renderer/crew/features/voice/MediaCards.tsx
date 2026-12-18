@@ -5,7 +5,7 @@ import type { Turn } from "../../../../shared.js";
 import type { ToolView } from "../../../events.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
-import { blobUrl, problemText, voiceApi } from "./api.js";
+import { blobUrl, problemText, useMediaSettings, voiceApi } from "./api.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
@@ -62,19 +62,25 @@ function ImageMedia({ view, item }: { view: CrewView; item: MediaItem }) {
         : problem ? <span className="crew-media-note">The image didn't load. <span className="underline" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); setRetry(retry + 1); }}>Retry</span></span>
           : <span className="crew-media-note">Loading {fileName(item.path)}...</span>}
     </button>
-    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.size && <span>{item.size}</span>}<Actions view={view} item={item} edit /></figcaption>
+    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.frames ? <span>GIF · {item.frames} frames</span> : item.size && <span>{item.size}</span>}<Actions view={view} item={item} edit={!item.frames} /></figcaption>
   </figure>;
 }
 
-function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
+/** "about 33 credits" for $0.33 (1 credit = 1 cent). */
+const creditsOf = (usd: number, estimated?: boolean) => `${estimated ? "about " : ""}${Math.max(1, Math.round(usd * 100))} credits`;
+
+function VideoMedia({ view, item, firstClip }: { view: CrewView; item: MediaItem; firstClip?: boolean }) {
   const { url, problem } = useMediaUrl(view.conversationId, item.path);
   const modelName = useModelName();
+  const settings = useMediaSettings();
   return <figure className="crew-media" aria-label={`Generated clip ${fileName(item.path)}`}>
     <div className="crew-media-frame" style={{ aspectRatio: "16 / 9" }}>
       {url ? <video src={url} controls preload="metadata" aria-label={`Clip ${fileName(item.path)}`} />
         : <span className="crew-media-note">{problem ? "This clip is unavailable here. Download it to play it." : `Loading ${fileName(item.path)}...`}</span>}
     </div>
-    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.seconds !== undefined && <span>{item.seconds} s</span>}{item.size && <span>{item.size}</span>}<Actions view={view} item={item} /></figcaption>
+    <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.seconds !== undefined && <span>{item.seconds} s</span>}{item.size && <span>{item.size}</span>}
+      {item.costUsd !== undefined && <span title={item.costEstimated ? "Estimated from the published price" : undefined}>{creditsOf(item.costUsd, item.costEstimated)}</span>}<Actions view={view} item={item} /></figcaption>
+    {firstClip && <p className="crew-media-notice">Clips cost credits. Bots stop at {settings.videoDailyCredits} credits of clips a day; change it in Settings &gt; Images and video.</p>}
   </figure>;
 }
 
@@ -107,6 +113,11 @@ function Elapsed({ since }: { since: number }) {
 /** The card a media tool call shows in the transcript: making, done, failed or stalled. */
 export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: ToolView; toolId: string; turn: Turn; running: boolean; view: CrewView }) {
   const items = mediaOf(turn, toolId);
+  const firstClip = useFirstClip();
+  // Working files (save_as) show small in the strip under the reply, not as cards.
+  if (typeof tool.args.save_as === "string" && !(tool.done && tool.error)) return null;
+  // A price quote makes nothing.
+  if (tool.name === "generate_video" && tool.args.quote === true && tool.done && !tool.error) return <p className="crew-media-line" role="status">{tool.output.split("\n")[0]}</p>;
   const prompt = typeof tool.args.prompt === "string" ? tool.args.prompt : typeof tool.args.text === "string" ? tool.args.text : "";
   if (!tool.done) {
     const started = turn.events.find((event) => event.type === "tool_start" && event.id === toolId)?.ts ?? Date.now();
@@ -125,7 +136,7 @@ export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: Too
   }
   return <div className="crew-media-group">{items.map((item) =>
     item.kind === "image" ? <ImageMedia key={item.path} view={view} item={item} />
-      : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} />
+      : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} firstClip={firstClip === toolId} />
         : item.kind === "audio" ? <AudioMedia key={item.path} view={view} item={item} />
           : <TranscriptMedia key={item.path} item={item} />)}</div>;
 }
@@ -161,4 +172,54 @@ export function AttachedFileCard({ tool, running, view }: { tool: ToolView; runn
   const kind = KINDS[path.split(".").at(-1)?.toLowerCase() ?? ""] ?? "image";
   const item: MediaItem = { kind, path, mimeType: "", bytes: 0, model: "" };
   return kind === "image" ? <ImageMedia view={view} item={item} /> : kind === "video" ? <VideoMedia view={view} item={item} /> : <AudioMedia view={view} item={item} />;
+}
+
+/** The tool call that made the first clip ever: it carries the one-time note about what clips cost. */
+let firstClipId: string | null | undefined;
+function useFirstClip(): string | null {
+  const [id, setId] = useState<string | null>(firstClipId ?? null);
+  useEffect(() => {
+    if (firstClipId !== undefined) return;
+    void voiceApi.clipSpend().then((spend) => { firstClipId = spend.firstClip?.toolId ?? null; setId(firstClipId); }, () => {});
+  }, []);
+  return id;
+}
+/** Rereads the first clip after a run that may have made it. */
+export const refreshFirstClip = () => { firstClipId = undefined; };
+
+/** Working files a reply saved (save_as), small in one row: making, made and not made. */
+export function WorkingFiles({ turn, running, view }: { turn: Turn; running: boolean; view: CrewView }) {
+  const calls = turn.events.flatMap((event) => event.type === "tool_start" && ["generate_image", "edit_image", "generate_video", "speak"].includes(event.name) && typeof event.args.save_as === "string" ? [event] : []);
+  if (!calls.length) return null;
+  const ends = new Map(turn.events.flatMap((event) => event.type === "tool_end" ? [[event.id, event] as const] : []));
+  const made = calls.flatMap((call) => { const end = ends.get(call.id); return end && !end.isError ? (end.media ?? []) as MediaItem[] : []; });
+  const failed = calls.filter((call) => ends.get(call.id)?.isError).length;
+  const pending = calls.filter((call) => !ends.has(call.id)).length;
+  const conversationId = view.conversationId;
+  return <section className="crew-working" aria-label="Working files">
+    <p className="text-xs text-muted">{pending && running ? `Making working files... ${made.length} of ${calls.length}` : `${made.length} working file${made.length === 1 ? "" : "s"}`}{failed ? ` · ${failed} not made` : ""}</p>
+    <div className="crew-working-row">{made.map((item) => <WorkingThumb key={item.path} item={item} open={() => conversationId && openViewer(conversationId, chatMedia(view.turns), item.path)} conversationId={conversationId} />)}</div>
+  </section>;
+}
+
+function WorkingThumb({ item, open, conversationId }: { item: MediaItem; open: () => void; conversationId: string | null }) {
+  const { url } = useMediaUrl(conversationId, item.path);
+  const name = fileName(item.path);
+  return <button type="button" className="crew-working-file" title={name} aria-label={`Open ${name}`} onClick={item.kind === "audio" ? undefined : open}>
+    {item.kind === "image" && url ? <img src={url} alt="" /> : item.kind === "video" && url ? <video src={url} muted preload="metadata" /> : <span className="crew-working-name">{name}</span>}
+  </button>;
+}
+
+/** A bot's interactive widget, in a sandbox with no access to the app or the network. */
+export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean }) {
+  const id = /Widget ([0-9a-f-]{36}) shown/.exec(tool.output)?.[1];
+  const [meta, setMeta] = useState<{ title: string; height: number } | null>(null);
+  useEffect(() => { if (id) void voiceApi.widget(id).then(({ title, height }) => setMeta({ title, height }), () => setMeta(null)); }, [id]);
+  if (!tool.done) return running ? <p className="crew-media-line" role="status"><LoaderCircle size={13} className="mr-2 inline animate-spin" />Building a widget...</p> : null;
+  if (tool.error || !id) return <p className="crew-media-line" role="alert"><span className="text-danger">The widget wasn't shown.</span> <span className="text-muted">{tool.output.split("\n")[0]}</span></p>;
+  const title = meta?.title ?? (typeof tool.args.title === "string" ? tool.args.title : "Widget");
+  return <figure className="crew-media crew-widget" aria-label={`Widget: ${title}`}>
+    <iframe title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer" style={{ height: meta?.height ?? 320 }} />
+    <figcaption><span>{title}</span></figcaption>
+  </figure>;
 }

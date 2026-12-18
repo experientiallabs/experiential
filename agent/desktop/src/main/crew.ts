@@ -19,6 +19,8 @@ export interface CrewRunPlan {
   channel?: CrewChannel;
   /** The bots the speaker may delegate to. */
   teammates: CrewBot[];
+  /** Who started the run: a person in the app, or a feature (a trigger or schedule). */
+  origin?: "person" | "feature";
 }
 
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
@@ -318,9 +320,9 @@ export class CrewRosterStore {
     return { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt, speaker, channel, teammates: members.filter((bot) => bot !== speaker) };
   }
 
-  async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
+  async send(chat: CrewChat, prompt: string, skill?: SkillRef, origin: "person" | "feature" = "person"): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
-    const plan = this.plan(chat, prompt);
+    const plan = { ...this.plan(chat, prompt), origin };
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
       : { instructions: botInstructions(plan.speaker) };
@@ -337,7 +339,7 @@ export class CrewRosterStore {
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
       ...(extra.media ? { media: extra.media } : {}),
     };
-    const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);
+    const conversation = await this.host.send(plan.conversationId, prompt, extra.model ?? plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1);
     if (plan.channel && runId && ID.test(runId)) {
       await this.change(async () => {

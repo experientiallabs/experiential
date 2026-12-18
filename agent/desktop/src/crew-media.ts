@@ -22,6 +22,10 @@ export const MAX_RECORDING_BYTES = 12 * 1024 * 1024;
 /** Images a user may attach to one message, and each image's size. */
 export const MAX_ATTACHED_IMAGES = 10;
 export const MAX_ATTACHED_IMAGE_BYTES = 10 * 1024 * 1024;
+/** An attached clip's size; stills sampled from it go to the bot. */
+export const MAX_ATTACHED_VIDEO_BYTES = 100 * 1024 * 1024;
+/** Stills sampled from an attached clip. */
+export const CLIP_FRAMES = 4;
 /** The sample every voice reads when you try it. */
 export const VOICE_SAMPLE = "Hello. I finished the report and left two notes for you in the chat.";
 
@@ -70,12 +74,18 @@ export interface MediaSettings {
   /** Image model for bots and avatars; null lets each request pick the best listed one. */
   imageModel: string | null;
   imagesPerReply: number;
+  /** Image detail for models that take one; auto leaves it to the model. */
+  imageQuality: "auto" | "low" | "medium" | "high";
+  /** The model a message with pictures goes to when the bot's own model cannot see them; null picks one. */
+  pictureModel: string | null;
   videoModel: string | null;
   clipsPerReply: number;
+  /** Credits a day bots may spend on clips (1 credit = 1 cent), counted from each clip's cost or published price. */
+  videoDailyCredits: number;
 }
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
   speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, language: null,
-  imageModel: null, imagesPerReply: 4, videoModel: null, clipsPerReply: 12,
+  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000,
 };
 
 /** One bot's voice and media settings: `extensions.voice` on the bot. Null fields follow the app's. */
@@ -110,7 +120,10 @@ export function checkedSettings(value: unknown): MediaSettings {
     turnPause: clampTo(TURN_PAUSES, raw.turnPause, 1.7),
     language: typeof raw.language === "string" && Object.hasOwn(VOICE_LANGUAGES, raw.language) ? raw.language as VoiceLanguage : null,
     imageModel: modelId(raw.imageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
+    imageQuality: (["auto", "low", "medium", "high"] as const).find((quality) => quality === raw.imageQuality) ?? "auto",
+    pictureModel: modelId(raw.pictureModel),
     videoModel: modelId(raw.videoModel), clipsPerReply: range(raw.clipsPerReply, 1, 30, d.clipsPerReply),
+    videoDailyCredits: range(raw.videoDailyCredits, 100, 100_000, d.videoDailyCredits),
   };
 }
 
@@ -244,12 +257,19 @@ export interface CallRecord {
 /** A voice note a bot sent, with its words (the transcript). */
 export interface VoiceNote { id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number }
 
+/** Clip spending: today's total (local day) and the first clip ever made, which carries the one-time notice. */
+export interface ClipSpend { day: string; usd: number; firstClip: { conversationId: string; toolId: string } | null; counted: string[] }
+/** The local calendar day, `2026-12-17`. */
+export const localDay = (at = new Date()) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+
 /** What the gateway offers for voice and media, for the settings pages. */
 export interface MediaCatalogView {
   speech: string[];
   transcription: string[];
   image: string[];
   video: string[];
+  /** Chat models that read pictures, for messages with pictures. */
+  seeing: string[];
   /** Why the media listing could not be read, if it could not. */
   problem: string | null;
 }
@@ -272,15 +292,22 @@ export interface VoiceApi {
   saveMedia(conversationId: string, path: string): Promise<boolean>;
   copyImage(conversationId: string, path: string): Promise<void>;
   voiceNote(id: string): Promise<{ note: VoiceNote; audio: Uint8Array; mimeType: string }>;
-  /** Saves a pasted or chosen image into the chat's folder for the next message; returns its path there. */
+  /** Saves a pasted or chosen picture or clip into the chat's folder for the next message; returns its path there. */
   attachImage(conversationId: string, name: string, bytes: Uint8Array): Promise<string>;
   detachImage(conversationId: string, path: string): Promise<void>;
   /** Images waiting to go with the chat's next message. */
   attachedImages(conversationId: string): Promise<string[]>;
   generateAvatar(botId: string, direction: string): Promise<string>;
   avatarFromImage(bytes: Uint8Array): Promise<string>;
+  /** A real short call through the gateway: speech then transcription of it, one small image, the clips surface. */
+  testVoice(): Promise<string>;
   testImages(): Promise<string>;
   testVideo(): Promise<string>;
+  clipSpend(): Promise<ClipSpend>;
+  /** Saves stills sampled from an attached clip beside it, for models that read pictures; returns their paths. */
+  attachFrames(conversationId: string, video: string, frames: Uint8Array[]): Promise<string[]>;
+  /** A widget a bot showed with show_widget. */
+  widget(id: string): Promise<{ title: string; html: string; height: number }>;
   calls(conversationId: string): Promise<CallRecord[]>;
   recordCall(record: CallRecord): Promise<void>;
 }

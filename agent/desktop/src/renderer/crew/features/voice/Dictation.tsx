@@ -3,6 +3,7 @@ import { LoaderCircle, Mic, Square } from "lucide-react";
 import type { CrewView } from "../../slots/types.js";
 import { problemText, voiceApi } from "./api.js";
 import { callActive } from "./call-store.js";
+import { mark } from "./probe.js";
 import { microphoneProblem, Recorder } from "./recorder.js";
 
 type DictationState = "idle" | "starting" | "recording" | "transcribing";
@@ -52,8 +53,10 @@ class Dictation {
     this.level = 0;
     if (!keep || !audio) { this.set("idle"); return; }
     this.set("transcribing");
+    mark("dictation-stopped");
     try {
       const { text } = await voiceApi.transcribe(audio, "audio/wav");
+      mark("dictation-text", text);
       if (session === this.session && text) this.insert?.(text);
     } catch (error) {
       if (session === this.session) this.report?.(`Dictation stopped: ${problemText(error)}`);

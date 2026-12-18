@@ -1,4 +1,5 @@
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
+import { fetchGatewayModels } from "../../../../src/gateway/models.js";
 import { MediaCatalog, rankForKind } from "../../../../src/media/catalog.js";
 import { sniffMime } from "../../../../src/media/files.js";
 import { MediaCallError, MediaGateway } from "../../../../src/media/gateway.js";
@@ -43,13 +44,14 @@ export class VoiceGateway {
     const listed = await gateway.getJson<{ data?: { id?: unknown }[] }>("/models");
     const ids = (listed.data ?? []).flatMap((entry) => typeof entry.id === "string" ? [entry.id] : []);
     const audio = audioModels(ids);
+    const seeing = (await fetchGatewayModels(config, { fetch: this.fetchImpl }).catch(() => [])).filter((model) => model.vision === true).map((model) => model.id);
     let catalog = this.catalogs.get(config.apiKey);
     if (!catalog) { catalog = new MediaCatalog(config, { fetch: this.fetchImpl }); this.catalogs.clear(); this.catalogs.set(config.apiKey, catalog); }
     try {
       const models = await catalog.models();
-      return { ...audio, image: rankForKind(models, "image"), video: rankForKind(models, "video"), problem: null };
+      return { ...audio, seeing, image: rankForKind(models, "image"), video: rankForKind(models, "video"), problem: null };
     } catch (error) {
-      return { ...audio, image: [], video: [], problem: (error as Error).message };
+      return { ...audio, seeing, image: [], video: [], problem: (error as Error).message };
     }
   }
 
@@ -95,14 +97,20 @@ export class VoiceGateway {
   }
 
   /** One square picture from a description, as image bytes. */
-  async image(model: string | null, prompt: string): Promise<Uint8Array> {
+  async image(model: string | null, prompt: string, quality?: "low" | "medium" | "high"): Promise<Uint8Array> {
     const chosen = await this.model("image", model);
     const { gateway } = await this.client();
-    const answer = await gateway.postJson<{ data?: { b64_json?: unknown }[] }>("/images/generations", { model: chosen, prompt, n: 1, size: "1024x1024" });
+    const answer = await gateway.postJson<{ data?: { b64_json?: unknown }[] }>("/images/generations", { model: chosen, prompt, n: 1, size: "1024x1024", ...(quality ? { quality } : {}) });
     const encoded = answer.data?.[0]?.b64_json;
     if (typeof encoded !== "string" || encoded === "") throw new MediaCallError("The image model returned no picture.", 200);
     const bytes = new Uint8Array(Buffer.from(encoded, "base64"));
     if (!sniffMime(bytes)?.mime.startsWith("image/")) throw new MediaCallError("The image model returned something that is not a picture.", 200);
     return bytes;
+  }
+
+  /** Reads the caller's clip jobs (one at most): proves the clips surface answers without making one. */
+  async videosAnswer(): Promise<void> {
+    const { gateway } = await this.client();
+    await gateway.getJson("/videos?limit=1");
   }
 }

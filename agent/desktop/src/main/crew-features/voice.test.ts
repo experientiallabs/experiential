@@ -43,6 +43,7 @@ function context(): CrewFeatureContext {
     emit: vi.fn(), send: vi.fn(),
     gateway: async () => gateway,
     workingDirectory: async () => join(root, "work"),
+    history: async () => [],
   };
 }
 const planFor = (speaker: CrewBot): CrewRunPlan => ({ chat: { kind: "bot", id: speaker.id }, conversationId: speaker.conversationId, prompt: "hi", speaker, teammates: [] });
@@ -90,7 +91,7 @@ it("offers send_voice_note only when voice notes are on, and saves the note with
   expect(note.mimeType).toBe("audio/wav");
   await expect(tool!.run({ text: "x".repeat(1_001) }, { plan: planFor(nova), signal: new AbortController().signal })).rejects.toThrow(/limited to 1000 characters; this one is 1001/);
   nova.extensions.voice = { voiceNotes: false };
-  expect((feature.tools!(planFor(nova), ctx) as CrewTool[]).map((entry) => entry.name)).toEqual(["attach_file"]);
+  expect((feature.tools!(planFor(nova), ctx) as CrewTool[]).map((entry) => entry.name)).toEqual(["show_widget", "attach_file"]);
 });
 
 it("gives the runner the bot's media defaults and states the every-reply note in its instructions", async () => {
@@ -100,7 +101,8 @@ it("gives the runner the bot's media defaults and states the every-reply note in
   await feature.handlers!.saveSettings!(ctx, { everyReplyNote: true, imagesPerReply: 2 });
   const nova = roster.bots[0]!;
   nova.extensions.voice = { voice: "zeus", imageModel: "flux-pro" };
-  expect(await feature.media!(planFor(nova), ctx)).toEqual({ image: "flux-pro", speech: "aura-2", transcription: "nova-3", voice: "zeus" });
+  expect(await feature.media!(planFor(nova), ctx)).toEqual({ image: "flux-pro", speech: "aura-2", transcription: "nova-3", voice: "zeus", videoBudgetUsd: 20 });
+  expect(await feature.media!({ ...planFor(nova), origin: "feature" }, ctx)).toMatchObject({ automated: true });
   const text = feature.instructions!(planFor(nova), ctx)!;
   expect(text).toContain("at most 2 images");
   expect(text).toContain("With every reply, also call send_voice_note");
@@ -115,7 +117,7 @@ it("holds pasted images for the next message, within the limits, and names them 
   expect(path).toMatch(/^attachments\/screen-shot-[0-9a-f]{6}\.png$/);
   expect(await feature.handlers!.attachedImages!(ctx, nova.conversationId)).toEqual([path]);
   expect(feature.instructions!(planFor(nova), ctx)).toContain(`the user attached: ${path}`);
-  await expect(feature.handlers!.attachImage!(ctx, nova.conversationId, "x", new Uint8Array([1, 2, 3]))).rejects.toThrow(/clipboard image/);
+  await expect(feature.handlers!.attachImage!(ctx, nova.conversationId, "x", new Uint8Array([1, 2, 3]))).rejects.toThrow(/Could not read that file/);
   await feature.onRunStart!({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, runId: "r" }, ctx);
   expect(await feature.handlers!.attachedImages!(ctx, nova.conversationId)).toEqual([]);
   expect(ctx.emit).toHaveBeenCalledWith("attachments", { conversationId: nova.conversationId });
@@ -143,4 +145,30 @@ it("shows a picture of the bot's folder with attach_file, and refuses other file
   expect(await tool.run({ path: "chart.png" }, call)).toBe("Showing chart.png in the chat.");
   await expect(tool.run({ path: "notes.txt" }, call)).rejects.toThrow(/shows pictures, clips and audio/);
   await expect(tool.run({ path: "../secret.png" }, call)).rejects.toThrow(/inside this workspace|ENOENT/);
+});
+
+it("counts each clip's cost once against today's budget, and remembers the first clip", async () => {
+  const feature = createVoiceFeature(new VoiceHost(fetchImpl));
+  const ctx = context();
+  const nova = roster.bots[0]!;
+  const turn = { id: "run-1", index: 0, events: [
+    { type: "tool_start", id: "t1", name: "generate_video", args: {}, seq: 1, ts: 1 },
+    { type: "tool_end", id: "t1", name: "generate_video", isError: false, output: "", durationMs: 1, seq: 2, ts: 2, media: [{ kind: "video", path: "generated/a.mp4", mimeType: "video/mp4", bytes: 1, model: "veo", costUsd: 1.5, costEstimated: true }] },
+  ] };
+  ctx.history = async () => [turn] as never;
+  await feature.handlers!.saveSettings!(ctx, { videoDailyCredits: 300 });
+  await feature.onRunEnd!({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, runId: "run-1", status: "complete" }, ctx);
+  await feature.onRunEnd!({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, runId: "run-1", status: "complete" }, ctx);
+  expect(await feature.handlers!.clipSpend!(ctx)).toMatchObject({ usd: 1.5, firstClip: { conversationId: nova.conversationId, toolId: "t1" } });
+  expect((await feature.media!(planFor(nova), ctx))?.videoBudgetUsd).toBe(1.5);
+});
+
+it("keeps a widget's page for the chat to show in a sandbox", async () => {
+  const feature = createVoiceFeature(new VoiceHost(fetchImpl));
+  const ctx = context();
+  const tool = (feature.tools!(planFor(roster.bots[0]!), ctx) as CrewTool[]).find((entry) => entry.name === "show_widget")!;
+  const said = await tool.run({ title: "Timer", html: "<p>0:00</p>", height: 9_000 }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal });
+  const id = /Widget ([0-9a-f-]{36}) shown/.exec(said)![1]!;
+  expect(await feature.handlers!.widget!(ctx, id)).toEqual({ title: "Timer", height: 720, html: "<p>0:00</p>" });
+  await expect(tool.run({ title: "Big", html: "x".repeat(210 * 1024) }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal })).rejects.toThrow(/200 KB/);
 });

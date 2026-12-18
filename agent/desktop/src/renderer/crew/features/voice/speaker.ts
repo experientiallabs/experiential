@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { redactSecrets, speakable, utterances } from "../../../../crew-media.js";
 import { blobUrl, problemText, voiceApi } from "./api.js";
+import { mark } from "./probe.js";
 
 export type SpeakerState = "idle" | "preparing" | "speaking" | "paused";
 /** `failed` names the reading the last problem belongs to. */
@@ -83,6 +84,7 @@ class Speaker {
         audio.onended = () => { URL.revokeObjectURL(url); void play(); };
         audio.onerror = () => { URL.revokeObjectURL(url); if (!reading.stopped) { this.set({ problem: "The audio could not play.", failed: key }); this.finish(reading); } };
         this.set({ state: "speaking" });
+        if (reading.next === 1) mark("first-audio", key);
         try { await audio.play(); }
         catch (error) {
           // Interrupted by stop() is not an error.

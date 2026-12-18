@@ -13,6 +13,10 @@ export interface MediaItem {
   seconds?: number;
   voice?: string;
   text?: string;
+  costUsd?: number;
+  costEstimated?: boolean;
+  working?: boolean;
+  frames?: number;
 }
 
 /** The media a tool call produced, from its `tool_end`. */

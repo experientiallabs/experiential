@@ -4,12 +4,14 @@ import { messageFooters, messageRenderers, toolRenderer } from "../../slots/mess
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
+import { sidebarSections } from "../../slots/sidebar.js";
 import { AttachButton, AttachmentStrip } from "./Attachments.js";
 import { AutoRead } from "./AutoRead.js";
 import { BotVoiceTab } from "./BotVoiceTab.js";
-import { CallBar, CallButton, CallRecordRow } from "./Call.js";
+import { CallBar, CallButton, CallPresence, CallRecordRow, TalkKey } from "./Call.js";
 import { DictationButton } from "./Dictation.js";
-import { AttachedFileCard, MediaToolCard, VoiceNoteCard } from "./MediaCards.js";
+import { AttachedFileCard, MediaToolCard, VoiceNoteCard, WidgetCard, WorkingFiles } from "./MediaCards.js";
+import { PictureModelNote } from "./PictureModelNote.js";
 import { MediaViewer } from "./MediaViewer.js";
 import { MediaGenerationSettings, VoiceSettings } from "./Settings.js";
 import { SpeakButton } from "./SpeakButton.js";
@@ -21,13 +23,18 @@ for (const tool of ["generate_image", "edit_image", "generate_video", "speak", "
   messageRenderers.register(toolRenderer({ id: `voice-${tool.replace(/_/g, "-")}`, tool, render: (props) => <MediaToolCard {...props} /> }));
 }
 messageRenderers.register(toolRenderer({ id: "voice-attach-file", tool: "attach_file", render: ({ tool, running, view }) => <AttachedFileCard tool={tool} running={running} view={view} /> }));
+messageRenderers.register(toolRenderer({ id: "voice-widget", tool: "show_widget", render: ({ tool, running }) => <WidgetCard tool={tool} running={running} /> }));
 messageRenderers.register(toolRenderer({ id: "voice-note", tool: "send_voice_note", render: ({ tool, running }) => <VoiceNoteCard tool={tool} running={running} /> }));
 
 messageFooters.register({ id: "voice-read-aloud", render: ({ turn, text, running, speaker, view }) =>
-  <div className="crew-message-footer">
-    {!running && <SpeakButton id={`read-${turn.id}`} text={text} bot={speaker} />}
-    <CallRecordRow turn={turn} view={view} />
-  </div> });
+  <>
+    <WorkingFiles turn={turn} running={running} view={view} />
+    <PictureModelNote turn={turn} speaker={speaker} />
+    <div className="crew-message-footer">
+      {!running && <SpeakButton id={`read-${turn.id}`} text={text} bot={speaker} />}
+      <CallRecordRow turn={turn} view={view} />
+    </div>
+  </> });
 
 composerAccessories.register({ id: "voice-attach", order: 40, render: ({ view }) => <AttachButton view={view} /> });
 composerAccessories.register({ id: "voice-dictation", order: 50, render: ({ view }) => <DictationButton view={view} /> });
@@ -41,3 +48,5 @@ settingsSections.register({ id: "media", label: "Images and video", render: () =
 
 overlays.register({ id: "voice-viewer", render: (view) => <MediaViewer view={view} /> });
 overlays.register({ id: "voice-auto-read", render: (view) => <AutoRead view={view} /> });
+overlays.register({ id: "voice-talk-key", render: () => <TalkKey /> });
+sidebarSections.register({ id: "voice-call", order: 10, render: (view) => <CallPresence view={view} /> });

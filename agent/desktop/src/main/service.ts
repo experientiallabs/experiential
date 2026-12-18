@@ -34,7 +34,11 @@ const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chr
  * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
  * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
  */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[]; media?: RunMediaDefaults }
+export interface RunAdditions {
+  instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[]; media?: RunMediaDefaults;
+  /** A model for this one run instead of the bot's (a Crew feature's choice, such as a picture-reading model). */
+  model?: string;
+}
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;

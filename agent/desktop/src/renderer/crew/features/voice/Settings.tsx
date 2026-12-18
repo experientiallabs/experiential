@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, voiceLabel, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
 import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
 import { useModelName } from "../../../components/ModelPicker.js";
@@ -67,6 +67,9 @@ export function VoiceSettings() {
       <SettingsRow title="Wait after you stop talking" description="The quiet that ends your turn in a call.">
         <Choice label="Wait after you stop talking" value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: `${pause} s` }))} onChange={(turnPause) => save({ turnPause })} />
       </SettingsRow>
+      <SettingsRow title="Check voice" description="Speaks a short line and hears it back through the gateway.">
+        <TestButton run={() => voiceApi.testVoice()} />
+      </SettingsRow>
       <SettingsRow title="Microphone" description="Dictation (⌘D) and calls record here and send the clip to the gateway to be transcribed.">
         <button type="button" className="button" onClick={() => void voiceApi.openMicrophoneSettings()}>Open System Settings</button>
       </SettingsRow>
@@ -93,6 +96,8 @@ export function MediaGenerationSettings() {
   const line = (models: string[] | undefined, chosen: string | null, what: string): ReactNode => !catalog ? problem ?? "Checking..."
     : catalog.problem ? `Could not read the model list: ${catalog.problem}` : !models?.length ? `Not set up: no ${what} model is available to this key.`
       : chosen ? `Ready · ${what}s are made with ${modelName(chosen)}` : "Ready · each request uses the best listed model";
+  const [spent, setSpent] = useState<number | null>(null);
+  useEffect(() => { void voiceApi.clipSpend().then((spend) => setSpent(Math.round(spend.usd * 100)), () => {}); }, []);
   const count = (max: number) => Array.from({ length: max }, (_, index) => ({ value: index + 1, label: String(index + 1) }));
   return <div className="space-y-6">
     <SettingsGroup title="Images">
@@ -100,10 +105,17 @@ export function MediaGenerationSettings() {
       <SettingsRow title="Image model" description="Bots and bot avatars use it.">
         <ModelChoice label="Image model" value={settings.imageModel} models={catalog?.image} automatic="Automatic" onChange={(imageModel) => save({ imageModel })} />
       </SettingsRow>
+      <SettingsRow title="Detail" description="For models that take a quality; higher costs more.">
+        <Choice label="Image detail" value={settings.imageQuality} onChange={(imageQuality) => save({ imageQuality })}
+          options={[{ value: "auto", label: "Automatic" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }]} />
+      </SettingsRow>
       <SettingsRow title="Images per reply">
         <Choice label="Images per reply" value={settings.imagesPerReply} options={count(10)} onChange={(imagesPerReply) => save({ imagesPerReply })} />
       </SettingsRow>
-      <SettingsRow title="Check the image model"><TestButton run={() => voiceApi.testImages()} /></SettingsRow>
+      <SettingsRow title="Messages with pictures" description="Go to this model when a bot's own model cannot see pictures.">
+        <ModelChoice label="Model for messages with pictures" value={settings.pictureModel} models={catalog?.seeing} automatic="Automatic" onChange={(pictureModel) => save({ pictureModel })} />
+      </SettingsRow>
+      <SettingsRow title="Check the image model" description="Makes one small test picture."><TestButton run={() => voiceApi.testImages()} /></SettingsRow>
     </SettingsGroup>
     <SettingsGroup title="Video clips">
       <p className="pt-2 text-xs text-muted" role="status">{line(catalog?.video, settings.videoModel, "clip")}</p>
@@ -113,7 +125,11 @@ export function MediaGenerationSettings() {
       <SettingsRow title="Clips per reply">
         <Choice label="Clips per reply" value={settings.clipsPerReply} options={count(30)} onChange={(clipsPerReply) => save({ clipsPerReply })} />
       </SettingsRow>
-      <SettingsRow title="Check the video model"><TestButton run={() => voiceApi.testVideo()} /></SettingsRow>
+      <SettingsRow title="Daily limit" description={spent === null ? "Credits bots may spend on clips each day." : `Credits bots may spend on clips each day. Spent today: ${spent} credits.`}>
+        <Choice label="Daily clip limit" value={settings.videoDailyCredits} onChange={(videoDailyCredits) => save({ videoDailyCredits })}
+          options={[...new Set([100, 500, 1_000, 2_000, 5_000, 10_000, settings.videoDailyCredits])].sort((a, b) => a - b).map((value) => ({ value, label: `${value.toLocaleString()} credits` }))} />
+      </SettingsRow>
+      <SettingsRow title="Check the video model" description="Asks the clips service; no clip is made."><TestButton run={() => voiceApi.testVideo()} /></SettingsRow>
     </SettingsGroup>
     {saveProblem && <p role="alert" className="text-xs text-danger">{saveProblem}</p>}
   </div>;
