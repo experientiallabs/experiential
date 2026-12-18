@@ -31,16 +31,15 @@ function fakeDocker(state: { exists: boolean; running: boolean }) {
   return { exec, calls };
 }
 
-it("finds a running runtime, creates the bot's sandbox with only its folder mounted, and runs commands in it", async () => {
+it("finds a running runtime and runs commands in the bot's sandbox", async () => {
   const state = { exists: false, running: false };
   const docker = fakeDocker(state);
   const sandboxes = new LocalSandboxes(docker.exec, { PATH: bin });
   expect(await sandboxes.detect()).toEqual({ name: "docker", path: join(bin, "docker"), version: "27.1.0" });
   expect(await sandboxes.status("Bot-1234-abcd")).toMatchObject({ state: "missing", name: sandboxName("Bot-1234-abcd") });
-  expect((await sandboxes.create("Bot-1234-abcd", "/data/sandbox/bot")).state).toBe("running");
-  const run = docker.calls.find((args) => args[0] === "run")!;
-  expect(run).toEqual(expect.arrayContaining(["--volume", "/data/sandbox/bot:/work", "--name", "exp-crew-bot1234abcd", "debian:stable-slim"]));
-  expect(run.filter((arg) => arg === "--volume")).toHaveLength(1);
+  // The private desktop feature creates the container; here it already runs.
+  state.exists = true; state.running = true;
+  expect((await sandboxes.status("Bot-1234-abcd")).state).toBe("running");
   expect(await sandboxes.run("Bot-1234-abcd", "echo hello", 5000, new AbortController().signal)).toEqual({ code: 2, output: "hello\n\nwarning\n" });
   expect(docker.calls.at(-1)).toEqual(["exec", "--workdir", "/work", "exp-crew-bot1234abcd", "sh", "-lc", "echo hello"]);
   expect((await sandboxes.stop("Bot-1234-abcd")).state).toBe("stopped");
@@ -56,7 +55,7 @@ it("reports no runtime when none is installed or its engine is not running", asy
   const sandboxes = new LocalSandboxes(exec, { PATH: bin });
   expect(await sandboxes.detect()).toBeNull();
   expect((await sandboxes.status("bot")).runtime).toBeNull();
-  await expect(sandboxes.create("bot", "/tmp/x")).rejects.toThrow(/Start Docker Desktop or Podman/);
+  await expect(sandboxes.run("bot", "true", 1000, new AbortController().signal)).rejects.toThrow(/Start Docker Desktop or Podman/);
   const empty = new LocalSandboxes(exec, { PATH: join(bin, "missing") });
   sandboxes.refresh();
   expect(await empty.detect()).toBeNull();

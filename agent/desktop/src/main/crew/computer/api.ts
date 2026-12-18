@@ -48,9 +48,6 @@ export interface ComputerApi {
   ask(chat: CrewChat, frameId: string, region: PointRegion | null, question: string): Promise<void>;
   activity(): Promise<ActivityEntry[]>;
   clearActivity(): Promise<void>;
-  sandbox(botId: string): Promise<SandboxStatus>;
-  sandboxAction(botId: string, action: "create" | "start" | "stop" | "remove"): Promise<SandboxStatus>;
-  openSandboxFolder(botId: string): Promise<void>;
 }
 
 /** Events the host module emits to the renderer. */

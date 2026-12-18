@@ -85,15 +85,6 @@ export class LocalSandboxes {
     return { runtime, state: running === "true" ? "running" : "stopped", name, image: this.image, folder: folder || null };
   }
 
-  /** Creates and starts the bot's sandbox with its folder mounted at /work. */
-  async create(botId: string, folder: string, signal?: AbortSignal): Promise<SandboxStatus> {
-    const runtime = await this.need();
-    const name = containerFor(botId);
-    const result = await this.exec(runtime.path, ["run", "--detach", "--name", name, "--label", "exp-code.crew=1", "--memory", "2g", "--cpus", "2",
-      "--volume", `${folder}:/work`, "--workdir", "/work", "--init", this.image, "sleep", "infinity"], { signal, timeoutMs: 5 * 60_000 });
-    if (result.code !== 0) throw new Error(`The sandbox could not start: ${lastLine(result.stderr) || "the runtime refused it."}`);
-    return this.status(botId);
-  }
   async start(botId: string): Promise<SandboxStatus> { await this.lifecycle(botId, "start"); return this.status(botId); }
   async stop(botId: string): Promise<SandboxStatus> { await this.lifecycle(botId, "stop"); return this.status(botId); }
   /** Deletes the bot's own container only; the shared one outlives any single bot. */

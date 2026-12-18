@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { CrewBot } from "../../shared.js";
 import type { ComputerApi, ComputerExtension, ComputerOverview, ComputerSettings, PointRegion } from "../crew/computer/api.js";
@@ -136,9 +135,6 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       return tools;
     },
     async onConversationDeleted(conversationId) { await frames?.remove(conversationId); },
-    async onRemoved(kind, record) {
-      if (kind === "bot" && (await sandboxes.status(record.id)).state !== "missing") await sandboxes.remove(record.id);
-    },
     handlers: {
       overview: () => overview(),
       async setSettings(ctx, change) {
@@ -212,27 +208,6 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       },
       activity: async () => control.recentActivity(),
       clearActivity: async () => { control.clearActivity(); },
-      sandbox: async (ctx, botId) => sandboxes.status(botOf(ctx, botId).id),
-      async sandboxAction(ctx, botId, action) {
-        const bot = botOf(ctx, botId);
-        switch (action) {
-          case "create": {
-            const folder = sandboxFolder(ctx, bot.id);
-            await mkdir(folder, { recursive: true, mode: 0o700 });
-            sandboxes.refresh();
-            return sandboxes.create(bot.id, folder);
-          }
-          case "start": return sandboxes.start(bot.id);
-          case "stop": return sandboxes.stop(bot.id);
-          case "remove": return sandboxes.remove(bot.id);
-          default: throw new Error("Unknown sandbox action.");
-        }
-      },
-      async openSandboxFolder(ctx, botId) {
-        const folder = sandboxFolder(ctx, botOf(ctx, botId).id);
-        await mkdir(folder, { recursive: true, mode: 0o700 });
-        await need().platform.openPath(folder);
-      },
     },
   });
 }
