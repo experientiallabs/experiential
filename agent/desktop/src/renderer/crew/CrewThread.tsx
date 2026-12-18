@@ -39,7 +39,8 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   const modelName = useModelName();
   const crew = useCrewView();
   const view = turnView(turn.events);
-  const handoffs = delegations(turn.events);
+  // A feature that draws the subagent tool (richer hand-off cards) replaces the built-in ones.
+  const handoffs = messageRenderers.entries().some((entry) => "tool" in entry && entry.tool === "subagent") ? [] : delegations(turn.events);
   // Features draw their own tools as cards in the transcript, and cards for events of a kind.
   const renderers = messageRenderers.entries();
   const toolCard = (name: string) => renderers.find((entry) => "tool" in entry && entry.tool === name);
