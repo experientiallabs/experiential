@@ -198,7 +198,7 @@ export const memory = defineCrewFeature<MemoryApi>({
       const owner = ownerOf(ctx, ownerValue);
       if (until !== undefined && until !== null && until !== "" && !isDay(until)) throw new Error("Use a date like 2026-12-31.");
       const rel = owner.kind === "person" ? ABOUT_FILE : MEMORY_FILE;
-      await addEntry(storeOf(ctx), owner, rel, { text: text(body, "The note"), ...(typeof until === "string" && until ? { until } : {}), ...(owner.kind === "channel" ? { by: "you" } : {}) }, YOU);
+      await addEntry(storeOf(ctx), owner, rel, { text: text(body, "The note"), ...(typeof until === "string" && until ? { until } : {}), ...(owner.kind === "person" ? {} : { by: "you" }) }, YOU);
       changed(ctx, owner);
     },
     forget: async (ctx, ownerValue, path, line) => {

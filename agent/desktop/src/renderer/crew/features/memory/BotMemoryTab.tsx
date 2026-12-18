@@ -3,6 +3,7 @@ import { ChevronRight, FolderOpen, Trash2, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import type { MemoryCapacity, MemoryOverview } from "../../../../main/crew-features/memory.js";
 import { useCrewView } from "../../view.js";
+import { t } from "../../locales/use-locale.js";
 import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.js";
 import { MemoryEditor } from "./MemoryEditor.js";
 import { MemoryJournal } from "./MemoryJournal.js";
@@ -106,7 +107,7 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
         {notes.map((entry) => <li key={entry.line} className="memory-note">
           <div className="min-w-0 flex-1">
             <p className="memory-note-text">{entry.text.replace(/ \(noticed\)$/, "")}</p>
-            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}{entry.text.endsWith(" (noticed)") ? " · noticed in a chat" : ""}</p>
+            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}{entry.text.endsWith(" (noticed)") ? " · noticed in a chat" : ""}{entry.by === "you" ? ` · ${t("memory.addedByYou")}` : ""}</p>
           </div>
           <button type="button" className="memory-icon" aria-label={`Forget: ${entry.text}`} title="Forget" onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
         </li>)}
