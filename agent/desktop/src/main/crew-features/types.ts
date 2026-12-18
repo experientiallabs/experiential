@@ -1,6 +1,7 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
+import type { CrewAppServices } from "./services.js";
 
 export type { CrewRunPlan };
 
@@ -23,6 +24,8 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** The app beyond the roster: skills, connectors, models, history, runs and dialogs (`services.ts`). */
+  readonly app: CrewAppServices;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

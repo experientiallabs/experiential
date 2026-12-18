@@ -1,0 +1,46 @@
+import type { ActiveRun, ConnectorStatus, Conversation, DesktopModel, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { CrewRosterStore } from "../crew.js";
+import type { RunListener } from "../service.js";
+
+/** A file the user picks in a native dialog. `null` when they cancel. */
+export interface CrewDialogs {
+  /** An existing file (or, with `folder`, a folder) to read. */
+  open(options: { title: string; folder?: boolean; filters?: { name: string; extensions: string[] }[] }): Promise<string | null>;
+  /** Where to write a new file. */
+  save(options: { title: string; defaultName: string; filters?: { name: string; extensions: string[] }[] }): Promise<string | null>;
+}
+
+/**
+ * The parts of the app beyond the roster that a feature may use: creating bots and channels,
+ * their skills, the connector directory, models, run history and state, and file dialogs. The
+ * app passes one set to every feature (`ctx.app`); tests pass fakes.
+ */
+export interface CrewAppServices {
+  /** The app's version, as `exp-code --version` prints it. */
+  version: string;
+  /** Creates and edits bots and channels, with the same checks as the editors. */
+  roster: Pick<CrewRosterStore, "saveBot" | "saveChannel" | "setConnectors" | "speakers">;
+  conversation(id: string): Conversation;
+  skills: {
+    list(conversationId: string): Promise<SkillSummary[]>;
+    read(conversationId: string, ref: SkillRef): Promise<SkillDraft>;
+    /** Adds a skill to a conversation's own library (`chat` scope). */
+    add(conversationId: string, draft: SkillDraft): Promise<void>;
+  };
+  connectors(): Promise<ConnectorStatus[]>;
+  /** The account's gateway models; empty when signed out. */
+  models(): Promise<DesktopModel[]>;
+  history(conversationId: string): Promise<Turn[]>;
+  activeRuns(): ActiveRun[];
+  /** Tool requests of this conversation that wait for the user. */
+  approvals(conversationId: string): ToolApproval[];
+  stop(conversationId: string): Promise<void>;
+  /** Observes runs; listeners stay for the app's lifetime. */
+  listen(listener: RunListener): void;
+  dialogs: CrewDialogs;
+}
+
+/** Services for a host built without them (tests of other features): every use says so. */
+export const missingServices: CrewAppServices = new Proxy({} as CrewAppServices, {
+  get: (_target, name) => { if (name === "then") return undefined; throw new Error(`This Crew host has no app services (${String(name)}).`); },
+});

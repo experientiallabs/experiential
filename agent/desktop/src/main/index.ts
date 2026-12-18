@@ -14,6 +14,7 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
+import { closeShareControl } from "./crew-features/share.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 
 const ORIGIN = "exp-code://app";
@@ -177,6 +178,27 @@ if (ownsLock) void app.whenReady().then(async () => {
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     await new CrewFeatureHost(crewFeatures, {
       root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
+      services: {
+        version: app.getVersion(), roster: crew, conversation: (id) => service.store.get(id),
+        skills: {
+          list: (id) => service.skills.list(id), read: (id, ref) => service.skills.read(id, ref),
+          add: (id, draft) => service.skills.save(id, "chat", draft, true),
+        },
+        connectors: () => connectors.statuses(), models: async () => (await service.state()).models,
+        history: (id) => service.store.history(id), activeRuns: () => service.activeState(),
+        approvals: (id) => service.approvals.list().filter((entry) => entry.conversationId === id),
+        stop: (id) => service.stop(id), listen: (listener) => service.listen(listener),
+        dialogs: {
+          open: async ({ title, folder, filters }) => {
+            const result = await dialog.showOpenDialog(window!, { title, filters, properties: folder ? ["openDirectory"] : ["openFile"] });
+            return result.canceled ? null : result.filePaths[0] ?? null;
+          },
+          save: async ({ title, defaultName, filters }) => {
+            const result = await dialog.showSaveDialog(window!, { title, defaultPath: join(app.getPath("documents"), defaultName), filters, properties: ["createDirectory", "showOverwriteConfirmation"] });
+            return result.canceled ? null : result.filePath ?? null;
+          },
+        },
+      },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
@@ -296,5 +318,5 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   quitting = true;
   loginController?.abort();
-  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance]).then(() => app.quit());
+  void Promise.allSettled([connectors?.reset(), service?.close(), savingAppearance, closeShareControl()]).then(() => app.quit());
 });
