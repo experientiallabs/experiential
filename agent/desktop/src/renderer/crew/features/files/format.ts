@@ -35,3 +35,9 @@ export function changedLine(file: FilesEntry): string {
 }
 
 export const baseName = (path: string) => path.split("/").at(-1) ?? path;
+
+/** The row's second line: who changed it and when, and "Not shared" when no reply in its chat named it. */
+export function rowMeta(file: FilesEntry): string {
+  return `${changedLine(file)}${file.shared === false ? " · Not shared" : ""}`;
+}
+export const NOT_SHARED_HINT = "No reply in this chat named this file. Ask the bot to share it in the chat.";

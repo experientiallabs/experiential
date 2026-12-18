@@ -1,4 +1,5 @@
 import { lstat, mkdir, readFile } from "node:fs/promises";
+import { readSmallText } from "./files-history.js";
 import { cleanRelative, confined, walk } from "./files-paths.js";
 import { previewFile } from "./files-preview.js";
 import type { FilesAction } from "./files-types.js";
@@ -37,7 +38,7 @@ async function readForBot(absolute: string, path: string): Promise<string> {
   return text.length > READ_CHARS ? `${text.slice(0, READ_CHARS)}\n[Truncated: the file is longer.]` : text;
 }
 
-export function teamTools(ctx: CrewFeatureContext, canEdit: boolean, wrote: (path: string, action: FilesAction) => Promise<void>): CrewTool[] {
+export function teamTools(ctx: CrewFeatureContext, canEdit: boolean, wrote: (path: string, action: FilesAction, before: string | null) => Promise<void>): CrewTool[] {
   const dir = async () => { const path = teamFilesDir(ctx); await mkdir(path, { recursive: true, mode: 0o700 }); return path; };
   const tools: CrewTool[] = [{
     name: "team_files_list",
@@ -99,10 +100,11 @@ export function teamTools(ctx: CrewFeatureContext, canEdit: boolean, wrote: (pat
       const info = await lstat(absolute).catch(() => null);
       if (info && !info.isFile()) throw new Error(`${path} is a folder.`);
       if (info && mode === "create") throw new Error(`${path} already exists. Use mode replace or append.`);
+      const before = info ? await readSmallText(absolute) : null;
       const text = mode === "append" && info ? `${await readFile(absolute, "utf8")}${args.content}` : args.content;
       if (Buffer.byteLength(text) > WRITE_BYTES) throw new Error("Team files written by a bot are limited to 1 MB.");
       await writeTextAtomic(absolute, text);
-      await wrote(path, info ? "changed" : "created");
+      await wrote(path, info ? "changed" : "created", before);
       return `${info ? "Updated" : "Created"} ${path} in the team files.`;
     },
   });

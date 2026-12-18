@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { docxBlocks, parseDelimited, pdfText, sniffDelimiter, xlsxFirstSheet } from "./files-docs.js";
+import { docxBlocks, parseDelimited, pdfText, sniffDelimiter, xlsxSheet } from "./files-docs.js";
 import type { FilesPreview } from "./files-types.js";
 
 /** Reads one file for the preview pane, choosing the viewer by extension, within per-viewer size limits. */
@@ -64,7 +64,7 @@ function utf8(bytes: Buffer): string | null {
 }
 
 /** A preview of the file at `absolute`, shown as `path`. */
-export async function previewFile(absolute: string, path: string): Promise<FilesPreview> {
+export async function previewFile(absolute: string, path: string, sheet = 0): Promise<FilesPreview> {
   const viewer = viewerFor(path);
   const limit = viewer === "image" ? PREVIEW_LIMITS.image : viewer === "table" ? PREVIEW_LIMITS.table
     : viewer === "pdf" || viewer === "docx" || viewer === "xlsx" ? PREVIEW_LIMITS.document : PREVIEW_LIMITS.text;
@@ -77,7 +77,7 @@ export async function previewFile(absolute: string, path: string): Promise<Files
       case "image": return { kind: "image", path, size, dataUrl: `data:image/${IMAGE_TYPES[extension]};base64,${bytes.toString("base64")}` };
       case "pdf": return { kind: "pdf", path, size, ...pdfText(bytes) };
       case "docx": return { kind: "docx", path, size, blocks: docxBlocks(bytes) };
-      case "xlsx": { const sheet = xlsxFirstSheet(bytes); return { kind: "table", path, size, table: sheet.table, sheet: sheet.sheet, sheets: sheet.sheets }; }
+      case "xlsx": { const read = xlsxSheet(bytes, sheet); return { kind: "table", path, size, table: read.table, sheet: read.sheet, sheets: read.sheets, sheetIndex: read.index }; }
       case "table": {
         const text = utf8(bytes);
         if (text === null) return { kind: "none", path, size, reason: NO_PREVIEW };

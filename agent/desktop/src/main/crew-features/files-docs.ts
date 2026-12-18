@@ -140,8 +140,8 @@ function columnIndex(reference: string): number {
   return index - 1;
 }
 
-/** A .xlsx workbook's sheet names and its first sheet as a table. */
-export function xlsxFirstSheet(buffer: Buffer): { sheets: string[]; sheet: string; table: FilesTable } {
+/** A .xlsx workbook's sheet names and one sheet (the first by default) as a table. */
+export function xlsxSheet(buffer: Buffer, index = 0): { sheets: string[]; sheet: string; index: number; table: FilesTable } {
   const zip = readZip(buffer);
   const workbook = zip.read("xl/workbook.xml")?.toString("utf8");
   if (!workbook) throw new Error("This file is not a spreadsheet.");
@@ -149,11 +149,12 @@ export function xlsxFirstSheet(buffer: Buffer): { sheets: string[]; sheet: strin
   if (!sheets.length) throw new Error("This workbook has no sheets.");
   const relations = new Map([...(zip.read("xl/_rels/workbook.xml.rels")?.toString("utf8") ?? "").matchAll(/<Relationship\s[^>]*\/?>/g)]
     .map((match) => attributes(match[0])).map((relation) => [relation.Id ?? "", relation.Target ?? ""]));
-  const first = sheets[0]!;
+  const chosen = Number.isInteger(index) && index >= 0 && index < sheets.length ? index : 0;
+  const first = sheets[chosen]!;
   const target = relations.get(first["r:id"] ?? "") ?? "worksheets/sheet1.xml";
   const path = target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}`;
   const xml = zip.read(path)?.toString("utf8");
-  if (!xml) throw new Error("This workbook's first sheet is missing.");
+  if (!xml) throw new Error("This sheet is missing from the workbook.");
   const shared = [...(zip.read("xl/sharedStrings.xml")?.toString("utf8") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)]
     .map((item) => [...item[1]!.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((text) => xmlText(text[1]!)).join(""));
   const rows: string[][] = [];
@@ -176,7 +177,7 @@ export function xlsxFirstSheet(buffer: Buffer): { sheets: string[]; sheet: strin
     rows.push(cells);
   }
   while (rows.length && rows.at(-1)!.every((cell) => cell === "")) rows.pop();
-  return { sheets: sheets.map((sheet) => sheet.name ?? "Sheet"), sheet: first.name ?? "Sheet", table: { rows, totalRows: Math.max(totalRows, rows.length), columns, truncated } };
+  return { sheets: sheets.map((sheet) => sheet.name ?? "Sheet"), sheet: first.name ?? "Sheet", index: chosen, table: { rows, totalRows: Math.max(totalRows, rows.length), columns, truncated } };
 }
 
 /** A PDF's page count and its text, read from its content streams. Fonts with custom encodings may read as gaps. */

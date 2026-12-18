@@ -210,3 +210,36 @@ it("previews by kind with size limits", async () => {
   expect(await call("preview", root, "big.md")).toMatchObject({ kind: "none", reason: expect.stringMatching(/Too large/) });
   await expect(call("preview", "bot:nope", "a.png")).rejects.toThrow(/Choose a folder/);
 });
+
+it("keeps the earlier copy of a text file a run changed, and tells shared files from the rest", async () => {
+  const app = await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const dir = work(nova.conversationId);
+  await writeFile(join(dir, "notes.md"), "one\ntwo\n");
+  await writeFile(join(dir, "draft.txt"), "x");
+  services.history = vi.fn(async () => [{ id: "r", index: 0, events: [{ seq: 1, ts: 0, type: "text" as const, delta: "I updated `notes.md` for you." }] }]);
+  const plan = { chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
+  await turn(app, plan, () => writeFile(join(dir, "notes.md"), "one\nTWO\nthree\n"));
+  await vi.waitFor(async () => expect(await call("changes", `bot:${nova.id}`, "notes.md")).toMatchObject({ before: "one\ntwo\n", after: "one\nTWO\nthree\n", by: { name: "Nova" } }));
+  const listing = await call<{ files: { path: string; shared?: boolean; last?: { changes?: boolean } }[] }>("list", `bot:${nova.id}`);
+  expect(listing.files.find((file) => file.path === "notes.md")).toMatchObject({ shared: true, last: { changes: true } });
+  expect(listing.files.find((file) => file.path === "draft.txt")?.shared).toBe(false);
+  expect(await call("changes", `bot:${nova.id}`, "draft.txt")).toBeNull();
+});
+
+it("names a bot's working folder, asks before moving it and remembers chosen folders", async () => {
+  await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const chat = { kind: "bot", id: nova.id };
+  expect(await call("folderInfo", chat)).toMatchObject({ kind: "project", recent: [] });
+  const project = join(root, "project");
+  await mkdir(project);
+  vi.mocked(services.confirm).mockResolvedValueOnce(false);
+  expect(await call("confirmFolder", chat, { kind: "project", path: project })).toBe(false);
+  expect(services.confirm).toHaveBeenLastCalledWith("Move Nova to project?", expect.stringContaining("Files it already made stay where they are"), "Move");
+  services.workingDirectory = async () => project;
+  await call("folderChanged", chat, { kind: "project", path: project });
+  services.workingDirectory = async (id) => work(id);
+  expect((await call<{ recent: string[] }>("folderInfo", chat)).recent).toEqual([await realpath(project)]);
+  await expect(call("folderInfo", { kind: "bot", id: "nope" })).rejects.toThrow(/Choose a bot/);
+});
