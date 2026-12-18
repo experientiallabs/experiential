@@ -8,7 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { DepartmentMenu } from "./DepartmentsSection.js";
 import { MapComposer } from "./MapComposer.js";
 import { EdgeLines, HandOffFooter, mapEdges, useHandOffs } from "./MapEdges.js";
-import { act, api, membersOf, openDialog, reload, setMap } from "./store.js";
+import { act, api, membersOf, openDialog, openGroupChat, reload, setMap } from "./store.js";
 
 const MIN_ZOOM = 0.3, MAX_ZOOM = 1.5, TILE = 288, GAP = 48;
 const GENERAL = "general";
@@ -200,6 +200,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
         <p className="truncate text-xs text-muted">Your bots, their departments and who leads them.</p>
       </div>
       <div className="relative ml-auto flex items-center gap-2">
+        <button className="button" onClick={() => void openGroupChat("everyone", view)} title="The group chat of every department">Open Everyone</button>
         <button className="button" aria-haspopup="dialog" onClick={() => openDialog({ kind: "coordination" })}><Network size={14} />Coordination</button>
         <button className="button" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus size={14} />Add</button>
         {adding && <div role="menu" aria-label="Add" className="crew-menu" style={{ position: "absolute", top: "calc(100% + 4px)", right: 40 }}>

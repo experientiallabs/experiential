@@ -66,3 +66,13 @@ export function membersOf(department: Department, bots: readonly CrewBot[]): Cre
   const ids = department.chiefId ? [department.chiefId, ...department.botIds.filter((id) => id !== department.chiefId)] : department.botIds;
   return ids.flatMap((id) => bots.filter((bot) => bot.id === id));
 }
+
+/** Opens an auto group chat ("everyone" or a department id) and selects it. */
+export async function openGroupChat(key: string, view: { refresh(): Promise<void>; select(chat: { kind: "channel"; id: string }): void; report(problem: string): void }): Promise<void> {
+  const result = await act(() => api.openGroup(key), view.report);
+  if (!result) return;
+  await view.refresh();
+  view.select({ kind: "channel", id: result.channelId });
+  setMap(false);
+  if (result.left) view.report(`A group chat holds 8 bots at most, so ${result.left} ${result.left === 1 ? "bot was" : "bots were"} left out.`);
+}

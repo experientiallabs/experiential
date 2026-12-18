@@ -5,6 +5,7 @@ import { crewColors, type CrewColor } from "../../shared.js";
 import { byteLength, pausedBotIds, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 import { handOffTool, readCoordination, readHandOffs, settleHandOff, writeCoordination } from "./departments-coordination.js";
+import { openGroup, syncGroups } from "./departments-groups.js";
 import { loadAllMemory, memoryHandlers, memoryInstructions, memoryTool } from "./departments-memory.js";
 
 const FILE = "departments.json";
@@ -70,6 +71,8 @@ function store(ctx: CrewFeatureContext) {
       await ctx.writeJson(FILE, { version: 1, departments: saved } satisfies Saved);
       cached.set(ctx, saved);
       ctx.emit("changed");
+      // Auto group chats follow their departments; a failure there never undoes the change.
+      void syncGroups(ctx, saved).catch(() => {});
       return result;
     });
     writing = next.catch(() => {});
@@ -171,6 +174,10 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       return saved;
     },
     handOffs: (ctx) => readHandOffs(ctx),
+    openGroup: async (ctx, key) => {
+      if (typeof key !== "string") throw new Error("Choose a department.");
+      return openGroup(ctx, key, await of(ctx).read());
+    },
     memory: async (ctx, id) => memoryHandlers.memory(ctx, find(await of(ctx).read(), id).id),
     addMemory: async (ctx, id, draft) => memoryHandlers.addMemory(ctx, find(await of(ctx).read(), id).id, draft),
     editMemory: async (ctx, id, entry, draft, seen) => memoryHandlers.editMemory(ctx, find(await of(ctx).read(), id).id, entry, draft, seen),

@@ -4,7 +4,7 @@ import { crewColors, type CrewColor } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { BotAvatar, avatarState } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
-import { act, api, membersOf, openDialog, reload, setMap, useDepartments } from "./store.js";
+import { act, api, membersOf, openDialog, openGroupChat, reload, setMap, useDepartments } from "./store.js";
 
 const COLLAPSED = "crew-departments-collapsed";
 function readCollapsed(): Set<string> {
@@ -56,6 +56,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     {item("New bot defaults", () => openDialog({ kind: "defaults", id: department.id }))}
     {item("Settings for all bots…", () => openDialog({ kind: "bulk", id: department.id }), { disabled: !department.botIds.length })}
     {item("New bot", () => openDialog({ kind: "new-bot", id: department.id }))}
+    {item("Open group chat", () => openGroupChat(department.id, view), { disabled: department.botIds.length < 2 })}
     {item("Rename", () => openDialog({ kind: "rename", id: department.id }))}
     {item("Save as template…", () => openDialog({ kind: "template", id: department.id }), { disabled: !department.botIds.length })}
     <hr />

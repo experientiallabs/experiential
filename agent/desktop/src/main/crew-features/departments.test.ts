@@ -157,3 +157,17 @@ it("remembers facts for a department: user entries at once, bot proposals after 
   entries = await call<Entry[]>("restoreMemory", a.id, dana.id, 0);
   expect(JSON.stringify(entries)).toContain("Owns pricing.");
 });
+
+it("opens a department's group chat and Everyone, and keeps the department's chat in step with its bots", async () => {
+  const [nova, orin, wren] = [await bot("Nova"), await bot("Orin"), await bot("Wren")];
+  const a = await call<Department>("create", "A", [nova.id, orin.id]);
+  await expect(call("openGroup", (await call<Department>("create", "Solo", [wren.id])).id)).rejects.toThrow(/at least two bots/);
+  const group = await call<{ channelId: string; left: number }>("openGroup", a.id);
+  const channel = () => roster.roster().channels.find((entry) => entry.id === group.channelId)!;
+  expect(channel()).toMatchObject({ name: "A", leadId: nova.id, memberIds: [orin.id], extensions: { departments: { auto: a.id } } });
+  expect((await call<{ channelId: string }>("openGroup", a.id)).channelId).toBe(group.channelId);
+  await call("moveBots", a.id, [wren.id]);
+  await expect.poll(() => channel().memberIds).toEqual([orin.id, wren.id]);
+  const everyone = await call<{ channelId: string }>("openGroup", "everyone");
+  expect(roster.roster().channels.find((entry) => entry.id === everyone.channelId)!.name).toBe("Everyone");
+});

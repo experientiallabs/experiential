@@ -157,6 +157,8 @@ export interface DepartmentsApi {
   setCoordination(value: Coordination): Promise<Coordination>;
   /** The latest hand-offs between bots, oldest first (at most 200). */
   handOffs(): Promise<HandOff[]>;
+  /** Opens (creating or updating) an auto group chat: "everyone", or a department id. `left`: bots that did not fit. */
+  openGroup(key: string): Promise<{ channelId: string; left: number }>;
   memory(id: string): Promise<MemoryEntry[]>;
   addMemory(id: string, draft: MemoryDraft): Promise<MemoryEntry[]>;
   /** Changes an entry; `seen` is the updatedAt the user edited, refused when it changed meanwhile. */
