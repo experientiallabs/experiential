@@ -1,133 +1,100 @@
-import { crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type CrewRoster } from "../../shared.js";
-import type { CrewFeatureContext } from "../crew-features/types.js";
-import { ControlError, CONTROL_PROTOCOL, type ControlHandler } from "./control.js";
-import type { RunWatcher, WaitOutcome } from "./runs.js";
-import type { ExportTarget, ImportPlan } from "./share-build.js";
-import type { InstallOutcome } from "./share-service.js";
+import type { CrewRoster } from "../../shared.js";
+import { ControlError, CONTROL_PROTOCOL, type ControlAuth, type ControlHandler } from "./control.js";
+import { adminMethods } from "./control-admin.js";
+import { fleetMethods } from "./control-fleet.js";
+import { isPaused } from "./control-holds.js";
+import { SendLedger } from "./control-send-ids.js";
+import {
+  asControlError, chatOf, conversationOf, DEFAULT_WAIT_MS, describe, flag, MAX_CONTROL_TEXT, MAX_WAIT_MS, number, resolveTarget,
+  type ControlDeps, type ControlMethods, type Record_,
+} from "./control-target.js";
+import type { WaitOutcome } from "./runs.js";
 import { summarizeTurn } from "./transcript.js";
 
-/** What the control API needs from the sharing feature. */
-export interface ControlDeps {
-  ctx: CrewFeatureContext;
-  runs: RunWatcher;
-  exportFile(target: ExportTarget): Promise<{ markdown: string; fileName: string; removedSecrets: number }>;
-  applyFile(markdown: string, options: { dryRun: boolean; enableSkills: boolean }): Promise<{ plan: ImportPlan; result?: InstallOutcome["result"] }>;
-  transcript(chat: CrewChat): Promise<{ markdown: string; fileName: string }>;
-}
+export { MAX_CONTROL_TEXT, MAX_WAIT_MS, resolveTarget, type ControlDeps };
+const MAX_MESSAGES = 200;
 
-export const MAX_CONTROL_TEXT = 100_000;
-export const MAX_WAIT_MS = 60 * 60 * 1000;
-export const DEFAULT_WAIT_MS = 10 * 60 * 1000;
-const MAX_MESSAGES = 100;
-
-type Record_ = { kind: "bot"; bot: CrewBot } | { kind: "channel"; channel: CrewChannel };
-
-/**
- * A bot or channel named by id, name or agent name (`nova`), case-insensitively. `kind` narrows the
- * search; a name that matches both a bot and a channel must say which.
- */
-export function resolveTarget(roster: CrewRoster, target: unknown, kind?: unknown): Record_ {
-  if (typeof target !== "string" || !target.trim() || target.length > 200) throw new ControlError("invalid", "Name a bot or a channel.");
-  if (kind !== undefined && kind !== "bot" && kind !== "channel") throw new ControlError("invalid", "The kind is bot or channel.");
-  const wanted = target.trim();
-  const lower = wanted.toLowerCase();
-  const slug = crewAgentName({ name: wanted });
-  const matches = <T extends { id: string; name: string }>(records: T[]) => records.filter((record) => record.id === wanted)
-    .concat(records.filter((record) => record.id !== wanted && record.name.toLowerCase() === lower))
-    .concat(records.filter((record) => record.id !== wanted && record.name.toLowerCase() !== lower && crewAgentName(record) === slug));
-  const bots = kind === "channel" ? [] : matches(roster.bots);
-  const channels = kind === "bot" ? [] : matches(roster.channels);
-  if (bots.length && channels.length) throw new ControlError("invalid", `"${wanted}" names a bot and a channel. Add --bot or --channel.`);
-  if (bots[0]) return { kind: "bot", bot: bots[0] };
-  if (channels[0]) return { kind: "channel", channel: channels[0] };
-  throw new ControlError("not_found", `No bot or channel is named "${wanted}". Run exp-code crew list to see them.`);
-}
-
-const chatOf = (record: Record_): CrewChat => record.kind === "bot" ? { kind: "bot", id: record.bot.id } : { kind: "channel", id: record.channel.id };
-const conversationOf = (record: Record_) => record.kind === "bot" ? record.bot.conversationId : record.channel.conversationId;
-const describe = (record: Record_) => record.kind === "bot" ? { kind: "bot", id: record.bot.id, name: record.bot.name } : { kind: "channel", id: record.channel.id, name: record.channel.name };
-
-function number(value: unknown, fallback: number, max: number, label: string): number {
-  if (value === undefined || value === null) return fallback;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new ControlError("invalid", `${label} must be a positive number.`);
-  return Math.min(Math.floor(value), max);
-}
-function flag(value: unknown, label: string): boolean {
-  if (value === undefined) return false;
-  if (typeof value !== "boolean") throw new ControlError("invalid", `${label} must be true or false.`);
-  return value;
-}
-
-/** The control socket's methods. Every method is bounded: text size, page size and wait time. */
-export function controlApi(deps: ControlDeps): ControlHandler {
+/** The methods that read and talk: health, list, models, messages, send, wait, stop, export, apply, transcript. */
+function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
   const { ctx, runs } = deps;
   const app = ctx.app;
   const working = (conversationId: string) => app.activeRuns().some((run) => run.conversationId === conversationId);
   const nameOf = (roster: CrewRoster, id: string) => roster.bots.find((bot) => bot.id === id)?.name ?? "";
   const outcome = (record: Record_, result: WaitOutcome) => ({ target: describe(record), ...result });
+  const waitOptions = (params: Record<string, unknown>, signal: AbortSignal) => ({ timeoutMs: number(params.timeoutMs, DEFAULT_WAIT_MS, MAX_WAIT_MS, "The timeout"), stopOnInput: params.onInput !== "wait", signal });
 
-  const methods: Record<string, (params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>> = {
-    async health() {
+  return {
+    health: { access: "read", async run() {
       const models = await app.models().catch(() => []);
       const roster = ctx.roster();
-      return { protocol: CONTROL_PROTOCOL, version: app.version, signedIn: models.length > 0, models: models.length,
+      return { protocol: CONTROL_PROTOCOL, version: app.version, signedIn: models.length > 0, models: models.length, headless: deps.headless,
         bots: roster.bots.length, channels: roster.channels.length, running: app.activeRuns().length };
-    },
-    async list() {
+    } },
+    list: { access: "read", async run() {
       const roster = ctx.roster();
       return {
-        bots: roster.bots.map((bot) => ({ id: bot.id, name: bot.name, role: bot.role, model: bot.model, color: bot.color, working: working(bot.conversationId), unread: bot.unread, hidden: bot.hidden })),
+        bots: roster.bots.map((bot) => ({ id: bot.id, name: bot.name, role: bot.role, model: bot.model, color: bot.color, working: working(bot.conversationId), unread: bot.unread, hidden: bot.hidden, paused: isPaused(bot) })),
         channels: roster.channels.map((channel) => ({ id: channel.id, name: channel.name, lead: nameOf(roster, channel.leadId), members: channel.memberIds.map((id) => nameOf(roster, id)),
-          responder: channel.responder, working: working(channel.conversationId), unread: channel.unread })),
+          responder: channel.responder, working: working(channel.conversationId), unread: channel.unread, paused: isPaused(channel) })),
       };
-    },
-    async models() {
-      return (await app.models()).map((model) => ({ id: model.id, ...(model.name ? { name: model.name } : {}), ...(model.resolvesTo ? { resolvesTo: model.resolvesTo.name ?? model.resolvesTo.id } : {}) }));
-    },
-    async messages(params) {
+    } },
+    models: { access: "read", async run() {
+      return (await app.models()).map((model) => ({ id: model.id, ...(model.name ? { name: model.name } : {}), ...(model.resolvesTo ? { resolvesTo: model.resolvesTo.name ?? model.resolvesTo.id } : {}),
+        ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}) }));
+    } },
+    messages: { access: "read", async run(params) {
       const roster = ctx.roster();
       const record = resolveTarget(roster, params.target, params.kind);
-      const limit = number(params.limit, 20, MAX_MESSAGES, "The limit") || 20;
+      const limit = number(params.limit, 30, MAX_MESSAGES, "The limit") || 30;
       const speakers = record.kind === "channel" ? app.roster.speakers(record.channel.id) : {};
       const turns = (await app.history(conversationOf(record))).slice(-limit).map(summarizeTurn);
       return { target: describe(record), messages: turns.map((turn) => ({ ...turn, from: record.kind === "bot" ? record.bot.name : nameOf(roster, speakers[turn.runId] ?? record.channel.leadId) })) };
-    },
-    async send(params, signal) {
+    } },
+    send: { access: "control", async run(params, signal) {
       const record = resolveTarget(ctx.roster(), params.target, params.kind);
       if (typeof params.text !== "string" || !params.text.trim()) throw new ControlError("invalid", "Write a message to send.");
       if (params.text.length > MAX_CONTROL_TEXT) throw new ControlError("invalid", `Messages are at most ${MAX_CONTROL_TEXT.toLocaleString("en-US")} characters.`);
+      const sendId = SendLedger.checked(params.sendId);
       const wait = flag(params.wait, "wait");
-      const timeoutMs = number(params.timeoutMs, DEFAULT_WAIT_MS, MAX_WAIT_MS, "The timeout");
-      const stopOnInput = params.onInput !== "wait";
+      const dryRun = flag(params.dryRun, "dryRun");
       const conversationId = conversationOf(record);
+      const earlier = sendId ? await sends.find(sendId) : undefined;
+      if (earlier) {
+        if (earlier.conversationId !== conversationId) throw new ControlError("invalid", "This send id was used for another bot or channel.");
+        if (!wait) return { target: describe(record), runId: earlier.runId, status: "duplicate" };
+        return { ...outcome(record, await runs.wait(conversationId, earlier.runId, waitOptions(params, signal))), duplicate: true };
+      }
+      if (dryRun) return { target: describe(record), status: "dry_run", wouldSend: params.text.length, working: working(conversationId), paused: isPaused(record.kind === "bot" ? record.bot : record.channel) };
       if (working(conversationId)) throw new ControlError("busy", `${describe(record).name} is already working. Wait for it or stop it first.`);
       let conversation;
-      try { conversation = await ctx.send(chatOf(record), params.text); }
-      catch (error) {
-        const message = (error as Error).message;
-        throw new ControlError(/already working/i.test(message) ? "busy" : /sign in|signing in/i.test(message) ? "unavailable" : "failed", message);
-      }
+      try { conversation = await ctx.send(chatOf(record), params.text); } catch (error) { throw asControlError(error); }
       const runId = conversation.runs.at(-1)!;
+      if (sendId) await sends.remember(sendId, conversationId, runId);
       if (!wait) return { target: describe(record), runId, status: "started" };
-      return outcome(record, await runs.wait(conversationId, runId, { timeoutMs, stopOnInput, signal }));
-    },
-    async wait(params, signal) {
+      return outcome(record, await runs.wait(conversationId, runId, waitOptions(params, signal)));
+    } },
+    wait: { access: "read", async run(params, signal) {
       const record = resolveTarget(ctx.roster(), params.target, params.kind);
       const conversationId = conversationOf(record);
       const all = app.conversation(conversationId).runs;
-      const runId = params.runId === undefined ? all.at(-1) : typeof params.runId === "string" && all.includes(params.runId) ? params.runId : undefined;
-      if (!runId) throw new ControlError("not_found", params.runId === undefined ? `${describe(record).name} has no messages yet.` : "This conversation has no such run.");
-      const timeoutMs = number(params.timeoutMs, DEFAULT_WAIT_MS, MAX_WAIT_MS, "The timeout");
-      return outcome(record, await runs.wait(conversationId, runId, { timeoutMs, stopOnInput: params.onInput !== "wait", signal }));
-    },
-    async stop(params) {
+      let runId: string | undefined;
+      if (params.runId !== undefined) runId = typeof params.runId === "string" && all.includes(params.runId) ? params.runId : undefined;
+      else if (params.since !== undefined) {
+        if (typeof params.since !== "number" || !Number.isFinite(params.since)) throw new ControlError("invalid", "since is a time in milliseconds.");
+        const since = params.since;
+        runId = (await app.history(conversationId)).map(summarizeTurn).find((turn) => turn.at !== null && turn.at >= since)?.runId;
+      } else runId = all.at(-1);
+      if (!runId) throw new ControlError("not_found", params.runId !== undefined ? "This conversation has no such run." : params.since !== undefined ? "No run started at or after that time." : `${describe(record).name} has no messages yet.`);
+      return outcome(record, await runs.wait(conversationId, runId, waitOptions(params, signal)));
+    } },
+    stop: { access: "control", async run(params) {
       const record = resolveTarget(ctx.roster(), params.target, params.kind);
       const conversationId = conversationOf(record);
       const was = working(conversationId);
       if (was) await app.stop(conversationId);
       return { target: describe(record), stopped: was };
-    },
-    async export(params) {
+    } },
+    export: { access: "read", async run(params) {
       const kind = params.kind ?? (params.target === undefined ? "team" : undefined);
       if (kind === "team") {
         if (params.name !== undefined && typeof params.name !== "string") throw new ControlError("invalid", "The team name must be text.");
@@ -135,23 +102,30 @@ export function controlApi(deps: ControlDeps): ControlHandler {
       }
       const record = resolveTarget(ctx.roster(), params.target, kind);
       return deps.exportFile(record.kind === "bot" ? { kind: "bot", id: record.bot.id } : { kind: "channel", id: record.channel.id });
-    },
-    async apply(params) {
+    } },
+    apply: { access: "control", async run(params) {
       if (typeof params.markdown !== "string" || !params.markdown.trim()) throw new ControlError("invalid", "Send the Crew file's text.");
       return deps.applyFile(params.markdown, { dryRun: flag(params.dryRun, "dryRun"), enableSkills: flag(params.enableSkills, "enableSkills") });
-    },
-    async transcript(params) {
+    } },
+    transcript: { access: "read", async run(params) {
       return deps.transcript(chatOf(resolveTarget(ctx.roster(), params.target, params.kind)));
-    },
+    } },
   };
+}
 
-  return async (method, params, signal) => {
-    const action = Object.hasOwn(methods, method) ? methods[method] : undefined;
-    if (!action) throw new ControlError("invalid", `Unknown method "${method}".`);
-    try { return await action(params, signal); }
-    catch (error) {
-      if (error instanceof ControlError) throw error;
-      throw new ControlError("failed", (error as Error).message);
-    }
+/**
+ * The control socket's methods and who may call each. Every method is bounded: text size, page
+ * size and wait time.
+ */
+export function controlApi(deps: ControlDeps): { auth: ControlAuth; handle: ControlHandler } {
+  const sends = new SendLedger(deps.ctx);
+  const methods: ControlMethods = { ...coreMethods(deps, sends), ...fleetMethods(deps), ...adminMethods(deps) };
+  return {
+    auth: { access: (method) => Object.hasOwn(methods, method) ? methods[method]!.access : undefined, verify: (token) => deps.tokens.verify(token) },
+    handle: async (method, params, signal, caller) => {
+      const action = Object.hasOwn(methods, method) ? methods[method] : undefined;
+      if (!action) throw new ControlError("invalid", `Unknown method "${method}".`);
+      try { return await action.run(params, signal, caller); } catch (error) { throw asControlError(error); }
+    },
   };
 }

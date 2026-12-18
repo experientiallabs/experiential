@@ -42,7 +42,7 @@ export async function readCrewFolder(path: string): Promise<FoundCrewFile[]> {
 }
 
 /** A public GitHub address, as the raw file or the contents listing to fetch. */
-export type GitHubSource = { kind: "file"; url: string; label: string } | { kind: "folder"; url: string; label: string };
+export type GitHubSource = { kind: "file" | "folder"; url: string; label: string; owner: string; repo: string; ref?: string; path: string };
 const PART = /^[A-Za-z0-9._-]{1,100}$/;
 
 /**
@@ -57,16 +57,18 @@ export function gitHubSource(link: string): GitHubSource {
   const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const valid = (list: string[]) => list.every((part) => PART.test(part) && part !== "." && part !== "..");
   if (url.hostname === "raw.githubusercontent.com" && parts.length >= 4 && valid(parts)) {
-    return { kind: "file", url: `https://raw.githubusercontent.com/${parts.join("/")}`, label: parts.at(-1)! };
+    const [owner, repo, ref, ...path] = parts as [string, string, string, ...string[]];
+    return { kind: "file", url: `https://raw.githubusercontent.com/${parts.join("/")}`, label: parts.at(-1)!, owner, repo, ref, path: path.join("/") };
   }
   if (url.hostname !== "github.com" && url.hostname !== "www.github.com") throw new Error("Only public github.com links can be imported.");
   if (parts.length < 2 || !valid(parts)) throw new Error("This GitHub link does not name a repository.");
   const [owner, repo, mode, ref, ...path] = parts as [string, string, string?, string?, ...string[]];
   const name = repo.replace(/\.git$/, "");
-  if (mode === "blob" && ref && path.length) return { kind: "file", url: `https://raw.githubusercontent.com/${owner}/${name}/${ref}/${path.join("/")}`, label: path.at(-1)! };
+  if (mode === "blob" && ref && path.length) return { kind: "file", url: `https://raw.githubusercontent.com/${owner}/${name}/${ref}/${path.join("/")}`, label: path.at(-1)!, owner, repo: name, ref, path: path.join("/") };
   if (mode === undefined || (mode === "tree" && ref)) {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
-    return { kind: "folder", url: `https://api.github.com/repos/${owner}/${name}/contents/${path.map(encodeURIComponent).join("/")}${query}`, label: `${owner}/${name}${path.length ? `/${path.join("/")}` : ""}` };
+    return { kind: "folder", url: `https://api.github.com/repos/${owner}/${name}/contents/${path.map(encodeURIComponent).join("/")}${query}`, label: `${owner}/${name}${path.length ? `/${path.join("/")}` : ""}`,
+      owner, repo: name, ...(ref ? { ref } : {}), path: path.join("/") };
   }
   throw new Error("Link to a Crew file, a folder or a repository on GitHub.");
 }

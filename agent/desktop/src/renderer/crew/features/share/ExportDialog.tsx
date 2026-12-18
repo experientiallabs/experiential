@@ -41,6 +41,8 @@ export function ExportDialog({ target: initial, close }: { target: ExportTarget;
       await window.desktop.copyText(text);
       return "Copied the Crew file.";
     })}>Copy</button>
+    <button type="button" className="button" disabled={!summary || busy || removed > 0} title={removed ? "Remove the credential-like text before publishing" : undefined}
+      onClick={() => openShare({ kind: "publish", target })}>Publish…</button>
     <button type="button" className="button" disabled={!summary || busy} onClick={() => void act(async () => {
       const card = await api.saveTemplate(target);
       return `Saved “${card.name}” to your templates.`;

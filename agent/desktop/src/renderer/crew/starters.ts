@@ -1,10 +1,10 @@
 import type { CrewBotDraft } from "../../shared.js";
+import { builtinTemplates } from "../../main/crew/templates.js";
+
+/** The crew a new roster can start from: the bundled "Launch team" template, so the two never drift. */
+const launch = builtinTemplates.find((template) => template.id === "launch-team")!.file;
 
 /** Bots a new roster can start from. The model is filled in from the account's catalog. */
-export const starterBots: Omit<CrewBotDraft, "model">[] = [
-  { name: "Nova", role: "Engineer", color: "green", personality: "You write, run and fix code. You read the relevant files before changing anything, keep changes small, and run the tests you touch. You explain what you changed in a few plain sentences." },
-  { name: "Orin", role: "Researcher", color: "blue", personality: "You find and check facts. You search the web and read sources before answering, cite the pages you used, and say plainly when something is uncertain." },
-  { name: "Wren", role: "Writer", color: "violet", personality: "You turn notes and findings into clear documents: summaries, emails, reports and docs. You write short sentences in plain words and match the reader's tone." },
-];
+export const starterBots: Omit<CrewBotDraft, "model">[] = launch.bots.map(({ name, role, color, personality }) => ({ name, role, color, personality }));
 
-export const starterChannel = { name: "Launch team", lead: "Nova" } as const;
+export const starterChannel = { name: launch.channels[0]!.name, lead: launch.channels[0]!.lead, instructions: launch.channels[0]!.instructions } as const;

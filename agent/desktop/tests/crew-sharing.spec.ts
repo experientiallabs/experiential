@@ -189,6 +189,10 @@ test("Crew sharing: the exp-code crew CLI and its MCP server send to a bot and r
     app = launched.app;
     const page = launched.page;
     await starterCrew(page);
+    // Without a key the CLI is refused; login asks in the window, and Allow mints this computer's key.
+    expect((await cli(root, ["list"])).code).toBe(4);
+    await stubDialogs(app, {});
+    expect(await cli(root, ["login", "--name", "e2e"])).toMatchObject({ code: 0 });
     const list = await cli(root, ["list"]);
     expect(list.code).toBe(0);
     for (const name of ["Nova", "Orin", "Wren", "Launch team"]) expect(list.stdout).toContain(name);
@@ -199,7 +203,7 @@ test("Crew sharing: the exp-code crew CLI and its MCP server send to a bot and r
     expect(sent.stdout).toContain("Hello from Nova.");
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Nova(,|$)/ }).click();
     await expect(page.getByText("Hello from Nova.")).toBeVisible();
-    expect(await cli(root, ["send", "Nobody", "hi"])).toMatchObject({ code: 2 });
+    expect(await cli(root, ["send", "Nobody", "hi"])).toMatchObject({ code: 7 });
 
     // apply: the team's own file changes nothing; --check says so with exit 0.
     const exported = await cli(root, ["export", "--team", "--name", "Launch"]);
@@ -214,14 +218,16 @@ test("Crew sharing: the exp-code crew CLI and its MCP server send to a bot and r
 
     // An MCP client over stdio lists bots and sends a message; the reply comes back and shows in the app.
     const client = new McpClient({ name: "crew-e2e", version: "1" });
-    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, EXP_CODE_DESKTOP_DATA: join(root, "app") } }));
+    await client.connect(new StdioTransport({ command: process.execPath, args: [CLI, "crew", "mcp"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app") } }));
     try {
       const tools = (await client.listTools()).map((tool) => tool.name);
-      expect(tools).toEqual(expect.arrayContaining(["list_bots", "send_message", "wait_for_reply", "get_messages"]));
+      expect(tools).toEqual(expect.arrayContaining(["list_bots", "send_bot_message", "wait_for_conversation", "get_bot_messages"]));
       const bots = await client.callTool("list_bots", {});
       expect(JSON.stringify(bots)).toContain("Orin");
       gateway.script([{ text: "Orin here, via MCP." }]);
-      const reply = await client.callTool("send_message", { target: "Orin", text: "Who are you?", wait: true, timeout_seconds: 60 }, { timeoutMs: 90_000 });
+      const sent = await client.callTool("send_bot_message", { bot_id: "Orin", text: "Who are you?" });
+      const runId = /run ([0-9a-f-]{36})/.exec(JSON.stringify(sent))![1]!;
+      const reply = await client.callTool("wait_for_conversation", { target_type: "bot", target_id: "Orin", run_id: runId, timeout_seconds: 60 }, { timeoutMs: 90_000 });
       expect(JSON.stringify(reply)).toContain("Orin here, via MCP.");
     } finally { await client.close(); }
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Orin(,|$)/ }).click();

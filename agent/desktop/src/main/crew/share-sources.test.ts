@@ -10,9 +10,9 @@ const crew = renderCrewFile(builtinTemplates[0]!.file);
 
 describe("Import sources", () => {
   it("maps GitHub links to what to fetch and refuses other hosts", () => {
-    expect(gitHubSource("https://github.com/acme/teams/blob/main/crews/launch.crew.md")).toEqual({ kind: "file", url: "https://raw.githubusercontent.com/acme/teams/main/crews/launch.crew.md", label: "launch.crew.md" });
+    expect(gitHubSource("https://github.com/acme/teams/blob/main/crews/launch.crew.md")).toEqual({ kind: "file", url: "https://raw.githubusercontent.com/acme/teams/main/crews/launch.crew.md", label: "launch.crew.md", owner: "acme", repo: "teams", ref: "main", path: "crews/launch.crew.md" });
     expect(gitHubSource("https://raw.githubusercontent.com/acme/teams/main/a.md")).toMatchObject({ kind: "file", url: "https://raw.githubusercontent.com/acme/teams/main/a.md" });
-    expect(gitHubSource("https://github.com/acme/teams/tree/v2/crews")).toEqual({ kind: "folder", url: "https://api.github.com/repos/acme/teams/contents/crews?ref=v2", label: "acme/teams/crews" });
+    expect(gitHubSource("https://github.com/acme/teams/tree/v2/crews")).toEqual({ kind: "folder", url: "https://api.github.com/repos/acme/teams/contents/crews?ref=v2", label: "acme/teams/crews", owner: "acme", repo: "teams", ref: "v2", path: "crews" });
     expect(gitHubSource("https://github.com/acme/teams")).toMatchObject({ kind: "folder", url: "https://api.github.com/repos/acme/teams/contents/" });
     expect(() => gitHubSource("http://github.com/acme/teams")).toThrow("https://");
     expect(() => gitHubSource("https://example.com/a/b")).toThrow("Only public github.com links");

@@ -96,11 +96,17 @@ export function renderResults(results: readonly SubagentResult[], final: boolean
     const head = `## Subagent ${index + 1}: ${result.label} (${result.model}, ${result.status})`;
     const usage = `Usage: ${formatUsage(result.usage)}${result.toolCalls.length > 0 ? `; tools: ${result.toolCalls.join(", ")}` : ""}`;
     const body = final ? clip(result.output) || "(no answer)" : result.output.slice(-400);
-    return [head, usage, ...(result.error ? [`Problem: ${result.error}`] : []), "", body].join("\n");
+    const asked = result.question === undefined ? [] : [`Question: ${result.question}`, ...(result.defaultAnswer === undefined ? [] : [`Default: ${result.defaultAnswer}`])];
+    return [head, usage, ...(result.error ? [`Problem: ${result.error}`] : []), ...asked, "", body].join("\n");
   });
   const total = results.reduce((sum, result) => sum + result.usage.costUsd, 0);
-  return [...sections, `Total subagent cost: ${formatUsd(total)}`].join("\n\n");
+  const asking = final && results.some((result) => result.status === "needs_input");
+  return [...sections, ...(asking ? [NEEDS_INPUT_GUIDANCE] : []), `Total subagent cost: ${formatUsd(total)}`].join("\n\n");
 }
+
+/** What the parent reads when a subagent stopped to ask the user something. */
+export const NEEDS_INPUT_GUIDANCE =
+  "A subagent needs an answer to finish (status needs_input). If you can decide it yourself from what the user already said, hand the task back with the answer; never decide sign-ins, payments or secrets. Otherwise ask the user with ask_user, offering the default as one of the options, and hand the task back with their answer.";
 
 function failure(text: string) {
   return { content: [{ type: "text" as const, text }], details: { results: [], totalCostUsd: 0 } satisfies SubagentDetails, isError: true };
@@ -156,7 +162,7 @@ async function approveProjectAgents(used: readonly AgentDefinition[], ctx: Exten
 /** The tool's description, with the agent definitions the session can run. */
 export function subagentDescription(agents: readonly AgentDefinition[]): string {
   return [
-    `Run 1 to ${MAX_SUBAGENT_TASKS} subagents at the same time. Each starts with an empty context, works on its own task with your tools (it cannot ask questions or spawn subagents), and returns only its final answer, with its model calls and cost.`,
+    `Run 1 to ${MAX_SUBAGENT_TASKS} subagents at the same time. Each starts with an empty context, works on its own task with your tools (it cannot spawn subagents or talk to the user; when it needs the user's answer it stops with status needs_input and its question), and returns only its final answer, with its model calls and cost.`,
     "Use it to split independent work (reviewing several files, researching several questions, trying alternatives) or to get answers from a particular model.",
     'Each task may set "model": when the user asks for subagents of a model, use that model for each of them, spelled as the user said it. "spawn 3 neon subagents to review X, Y and Z" is three tasks, one per item, each with model "neon". Without a model a task runs on the default subagent model (the user\'s /subagent-model setting, else your own model).',
     "Write every task self-contained: the subagent sees nothing of this conversation.",
@@ -230,7 +236,7 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
         })
       );
       const final = details();
-      const failed = results.filter((result) => result.status !== "done").length;
+      const failed = results.filter((result) => result.status !== "done" && result.status !== "needs_input").length;
       return {
         content: [{ type: "text", text: renderResults(results, true) }],
         details: final,

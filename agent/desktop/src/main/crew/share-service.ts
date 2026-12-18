@@ -6,6 +6,7 @@ import type { CrewFeatureContext } from "../crew-features/types.js";
 import { ControlError } from "./control.js";
 import { applyImport, buildCrewFile, planImport, type ExportTarget, type ImportPlan, type ImportResult } from "./share-build.js";
 import { crewFileName, isCrewFileError, parseCrewFile, renderCrewFile, type CrewFile, type CrewFileKind } from "./share-format.js";
+import { readPrivateGitHubCrewFiles } from "./share-github.js";
 import { readCrewFileText, readCrewFolder, readGitHubCrewFiles, type FoundCrewFile } from "./share-sources.js";
 import { builtinTemplates } from "./templates.js";
 import { renderTranscript } from "./transcript.js";
@@ -36,6 +37,8 @@ export type ImportSource = { type: "file" } | { type: "folder" } | { type: "gith
 /** A Crew file found in a source, kept in the app until it is reviewed or installed. */
 export interface ImportCandidate { token: string; label: string; kind: CrewFileKind; name: string; description: string; bots: number; channels: number }
 export interface InstallOutcome { result: Omit<ImportResult, "bots" | "channels"> & { bots: string[]; channels: string[] }; open: CrewChat | null }
+/** A single-bot template offered as a "Starting role" in the bot editor. */
+export interface BotPreset { id: string; source: "builtin" | "saved"; name: string; role: string; color: CrewColor; personality: string; skills: string[] }
 export interface ControlInfo { running: boolean; dataDir: string; cli: string; mcpConfig: string }
 
 interface SavedTemplate { id: string; savedAt: number; markdown: string }
@@ -113,6 +116,27 @@ export class ShareService {
     this.ctx.emit("templates-changed");
   }
 
+  /** Bot templates (bundled and saved) as starting roles for a new bot. */
+  async presets(): Promise<BotPreset[]> {
+    const toPreset = (id: string, source: BotPreset["source"], file: CrewFile): BotPreset[] => file.kind !== "bot" ? [] : [{
+      id, source, name: file.bots[0]!.name, role: file.bots[0]!.role, color: file.bots[0]!.color, personality: file.bots[0]!.personality, skills: file.bots[0]!.skills.map((skill) => skill.name) }];
+    const saved = (await this.saved()).flatMap((entry) => { try { return toPreset(entry.id, "saved", parseCrewFile(entry.markdown)); } catch { return []; } });
+    return [...builtinTemplates.flatMap((template) => toPreset(template.id, "builtin", template.file)), ...saved];
+  }
+
+  /** Gives a bot made from a starting role that role's skills. The user chose the role, so they are on at once. */
+  async applyPreset(botId: unknown, presetId: unknown): Promise<number> {
+    const bot = this.bot(botId);
+    const builtin = builtinTemplates.find((template) => template.id === presetId)?.file;
+    const saved = builtin ? undefined : (await this.saved()).find((entry) => entry.id === presetId);
+    const file = builtin ?? (saved ? parseCrewFile(saved.markdown) : undefined);
+    if (!file || file.kind !== "bot") throw new Error("This starting role no longer exists.");
+    const present = new Set((await this.app.skills.list(bot.conversationId)).filter((skill) => skill.scope === "chat").map((skill) => skill.name));
+    let added = 0;
+    for (const skill of file.bots[0]!.skills) if (!present.has(skill.name)) { await this.app.skills.add(bot.conversationId, skill); added += 1; }
+    return added;
+  }
+
   /** Keeps found files for review and describes them. Files that are not Crew files say why. */
   private remember(found: FoundCrewFile[]): ImportCandidate[] {
     return found.map((entry) => {
@@ -137,7 +161,14 @@ export class ShareService {
       }
       case "github":
         if (typeof source.url !== "string" || source.url.length > 2000) throw new Error("Paste a GitHub link.");
-        return this.remember(await readGitHubCrewFiles(source.url, fetch, signal));
+        try { return this.remember(await readGitHubCrewFiles(source.url, fetch, signal)); }
+        catch (error) {
+          // A private repository: read it through the user's GitHub connector when it is connected.
+          if (!/no public file/.test((error as Error).message)) throw error;
+          const github = (await this.app.connectors().catch(() => [])).find((entry) => entry.id === "github" && entry.connectionId);
+          if (!github) throw new Error(`${(error as Error).message} Connect GitHub in Settings, Connectors to import from your private repositories.`);
+          return this.remember(await readPrivateGitHubCrewFiles(source.url, (tool, args) => this.app.callConnectorTool("github", tool, args, signal)));
+        }
       case "template": {
         const builtin = builtinTemplates.find((template) => template.id === source.id);
         if (builtin) return this.remember([{ label: builtin.file.name, text: renderCrewFile(builtin.file) }]);
@@ -172,6 +203,14 @@ export class ShareService {
       const current = await this.pendingSkills(botId);
       const names = new Set(skills.map((skill) => skill.name));
       await this.ctx.writeJson(pendingFile(botId), [...current.filter((skill) => !names.has(skill.name)), ...skills]);
+    },
+    restore: async (botId: string, previous: readonly SkillDraft[]) => {
+      if (previous.length) await this.ctx.writeJson(pendingFile(botId), previous);
+      else await rm(join(this.ctx.dataDir, pendingFile(botId)), { force: true });
+    },
+    list: async (botId: string) => {
+      const list = await this.ctx.readJson<SkillDraft[]>(pendingFile(botId), []);
+      return Array.isArray(list) ? list : [];
     },
   };
 

@@ -4,5 +4,11 @@
  * See `../EXTENDING.md`.
  */
 import "./share/index.js";
+import "./botapi/index.js";
+import "./assignments/index.js";
+import "./tools/index.js";
+import "./plugins/index.js";
+import "./backup/index.js";
+import "./localapps/index.js";
 
 export {};

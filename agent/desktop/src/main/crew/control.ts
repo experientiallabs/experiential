@@ -1,37 +1,47 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, lstat, mkdir, mkdtemp, rm, unlink } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeJson } from "../storage.js";
+import type { ControlScope, ControlTokenRecord } from "./pairing.js";
 
 /**
  * Crew's local control socket: how `exp-code crew` and `exp-code crew mcp` reach the running app.
  *
- * A Unix socket readable only by the user, plus a random token in a user-only file beside the
- * roster; every request carries the token. Requests and replies are single JSON lines:
- * `{"id":1,"token":"...","method":"list","params":{}}` and `{"id":1,"result":...}` or
+ * A Unix socket readable only by the user. Every request but `hello` and `pair` carries the
+ * client's own key (pairing.ts), and each method needs the key's scope to cover it: `read` to look,
+ * `control` to change anything. Requests and replies are single JSON lines:
+ * `{"id":1,"token":"ect_...","method":"list","params":{}}` and `{"id":1,"result":...}` or
  * `{"id":1,"error":{"code":"busy","message":"..."}}`. Nothing listens on the network.
  */
 export const CONTROL_FILE = "control.json";
-export const CONTROL_TOKEN_FILE = "control-token";
-export const CONTROL_PROTOCOL = 1;
+/** The shared key file of protocol 1; removed at start so no client keeps reading it. */
+const LEGACY_TOKEN_FILE = "control-token";
+export const CONTROL_PROTOCOL = 2;
 const MAX_LINE = 4 * 1024 * 1024;
 const MAX_CONNECTIONS = 16;
 const MAX_PENDING_PER_CONNECTION = 8;
 /** Unix socket paths are limited to about 104 bytes on macOS. */
 const MAX_SOCKET_PATH = 100;
 
-export const controlErrorCodes = ["invalid", "unauthorized", "not_found", "busy", "needs_input", "timeout", "failed", "unavailable"] as const;
+export const controlErrorCodes = ["invalid", "unauthorized", "forbidden", "not_found", "busy", "needs_input", "timeout", "failed", "unavailable"] as const;
 export type ControlErrorCode = typeof controlErrorCodes[number];
 /** An error a client shows as is, with a code it maps to an exit status. */
 export class ControlError extends Error {
   constructor(readonly code: ControlErrorCode, message: string) { super(message); }
 }
 
-export type ControlHandler = (method: string, params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+/** The key a request came with; null for the two methods that need none. */
+export interface ControlCaller { token: ControlTokenRecord | null }
+export type ControlHandler = (method: string, params: Record<string, unknown>, signal: AbortSignal, caller: ControlCaller) => Promise<unknown>;
+/** `public`: no key (hello, pair). Undefined: no such method. */
+export type MethodAccess = "public" | ControlScope;
+export interface ControlAuth {
+  access(method: string): MethodAccess | undefined;
+  verify(token: unknown): ControlTokenRecord | null;
+}
 
-/** The discovery file clients read: where the socket is. The token lives in its own file. */
+/** The discovery file clients read: where the socket is. It holds no secret. */
 export interface ControlDiscovery { protocol: number; socket: string; pid: number; version: string }
 
 export class CrewControlServer {
@@ -39,15 +49,13 @@ export class CrewControlServer {
   private socketPath = "";
   private privateDir: string | null = null;
   private readonly sockets = new Set<Socket>();
-  private token = Buffer.alloc(0);
-  constructor(private readonly dir: string, private readonly version: string, private readonly handle: ControlHandler) {}
+  constructor(private readonly dir: string, private readonly version: string, private readonly auth: ControlAuth, private readonly handle: ControlHandler) {}
 
   get socket(): string { return this.socketPath; }
 
   async start(): Promise<void> {
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
-    this.token = randomBytes(32);
-    await writeJson(join(this.dir, CONTROL_TOKEN_FILE), this.token.toString("hex"));
+    await rm(join(this.dir, LEGACY_TOKEN_FILE), { force: true });
     let path = join(this.dir, "control.sock");
     if (Buffer.byteLength(path) > MAX_SOCKET_PATH) {
       this.privateDir = await mkdtemp(join(tmpdir(), "exp-crew-"));
@@ -80,11 +88,6 @@ export class CrewControlServer {
     else if (this.socketPath) await rm(this.socketPath, { force: true });
   }
 
-  private authorized(token: unknown): boolean {
-    if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) return false;
-    return timingSafeEqual(Buffer.from(token, "hex"), this.token);
-  }
-
   private accept(socket: Socket): void {
     this.sockets.add(socket);
     const abort = new AbortController();
@@ -107,12 +110,19 @@ export class CrewControlServer {
         let request: { id?: unknown; token?: unknown; method?: unknown; params?: unknown };
         try { request = JSON.parse(line) as typeof request; } catch { write({ id: null, error: { code: "invalid", message: "Each request is one JSON line." } }); continue; }
         const id = typeof request.id === "number" || typeof request.id === "string" ? request.id : null;
-        if (!this.authorized(request.token)) { write({ id, error: { code: "unauthorized", message: "The Crew app refused this client's token. Restart the app or the command." } }); continue; }
         if (typeof request.method !== "string") { write({ id, error: { code: "invalid", message: "Name a method." } }); continue; }
+        const access = this.auth.access(request.method);
+        if (!access) { write({ id, error: { code: "invalid", message: `Unknown method "${request.method}". The Crew app (${this.version}) and this exp-code may be different versions.` } }); continue; }
+        const token = access === "public" ? null : this.auth.verify(request.token);
+        if (access !== "public" && !token) {
+          write({ id, error: { code: "unauthorized", message: request.token === undefined ? "This program has no key for the Crew app. Run exp-code crew login." : "The Crew app does not know this key (revoked or expired). Run exp-code crew login again." } });
+          continue;
+        }
+        if (access === "control" && token?.scope === "read") { write({ id, error: { code: "forbidden", message: `This key (${token.name}) may only read. Sign in with a control key to change anything.` } }); continue; }
         if (pending >= MAX_PENDING_PER_CONNECTION) { write({ id, error: { code: "busy", message: "Too many requests at once on this connection." } }); continue; }
         const params = request.params && typeof request.params === "object" && !Array.isArray(request.params) ? request.params as Record<string, unknown> : {};
         pending += 1;
-        void this.handle(request.method, params, abort.signal).then((result) => write({ id, result: result ?? null }), (error: unknown) => {
+        void this.handle(request.method, params, abort.signal, { token }).then((result) => write({ id, result: result ?? null }), (error: unknown) => {
           const code: ControlErrorCode = error instanceof ControlError ? error.code : "failed";
           write({ id, error: { code, message: (error as Error).message ?? "The request failed." } });
         }).finally(() => { pending -= 1; });

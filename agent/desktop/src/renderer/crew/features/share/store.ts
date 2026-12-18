@@ -8,7 +8,8 @@ export type ShareScreen =
   | { kind: "gallery" }
   | { kind: "import" }
   | { kind: "review"; token: string; from: "gallery" | "import" | "chat" }
-  | { kind: "apps"; connector?: string };
+  | { kind: "apps"; connector?: string }
+  | { kind: "publish"; token: string } | { kind: "publish"; target: ExportTarget };
 
 let current: ShareScreen | null = null;
 const listeners = new Set<() => void>();

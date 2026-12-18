@@ -45,7 +45,7 @@ export function useConnectors() {
   return { rows, problem, reviews, review: reviews[0] ?? null, reviewFor };
 }
 
-function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (decision: ToolDecision) => void }) {
+function AllowToolButton({ disabled, decide, always }: { disabled: boolean; decide: (decision: ToolDecision) => void; always?: ToolApproval["alwaysAllow"] }) {
   const menuId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -90,6 +90,8 @@ function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (dec
       }}>
       <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} onClick={() => decide("allow-once")}>Allow once</button>
       <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} onClick={() => decide("allow-chat")}>Allow for this chat</button>
+      {always && <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} title="Remembered until the server's settings change. Remove it in Settings, Connectors."
+        onClick={() => decide("allow-always")}>{always === "bot" ? "Always allow for this bot" : "Always allow in this conversation"}</button>}
     </div>
   </div>;
 }
@@ -133,7 +135,7 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
           Details <ChevronDown aria-hidden size={13} />
         </button>
         <button type="button" className="button" disabled={deciding} onClick={() => void decide("deny")}>Deny</button>
-        <AllowToolButton disabled={deciding} decide={decide} />
+        <AllowToolButton disabled={deciding} decide={decide} always={review.alwaysAllow} />
       </div>
     </div>
     {target && <div className="tool-review-target" title={target}>{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</div>}

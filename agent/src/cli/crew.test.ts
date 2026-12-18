@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CrewControlClient, readCrewDiscovery, resolveCrewDataDir } from "./crew-client.js";
-import { CREW_EXIT, parseCrewDuration, runCrewCommand } from "./crew.js";
+import { CREW_EXIT, parseCrewDuration } from "./crew-args.js";
+import { runCrewCommand } from "./crew.js";
 import { SUBCOMMANDS, unknownSubcommandMessage } from "./run.js";
 import { mayOpenTerminalUi } from "./early-input.js";
 
-const TOKEN = "ab".repeat(32);
+const TOKEN = `ect_abcdefabcdef_${"k".repeat(43)}`;
 
 type Handler = (params: Record<string, unknown>) => unknown;
 
@@ -38,7 +39,7 @@ async function startFakeCrew(handlers: Record<string, Handler>): Promise<FakeCre
         buffer = buffer.slice(newline + 1);
         fake.requests.push({ method: request.method, params: request.params, token: request.token });
         const write = (value: unknown): void => void connection.write(`${JSON.stringify({ id: request.id, ...(value as object) })}\n`);
-        if (request.token !== TOKEN) {
+        if (request.method !== "pair" && request.method !== "hello" && request.token !== TOKEN) {
           write({ error: { code: "unauthorized", message: "Bad token." } });
           continue;
         }
@@ -58,8 +59,7 @@ async function startFakeCrew(handlers: Record<string, Handler>): Promise<FakeCre
     connection.on("error", () => undefined);
   });
   await new Promise<void>((resolve) => server.listen(socket, resolve));
-  await writeFile(join(share, "control.json"), JSON.stringify({ protocol: 1, socket, pid: 1, version: "9.9.9" }), { mode: 0o600 });
-  await writeFile(join(share, "control-token"), JSON.stringify(TOKEN), { mode: 0o600 });
+  await writeFile(join(share, "control.json"), JSON.stringify({ protocol: 2, socket, pid: 1, version: "9.9.9" }), { mode: 0o600 });
   fake.close = async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(dataDir, { recursive: true, force: true });
@@ -75,13 +75,15 @@ const bot = { kind: "bot", id: "b1", name: "Nova" };
 const turn = (reply: string, extra: Record<string, unknown> = {}) => ({ runId: "r1", at: 0, prompt: "hi", reply, tools: [], status: "complete", credits: null, ...extra });
 
 const HANDLERS: Record<string, Handler> = {
-  health: () => ({ protocol: 1, version: "9.9.9", signedIn: true, models: 3, bots: 2, channels: 1, running: 0 }),
+  hello: () => ({ protocol: 2, version: "9.9.9", headless: false, pairing: true }),
+  health: () => ({ protocol: 2, version: "9.9.9", signedIn: true, models: 3, bots: 2, channels: 1, running: 0, headless: false }),
+  status: () => ({ running: 1, entries: [{ kind: "bot", id: "b1", name: "Nova", state: "working", model: "experiential-large" }, { kind: "channel", id: "c1", name: "general", state: "idle", lead: "Nova" }] }),
   list: () => ({
     bots: [
-      { id: "b1", name: "Nova", role: "Researcher", model: "experiential-large", color: "blue", working: true, unread: 2 },
-      { id: "b2", name: "Rex", role: "Writer", model: "experiential-small", color: "red", working: false, unread: 0 }
+      { id: "b1", name: "Nova", role: "Researcher", model: "experiential-large", color: "blue", working: true, unread: 2, paused: false },
+      { id: "b2", name: "Rex", role: "Writer", model: "experiential-small", color: "red", working: false, unread: 0, paused: false }
     ],
-    channels: [{ id: "c1", name: "general", lead: "Nova", members: ["Nova", "Rex"], responder: "lead", working: false, unread: 0 }]
+    channels: [{ id: "c1", name: "general", lead: "Nova", members: ["Nova", "Rex"], responder: "lead", working: false, unread: 0, paused: false }]
   }),
   send: (params) => (params.wait === true ? { target: bot, status: "complete", runId: "r1", turn: turn(`echo: ${String(params.text)}`) } : { target: bot, runId: "r1", status: "started" }),
   transcript: () => ({ markdown: "# Nova\n\nhello\n", fileName: "nova.md" }),
@@ -94,11 +96,11 @@ interface Run {
   stderr: string;
 }
 
-async function crew(fake: FakeCrew | string, args: string[], stdin = ""): Promise<Run> {
+async function crew(fake: FakeCrew | string, args: string[], stdin = "", env: NodeJS.ProcessEnv = { EXP_CODE_CREW_TOKEN: TOKEN }): Promise<Run> {
   let stdout = "";
   let stderr = "";
   const dataDir = typeof fake === "string" ? fake : fake.dataDir;
-  const code = await runCrewCommand([...args, "--data-dir", dataDir], {}, {
+  const code = await runCrewCommand([...args, "--data-dir", dataDir], { EXP_CODE_HOME: join(dataDir, "home"), ...env }, {
     stdout: { write: (text: string) => (stdout += text) },
     stderr: { write: (text: string) => (stderr += text) },
     stdin: Readable.from([stdin]),
@@ -125,11 +127,11 @@ describe("discovery", () => {
     expect(resolveCrewDataDir(undefined, { XDG_CONFIG_HOME: "/c" }, "linux", "/h")).toBe("/c/EXP Code Crew");
   });
 
-  it("reads the socket and the token, and sends the token with every request", async () => {
+  it("reads the socket, and sends this client's key with every request", async () => {
     const discovery = await readCrewDiscovery(fake.dataDir);
-    expect(discovery.token).toBe(TOKEN);
+    expect(discovery).not.toHaveProperty("token");
     expect(discovery.version).toBe("9.9.9");
-    const client = await CrewControlClient.connect(discovery);
+    const client = await CrewControlClient.connect(discovery, TOKEN);
     const [a, b] = await Promise.all([client.request("health"), client.request("list")]);
     client.close();
     expect((a as { version: string }).version).toBe("9.9.9");
@@ -141,25 +143,33 @@ describe("discovery", () => {
     const empty = await mkdtemp(join(tmpdir(), "cw-"));
     const missing = await crew(empty, ["list"]);
     expect(missing.code).toBe(CREW_EXIT.unavailable);
-    expect(missing.stderr).toMatch(/^exp-code crew: .*Open exp-code Crew first/);
+    expect(missing.stderr).toMatch(/^exp-code crew: .*exp-code crew open/);
     await rm(empty, { recursive: true, force: true });
     // A discovery file left by an app that is gone: the socket refuses.
     const dataDir = fake.dataDir;
     await fake.close();
     await mkdir(join(dataDir, "crew", "share"), { recursive: true });
-    await writeFile(join(dataDir, "crew", "share", "control.json"), JSON.stringify({ protocol: 1, socket: join(dataDir, "gone.sock"), pid: 1, version: "1" }));
-    await writeFile(join(dataDir, "crew", "share", "control-token"), JSON.stringify(TOKEN));
+    await writeFile(join(dataDir, "crew", "share", "control.json"), JSON.stringify({ protocol: 2, socket: join(dataDir, "gone.sock"), pid: 1, version: "1" }));
     const refused = await crew(dataDir, ["status"]);
     expect(refused.code).toBe(CREW_EXIT.unavailable);
-    expect(refused.stderr).toContain("Open exp-code Crew first");
+    expect(refused.stderr).toContain("exp-code crew serve");
     fake = await startFakeCrew({ ...HANDLERS });
   });
 
-  it("exits 5 on a refused token", async () => {
-    await writeFile(join(fake.dataDir, "crew", "share", "control-token"), JSON.stringify("cd".repeat(32)));
-    const result = await crew(fake, ["list"]);
-    expect(result.code).toBe(CREW_EXIT.unavailable);
-    expect(result.stderr).toContain("Bad token.");
+  it("exits 4 without a key or on a refused one, and refuses keys inside a bot's run", async () => {
+    const none = await crew(fake, ["list"], "", {});
+    expect(none.code).toBe(CREW_EXIT.timeout);
+    expect(none.stderr).toContain("exp-code crew login");
+    const refused = await crew(fake, ["list"], "", { EXP_CODE_CREW_TOKEN: `ect_000000000000_${"z".repeat(43)}` });
+    expect(refused).toMatchObject({ code: CREW_EXIT.timeout, stderr: "exp-code crew: Bad token.\n" });
+    fake.handlers.pair = refuse("forbidden", "Nova may not control Crew.");
+    const bot = await crew(fake, ["list"], "", { EXP_CODE_CREW_TOKEN: TOKEN, EXP_CODE_CREW_BOT_ID: "b1", EXP_CODE_CREW_RUN_ID: "r1" });
+    expect(bot.code).toBe(CREW_EXIT.unavailable);
+    expect(bot.stderr).toContain("bots allow-control");
+    expect(fake.requests.at(-1)).toMatchObject({ method: "pair", params: { bot: { id: "b1", runId: "r1" } } });
+    expect((await crew(fake, ["login"], "", { EXP_CODE_CREW_BOT_ID: "b1" })).code).toBe(CREW_EXIT.unavailable);
+    const json = await crew(fake, ["list", "--json"], "", {});
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, exitCode: 4, hint: "exp-code crew login" });
   });
 });
 
@@ -179,8 +189,9 @@ describe("verbs", () => {
   it("reports status, and exits 5 when signed out", async () => {
     const ok = await crew(fake, ["status"]);
     expect(ok.code).toBe(0);
-    expect(ok.stdout).toContain("Crew app 9.9.9 is running.\nSigned in, 3 models.\n2 bots, 1 channel, 0 running.");
-    fake.handlers.health = () => ({ protocol: 1, version: "9.9.9", signedIn: false, models: 0, bots: 0, channels: 0, running: 0 });
+    expect(ok.stdout).toContain("Crew app 9.9.9 is running. Signed in, 3 models.\n");
+    expect(ok.stdout).toMatch(/Nova\s+working\s+experiential-large\n\s+#general\s+idle\s+lead Nova/);
+    fake.handlers.health = () => ({ protocol: 2, version: "9.9.9", signedIn: false, models: 0, bots: 0, channels: 0, running: 0, headless: false });
     expect((await crew(fake, ["status"])).code).toBe(CREW_EXIT.unavailable);
   });
 
@@ -222,12 +233,12 @@ describe("verbs", () => {
     expect(failed.stderr).toContain("ended with an error: provider down");
   });
 
-  it("exits 6 when the target is busy and 2 when it is unknown", async () => {
+  it("exits 6 when the target is busy and 7 when it is unknown", async () => {
     fake.handlers.send = refuse("busy", "Nova is already working.");
     const busy = await crew(fake, ["send", "Nova", "x"]);
     expect(busy).toMatchObject({ code: CREW_EXIT.busy, stderr: "exp-code crew: Nova is already working.\n" });
     fake.handlers.stop = refuse("not_found", "No bot or channel is named \"Zed\".");
-    expect((await crew(fake, ["stop", "Zed"])).code).toBe(CREW_EXIT.usage);
+    expect((await crew(fake, ["stop", "Zed"])).code).toBe(CREW_EXIT.notFound);
   });
 
   it("refuses bad usage with exit 2", async () => {
@@ -235,6 +246,9 @@ describe("verbs", () => {
     expect((await crew(fake, ["send"])).code).toBe(CREW_EXIT.usage);
     expect((await crew(fake, ["send", "Nova", "x", "--bogus"])).code).toBe(CREW_EXIT.usage);
     expect((await crew(fake, ["send", "Nova", "x", "--timeout", "2h"])).stderr).toContain("at most 1h");
+    expect((await crew(fake, ["send", "Nova", "x", "--token", "abc"])).stderr).toContain("visible to other users");
+    expect((await crew(fake, ["edit", "Nova"])).stderr).toContain("cannot be rewound");
+    expect((await crew(fake, ["bots", "frob"])).code).toBe(CREW_EXIT.usage);
     expect((await crew(fake, ["list", "--bot", "--channel"])).code).toBe(CREW_EXIT.usage);
     expect(fake.requests).toHaveLength(0);
   });
@@ -311,7 +325,7 @@ describe("verbs", () => {
     fake.handlers.wait = () => new Promise(() => undefined);
     const controller = new AbortController();
     let stderr = "";
-    const pending = runCrewCommand(["wait", "Nova", "--data-dir", fake.dataDir], {}, {
+    const pending = runCrewCommand(["wait", "Nova", "--data-dir", fake.dataDir], { EXP_CODE_CREW_TOKEN: TOKEN }, {
       stdout: { write: () => true },
       stderr: { write: (text: string) => (stderr += text) },
       stdin: new PassThrough(),
@@ -332,6 +346,7 @@ describe("durations", () => {
     expect(parseCrewDuration("45")).toBe(45_000);
     expect(parseCrewDuration("1.5m")).toBe(90_000);
     expect(() => parseCrewDuration("61m")).toThrow(/at most 1h/);
+    expect(parseCrewDuration("30d", 180 * 86_400_000)).toBe(30 * 86_400_000);
     expect(() => parseCrewDuration("0")).toThrow();
     expect(() => parseCrewDuration("soon")).toThrow(/not a duration/);
   });
@@ -347,7 +362,83 @@ describe("wiring", () => {
 
 describe("output text", () => {
   it("uses no em or en dashes", async () => {
-    const source = (await readFile(new URL("./crew.ts", import.meta.url), "utf8")) + (await readFile(new URL("./crew-client.ts", import.meta.url), "utf8")) + (await readFile(new URL("./crew-mcp.ts", import.meta.url), "utf8"));
+    const files = ["crew.ts", "crew-client.ts", "crew-mcp.ts", "crew-args.ts", "crew-access.ts", "crew-auth.ts", "crew-context.ts", "crew-doctor.ts", "crew-fleet.ts", "crew-serve.ts", "crew-mcp-tools.ts"];
+    const source = (await Promise.all(files.map((file) => readFile(new URL(`./${file}`, import.meta.url), "utf8")))).join("\n");
     expect(source).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("fleet, keys and care", () => {
+  it("pauses with --yes when several are named, deletes only with --yes in scripts, and creates bots", async () => {
+    fake.handlers.hold = (params) => ({ paused: params.paused, changed: (params.targets as string[]).map((name) => ({ kind: "bot", id: name, name })), unchanged: 0 });
+    expect((await crew(fake, ["bots", "pause", "Nova", "Rex"])).code).toBe(CREW_EXIT.usage);
+    const paused = await crew(fake, ["bots", "pause", "Nova", "Rex", "-y"]);
+    expect(paused).toMatchObject({ code: 0, stdout: "Paused Nova, Rex.\n" });
+    expect(fake.requests.at(-1)).toMatchObject({ method: "hold", params: { targets: ["Nova", "Rex"], kind: "bot", paused: true } });
+    expect((await crew(fake, ["bots", "delete", "Rex"])).code).toBe(CREW_EXIT.usage);
+    fake.handlers["bots.delete"] = (params) => (params.dryRun === true ? { dryRun: true, wouldDelete: [{ kind: "bot", id: "b2", name: "Rex" }] } : { deleted: [{ kind: "bot", id: "b2", name: "Rex" }] });
+    expect((await crew(fake, ["bots", "delete", "Rex", "--dry-run"])).stdout).toBe("Would delete Rex.\n");
+    expect((await crew(fake, ["bots", "delete", "Rex", "--yes"])).stdout).toBe("Deleted Rex.\n");
+    fake.handlers["bots.create"] = (params) => ({ bot: { id: "b3", name: params.name, model: params.model } });
+    expect((await crew(fake, ["new-bot", "Kit", "--model", "experiential-small", "--role", "Tester"])).stdout).toBe("Created Kit on experiential-small.\n");
+    fake.handlers["bots.setModel"] = refuse("busy", "Kit is working. Change its model when it is idle.");
+    expect((await crew(fake, ["set-model", "Kit", "--model", "x"])).code).toBe(CREW_EXIT.busy);
+    expect((await crew(fake, ["bots"])).stdout).toMatch(/^Nova\s+Researcher/);
+  });
+
+  it("logs in by pairing, saves the key owner-only, and writes created keys only to a file", async () => {
+    fake.handlers.pair = (params) => ({ token: TOKEN, key: { id: "abcdefabcdef", name: params.name, scope: params.scope, origin: "paired", createdAt: 0, expiresAt: null, lastUsedAt: null } });
+    const login = await crew(fake, ["login", "--name", "ci box", "--scope", "read"], "", {});
+    expect(login.stdout).toContain("Signed in to Crew as ci box (read)");
+    const saved = join(fake.dataDir, "home", "crew-logins.json");
+    expect((await import("node:fs/promises")).stat(saved).then((info) => info.mode & 0o777)).resolves.toBe(0o600);
+    expect((await crew(fake, ["list"], "", {})).code).toBe(0);
+    fake.handlers["tokens.create"] = () => ({ token: TOKEN, key: { id: "k1", name: "ci", scope: "control", origin: "created", createdAt: 0, expiresAt: 0, lastUsedAt: null } });
+    expect((await crew(fake, ["token", "create", "ci"])).stderr).toContain("--out FILE");
+    expect((await crew(fake, ["token", "create", "ci", "--out", "ci.key", "--expires", "200d"])).stderr).toContain("at most 180d");
+    expect((await crew(fake, ["token", "create", "ci", "--out", "ci.key", "--expires", "30d"])).code).toBe(0);
+    expect(fake.requests.at(-1)?.params).toEqual({ name: "ci", scope: "control", days: 30 });
+    expect((await readFile(join(fake.dataDir, "ci.key"), "utf8")).trim()).toBe(TOKEN);
+    expect((await crew(fake, ["list", "--token-file", "ci.key"], "", {})).code).toBe(0);
+    fake.handlers["tokens.revokeSelf"] = () => ({ revoked: {} });
+    expect((await crew(fake, ["logout"], "", {})).stdout).toBe("Forgot this computer's Crew key.\n");
+    expect((await crew(fake, ["list"], "", {})).code).toBe(CREW_EXIT.timeout);
+  });
+
+  it("checks data offline: exit 8 on a damaged roster, --fix removes what a closed app left", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cw-"));
+    await mkdir(join(dir, "crew", "share"), { recursive: true });
+    await mkdir(join(dir, "conversations"), { recursive: true });
+    await writeFile(join(dir, "conversations", "index.json"), JSON.stringify([{ id: "c1" }]));
+    await writeFile(join(dir, "crew", "share", "control.json"), JSON.stringify({ protocol: 2, socket: join(dir, "x.sock"), pid: 999_999, version: "1" }));
+    await writeFile(join(dir, "crew", "share", "control-token"), "x");
+    await writeFile(join(dir, "crew", "roster.json"), "{not json");
+    const broken = await crew(dir, ["doctor", "--data"]);
+    expect(broken.code).toBe(CREW_EXIT.dataProblem);
+    expect(broken.stdout).toContain("fail  roster");
+    await writeFile(join(dir, "crew", "roster.json"), JSON.stringify({ version: 2, bots: [{ id: "b", name: "Nova", conversationId: "c1" }], channels: [] }));
+    expect((await crew(dir, ["doctor", "--data", "--fix"])).code).toBe(0);
+    expect((await crew(dir, ["doctor", "--data"])).code).toBe(0);
+    // Offline backups and restore keep the roster they replace.
+    await mkdir(join(dir, "crew", "backups"));
+    await writeFile(join(dir, "crew", "backups", "roster-20261201-120000-000.json"), JSON.stringify({ version: 2, bots: [], channels: [] }));
+    expect((await crew(dir, ["config", "backups", "--quiet"])).stdout).toBe("roster-20261201-120000-000.json\n");
+    const restored = await crew(dir, ["config", "restore", "latest"]);
+    expect(restored.stdout).toContain("Restored roster-20261201-120000-000.json: 0 bots");
+    expect(JSON.parse(await readFile(join(dir, "crew", "roster.json"), "utf8")).bots).toEqual([]);
+    expect((await crew(dir, ["config", "backups", "--quiet"])).stdout.split("\n").filter(Boolean)).toHaveLength(2);
+    expect((await crew(dir, ["config", "restore", "nope"])).code).toBe(CREW_EXIT.usage);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("serve says what it needs before starting anything", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cw-"));
+    const missing = await crew(dir, ["serve"], "", { EXP_CODE_DESKTOP_EXECUTABLE: join(dir, "nope") });
+    expect(missing).toMatchObject({ code: CREW_EXIT.notFound });
+    expect(missing.stderr).toContain("EXP_CODE_DESKTOP_EXECUTABLE");
+    expect((await crew(dir, ["serve"], "", { EXP_CODE_CREW_SERVE_READY_TIMEOUT_MS: "10" })).stderr).toContain("5000 to 3600000");
+    expect((await crew(fake, ["serve"])).code).toBe(CREW_EXIT.busy);
+    expect((await crew(dir, ["serve"], "", { EXP_CODE_CREW_BOT_ID: "b1" })).code).toBe(CREW_EXIT.unavailable);
+    await rm(dir, { recursive: true, force: true });
   });
 });

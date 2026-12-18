@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
+import { checkedToolPolicy, mergeToolPolicies, type ToolPolicy } from "../../../../src/runner/tool-policy.js";
 import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
@@ -134,6 +135,7 @@ export class CrewFeatureHost implements CrewHooks {
     const instructions: string[] = [];
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
+    const policies: ToolPolicy[] = [];
     for (const feature of this.features) {
       const ctx = this.context(feature);
       const text = feature.instructions?.(plan, ctx)?.trim();
@@ -145,8 +147,14 @@ export class CrewFeatureHost implements CrewHooks {
         names.add(tool.name);
       }
       if (offered.length) tools.push(toolSession(feature, offered, plan));
+      const policy = feature.toolPolicy?.(plan, ctx);
+      if (policy) {
+        try { policies.push(checkedToolPolicy(policy)); }
+        catch (error) { throw new Error(`${feature.title}: ${(error as Error).message}`); }
+      }
     }
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}) };
+    const toolPolicy = mergeToolPolicies(policies);
+    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(toolPolicy ? { toolPolicy } : {}) };
   }
 }
 

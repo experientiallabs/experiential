@@ -1,6 +1,7 @@
 import type { RunEvent, RunEventType } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
 import type { CrewApi } from "./crew-types.js";
+import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
 
 export * from "./crew-types.js";
 
@@ -17,6 +18,31 @@ export const CONNECTOR_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** Upper bound on the connectors one chat can carry. */
 export const MAX_CHAT_CONNECTORS = 100;
 export interface ConnectorSelection { id: ConnectorId; connectionId: string }
+export type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
+/** One signed-in account of a connector. A connector can hold several, each with its own label. */
+export interface ConnectorAccount {
+  connectionId: string;
+  label: string;
+  /** "" for the first account; a short slug for each added one (it suffixes the account's tool names). */
+  slot: string;
+  /** Its sign-in ended or was refused: reconnect to keep using it. */
+  signedOut?: true;
+}
+/** A custom server's saved settings as the settings screen shows them. Secret values never leave the host. */
+export interface CustomServerView {
+  transport: ConnectorTransport;
+  url?: string;
+  command?: string;
+  args?: string[];
+  /** Names of saved headers and environment variables; their values stay in the host. */
+  headerNames: string[];
+  envNames: string[];
+  timeoutMs: number;
+  resultLimit: number;
+  oauthClient?: { clientId: string; scopes?: string; redirectUrl?: string; secretSaved: boolean };
+  /** It is signed in through the browser, so it can hold more than one account. */
+  signsIn: boolean;
+}
 export interface ConnectorStatus {
   id: ConnectorId;
   name: string;
@@ -29,8 +55,35 @@ export interface ConnectorStatus {
   label?: string;
   connectionId?: string;
   configured: boolean;
-  pending?: { code?: string };
+  pending?: { code?: string; url?: string };
   problem?: string;
+  /** Every signed-in account, the first one included. */
+  accounts?: ConnectorAccount[];
+  /** A custom server's settings. */
+  server?: CustomServerView;
+  /** False for a server that is saved but off: its tools are never offered. */
+  enabled?: boolean;
+  /** Why a saved server is off (its last test failed), or why the server is not healthy. */
+  offReason?: string;
+  /** The server refused its keys: the settings ask for them again. */
+  keysRefused?: { status: number; names: string[] };
+  /** Tools the server offered at its last successful connection. */
+  toolCount?: number;
+  /** Open MCP App views of its tools in the chat. */
+  showAppsInChat?: boolean;
+  /** "On this computer" preset it was added from. */
+  preset?: string;
+}
+/** A saved "Always allow" for one tool in one conversation (a Crew bot), until the server's settings change. */
+export interface ToolGrant {
+  id: string;
+  conversationId: string;
+  provider: ConnectorId;
+  providerName: string;
+  account: string;
+  tool: string;
+  configHash: string;
+  createdAt: number;
 }
 export interface AboutInfo { version: string; electron: string; chrome: string; node: string; platform: string }
 export interface ToolRequest {
@@ -45,8 +98,10 @@ export interface ToolApproval extends ToolRequest {
   id: string;
   conversationId: string;
   conversationTitle: string;
+  /** Present when this tool may be always allowed: what the grant covers. */
+  alwaysAllow?: "bot" | "conversation";
 }
-export type ToolDecision = "allow-chat" | "allow-once" | "deny";
+export type ToolDecision = "allow-chat" | "allow-once" | "allow-always" | "deny";
 export type SkillScope = "chat" | "app" | "builtin";
 export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
 export type SkillCategory = keyof typeof skillCategories;
@@ -155,6 +210,24 @@ export interface DesktopApi {
   connect(id: ConnectorId, clientId?: string): Promise<void>;
   /** Adds a remote MCP server by name and URL and signs in to it. */
   addConnector(name: string, url: string): Promise<void>;
+  /** Saves a custom server (command or URL); with `test`, connects and turns it on when it answers. */
+  addCustomServer(spec: CustomServerSpec, options: { enabled: boolean; test?: boolean; preset?: string }): Promise<ConnectorStatus>;
+  /** Changes a custom server. A blank header or variable value keeps the saved one. Tests it again. */
+  updateCustomServer(id: ConnectorId, spec: CustomServerSpec, options?: { clientSecret?: string | null; oauthClient?: { clientId: string; scopes?: string; redirectUrl?: string } | null }): Promise<ConnectorStatus>;
+  testConnector(id: ConnectorId): Promise<ConnectorStatus>;
+  setConnectorEnabled(id: ConnectorId, enabled: boolean): Promise<ConnectorStatus>;
+  setConnectorOptions(id: ConnectorId, options: { showAppsInChat?: boolean; timeoutMs?: number; resultLimit?: number }): Promise<void>;
+  /** Signs in another account of a connector, under a label unique for it. */
+  addAccount(id: ConnectorId, label: string): Promise<void>;
+  /** Signs one account out (revoking its tokens where the server offers it) and forgets it. */
+  disconnectAccount(id: ConnectorId, connectionId: string): Promise<void>;
+  /** Opens the waiting sign-in page again. */
+  reopenSignIn(id: ConnectorId): Promise<void>;
+  /** Finishes a waiting sign-in with the redirect URL pasted from another computer's browser. */
+  completeSignIn(id: ConnectorId, redirectUrl: string): Promise<void>;
+  /** Saved "Always allow" grants, of one conversation or one connector when given. */
+  toolGrants(filter?: { conversationId?: string; provider?: ConnectorId }): Promise<ToolGrant[]>;
+  removeToolGrant(id: string): Promise<void>;
   cancelConnect(id: ConnectorId): Promise<void>;
   disconnect(id: ConnectorId): Promise<void>;
   /** Every tool request waiting for a decision, oldest first, across conversations. */

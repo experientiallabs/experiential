@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import { Section } from "../../CrewSidebar.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
+import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
@@ -11,7 +12,9 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import type { ShareApi } from "../../../../main/crew-features/share.js";
 import { AppsDialog } from "./AppsDialog.js";
+import { ExportCard, cardToken } from "./ExportCard.js";
 import { ExportDialog } from "./ExportDialog.js";
+import { PublishDialog } from "./PublishDialog.js";
 import { ImportDialog } from "./ImportDialog.js";
 import { ReviewDialog } from "./ReviewDialog.js";
 import { messageOf } from "./ShareDialog.js";
@@ -61,8 +64,16 @@ function ShareOverlay({ view }: { view: CrewView }) {
     case "import": return <ImportDialog key="import" close={close} />;
     case "review": return <ReviewDialog key={screen.token} token={screen.token} from={screen.from} view={view} close={close} />;
     case "apps": return <AppsDialog key="apps" view={view} focus={screen.connector} close={close} />;
+    case "publish": return "token" in screen ? <PublishDialog key={screen.token} token={screen.token} close={close} /> : <PublishDialog key="publish" target={screen.target} close={close} />;
     default: return null;
   }
 }
+// A bot's export in chat is a card with the same actions as the Export dialog.
+messageRenderers.register(toolRenderer({ id: "share-card", tool: "crew_share", render: ({ tool, running }) => {
+  const token = tool.done && !tool.error ? cardToken(tool.output) : null;
+  if (token) return <ExportCard token={token} />;
+  return <section className="crew-handoff" aria-label="Crew file"><p className="text-xs text-muted">{running && !tool.done ? "Preparing the Crew file…" : tool.output.split("\n")[0]}</p></section>;
+} }));
+
 overlays.register({ id: "share", render: (view) => <ShareOverlay view={view} /> });
 

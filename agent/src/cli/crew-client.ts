@@ -2,10 +2,10 @@
  * The client side of the Crew desktop app's local control socket, used by `exp-code crew` and its
  * MCP server.
  *
- * The app writes `<data>/crew/share/control.json` (where its Unix socket is) and
- * `<data>/crew/share/control-token` (a JSON string of 64 hex characters), both readable only by the
- * user. Requests and replies are single JSON lines: `{"id":1,"token":"...","method":"list","params":{}}`
- * and `{"id":1,"result":...}` or `{"id":1,"error":{"code":"busy","message":"..."}}`. The CLI does not
+ * The app writes `<data>/crew/share/control.json` (where its Unix socket is), readable only by the
+ * user. Every request but `hello` and `pair` carries this client's own key (crew-auth.ts). Requests
+ * and replies are single JSON lines: `{"id":1,"token":"ect_...","method":"list","params":{}}` and
+ * `{"id":1,"result":...}` or `{"id":1,"error":{"code":"busy","message":"..."}}`. The CLI does not
  * import the desktop package; the constants below are pinned to it by name.
  */
 
@@ -18,11 +18,10 @@ import { join } from "node:path";
 export const CREW_PROFILE_NAME = "EXP Code Crew";
 /** Moves the desktop app's profile (agent/desktop/src/main/index.ts). */
 export const CREW_DATA_ENV = "EXP_CODE_DESKTOP_DATA";
-/** The discovery and token files (agent/desktop/src/main/crew/control.ts). */
+/** The discovery file (agent/desktop/src/main/crew/control.ts). */
 export const CONTROL_FILE = "control.json";
-export const CONTROL_TOKEN_FILE = "control-token";
 /** The protocol this client speaks (agent/desktop/src/main/crew/control.ts, `CONTROL_PROTOCOL`). */
-export const CONTROL_PROTOCOL = 1;
+export const CONTROL_PROTOCOL = 2;
 /** Longest reply line accepted from the app. */
 export const MAX_REPLY_LINE = 8 * 1024 * 1024;
 /** The app's message size limit (agent/desktop/src/main/crew/control-api.ts, `MAX_CONTROL_TEXT`). */
@@ -31,10 +30,10 @@ export const MAX_CONTROL_TEXT = 100_000;
 export const MAX_WAIT_MS = 60 * 60 * 1000;
 
 /** What to tell someone whose app is not running. */
-export const NOT_RUNNING_MESSAGE = "The Crew app is not running. Open exp-code Crew first (EXP_CODE_DESKTOP_VARIANT=crew), then try again.";
+export const NOT_RUNNING_MESSAGE = "The Crew app is not running. Open it (exp-code crew open), or start it without a window (exp-code crew serve), then try again.";
 
 /** Error codes the app sends (agent/desktop/src/main/crew/control.ts, `controlErrorCodes`). */
-export const serverErrorCodes = ["invalid", "unauthorized", "not_found", "busy", "needs_input", "timeout", "failed", "unavailable"] as const;
+export const serverErrorCodes = ["invalid", "unauthorized", "forbidden", "not_found", "busy", "needs_input", "timeout", "failed", "unavailable"] as const;
 /** The app's codes, plus `not_running` (no app to reach) and `closed` (the app went away mid-request). */
 export type CrewErrorCode = (typeof serverErrorCodes)[number] | "not_running" | "closed" | "aborted";
 
@@ -55,7 +54,6 @@ export interface CrewDiscovery {
   socket: string;
   pid: number;
   version: string;
-  token: string;
 }
 
 /**
@@ -81,7 +79,7 @@ export function crewShareDir(dataDir: string): string {
   return join(dataDir, "crew", "share");
 }
 
-/** Read the discovery file and the token; a missing file means the app is not running. */
+/** Read the discovery file; a missing file means the app is not running. */
 export async function readCrewDiscovery(dataDir: string): Promise<CrewDiscovery> {
   const dir = crewShareDir(dataDir);
   const read = async (name: string): Promise<unknown> => {
@@ -99,20 +97,17 @@ export async function readCrewDiscovery(dataDir: string): Promise<CrewDiscovery>
     }
   };
   const discovery = await read(CONTROL_FILE);
-  const token = await read(CONTROL_TOKEN_FILE);
   if (typeof discovery !== "object" || discovery === null) throw new CrewControlError("unavailable", `${join(dir, CONTROL_FILE)} is damaged. Restart the Crew app.`);
   const record = discovery as Record<string, unknown>;
   if (record.protocol !== CONTROL_PROTOCOL) {
     throw new CrewControlError("unavailable", `The Crew app speaks control protocol ${String(record.protocol)}; this exp-code speaks ${CONTROL_PROTOCOL}. Update the one that is older.`);
   }
   if (typeof record.socket !== "string" || record.socket === "") throw new CrewControlError("unavailable", `${join(dir, CONTROL_FILE)} names no socket. Restart the Crew app.`);
-  if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) throw new CrewControlError("unavailable", `${join(dir, CONTROL_TOKEN_FILE)} is damaged. Restart the Crew app.`);
   return {
     protocol: CONTROL_PROTOCOL,
     socket: record.socket,
     pid: typeof record.pid === "number" ? record.pid : 0,
-    version: typeof record.version === "string" ? record.version : "",
-    token
+    version: typeof record.version === "string" ? record.version : ""
   };
 }
 
@@ -130,7 +125,7 @@ export class CrewControlClient {
 
   private constructor(
     private readonly socket: Socket,
-    private readonly token: string,
+    private readonly token: string | undefined,
     /** The app's version, from the discovery file. */
     readonly appVersion: string
   ) {
@@ -140,8 +135,8 @@ export class CrewControlClient {
     socket.on("close", () => this.fail(new CrewControlError("closed", "The Crew app closed the connection. It may have quit; open it and try again.")));
   }
 
-  /** Connect to the app named by the discovery file. */
-  static async connect(discovery: CrewDiscovery): Promise<CrewControlClient> {
+  /** Connect to the app named by the discovery file, presenting `token` (none for hello and pair). */
+  static async connect(discovery: CrewDiscovery, token?: string): Promise<CrewControlClient> {
     const socket = await new Promise<Socket>((resolve, reject) => {
       const socket = connect(discovery.socket);
       const onError = (error: NodeJS.ErrnoException): void => {
@@ -156,12 +151,12 @@ export class CrewControlClient {
         resolve(socket);
       });
     });
-    return new CrewControlClient(socket, discovery.token, discovery.version);
+    return new CrewControlClient(socket, token, discovery.version);
   }
 
   /** Discover the app in `dataDir` and connect to it. */
-  static async open(dataDir: string): Promise<CrewControlClient> {
-    return CrewControlClient.connect(await readCrewDiscovery(dataDir));
+  static async open(dataDir: string, token?: string): Promise<CrewControlClient> {
+    return CrewControlClient.connect(await readCrewDiscovery(dataDir), token);
   }
 
   /** Send one request and wait for its reply. An abort rejects at once and leaves the app's work running. */
@@ -185,7 +180,7 @@ export class CrewControlClient {
           reject(error);
         }
       });
-      this.socket.write(`${JSON.stringify({ id, token: this.token, method, params })}\n`);
+      this.socket.write(`${JSON.stringify({ id, ...(this.token !== undefined ? { token: this.token } : {}), method, params })}\n`);
     });
   }
 
@@ -247,16 +242,6 @@ function toError(value: unknown): CrewControlError {
   return new CrewControlError(code, message);
 }
 
-/** Open a connection, run `use`, and close the connection whatever happens. */
-export async function withCrewControl<T>(dataDir: string, use: (client: CrewControlClient) => Promise<T>): Promise<T> {
-  const client = await CrewControlClient.open(dataDir);
-  try {
-    return await use(client);
-  } finally {
-    client.close();
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Result shapes (agent/desktop/src/main/crew/control-api.ts, runs.ts, transcript.ts)
 // ---------------------------------------------------------------------------
@@ -291,6 +276,10 @@ export interface CrewWaitOutcome {
   runId: string;
   turn: CrewTurnSummary | null;
   approval?: { tool: string; provider: string };
+  /** The teammates the run handed work to (agent/desktop/src/main/crew/runs.ts, `JobPart`). */
+  parts?: { agent: string; status: "running" | "complete" | "failed" }[];
+  /** A send id that was already used: this is the first send's run. */
+  duplicate?: boolean;
 }
 
 /** What `health` answers. */
@@ -302,12 +291,14 @@ export interface CrewHealth {
   bots: number;
   channels: number;
   running: number;
+  /** Started by `exp-code crew serve`: no window. */
+  headless: boolean;
 }
 
 /** What `list` answers. */
 export interface CrewList {
-  bots: { id: string; name: string; role: string; model: string; color: string; working: boolean; unread: number; hidden?: boolean }[];
-  channels: { id: string; name: string; lead: string; members: string[]; responder: string; working: boolean; unread: number }[];
+  bots: { id: string; name: string; role: string; model: string; color: string; working: boolean; unread: number; hidden?: boolean; paused: boolean }[];
+  channels: { id: string; name: string; lead: string; members: string[]; responder: string; working: boolean; unread: number; paused: boolean }[];
 }
 
 /** What `models` answers. */

@@ -38,9 +38,10 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   const modelName = useModelName();
   const crew = useCrewView();
   const view = turnView(turn.events);
-  const handoffs = delegations(turn.events);
   // Features draw their own tools as cards in the transcript, and cards for events of a kind.
   const renderers = messageRenderers.entries();
+  // A feature that draws hand-offs (assignments) replaces the built-in cards.
+  const handoffs = renderers.some((entry) => "tool" in entry && entry.tool === "subagent") ? [] : delegations(turn.events);
   const toolCard = (name: string) => renderers.find((entry) => "tool" in entry && entry.tool === name);
   const cards = view.tools.flatMap(([id, tool]) => {
     const entry = toolCard(tool.name);
@@ -79,7 +80,7 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {eventCards}
         {handoffs.map((item, index) => <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} />)}
         {view.text && <Markdown content={view.text} />}
-        {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">Thinking...</p>}
+        {!view.text && running && !tools.length && !handoffs.length && !cards.length && <p className="text-sm text-muted">Thinking...</p>}
         {view.question && <div className="crew-activity p-3"><p className="text-sm">{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
         {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
         {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}

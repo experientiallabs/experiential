@@ -1,5 +1,11 @@
 import type { CrewFeature } from "./types.js";
 import { share } from "./share.js";
+import { botapi } from "./botapi.js";
+import { tools } from "./tools.js";
+import { assignments } from "./assignments.js";
+import { plugins } from "./plugins.js";
+import { backup } from "./backup.js";
+import { localapps } from "./localapps.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -8,4 +14,10 @@ import { share } from "./share.js";
  */
 export const crewFeatures: readonly CrewFeature[] = [
   share,
+  botapi,
+  tools,
+  assignments,
+  plugins,
+  backup,
+  localapps,
 ];

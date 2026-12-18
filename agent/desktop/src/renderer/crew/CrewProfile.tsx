@@ -1,7 +1,8 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { FileText, Pencil, Trash2 } from "lucide-react";
-import type { ConnectorId, ConnectorStatus, Conversation, CrewBot, CrewChannel, CrewChat, SkillRef } from "../../shared.js";
+import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, CrewChat, SkillRef } from "../../shared.js";
 import { ConnectorMark } from "../components/Connectors.js";
+import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
 import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, ChannelAvatar } from "./Avatar.js";
 import { useModelName } from "../components/ModelPicker.js";
@@ -44,23 +45,33 @@ function Files({ files, openFile }: { files: { path: string }[]; openFile: (path
 }
 
 function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {
-  const chosen = new Set(conversation?.connectors?.map((choice) => choice.id) ?? []);
-  async function toggle(id: ConnectorId, on: boolean) {
-    const next = [...chosen].filter((entry) => entry !== id);
-    try { await window.desktop.crew.setConnectors(bot.id, on ? [...next, id] : next); changed(); }
+  // One key per chosen account, so a bot can use one account of an app and not another.
+  const chosen = new Set(conversation?.connectors?.map((choice) => `${choice.id}/${choice.connectionId}`) ?? []);
+  const grants = useToolGrants({ conversationId: bot.conversationId });
+  async function toggle(keys: string[], on: boolean) {
+    const next = [...chosen].filter((entry) => !keys.includes(entry));
+    try { await window.desktop.crew.setConnectors(bot.id, on ? [...next, ...keys] : next); changed(); }
     catch (error) { changed((error as Error).message); }
   }
   return <section aria-label="Connectors">
     <h3>Connectors</h3>
     {rows.map((row) => {
-      return <div className="crew-connector" key={row.id}>
-        <ConnectorMark id={row.id} name={row.name} />
-        <span className="flex-1">{row.name}{row.label && <span className="block text-[11px] text-muted">{row.label}</span>}</span>
-        {row.connectionId
-          ? <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={chosen.has(row.id)} onChange={(event) => void toggle(row.id, event.target.checked)} aria-label={`Let ${bot.name} use ${row.name}`} />Use</label>
-          : <span className="text-[11px] text-muted">Connect in Settings</span>}
-      </div>;
+      const accounts = (row.accounts ?? []).filter((account) => !account.signedOut);
+      const one = accounts.length === 1 ? accounts[0]! : null;
+      return <Fragment key={row.id}>
+        <div className="crew-connector">
+          <ConnectorMark id={row.id} name={row.name} />
+          <span className="flex-1">{row.name}{one && <span className="block text-[11px] text-muted">{one.label}</span>}</span>
+          {one ? <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={chosen.has(`${row.id}/${one.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${one.connectionId}`], event.target.checked)} aria-label={`Let ${bot.name} use ${row.name}`} />Use</label>
+            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? "Off in Settings" : row.accounts?.length ? "Signed out" : "Connect in Settings"}</span>}
+        </div>
+        {accounts.length > 1 && accounts.map((account) => <label key={account.connectionId} className="crew-connector-account">
+          <span className="min-w-0 flex-1 truncate">{account.label}</span>
+          <input type="checkbox" checked={chosen.has(`${row.id}/${account.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${account.connectionId}`], event.target.checked)} aria-label={`Let ${bot.name} use ${row.name} (${account.label})`} />
+        </label>)}
+      </Fragment>;
     })}
+    <ToolGrantList grants={grants} />
   </section>;
 }
 

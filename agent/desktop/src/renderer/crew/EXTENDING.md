@@ -20,6 +20,7 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `handlers` | Renderer-callable actions, `(ctx, ...args) => result`. Arguments are `unknown`: check them. |
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
+| `toolPolicy(plan, ctx)` | Which tools the run may list and call: `{ allow?, deny?, scopes?, maxToolCalls? }` (names or `prefix*`; `src/runner/tool-policy.ts`). Covers the runner's own tools, connectors and every feature's tools. Features merge: allow lists intersect, deny lists add up, the lowest `maxToolCalls` wins; `{ allow: [] }` lists no tools. A thrown error stops the message. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
 

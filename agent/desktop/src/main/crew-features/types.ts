@@ -1,9 +1,9 @@
-import type { RunEndStatus } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, ToolPolicy } from "../../../../src/runner/protocol.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 import type { CrewAppServices } from "./services.js";
 
-export type { CrewRunPlan };
+export type { CrewRunPlan, ToolPolicy };
 
 /** What a feature's host module can reach. One context per feature, made by the feature host. */
 export interface CrewFeatureContext {
@@ -72,6 +72,13 @@ export interface CrewFeature {
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
+  /**
+   * Which tools this run may list and call (`allow`, `deny`, `scopes`) and its tool-call limit
+   * (`maxToolCalls`), for the run's own tools, connectors and every feature's tools. All features'
+   * policies merge: allow lists intersect, deny lists and scopes add up, the lowest limit wins.
+   * A thrown error stops the message from starting, with that error.
+   */
+  toolPolicy?(plan: CrewRunPlan, ctx: CrewFeatureContext): ToolPolicy | undefined;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */
   migrateExtension?(value: unknown, kind: CrewChatKind): unknown;
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;

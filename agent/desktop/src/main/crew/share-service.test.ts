@@ -21,6 +21,9 @@ let listeners: RunListener[];
 let handlers: Map<string, (...args: unknown[]) => unknown>;
 let store: CrewRosterStore;
 let saveTo: string | null;
+let github_calls: { connector: string; tool: string; args: Record<string, unknown> }[] = [];
+let opened: string[] = [];
+let githubReply: (tool: string, args: Record<string, unknown>) => string = () => "ok";
 const github: ConnectorSelection = { id: "github", connectionId: "a1b2c3d4-0000-4000-8000-000000000001" };
 
 const api = new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => handlers.get(`desktop:crew-share:${name}`)!(...args) }) as ShareApi;
@@ -72,6 +75,7 @@ beforeEach(async () => {
       list: async (id) => (skills.get(id) ?? []).map((skill) => ({ name: skill.name, scope: "chat" as const, description: skill.description })),
       read: async (id, ref) => skills.get(id)!.find((skill) => skill.name === ref.name)!,
       add: async (id, draft) => { skills.set(id, [...skills.get(id) ?? [], draft]); },
+      remove: async (id, name) => { skills.set(id, (skills.get(id) ?? []).filter((skill) => skill.name !== name)); },
     },
     connectors: async () => [{ id: "github", name: "GitHub", kind: "github", description: "", configured: true, connectionId: github.connectionId }],
     models: async () => [{ id: "experiential-large" }, { id: "experiential-small" }] as never,
@@ -79,6 +83,11 @@ beforeEach(async () => {
     stop: async (id) => { active = active.filter((run) => run.conversationId !== id); },
     listen: (listener) => { listeners.push(listener); },
     dialogs: { open: async () => null, save: async () => saveTo },
+    accountUsage: async () => { throw new Error("No account usage in this test."); },
+    encryption: { available: async () => true, encrypt: async (value: string) => Buffer.from(value), decrypt: async (value: Buffer) => value.toString() },
+    addCustomServer: async () => { throw new Error("Not used in these tests."); },
+    callConnectorTool: async (connector, tool, args) => { github_calls.push({ connector, tool, args }); return githubReply(tool, args); },
+    openGitHub: async (url) => { opened.push(url); },
   };
   await new CrewFeatureHost([share], { root: join(root, "crew"), roster: store, listen: () => {}, emit: () => {},
     handle: (channel, action) => handlers.set(channel, action), send: (chat, prompt) => store.send(chat, prompt), services }).start();
@@ -126,6 +135,20 @@ describe("Sharing", () => {
     expect(await api.pendingSkills(back.id)).toEqual([]);
   });
 
+  it("undoes everything an import created when a step fails", async () => {
+    await seed();
+    const markdown = await api.preview({ kind: "team", name: "Crew" });
+    const [candidate] = await api.open({ type: "text", text: markdown, label: "crew.crew.md" });
+    const before = store.roster();
+    const real = store.saveChannel.bind(store);
+    store.saveChannel = async () => { throw new Error("Disk full."); };
+    await expect(api.install(candidate!.token, { enableSkills: true })).rejects.toThrow("Disk full. Nothing was added.");
+    store.saveChannel = real;
+    expect(store.roster().bots.map((bot) => bot.id)).toEqual(before.bots.map((bot) => bot.id));
+    expect(store.roster().channels.map((channel) => channel.id)).toEqual(before.channels.map((channel) => channel.id));
+    expect(conversations.size).toBe(before.bots.length + before.channels.length);
+  });
+
   it("makes a fresh copy from a template each time, renaming on a clash", async () => {
     const { nova } = await seed();
     const card = await api.saveTemplate({ kind: "bot", id: nova.id });
@@ -142,6 +165,23 @@ describe("Sharing", () => {
     expect(team).toMatchObject({ kind: "team", name: "Research desk", bots: 3, channels: 1 });
     await api.removeTemplate(card.id);
     await expect(api.removeTemplate("research-desk")).rejects.toThrow("Only templates you saved");
+  });
+
+  it("publishes to the user's repository through the GitHub connector, refusing a file that had credentials", async () => {
+    const { nova, orin } = await seed();
+    const request = { repo: "acme/crews", base: "main", path: "crews/orin.crew.md", pullRequest: false };
+    await expect(api.publish({ kind: "bot", id: nova.id }, request)).rejects.toThrow("1 credential-like value");
+    github_calls = [];
+    const card = await api.publish({ kind: "bot", id: orin.id }, request);
+    expect(github_calls.map((call) => call.tool)).toEqual(["github_get_file_contents", "github_create_or_update_file"]);
+    expect(card).toMatchObject({ status: "published", published: { repo: "acme/crews", branch: "main", fileUrl: "https://github.com/acme/crews/blob/main/crews/orin.crew.md" } });
+    await api.openPublished(card.token, "file");
+    expect(opened).toEqual(["https://github.com/acme/crews/blob/main/crews/orin.crew.md"]);
+    await api.openUpload(request);
+    expect(opened.at(-1)).toBe("https://github.com/acme/crews/upload/main/crews");
+    const saved = await api.cardSaveTemplate(card.token);
+    expect(saved.templateId).toBeTruthy();
+    expect((await api.cardRemove(card.token)).templateId).toBeUndefined();
   });
 
   it("writes an export and a conversation transcript where the user chose", async () => {
@@ -161,7 +201,8 @@ describe("Sharing", () => {
 /** One request over the control socket, as the CLI sends it. */
 async function call(method: string, params: Record<string, unknown> = {}, tokenOverride?: string) {
   const discovery = JSON.parse(await readFile(join(root, "crew", "share", "control.json"), "utf8")) as { socket: string };
-  const token = tokenOverride ?? JSON.parse(await readFile(join(root, "crew", "share", "control-token"), "utf8")) as string;
+  // A key made the way Settings, Sharing makes one (control-host.ts).
+  const token = tokenOverride ?? ((await handlers.get("desktop:crew-share:createKey")!("tests", "control", 1)) as { token: string }).token;
   return new Promise<{ result?: unknown; error?: { code: string; message: string } }>((resolve, reject) => {
     const socket = connect(discovery.socket);
     let buffer = "";
@@ -174,7 +215,7 @@ async function call(method: string, params: Record<string, unknown> = {}, tokenO
 describe("Control socket", () => {
   it("lists, sends and waits for the reply, and refuses a wrong token", async () => {
     const { nova } = await seed();
-    expect((await call("health")).result).toMatchObject({ protocol: 1, version: "9.9.9", bots: 2, channels: 1, signedIn: true });
+    expect((await call("health")).result).toMatchObject({ protocol: 2, version: "9.9.9", bots: 2, channels: 1, signedIn: true });
     expect((await call("list", {}, "0".repeat(64))).error?.code).toBe("unauthorized");
     const list = (await call("list")).result as { bots: { name: string }[]; channels: { name: string; lead: string; members: string[] }[] };
     expect(list.bots.map((bot) => bot.name)).toEqual(["Nova", "Orin"]);

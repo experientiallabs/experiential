@@ -1,13 +1,13 @@
 import type { CrewChat, SkillDraft } from "../../shared.js";
-import { controlApi } from "../crew/control-api.js";
-import { CrewControlServer } from "../crew/control.js";
-import { RunWatcher } from "../crew/runs.js";
+import { closeControlHost, controlAccess, createControlKey, refusePaused, revokeControlKey, setBotCrewControl, setChatPaused, startControlHost, type ControlAccess } from "../crew/control-host.js";
+import type { ControlTokenView } from "../crew/pairing.js";
 import type { ExportTarget, ImportPlan } from "../crew/share-build.js";
-import { ShareService, type ControlInfo, type ExportSummary, type ImportCandidate, type ImportSource, type InstallOutcome, type TemplateCard } from "../crew/share-service.js";
-import { readGitHubCrewFiles } from "../crew/share-sources.js";
+import { ShareService, type BotPreset, type ControlInfo, type ExportSummary, type ImportCandidate, type ImportSource, type InstallOutcome, type TemplateCard } from "../crew/share-service.js";
+import { ExportCards, type ExportCardView } from "../crew/share-cards.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
-export type { ControlInfo, ExportSummary, ExportTarget, ImportCandidate, ImportPlan, ImportSource, InstallOutcome, TemplateCard };
+export type { ControlAccess, ControlTokenView };
+export type { BotPreset, ControlInfo, ExportCardView, ExportSummary, ExportTarget, ImportCandidate, ImportPlan, ImportSource, InstallOutcome, TemplateCard };
 
 /** What the renderer's sharing screens call (`crewFeature<ShareApi>("share")`). */
 export interface ShareApi {
@@ -26,7 +26,29 @@ export interface ShareApi {
   discardSkills(botId: string, names: string[] | null): Promise<void>;
   exportConversation(chat: CrewChat): Promise<{ path: string } | null>;
   control(): Promise<ControlInfo>;
+  presets(): Promise<BotPreset[]>;
+  applyPreset(botId: string, presetId: string): Promise<number>;
+  /** The card of an export a bot made in chat (`crew_share`), and its actions. */
+  card(token: string): Promise<ExportCardView>;
+  cardSaveFile(token: string): Promise<ExportCardView>;
+  cardSaveTemplate(token: string): Promise<ExportCardView>;
+  cardUpdate(token: string): Promise<ExportCardView>;
+  cardRemove(token: string): Promise<ExportCardView>;
+  /** Publishes to the user's own repository through their GitHub connector; `target` makes a new card. */
+  publish(token: string | ExportTarget, request: PublishRequestInput): Promise<ExportCardView>;
+  openUpload(request: PublishRequestInput): Promise<void>;
+  openPublished(token: string, which: "file" | "pull"): Promise<void>;
+  /** Settings, Sharing: the control socket's keys, bots allowed to drive Crew, and what is paused. */
+  access(): Promise<ControlAccess>;
+  /** A key for a script or MCP client, returned once. */
+  createKey(name: string, scope: "read" | "control", days: number): Promise<{ token: string; key: ControlTokenView }>;
+  revokeKey(id: string): Promise<void>;
+  setBotControl(botId: string, allowed: boolean): Promise<void>;
+  setPaused(chat: CrewChat, paused: boolean): Promise<void>;
 }
+
+/** The publish form's fields (checked in main). */
+export interface PublishRequestInput { repo: string; base: string; path: string; pullRequest: boolean }
 
 const targetOf = (value: unknown): ExportTarget => {
   const target = value as ExportTarget;
@@ -47,12 +69,17 @@ const serviceFor = (ctx: CrewFeatureContext) => {
   if (!service) services.set(ctx, service = new ShareService(ctx));
   return service;
 };
-let control: CrewControlServer | null = null;
-
+const cards = new WeakMap<CrewFeatureContext, ExportCards>();
+const cardsFor = (ctx: CrewFeatureContext) => {
+  let found = cards.get(ctx);
+  if (!found) cards.set(ctx, found = new ExportCards(ctx, serviceFor(ctx)));
+  return found;
+};
+/** The first line of the crew_share tool's export result: the card the transcript draws. */
+export const CARD_MARKER = "crew-share-card ";
 /** Closes the control socket; the app calls it on quit. */
 export async function closeShareControl(): Promise<void> {
-  await control?.close();
-  control = null;
+  await closeControlHost();
 }
 
 /**
@@ -78,7 +105,24 @@ export const share = defineCrewFeature<ShareApi>({
     discardSkills: (ctx, botId, names) => serviceFor(ctx).discardSkills(botId, names),
     exportConversation: (ctx, chat) => serviceFor(ctx).saveTranscript(chat as CrewChat),
     control: async (ctx) => serviceFor(ctx).control(),
+    presets: (ctx) => serviceFor(ctx).presets(),
+    applyPreset: (ctx, botId, presetId) => serviceFor(ctx).applyPreset(botId, presetId),
+    card: (ctx, token) => cardsFor(ctx).view(token),
+    cardSaveFile: (ctx, token) => cardsFor(ctx).saveFile(token),
+    cardSaveTemplate: (ctx, token) => cardsFor(ctx).saveTemplate(token),
+    cardUpdate: (ctx, token) => cardsFor(ctx).update(token),
+    cardRemove: (ctx, token) => cardsFor(ctx).remove(token),
+    publish: async (ctx, token, request) => cardsFor(ctx).publish(typeof token === "string" ? token : (await cardsFor(ctx).create(targetOf(token))).token, request),
+    openUpload: (ctx, request) => cardsFor(ctx).openUpload(request),
+    openPublished: (ctx, token, which) => cardsFor(ctx).openPublished(token, which),
+    access: async (ctx) => controlAccess(ctx),
+    createKey: (_ctx, name, scope, days) => createControlKey(name, scope, days),
+    revokeKey: (_ctx, id) => revokeControlKey(id),
+    setBotControl: (ctx, botId, allowed) => setBotCrewControl(ctx, botId, allowed),
+    setPaused: (ctx, chat, paused) => setChatPaused(ctx, chat, paused),
   },
+  // A paused bot or channel starts no run, whoever sends (the window, a trigger or a script).
+  instructions: (plan) => refusePaused(plan),
   tools: (plan, ctx) => [{
     name: "crew_share",
     description: "Share Crew bots as a Crew file (Markdown with YAML frontmatter). action=export returns the file's text for yourself (what=me), "
@@ -98,32 +142,30 @@ export const share = defineCrewFeature<ShareApi>({
         const target: ExportTarget = what === "team" ? { kind: "team" } : what === "channel"
           ? plan.channel ? { kind: "channel", id: plan.channel.id } : (() => { throw new Error("This conversation is not a channel; export what=me or what=team."); })()
           : { kind: "bot", id: plan.speaker.id };
+        const card = await cardsFor(ctx).create(target);
         const { markdown, fileName, removedSecrets } = await service.exportText(target);
-        return `Suggested file name: ${fileName}${removedSecrets ? `\n${removedSecrets} credential${removedSecrets === 1 ? " was" : "s were"} removed.` : ""}\n\n${markdown}`;
+        // The first line names the card the user sees; the rest is for the model.
+        return `${CARD_MARKER}${JSON.stringify({ token: card.token })}\nShowed the user a card for ${card.name} with Save, Save as template and Publish. Suggested file name: ${fileName}`
+          + `${removedSecrets ? `\n${removedSecrets} credential${removedSecrets === 1 ? " was" : "s were"} removed.` : ""}\n\n${markdown}`;
       }
       if (args.action === "import") {
         const link = typeof args.link === "string" ? args.link.trim() : "";
         // Only a link the user wrote can be imported, so a web page cannot plant a team.
         if (!link || !plan.prompt.includes(link)) throw new Error("Import only a link the user wrote in their message. Ask them for it.");
-        const found = await readGitHubCrewFiles(link, fetch, signal);
-        const candidates = await service.open({ type: "text", text: found[0]!.text, label: found[0]!.label });
+        const candidates = await service.open({ type: "github", url: link }, signal);
         ctx.emit("review", { token: candidates[0]!.token });
-        return `Opened the review of "${candidates[0]!.name}" for the user. It is added only when they confirm${found.length > 1 ? ` (the link had ${found.length} Crew files; the first is shown)` : ""}.`;
+        return `Opened the review of "${candidates[0]!.name}" for the user. It is added only when they confirm${candidates.length > 1 ? ` (the link had ${candidates.length} Crew files; the first is shown)` : ""}.`;
       }
       throw new Error("Use action export or import.");
     },
   }],
   async onReady(ctx) {
     const service = serviceFor(ctx);
-    const runs = new RunWatcher(ctx.app);
-    await control?.close();
-    control = new CrewControlServer(ctx.dataDir, ctx.app.version, controlApi({
-      ctx, runs,
+    await startControlHost(ctx, {
       exportFile: (target) => service.exportText(target),
       applyFile: (markdown, options) => service.applyText(markdown, options),
       transcript: (chat) => service.transcript(chat),
-    }));
-    await control.start();
+    });
     service.controlRunning = true;
   },
   async onRemoved(kind, record, ctx) {

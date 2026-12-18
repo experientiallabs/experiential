@@ -5,6 +5,8 @@ import { githubWriteActions } from "../connector-writes.js";
 import { SlackIdentityError, slackPrivateSearchScopes } from "./connector-auth.js";
 import type { BuiltinConnectorId } from "../shared.js";
 import type { ConfirmTool } from "./tool-approvals.js";
+import { boundedText } from "./connector-session.js";
+import { callMeta, toolMenu } from "./connector-menu.js";
 
 const providers = {
   github: {
@@ -18,12 +20,24 @@ const providers = {
   slack: { url: "https://mcp.slack.com/mcp", reads: ["slack_search_public", "slack_search_public_and_private", "slack_read_channel", "slack_read_thread", "slack_list_user_channels"], writes: ["slack_send_message"] },
 };
 const githubWriteAccessHelp = "Check your write access to this repository and have the installation owner approve Contents, Issues, and Pull requests read and write permissions.";
+/** A tool result: text, plus images when the server returned some (a text-only model gets a note instead). */
+export interface ToolOutput { text: string; images?: { data: string; mimeType: string }[] }
+/** Where one run keeps files: results too long for the model are saved here to read back. */
+export interface CallContext { spillDir?: string }
 export interface ConnectorSession {
   tools: HostTool[];
-  call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool, context?: CallContext): Promise<string | ToolOutput>;
   close(): Promise<void>;
+  /** An MCP server whose tools may be reached through search when it offers many (see connector-menu.ts). */
+  wrappable?: boolean;
+  /** The app UI resource (`ui://...`) a tool names in its `_meta.ui.resourceUri`, for MCP Apps in chat. */
+  appResource?(name: string): string | undefined;
+  /** Reads an app UI resource's HTML (`resources/read`). */
+  readResource?(uri: string, signal: AbortSignal): Promise<string>;
 }
-export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
+/** How a run serves its tools: where long results go, and whether the bot chose its tools by name. */
+export interface ServeOptions { spillDir?: string; explicitToolSelection?: boolean }
+export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[]; slot?: string; configHash?: string }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
   const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
@@ -45,13 +59,14 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       if (id === "slack" && tool.name === "slack_search_public_and_private" && !grant.scopes?.some(scope => slackPrivateSearchScopes.includes(scope))) continue;
       const readOnly = provider.reads.includes(tool.name);
       if (!readOnly && !provider.writes.includes(tool.name)) continue;
-      const name = id === "github" ? "github_" + tool.name : tool.name;
-      const description = tool.description ?? tool.name;
+      // An added account's tools carry its slot, so two accounts of one app never share a name.
+      const name = (id === "github" ? "github_" + tool.name : tool.name) + (grant.slot ? "__" + grant.slot : "");
+      const description = (grant.slot ? `[${grant.label}] ` : "") + (tool.description ?? tool.name);
       remote.set(name, { wireName: tool.name, readOnly });
       tools.push({ name, description, schema: tool.inputSchema, readOnly });
     }
     if (!tools.some(t => t.readOnly) || !tools.some(t => !t.readOnly)) throw new Error("The provider did not grant both read and write tools. Check the app permissions and reconnect.");
-    return { tools, close: () => client.close(), async call(name, args, callSignal, confirm) {
+    return { tools, close: () => client.close(), async call(name, args, callSignal, confirm, context) {
       const tool = remote.get(name);
       if (!tool || !args || typeof args !== "object" || Array.isArray(args)) throw new Error("This connector action is unavailable.");
       const active = AbortSignal.any([signal, callSignal]);
@@ -60,7 +75,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       const fileWrite = id === "github" && (tool.wireName === "push_files" || tool.wireName === "create_or_update_file");
       const requestLimit = fileWrite ? 512 * 1024 : 12_000;
       if (Buffer.byteLength(JSON.stringify(args), "utf8") > requestLimit) throw new Error("This connector request is too long. Split it into smaller requests.");
-      const approved = await confirm({ provider: id, providerName: id === "github" ? "GitHub" : "Slack", account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId }, approval);
+      const approved = await confirm({ provider: id, providerName: id === "github" ? "GitHub" : "Slack", account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId, ...(grant.configHash ? { configHash: grant.configHash } : {}) }, approval);
       approval.throwIfAborted();
       if (!approved) throw new Error("The user declined this tool request.");
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
@@ -72,7 +87,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       });
       const content = toLlmContent(result).flatMap(item => item.type === "text" ? [item.text] : []);
       const output = content.join("\n") || JSON.stringify(result.structuredContent ?? {});
-      const text = output.length > 40_000 ? output.slice(0, 40_000) + "\n[Connector output truncated]" : output;
+      const text = await boundedText(output, 40_000, name, context);
       if (result.isError) {
         const denied = id === "github" && !tool.readOnly && /\b403\b|resource not accessible by integration/i.test(text);
         throw new Error("Provider reported an error: " + text + (denied ? "\n" + githubWriteAccessHelp : ""));
@@ -87,8 +102,10 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
 }
 
 /** The run owns this pipe. The host supplies the chat, workspace and connector identity for every review. */
-export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal): void {
+export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal, options: ServeOptions = {}): void {
   const registered = new Map(sessions.flatMap(s => s.tools.map(t => [t.name, s] as const)));
+  const menu = toolMenu(sessions, { explicitSelection: options.explicitToolSelection });
+  const context: CallContext = { spillDir: options.spillDir };
   const pending = new Map<string, AbortController>();
   const seen = new Set<string>();
   function reply(id: string, value: object) { if (child.connected) child.send({ kind: "tools-result", id, ...value }, () => {}); }
@@ -97,7 +114,7 @@ export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSessio
     if (!message || typeof message.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(message.id)) return;
     if (message.kind === "tools-cancel") { pending.get(message.id)?.abort(); return; }
     if (signal.aborted || seen.has(message.id)) return;
-    if (message.kind === "tools-list") { reply(message.id, { result: sessions.flatMap(s => s.tools) }); return; }
+    if (message.kind === "tools-list") { reply(message.id, { result: menu.listed }); return; }
     if (message.kind !== "tools-call" && message.kind !== "local-tool-review") return;
     seen.add(message.id);
     const controller = new AbortController();
@@ -112,9 +129,10 @@ export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSessio
         reply(message.id, { result: approved });
         return;
       }
+      const meta = await callMeta(menu, message.name, message.args, active, confirm, context);
       const session = registered.get(message.name);
-      if (!session) throw new Error("This tool is not enabled for this chat.");
-      const result = await session.call(message.name, message.args, active, confirm);
+      if (meta === undefined && !session) throw new Error("This tool is not enabled for this chat.");
+      const result = meta ?? await session!.call(message.name, message.args, active, confirm, context);
       reply(message.id, { result });
     } catch (error) { reply(message.id, { error: error instanceof Error ? error.message : "Connector request failed." }); }
     finally { pending.delete(message.id); }

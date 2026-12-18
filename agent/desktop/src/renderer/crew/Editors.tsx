@@ -3,6 +3,10 @@ import { X } from "lucide-react";
 import { crewColors, type CrewBot, type CrewBotDraft, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
+import type { BotPreset, ShareApi } from "../../main/crew-features/share.js";
+import { crewFeature } from "./view.js";
+
+const share = crewFeature<ShareApi>("share");
 
 function CrewDialog({ title, close, submit, busy, action, children }: {
   title: string; close: () => void; submit: () => Promise<void>; busy: boolean; action: string; children: ReactNode;
@@ -38,13 +42,42 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
     ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, avatar: bot.avatar }
     : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0] });
   const [busy, setBusy] = useState(false);
+  const [presets, setPresets] = useState<BotPreset[]>([]);
+  const [preset, setPreset] = useState<BotPreset | null>(null);
   const set = (change: Partial<CrewBotDraft>) => setDraft((current) => ({ ...current, ...change }));
+  // A new bot can start from a bundled or saved bot template ("Starting role").
+  useEffect(() => { if (!bot) void share.presets().then(setPresets, () => setPresets([])); }, [bot]);
+  function choose(id: string) {
+    const next = presets.find((entry) => entry.id === id) ?? null;
+    setPreset(next);
+    if (next) set({ name: next.name, role: next.role, personality: next.personality, color: next.color });
+  }
+  async function removePreset() {
+    if (!preset || preset.source !== "saved") return;
+    await share.removeTemplate(preset.id);
+    setPresets((current) => current.filter((entry) => entry.id !== preset.id));
+    setPreset(null);
+  }
   async function submit() {
     setBusy(true);
-    try { saved(await window.desktop.crew.saveBot(bot?.id ?? null, draft)); }
-    finally { setBusy(false); }
+    try {
+      const created = await window.desktop.crew.saveBot(bot?.id ?? null, draft);
+      if (!bot && preset?.skills.length) await share.applyPreset(created.id, preset.id);
+      saved(created);
+    } finally { setBusy(false); }
   }
   return <CrewDialog title={bot ? `Edit ${bot.name}` : "New bot"} action={bot ? "Save" : "Create bot"} close={close} submit={submit} busy={busy}>
+    {!bot && presets.length > 0 && <div className="crew-field">
+      <label htmlFor="crew-starting-role">Starting role</label>
+      <div className="flex items-center gap-2">
+        <select id="crew-starting-role" className="min-w-0 flex-1" value={preset?.id ?? ""} onChange={(event) => choose(event.target.value)}>
+          <option value="">Blank</option>
+          {presets.map((entry) => <option key={entry.id} value={entry.id}>{entry.role ? `${entry.role} (${entry.name})` : entry.name}{entry.source === "saved" ? ", saved" : ""}</option>)}
+        </select>
+        {preset?.source === "saved" && <button type="button" className="button" onClick={() => void removePreset()}>Remove</button>}
+      </div>
+      {preset && <span className="crew-field-hint">{preset.skills.length ? `Fills in the profile and adds ${preset.skills.length === 1 ? "the skill" : "the skills"} ${preset.skills.join(", ")}.` : "Fills in the profile below; change anything before creating."}</span>}
+    </div>}
     <div className="flex items-center gap-4">
       <BotAvatar bot={{ name: draft.name || "?", color: draft.color, avatar: draft.avatar }} size={48} />
       <label className="crew-field flex-1">Name<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Nova" /></label>

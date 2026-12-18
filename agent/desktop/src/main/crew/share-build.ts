@@ -171,6 +171,9 @@ export function planImport(source: CrewFile, roster: CrewRoster, models: readonl
 /** Where an import keeps skills the user has not turned on yet. */
 export interface PendingSkills {
   add(botId: string, skills: readonly SkillDraft[]): Promise<void>;
+  /** Puts back what `add` replaced, when an import is undone. */
+  restore(botId: string, previous: readonly SkillDraft[]): Promise<void>;
+  list(botId: string): Promise<SkillDraft[]>;
 }
 
 /** What an import created and changed. */
@@ -178,40 +181,74 @@ export interface ImportResult { bots: CrewBot[]; channels: CrewChannel[]; update
 
 /**
  * Carries out a plan. Bots get no connector access (the user grants it on each profile), and the
- * file's skills wait to be turned on unless `enableSkills` is set.
+ * file's skills wait to be turned on unless `enableSkills` is set. All or nothing: when a step
+ * fails, every bot and channel it created is removed, every one it changed is put back, and the
+ * original error is thrown.
  */
 export async function applyImport(plan: ImportPlan, file: CrewFile, app: CrewAppServices, roster: () => CrewRoster, pending: PendingSkills, enableSkills: boolean): Promise<ImportResult> {
   const { file: clean } = scrubFile(file);
   const result: ImportResult = { bots: [], channels: [], updated: 0, pendingSkills: 0, enabledSkills: 0 };
+  const undo: (() => Promise<unknown>)[] = [];
   const ids = new Map<string, string>();
-  for (const planned of plan.bots) {
-    const entry = clean.bots.find((bot) => bot.name === planned.source)!;
-    const draft = { name: planned.name, role: planned.role, personality: planned.personality, model: planned.model, color: planned.color };
-    let bot: CrewBot;
-    if (planned.existingId) {
-      bot = planned.action === "unchanged" ? roster().bots.find((candidate) => candidate.id === planned.existingId)! : await app.roster.saveBot(planned.existingId, draft);
-      if (planned.action !== "unchanged") result.updated += 1;
-    } else {
-      bot = await app.roster.saveBot(null, draft);
-      result.bots.push(bot);
+  try {
+    for (const planned of plan.bots) {
+      const entry = clean.bots.find((bot) => bot.name === planned.source)!;
+      const draft = { name: planned.name, role: planned.role, personality: planned.personality, model: planned.model, color: planned.color };
+      let bot: CrewBot;
+      if (planned.existingId) {
+        const before = roster().bots.find((candidate) => candidate.id === planned.existingId);
+        if (!before) throw new Error(`${planned.name} was removed while the import ran.`);
+        if (planned.action === "unchanged") bot = before;
+        else {
+          bot = await app.roster.saveBot(planned.existingId, draft);
+          const { name, role, personality, model, color } = before;
+          undo.push(() => app.roster.saveBot(before.id, { name, role, personality, model, color }));
+          result.updated += 1;
+        }
+      } else {
+        bot = await app.roster.saveBot(null, draft);
+        undo.push(() => app.roster.removeBot(bot.id, true));
+        result.bots.push(bot);
+      }
+      ids.set(planned.name, bot.id);
+      if (!entry.skills.length) continue;
+      if (enableSkills) {
+        const present = new Set((await app.skills.list(bot.conversationId)).filter((skill) => skill.scope === "chat").map((skill) => skill.name));
+        for (const skill of entry.skills) {
+          if (present.has(skill.name)) continue;
+          await app.skills.add(bot.conversationId, skill);
+          if (planned.existingId) undo.push(() => app.skills.remove(bot.conversationId, skill.name));
+          result.enabledSkills += 1;
+        }
+      } else {
+        const previous = await pending.list(bot.id);
+        await pending.add(bot.id, entry.skills);
+        undo.push(() => pending.restore(bot.id, previous));
+        result.pendingSkills += entry.skills.length;
+      }
     }
-    ids.set(planned.name, bot.id);
-    if (!entry.skills.length) continue;
-    if (enableSkills) {
-      const present = new Set((await app.skills.list(bot.conversationId)).filter((skill) => skill.scope === "chat").map((skill) => skill.name));
-      for (const skill of entry.skills) if (!present.has(skill.name)) { await app.skills.add(bot.conversationId, skill); result.enabledSkills += 1; }
-    } else {
-      await pending.add(bot.id, entry.skills);
-      result.pendingSkills += entry.skills.length;
+    for (const planned of plan.channels) {
+      const draft = { name: planned.name, leadId: ids.get(planned.lead)!, memberIds: planned.members.map((member) => ids.get(member)!), responder: planned.responder, instructions: planned.instructions };
+      if (planned.existingId) {
+        if (planned.action === "unchanged") continue;
+        const before = roster().channels.find((channel) => channel.id === planned.existingId);
+        if (!before) throw new Error(`The channel ${planned.name} was removed while the import ran.`);
+        await app.roster.saveChannel(planned.existingId, draft);
+        const { name, leadId, memberIds, responder, instructions } = before;
+        undo.push(() => app.roster.saveChannel(before.id, { name, leadId, memberIds, responder, instructions }));
+        result.updated += 1;
+      } else {
+        const channel = await app.roster.saveChannel(null, { ...draft, folder: { kind: "private" } });
+        undo.push(() => app.roster.removeChannel(channel.id, true));
+        result.channels.push(channel);
+      }
     }
-  }
-  for (const planned of plan.channels) {
-    const draft = { name: planned.name, leadId: ids.get(planned.lead)!, memberIds: planned.members.map((member) => ids.get(member)!), responder: planned.responder, instructions: planned.instructions };
-    if (planned.existingId) {
-      if (planned.action === "unchanged") continue;
-      await app.roster.saveChannel(planned.existingId, draft);
-      result.updated += 1;
-    } else result.channels.push(await app.roster.saveChannel(null, { ...draft, folder: { kind: "private" } }));
+  } catch (error) {
+    // Newest first, so channels go before the bots they name.
+    const failed: string[] = [];
+    for (const step of undo.reverse()) await step().catch((problem: Error) => failed.push(problem.message));
+    const message = (error as Error).message;
+    throw new Error(failed.length ? `${message} Undoing the import left ${failed.length} change${failed.length === 1 ? "" : "s"} in place: ${failed.join(" ")}` : `${message} Nothing was added.`);
   }
   return result;
 }
