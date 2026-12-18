@@ -11,6 +11,8 @@ import { StubComputerDriver } from "../crew/computer/stub-driver.js";
 import { CrewRosterStore, type CrewHost, type CrewRunPlan } from "../crew.js";
 import { createComputerFeature, placeOf, STOP_SHORTCUT } from "./computer.js";
 import { CrewFeatureHost } from "./host.js";
+import type { RunListener } from "../service.js";
+import type { Modifier, NativeHelper } from "../crew/native/helper.js";
 
 let root: string;
 let roster: CrewRosterStore;
@@ -37,14 +39,16 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 let models: { id: string; vision?: boolean }[] = [];
-async function start(granted = true) {
-  const platform = memoryPlatform(new StubComputerDriver(granted));
+let runListeners: RunListener[] = [];
+async function start(granted = true, helper: NativeHelper | null = null) {
+  const platform = memoryPlatform(new StubComputerDriver(granted), helper);
+  runListeners = [];
   const sandboxes = { status: vi.fn(async () => ({ state: "missing" })), remove: vi.fn() } as unknown as LocalSandboxes;
   const feature = createComputerFeature({ platform: async () => platform, sandboxes, settleMs: 0 });
   const send = vi.fn(async () => conversations.values().next().value!);
   const stop = vi.fn(async () => {});
   const app = new CrewFeatureHost([feature], {
-    root: join(root, "crew"), roster, emit: () => {}, listen: () => {}, handle: (channel, action) => { handlers.set(channel, action); }, send, stop, models: () => models,
+    root: join(root, "crew"), roster, emit: () => {}, listen: (listener) => { runListeners.push(listener); }, handle: (channel, action) => { handlers.set(channel, action); }, send, stop, models: () => models,
   });
   await app.start();
   const call = (name: string, ...args: unknown[]) => handlers.get(`desktop:crew-computer:${name}`)!(...args);
@@ -218,4 +222,28 @@ it("withholds the screen tools from a model that takes no pictures, unless the c
     expect(await call("visionOverride", bot.conversationId)).toBe(true);
     expect(await names()).toContain("computer_click");
   } finally { models = []; }
+});
+
+it("a question from beside the pointer shows the bot's reply in the same box as it streams", async () => {
+  const flags = new Set<(held: Modifier[]) => void>();
+  const helper = {
+    status: { status: "running", restarts: 0, problem: null },
+    onFlags: (listener: (held: Modifier[]) => void) => { flags.add(listener); return () => flags.delete(listener); },
+    start: async () => {}, stop: () => {}, pointer: async () => ({ x: 20, y: 20 }), element: async () => ({}), permissions: async () => ({ accessibility: true, screen: true }),
+  } as unknown as NativeHelper;
+  const { call, bot, platform, send } = await start(true, helper);
+  await call("setSettings", { enabled: true, pointAnywhere: true });
+  await call("focus", { kind: "bot", id: bot.id });
+  platform.answers.push("What is this?");
+  for (const listener of flags) listener(["control", "option"]);
+  await new Promise((resolve) => setTimeout(resolve, 320));
+  for (const listener of flags) listener([]);
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  await vi.waitFor(() => expect(platform.boxes[0]!.updates.at(-1)?.status).toBe("Nova is working"));
+  const run = { conversationId: bot.conversationId, runId: "r1" };
+  for (const listener of runListeners) listener.events?.(run, [{ seq: 1, ts: 0, type: "text", delta: "It is the Send " }, { seq: 2, ts: 0, type: "text", delta: "button." }] as never);
+  expect(platform.boxes[0]!.updates.at(-1)).toMatchObject({ status: "Answering", text: "It is the Send button." });
+  for (const listener of runListeners) listener.ended?.({ ...run, status: "complete" });
+  await vi.waitFor(() => expect(platform.boxes[0]!.updates.at(-1)).toMatchObject({ status: "Done", done: true }));
+  await call("setSettings", { pointAnywhere: false, enabled: false });
 });

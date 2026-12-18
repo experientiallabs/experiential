@@ -17,14 +17,15 @@ const SPOT_POINTS = 12;
 
 /** The chat a capture goes to: the one open in the app. */
 export interface FocusedChat { chat: CrewChat; conversationId: string; name: string }
-/** A question box next to the pointer, over every app. Resolves with the text, or null when dismissed. */
-export type AskNearPointer = (options: { at: Point; title: string; placeholder: string; note?: string }) => Promise<string | null>;
+import type { PointerBox, PointerBoxOptions } from "./platform.js";
 
 export interface PointAnywhereDeps {
   helper: Pick<NativeHelper, "onFlags" | "start" | "pointer" | "element" | "permissions">;
   driver(): ComputerDriver;
   focused(): FocusedChat | null;
-  askNearPointer: AskNearPointer;
+  pointerBox(options: PointerBoxOptions): PointerBox;
+  /** Shows the chat's reply in the box as it streams. */
+  follow(target: FocusedChat, box: PointerBox): void;
   save(conversationId: string, frame: CapturedFrame, caption: string): Promise<FrameRecord>;
   /** Sends the question about a frame (and an area of it) to the chat. */
   ask(target: FocusedChat, frame: FrameRecord, region: { x: number; y: number; width: number; height: number } | null, question: string, details: string): Promise<void>;
@@ -76,7 +77,7 @@ export class PointAnywhere {
       const allowed = await this.deps.helper.permissions().catch(() => ({ accessibility: false, screen: false }));
       if (!allowed.screen || !allowed.accessibility) {
         this.trail = [];
-        void this.deps.askNearPointer({ at, title: "exp-code needs your permission", placeholder: "", note: `Allow ${[!allowed.screen ? "Screen Recording" : "", !allowed.accessibility ? "Accessibility" : ""].filter(Boolean).join(" and ")} in System Settings.` });
+        this.deps.pointerBox({ at, title: "exp-code needs your permission", placeholder: "", note: `Allow ${[!allowed.screen ? "Screen Recording" : "", !allowed.accessibility ? "Accessibility" : ""].filter(Boolean).join(" and ")} in System Settings.` });
         return;
       }
       this.trail = [at];
@@ -97,23 +98,28 @@ export class PointAnywhere {
     const end = trail.at(-1)!;
     const target = this.deps.focused();
     if (!target) {
-      await this.deps.askNearPointer({ at: end, title: "Open a bot in exp-code first", placeholder: "", note: "Point and ask goes to the chat open in the app." });
+      this.deps.pointerBox({ at: end, title: "There is no bot here to ask yet", placeholder: "", note: "Open a bot in exp-code first." });
       return;
     }
     const { frame, display } = captured;
     const xs = trail.map((point) => point.x), ys = trail.map((point) => point.y);
-    const box = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
-    const spot = box.width < SPOT_POINTS && box.height < SPOT_POINTS;
+    const bounds = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    const spot = bounds.width < SPOT_POINTS && bounds.height < SPOT_POINTS;
     const scale = frame.width / display.width;
     const pad = spot ? 0 : 24;
-    const region = { x: Math.max(0, (box.x - display.x - pad) * scale), y: Math.max(0, (box.y - display.y - pad) * scale),
-      width: spot ? 0 : (box.width + pad * 2) * scale, height: spot ? 0 : (box.height + pad * 2) * scale };
+    const region = { x: Math.max(0, (bounds.x - display.x - pad) * scale), y: Math.max(0, (bounds.y - display.y - pad) * scale),
+      width: spot ? 0 : (bounds.width + pad * 2) * scale, height: spot ? 0 : (bounds.height + pad * 2) * scale };
     const element = await this.deps.helper.element(trail[0]!.x, trail[0]!.y).catch(() => null);
     const record = await this.deps.save(target.conversationId, frame, spot ? "The spot you pointed at" : "The trail you drew");
-    const question = await this.deps.askNearPointer({ at: end, title: `Ask ${target.name}`, placeholder: spot ? "What about this?" : "What about this part?", note: spot ? "A spot" : "A trail" });
-    if (!question?.trim()) return;
+    const box = this.deps.pointerBox({ at: end, title: `Ask ${target.name}`, placeholder: spot ? "What about this?" : "What about this part?", note: spot ? "A spot" : "A trail" });
+    const question = await box.answer;
+    if (!question?.trim()) { box.close(); return; }
+    box.update({ status: "Sending", text: "" });
     const kind = spot ? "" : ` I moved the pointer across it (${trail.length} points).`;
-    await this.deps.ask(target, record, region, question.trim(), `${describeElement(element)}${kind}`).catch((error: Error) => this.deps.report(error.message));
+    try {
+      await this.deps.ask(target, record, region, question.trim(), `${describeElement(element)}${kind}`);
+      this.deps.follow(target, box);
+    } catch (error) { box.update({ status: (error as Error).message, done: true, actions: [["Close", "close"]] }); }
   }
 
   startRecording(): void {
@@ -149,9 +155,14 @@ export class PointAnywhere {
     this.deps.recordingChanged(false);
     if (!recording.frames.length) return;
     const at = await this.deps.helper.pointer().catch(() => ({ x: 0, y: 0 }));
-    const request = await this.deps.askNearPointer({ at, title: `What should ${recording.target.name} do with this?`, placeholder: "Do what I did for every row", note: `${recording.frames.length} pictures` });
-    if (!request?.trim()) return;
-    await this.deps.sendRecording(recording.target, recording.frames, request.trim()).catch((error: Error) => this.deps.report(error.message));
+    const box = this.deps.pointerBox({ at, title: `What should ${recording.target.name} do with this?`, placeholder: "Do what I did for every row", note: `${recording.frames.length} pictures` });
+    const request = await box.answer;
+    if (!request?.trim()) { box.close(); return; }
+    box.update({ status: "Sending", text: "" });
+    try {
+      await this.deps.sendRecording(recording.target, recording.frames, request.trim());
+      this.deps.follow(recording.target, box);
+    } catch (error) { box.update({ status: (error as Error).message, done: true, actions: [["Close", "close"]] }); }
   }
   stop(): void { this.setPointing(false); this.setShowAndTell(false); }
 }

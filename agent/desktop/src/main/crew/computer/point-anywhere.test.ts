@@ -22,7 +22,8 @@ function deps(helper: ReturnType<typeof fakeHelper>, answer: string | null, focu
   const result = {
     helper, driver: () => new StubComputerDriver(),
     focused: () => focused ? { chat: { kind: "bot" as const, id: "b" }, conversationId: "c", name: "Nova" } : null,
-    askNearPointer: vi.fn(async () => answer),
+    pointerBox: vi.fn(() => ({ answer: Promise.resolve(answer), update: vi.fn(), onAction: vi.fn(), close: vi.fn() })),
+    follow: vi.fn(),
     save: vi.fn(async (_conversation: string, frame: { width: number; height: number }, caption: string) => {
       const record = { id: `f-test${saved.length}-0000000${saved.length}`, conversationId: "c", botId: null, at: 0, width: frame.width, height: frame.height, mimeType: "image/png", hash: String(saved.length), caption } as FrameRecord;
       saved.push(record);
@@ -41,8 +42,10 @@ it("holding ⌃⌥ over a spot captures the display under the pointer and asks t
   helper.press(["control", "option"]); await tick(300);
   helper.press([]); await tick(50);
   expect(saved[0]).toMatchObject({ caption: "The spot you pointed at", width: 480, height: 270 });
-  expect(d.askNearPointer).toHaveBeenCalledWith(expect.objectContaining({ title: "Ask Nova", note: "A spot" }));
+  expect(d.pointerBox).toHaveBeenCalledWith(expect.objectContaining({ title: "Ask Nova", note: "A spot" }));
   expect(d.ask).toHaveBeenCalledWith(expect.anything(), saved[0], expect.objectContaining({ width: 0, height: 0 }), "What does this do?", ' The pointer was on a button named "Send" in Mail.');
+  // The box stays to show the reply.
+  expect(d.follow).toHaveBeenCalledWith(expect.objectContaining({ name: "Nova" }), expect.objectContaining({ update: expect.any(Function) }));
   pointing.stop();
 });
 
@@ -62,7 +65,7 @@ it("moving while holding draws a trail, and with no open bot it says so", async 
   lonely.setPointing(true);
   (none.deps.helper as ReturnType<typeof fakeHelper>).press(["control", "option"]); await tick(300);
   (none.deps.helper as ReturnType<typeof fakeHelper>).press([]); await tick(50);
-  expect(none.deps.askNearPointer).toHaveBeenCalledWith(expect.objectContaining({ title: "Open a bot in exp-code first" }));
+  expect(none.deps.pointerBox).toHaveBeenCalledWith(expect.objectContaining({ title: "There is no bot here to ask yet" }));
   expect(none.deps.ask).not.toHaveBeenCalled();
   lonely.stop();
 });
@@ -96,7 +99,7 @@ it("says beside the pointer which permission is missing instead of capturing", a
   pointing.setPointing(true);
   helper.press(["control", "option"]); await tick(300);
   helper.press([]); await tick(50);
-  expect(d.askNearPointer).toHaveBeenCalledWith(expect.objectContaining({ title: "exp-code needs your permission", note: "Allow Screen Recording in System Settings." }));
+  expect(d.pointerBox).toHaveBeenCalledWith(expect.objectContaining({ title: "exp-code needs your permission", note: "Allow Screen Recording in System Settings." }));
   expect(d.save).not.toHaveBeenCalled();
   pointing.stop();
 });

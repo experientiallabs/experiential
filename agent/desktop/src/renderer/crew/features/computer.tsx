@@ -17,6 +17,7 @@ import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { settingsSections } from "../slots/settings.js";
 import type { CrewView } from "../slots/types.js";
+import type { CrewChat } from "../../../shared.js";
 
 // Local computer use: this Mac's screen and a private sandbox per bot.
 profileTabs.register({ id: "screen", label: "Screen", appliesTo: ["bot"], order: 40, render: ({ bot, view }) => bot ? <ScreenBoundary key={bot.id}><ScreenTab bot={bot} report={view.report} /></ScreenBoundary> : null });
@@ -30,6 +31,8 @@ function FocusReport({ view }: { view: CrewView }) {
   const key = view.selected ? `${view.selected.kind}:${view.selected.id}` : "";
   useEffect(() => { void computerApi.focus(view.selected).catch(() => {}); }, [key]);
   useCrewFeatureEvent(COMPUTER, "problem", (payload) => view.report(String(payload)));
+  // "Open in app" from the box beside the pointer opens that chat.
+  useCrewFeatureEvent(COMPUTER, "open-chat", (payload) => { if (payload && typeof payload === "object") view.select(payload as CrewChat); });
   return null;
 }
 overlays.register({ id: "computer", render: (view) => <><FocusReport view={view} /><ControlBar /><ScreenOverlayHost /></> });

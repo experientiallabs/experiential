@@ -6,6 +6,18 @@ import type { CapturedFrame, ComputerDriver, ComputerPermissions, Size } from ".
 /** The menu-bar item while bots use the screen: a short title and its menu. Null removes it. */
 export interface IndicatorMenu { title: string; items: { label: string; enabled?: boolean; action?: () => void }[] }
 
+export interface PointerBoxOptions { at: { x: number; y: number }; title: string; placeholder: string; note?: string }
+/** What the reply phase shows: a status line, the reply so far, and buttons (label, action name). */
+export interface PointerBoxState { status?: string; text?: string; done?: boolean; actions?: [string, string][] }
+export interface PointerBox {
+  /** The question typed, or null when the box was dismissed. */
+  answer: Promise<string | null>;
+  update(state: PointerBoxState): void;
+  /** A button of the reply phase was pressed (its action name). */
+  onAction(listener: (action: string) => void): void;
+  close(): void;
+}
+
 /** A part of a picture, in its pixels. */
 export interface CropRect { x: number; y: number; width: number; height: number }
 
@@ -28,8 +40,10 @@ export interface ComputerPlatform {
   indicator(menu: IndicatorMenu | null): void;
   /** The native helper (macOS), when this build has one: held keys from any app, the pointer, input. */
   helper?: NativeHelper | null;
-  /** A small question box next to the pointer, over every app. Resolves with the text, or null. */
-  askNearPointer(options: { at: { x: number; y: number }; title: string; placeholder: string; note?: string }): Promise<string | null>;
+  /** A small box next to the pointer, over every app: a question, then the reply as it streams. */
+  pointerBox(options: PointerBoxOptions): PointerBox;
+  /** Brings the app's window forward. */
+  focusApp(): void;
   /** Marks where a bot just pointed, for a moment, over every app (screen points). */
   showPointer(at: { x: number; y: number }, label: string): void;
 }
@@ -64,15 +78,23 @@ export function stubDriverFor(env: NodeJS.ProcessEnv): StubComputerDriver | null
 }
 
 /** The platform for tests and CI: a stub screen and no system side effects. */
-export function memoryPlatform(driver: ComputerDriver, helper: NativeHelper | null = null): ComputerPlatform & { shortcuts: Map<string, () => void>; menus: (IndicatorMenu | null)[]; pointers: { at: { x: number; y: number }; label: string }[]; answers: (string | null)[]; asked: string[] } {
+export function memoryPlatform(driver: ComputerDriver, helper: NativeHelper | null = null): ComputerPlatform & { shortcuts: Map<string, () => void>; menus: (IndicatorMenu | null)[]; pointers: { at: { x: number; y: number }; label: string }[]; answers: (string | null)[]; asked: string[]; boxes: { updates: PointerBoxState[]; press(action: string): void; closed: boolean }[] } {
   const shortcuts = new Map<string, () => void>();
   const answers: (string | null)[] = [];
   const asked: string[] = [];
+  const boxes: { updates: PointerBoxState[]; press(action: string): void; closed: boolean }[] = [];
   const menus: (IndicatorMenu | null)[] = [];
   const pointers: { at: { x: number; y: number }; label: string }[] = [];
   return {
-    driver, shortcuts, menus, pointers, answers, asked, helper,
-    askNearPointer: async (options) => { asked.push(options.title); return answers.shift() ?? null; },
+    driver, shortcuts, menus, pointers, answers, asked, helper, boxes,
+    pointerBox: (options) => {
+      asked.push(options.title);
+      const listeners: ((action: string) => void)[] = [];
+      const box = { updates: [] as PointerBoxState[], closed: false, press: (action: string) => { for (const listener of listeners) listener(action); } };
+      boxes.push(box);
+      return { answer: Promise.resolve(answers.shift() ?? null), update: (state) => { box.updates.push(state); }, onAction: (listener) => { listeners.push(listener); }, close: () => { box.closed = true; } };
+    },
+    focusApp: () => {},
     indicator: (menu) => { menus.push(menu); },
     showPointer: (at, label) => { pointers.push({ at, label }); },
     registerShortcut: (accelerator, action) => { shortcuts.set(accelerator, action); return true; },

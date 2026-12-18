@@ -1,4 +1,4 @@
-import type { RunEndStatus } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, RunEvent } from "../../../../src/runner/protocol.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopModel } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 import type { LocalApp } from "../local-apps.js";
@@ -90,6 +90,8 @@ export interface CrewFeature {
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;
   onRunStart?(run: CrewRunEvent, ctx: CrewFeatureContext): void | Promise<void>;
   onRunEnd?(run: CrewRunEvent & { status: RunEndStatus }, ctx: CrewFeatureContext): void | Promise<void>;
+  /** A run's new events as they arrive (its reply's text deltas, tool calls). Keep it cheap. */
+  onRunEvents?(run: CrewRunEvent, events: RunEvent[], ctx: CrewFeatureContext): void;
   /** A bot or channel was removed; its conversation is already gone. */
   onRemoved?(kind: CrewChatKind, record: CrewBot | CrewChannel, ctx: CrewFeatureContext): void | Promise<void>;
   /** Any conversation was deleted, Crew's or not. */

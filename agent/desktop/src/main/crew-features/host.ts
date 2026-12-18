@@ -109,6 +109,14 @@ export class CrewFeatureHost implements CrewHooks {
         void this.app.roster.replied(run.conversationId).catch((error: Error) => this.report("Crew", error));
         this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEnd?.({ ...event, status: run.status }, ctx));
       },
+      events: (run, events) => {
+        const chat = this.app.roster.chatFor(run.conversationId);
+        if (!chat) return;
+        for (const feature of this.features) {
+          try { feature.onRunEvents?.({ chat, conversationId: run.conversationId, runId: run.runId }, events, this.context(feature)); }
+          catch (error) { this.report(feature.title, error as Error); }
+        }
+      },
       deleted: (conversationId) => this.each((feature, ctx) => feature.onConversationDeleted?.(conversationId, ctx)),
     });
     await Promise.all(this.features.map(async (feature) => {

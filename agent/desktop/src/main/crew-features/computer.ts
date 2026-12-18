@@ -8,7 +8,7 @@ import { PointAnywhere, type FocusedChat } from "../crew/computer/point-anywhere
 import { StepsStore, type SavedSteps } from "../crew/computer/steps.js";
 import { Pins, surfaceFor, type Pin, type Surface } from "../crew/computer/places.js";
 import type { CrewRunPlan, CrewTool } from "./types.js";
-import type { ComputerPlatform, IndicatorMenu } from "../crew/computer/platform.js";
+import type { ComputerPlatform, IndicatorMenu, PointerBox } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
 import { COMPUTER_PLACES, displaysOf, type ComputerPlace } from "../crew/computer/types.js";
 import { computerTools, frameViewer } from "../crew/computer-tools.js";
@@ -52,6 +52,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   let focusedChat: CrewChat | null = null;
   let pointer: PointAnywhere | null = null;
   let recording = false;
+  /** Pointer boxes showing a chat's reply as it streams, by conversation. */
+  const following = new Map<string, { box: PointerBox; text: string }>();
   const stopRecording = async () => { await pointer?.stopRecording(); };
   const pins = new Pins(async (saved) => { await context?.writeJson("pins.json", saved); context?.emit("pins", null); });
   // Chats where the user lets a model without picture input use the screen anyway.
@@ -198,7 +200,16 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       const os = platform;
       if (os.helper) {
         pointer = new PointAnywhere({
-          helper: os.helper, driver: () => os.driver, focused, askNearPointer: (request) => os.askNearPointer(request),
+          helper: os.helper, driver: () => os.driver, focused, pointerBox: (request) => os.pointerBox(request),
+          follow: (target, box) => {
+            following.set(target.conversationId, { box, text: "" });
+            const actions: [string, string][] = [["Open in app", "open"], ["Stop", "stop"]];
+            box.update({ status: `${target.name} is working`, text: "", actions });
+            box.onAction((action) => {
+              if (action === "open") { os.focusApp(); ctx.emit("open-chat", target.chat); }
+              if (action === "stop") void ctx.stop(target.conversationId).catch(() => {});
+            });
+          },
           save: async (conversationId, frame, caption) => {
             const { record, unchanged } = await need().frames.add(conversationId, null, frame, caption);
             if (!unchanged) ctx.emit("frame", record);
@@ -295,6 +306,21 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       });
       if (settings.enabled) tools.push(frameViewer(plan, store));
       return tools;
+    },
+    onRunEvents(run, events) {
+      const follow = following.get(run.conversationId);
+      if (!follow) return;
+      const before = follow.text;
+      for (const event of events) if (event.type === "text") follow.text += event.delta;
+      const tool = events.findLast((event) => event.type === "tool_start");
+      if (follow.text !== before || tool) follow.box.update({ status: tool && tool.type === "tool_start" ? `Working: ${tool.name.replaceAll("_", " ")}` : "Answering", text: follow.text.slice(-4000), actions: [["Open in app", "open"], ["Stop", "stop"]] });
+    },
+    onRunEnd(run) {
+      const follow = following.get(run.conversationId);
+      if (!follow) return;
+      following.delete(run.conversationId);
+      const status = run.status === "complete" ? "Done" : run.status === "aborted" ? "Stopped" : "Did not finish";
+      follow.box.update({ status, text: follow.text.slice(-4000) || "(No written reply. Open the chat to see what it did.)", done: true, actions: [["Open in app", "open"], ["Close", "close"]] });
     },
     async onConversationDeleted(conversationId) {
       await frames?.remove(conversationId);

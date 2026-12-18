@@ -4,48 +4,67 @@ import { nativeHelper } from "../native/index.js";
 import { LinuxComputerDriver } from "./linux-driver.js";
 import { MacComputerDriver, openCommand, osascript } from "./mac-driver.js";
 import { execProgram } from "./sandbox.js";
-import { memoryPlatform, stubDriverFor, UnsupportedDriver, type ComputerPlatform } from "./platform.js";
+import { memoryPlatform, stubDriverFor, UnsupportedDriver, type ComputerPlatform, type PointerBox } from "./platform.js";
 
-const ASK_PAGE = (title: string, placeholder: string, note: string) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+const BOX_PAGE = (title: string, placeholder: string, note: string) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>
-:root{color-scheme:light dark;--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6e6b,#b3b3b3);--surface:light-dark(#fff,#1a1a1a);--line:light-dark(#e0e0e0,rgb(255 255 255/.24));--accent:light-dark(#168a49,#b6f7c8)}
+:root{color-scheme:light dark;--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6e6b,#b3b3b3);--surface:light-dark(#fff,#1a1a1a);--line:light-dark(#e0e0e0,rgb(255 255 255/.24));--accent:light-dark(#168a49,#b6f7c8);--hover:light-dark(#efefef,rgb(255 255 255/.07))}
 html,body{margin:0;height:100%;background:transparent;font:13px -apple-system,system-ui,sans-serif;color:var(--ink)}
-form{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 header{display:flex;gap:8px;align-items:baseline}strong{font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}small{color:var(--muted)}
 input{box-sizing:border-box;width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;color:inherit;background:transparent;outline:none}input:focus{border-color:var(--accent)}
-</style><form><header><strong></strong><small></small></header><input autofocus></form>
-<script>const [t,p,n]=${JSON.stringify([title, placeholder, note])};document.querySelector("strong").textContent=t;document.querySelector("small").textContent=n;const i=document.querySelector("input");i.placeholder=p;if(!p)i.hidden=true;
-document.querySelector("form").onsubmit=(e)=>{e.preventDefault();document.title="ask:"+encodeURIComponent(i.value)};addEventListener("keydown",(e)=>{if(e.key==="Escape")document.title="cancel"});</script>`;
+#reply{flex:1;overflow:auto;white-space:pre-wrap;line-height:1.5}#reply:empty{display:none}
+nav{display:flex;gap:6px;justify-content:flex-end}nav:empty{display:none}button{border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;padding:4px 10px;font:inherit;font-size:12px}button:hover{background:var(--hover)}
+</style><main><header><strong></strong><small id="note"></small></header><form><input autofocus></form><div id="reply"></div><nav></nav></main>
+<script>const [t,p,n]=${JSON.stringify([title, placeholder, note])};const $=(s)=>document.querySelector(s);$("strong").textContent=t;$("#note").textContent=n;const i=$("input");i.placeholder=p;if(!p)$("form").hidden=true;
+$("form").onsubmit=(e)=>{e.preventDefault();if(!i.value.trim())return;document.title="ask:"+encodeURIComponent(i.value)};addEventListener("keydown",(e)=>{if(e.key==="Escape")document.title="close:"+Date.now()});
+window.show=(s)=>{$("form").hidden=true;if(s.status!==undefined)$("#note").textContent=s.status;if(s.text!==undefined)$("#reply").textContent=s.text;const nav=$("nav");nav.textContent="";for(const [label,action] of s.actions||[]){const b=document.createElement("button");b.textContent=label;b.onclick=()=>{document.title=action+":"+Date.now()};nav.append(b)}};</script>`;
 
 /**
- * A question box beside the pointer, over every app. The page has no preload or Node: it answers by
- * setting its title, which the main process reads. Dismissed on Escape, on losing focus, or after
- * a minute.
+ * A box beside the pointer, over every app: asks a question, then shows the reply as it streams. The
+ * page has no preload or Node: it answers by setting its title, which the main process reads, and the
+ * main process updates it by calling its one show() function. Closed on Escape or after its timeout.
  */
-function askNearPointer({ at, title, placeholder, note }: { at: { x: number; y: number }; title: string; placeholder: string; note?: string }): Promise<string | null> {
-  return new Promise((resolve) => {
-    const area = screen.getDisplayNearestPoint({ x: Math.round(at.x), y: Math.round(at.y) }).workArea;
-    const width = 360, height = placeholder ? 96 : 64;
-    const x = Math.min(Math.max(area.x, Math.round(at.x + 16)), area.x + area.width - width);
-    const y = Math.min(Math.max(area.y, Math.round(at.y + 16)), area.y + area.height - height);
-    const window = new BrowserWindow({ x, y, width, height, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: true,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    window.setAlwaysOnTop(true, "pop-up-menu");
-    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    let done = false;
-    const finish = (answer: string | null) => { if (done) return; done = true; clearTimeout(timer); resolve(answer); if (!window.isDestroyed()) window.close(); };
-    const timer = setTimeout(() => finish(null), placeholder ? 60_000 : 4000);
-    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.on("will-navigate", (event) => event.preventDefault());
-    window.on("page-title-updated", (event, value) => {
-      event.preventDefault();
-      if (value === "cancel") finish(null);
-      else if (value.startsWith("ask:")) finish(decodeURIComponent(value.slice(4)).slice(0, 4000));
-    });
-    window.on("blur", () => finish(null));
-    window.on("closed", () => finish(null));
-    void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(ASK_PAGE(title, placeholder, note ?? ""))}`).then(() => { if (!done) { window.show(); window.focus(); } });
+function pointerBox({ at, title, placeholder, note }: { at: { x: number; y: number }; title: string; placeholder: string; note?: string }): PointerBox {
+  const area = screen.getDisplayNearestPoint({ x: Math.round(at.x), y: Math.round(at.y) }).workArea;
+  const width = 380, height = placeholder ? 96 : 64;
+  const x = Math.min(Math.max(area.x, Math.round(at.x + 16)), area.x + area.width - width);
+  const y = Math.min(Math.max(area.y, Math.round(at.y + 16)), area.y + area.height - 260);
+  const window = new BrowserWindow({ x, y, width, height, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  window.setAlwaysOnTop(true, "pop-up-menu");
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  let answered = false;
+  let resolve!: (value: string | null) => void;
+  const answer = new Promise<string | null>((done) => { resolve = done; });
+  const actions = new Set<(action: string) => void>();
+  let timer = setTimeout(() => close(), placeholder ? 60_000 : 4000);
+  const close = () => { clearTimeout(timer); if (!answered) { answered = true; resolve(null); } if (!window.isDestroyed()) window.close(); };
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.on("page-title-updated", (event, value) => {
+    event.preventDefault();
+    const [kind, rest] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
+    if (kind === "ask" && !answered) { answered = true; resolve(decodeURIComponent(rest).slice(0, 4000)); }
+    else if (kind === "close") close();
+    else for (const listener of actions) listener(kind);
   });
+  window.on("blur", () => { if (!answered) close(); });
+  window.on("closed", () => { clearTimeout(timer); if (!answered) { answered = true; resolve(null); } });
+  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(BOX_PAGE(title, placeholder, note ?? ""))}`).then(() => { if (!window.isDestroyed()) { window.show(); window.focus(); } });
+  return {
+    answer,
+    update(state) {
+      if (window.isDestroyed()) return;
+      clearTimeout(timer);
+      // A reply box closes itself a while after the reply ends.
+      timer = setTimeout(() => close(), state.done ? 30_000 : 10 * 60_000);
+      if (window.getSize()[1]! < 220) window.setSize(width, 220);
+      void window.webContents.executeJavaScript(`window.show(${JSON.stringify({ ...state, actions: state.actions ?? [] })})`).catch(() => {});
+    },
+    onAction(listener) { actions.add(listener); },
+    close,
+  };
 }
 
 /** The real platform: Electron's main-process APIs. The only computer module that imports Electron. */
@@ -66,7 +85,8 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
   let pointerTimer: ReturnType<typeof setTimeout> | null = null;
   return {
     driver, helper,
-    askNearPointer: (options) => askNearPointer(options),
+    pointerBox: (options) => pointerBox(options),
+    focusApp: () => { const main = BrowserWindow.getAllWindows().find((entry) => entry.getTitle().startsWith("exp-code")); if (main) { if (main.isMinimized()) main.restore(); main.show(); main.focus(); } },
     registerShortcut: (accelerator, action) => globalShortcut.register(accelerator, action),
     unregisterShortcut: (accelerator) => globalShortcut.unregister(accelerator),
     keepAwake: (on) => {
