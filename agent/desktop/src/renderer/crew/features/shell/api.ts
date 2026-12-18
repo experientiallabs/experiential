@@ -19,6 +19,8 @@ export function useShellStatus(): { status: ShellStatus | null; reload: () => vo
   const reload = useCallback(() => { void shell.status().then((next) => { last = next; setStatus(next); }, () => {}); }, []);
   useEffect(reload, [reload]);
   useCrewFeatureEvent(SHELL, "changed", reload);
+  // A run starting or ending changes spend and holds too.
+  useEffect(() => window.desktop.onEvent((event) => { if (event.type === "state" || event.type === "crew-roster") reload(); }), [reload]);
   return { status, reload };
 }
 

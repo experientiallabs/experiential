@@ -37,7 +37,7 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
     </section>
     <section aria-label={t("tab.pause")}>
       <h3>{t("tab.pause")}</h3>
-      <p className="crew-shell-unit">{entry.hold ? t(holdKey[entry.hold], { name: bot.name }) : t("tab.pauseHint")}</p>
+      <p className="crew-shell-hint">{entry.hold ? t(holdKey[entry.hold], { name: bot.name }) : t("tab.pauseHint")}</p>
       <button type="button" className="button" onClick={() => void shell.setPaused(bot.id, !entry.paused).catch((error) => setProblem(problemOf(error)))}>{entry.paused ? t("pause.resume", { name: bot.name }) : t("pause.pause", { name: bot.name })}</button>
     </section>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
