@@ -34,6 +34,8 @@ export interface CrewWiringDeps {
   /** The signed-in gateway, for short completions (naming threads). */
   gateway(): Promise<{ baseUrl: string; apiKey: string }>;
   models(): Promise<DesktopModel[]>;
+  /** RJ-014: the chat's own compaction (P1), for the warm summary of a long idle chat. */
+  compact?(conversationId: string): Promise<void>;
 }
 
 /**
@@ -126,7 +128,11 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
     },
   });
   watchdog.start();
-  const keepWarm = new CrewKeepWarm({ keepsWarm: (id) => crew.keepsWarm(id), isWorking: (id) => service.isWorking(id), warm: (id) => crew.warm(id) });
+  const keepWarm = new CrewKeepWarm({
+    keepsWarm: (id) => crew.keepsWarm(id), isWorking: (id) => service.isWorking(id), warm: (id) => crew.warm(id),
+    contextWindow: (id) => { const chat = crew.chatFor(id); const model = chat?.kind === "bot" ? bot(chat.id)?.model : undefined; return service.knownModels().find((entry) => entry.id === model)?.contextWindow; },
+    ...(deps.compact ? { summarize: deps.compact } : {}),
+  });
   keepWarm.start();
 
   service.listen({

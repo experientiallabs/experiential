@@ -293,8 +293,11 @@ if (ownsLock) void app.whenReady().then(async () => {
       await Promise.all(crew.conversationsOf(bot).map((conversation) => service.stop(conversation)));
     });
     // The roster's own services: search, inbox, places, holds, threads, soul, check before done, keep-warm, watchdog.
+    // RJ-014: keep-warm's warm summary uses the chat's own compaction, which the chat surface hands over below.
+    let compactChat: ((conversationId: string) => Promise<void>) | null = null;
     const rosterServices = await startCrewServices({
       root: join(app.getPath("userData"), "crew"), crew, runs, service, emit, handle,
+      compact: async (conversationId) => { if (!compactChat) throw new Error("The chat is not ready yet."); await compactChat(conversationId); },
       confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
       reveal: (path) => shell.showItemInFolder(path),
       chooseFolder: async () => {
@@ -318,6 +321,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     // The chat surface's actions need the service itself (steer, branches), so they join the registry here.
     const chat = conversationActions({ service, crew, runs, staging, root: join(app.getPath("userData"), "crew", "chat"),
+      exposeCompact: (compact) => { compactChat = compact; },
       openExternal: async (url) => {
         if (!/^https:\/\//i.test(url)) throw new Error("Only https links open in your browser.");
         await shell.openExternal(url);
