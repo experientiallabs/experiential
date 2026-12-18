@@ -602,11 +602,7 @@ class NativeControlPlane(
                 route, resolved_wires, request, placement
             )
             route, resolved_wires, placement = safeguards_affinity.lead(
-                route,
-                resolved_wires,
-                tuple(profile.url for profile, _client in resolved_wires),
-                request,
-                placement,
+                route, resolved_wires, tuple(p.url for p, _ in resolved_wires), request, placement
             )
             route, resolved_wires = _reorder(route, resolved_wires, request, self._components)
             require_route_authority(authorization, request, route)
