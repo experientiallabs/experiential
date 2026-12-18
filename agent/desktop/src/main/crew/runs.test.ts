@@ -155,6 +155,35 @@ describe("Crew run scheduler", () => {
     expect(started.map((run) => run.prompt)).toEqual(["later"]);
   });
 
+  it("steers into the running turn, restarts it with a message first in line, and starts a retried send once", async () => {
+    const store = await setup();
+    const nova = await store.saveBot(null, bot("Nova"));
+    const chat = { kind: "bot" as const, id: nova.id };
+    await store.send(chat, "first", undefined, { sendId: "send-0001" });
+    await store.send(chat, "first", undefined, { sendId: "send-0001" });
+    expect(started).toHaveLength(1);
+    await expect(store.send(chat, "other", undefined, { sendId: "send-0001" })).rejects.toThrow(/already belongs/);
+    await store.send(chat, "look at the tests too", undefined, { mode: "steer" });
+    expect(steered).toEqual([{ conversation: nova.conversationId, text: "look at the tests too" }]);
+    await store.send(chat, "later", undefined, { mode: "queue" });
+    await store.send(chat, "start over with this", undefined, { mode: "restart" });
+    expect(runHost.stop).toHaveBeenCalledWith(nova.conversationId);
+    await settle();
+    // The restart message starts first, joined with what was already waiting for this conversation.
+    expect(started.at(-1)!.prompt).toBe("start over with this\n\nlater");
+  });
+
+  it("lets the Chief of Staff hand work to every other active bot", async () => {
+    const store = await setup();
+    const chief = await store.saveBot(null, bot("Nova"));
+    await store.saveBot(null, bot("Orin"));
+    const wren = await store.saveBot(null, bot("Wren"));
+    await store.setFlags({ kind: "bot", id: wren.id }, { paused: true });
+    await store.setChief(chief.id);
+    expect(store.plan({ kind: "bot", id: chief.id }, "plan the launch").teammates.map((entry) => entry.name)).toEqual(["Orin"]);
+    expect(store.settings().chiefId).toBe(chief.id);
+  });
+
   it("drops a removed bot's waiting messages", async () => {
     const store = await setup();
     const nova = await store.saveBot(null, bot("Nova"));

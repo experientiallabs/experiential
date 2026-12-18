@@ -67,6 +67,11 @@ export interface RunSpec {
    * agent retries (overloaded, rate limited or a server error). Null or absent: no backup.
    */
   fallbackModels?: string[] | null;
+  /**
+   * Refresh the model's prompt cache instead of answering: replay the conversation with a one-token
+   * cap and write nothing to the transcript. Absent or false: an ordinary run.
+   */
+  warm?: boolean | null;
 }
 
 /** One agent a run may delegate to. */

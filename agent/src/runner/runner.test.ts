@@ -337,6 +337,22 @@ describe("runner", () => {
     expect(gateway.completions().map((body) => body.model)).toEqual(["fake-model", "backup-model", "backup-model"]);
   }, 20_000);
 
+  it("refreshes the prompt cache with the whole conversation and one output token, writing nothing", async () => {
+    writeSpec();
+    await run([{ text: "First answer." }]);
+    const transcript = readFileSync(join(sessionDir, "session.jsonl"), "utf8");
+    const warmDir = join(sessionDir, "runs", "warm-run");
+    mkdirSync(warmDir, { recursive: true });
+    writeFileSync(join(warmDir, "run.json"), readFileSync(join(runDir(), "run.json"), "utf8").replace(`"runId":"${runId}"`, '"runId":"warm-run","warm":true'));
+    gateway.script([{ text: "x" }]);
+    const status = await runOnce({ sessionDir, workDir, runId: "warm-run", apiKey: "xpl_run", callbackToken: "cb" });
+    expect(status).toBe("complete");
+    const warm = gateway.completions().at(-1)!;
+    expect(warm.max_tokens ?? warm.max_completion_tokens).toBe(1);
+    expect(JSON.stringify(warm.messages)).toContain("First answer.");
+    expect(readFileSync(join(sessionDir, "session.jsonl"), "utf8")).toBe(transcript);
+  });
+
   it("keeps its own model when it has no backup", async () => {
     writeSpec();
     await run([{ status: 503, error: "upstream overloaded" }, { text: "ok" }]);

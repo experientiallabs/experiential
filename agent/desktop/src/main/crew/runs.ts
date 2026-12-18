@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Conversation, CrewQueueItem, CrewQueueReason, SkillRef } from "../../shared.js";
+import type { Conversation, CrewQueueItem, CrewQueueReason, CrewSendOptions, SkillRef } from "../../shared.js";
 import type { CrewRosterStore, CrewRunPlan, CrewScheduler } from "../crew.js";
 import { ID } from "../crew-roster.js";
 import { writeJson } from "../storage.js";
@@ -10,6 +10,8 @@ import { writeJson } from "../storage.js";
 export const MAX_QUEUE = 500;
 /** Waiting messages of one conversation that start together as one turn. */
 export const MAX_COALESCED = 30;
+/** Send ids remembered to spot a retried send. */
+export const MAX_SEND_IDS = 1000;
 
 /** The parts of the app the scheduler drives. Injected so it can be tested without Electron. */
 export interface CrewRunHost {
@@ -48,6 +50,8 @@ export class CrewRuns implements CrewScheduler {
   private draining: Promise<void> | null = null;
   private again = false;
   private writing: Promise<unknown> = Promise.resolve();
+  /** Recent send ids, with the message each started, oldest first. */
+  private readonly sends = new Map<string, { prompt: string; conversationId: string }>();
   constructor(private readonly root: string, private readonly roster: CrewRosterStore, private readonly host: CrewRunHost) {}
 
   async load(): Promise<void> {
@@ -85,10 +89,39 @@ export class CrewRuns implements CrewScheduler {
     return null;
   }
 
-  /** Starts a message now, or keeps it waiting with its reason. */
-  async submit(plan: CrewRunPlan, skill: SkillRef | undefined): Promise<Conversation> {
+  /**
+   * Starts a message now, or keeps it waiting with its reason. A message sent while its
+   * conversation works waits for the turn to end (`queue`, the default), goes into the running turn
+   * (`steer`), or stops that turn and starts first (`restart`, which also ends work the turn handed
+   * to teammates). The same `sendId` sent again starts the message once.
+   */
+  async submit(plan: CrewRunPlan, skill: SkillRef | undefined, options: CrewSendOptions = {}): Promise<Conversation> {
+    const { mode = "queue", sendId } = options;
+    if (!["queue", "steer", "restart"].includes(mode)) throw new Error("Choose how to send this message.");
+    if (sendId !== undefined) {
+      if (typeof sendId !== "string" || !/^[\w-]{8,80}$/.test(sendId)) throw new Error("Invalid send id.");
+      const known = this.sends.get(sendId);
+      if (known) {
+        if (known.prompt !== plan.prompt || known.conversationId !== plan.conversationId) throw new Error("This send id already belongs to another message.");
+        return this.host.conversation(known.conversationId);
+      }
+      this.sends.set(sendId, { prompt: plan.prompt, conversationId: plan.conversationId });
+      if (this.sends.size > MAX_SEND_IDS) this.sends.delete(this.sends.keys().next().value!);
+    }
     // Wait for a drain in progress, so a message sent now never jumps ahead of one that just woke.
     await this.draining;
+    if (mode === "steer" && !skill && this.busy(plan.conversationId) && await this.host.steer(plan.conversationId, plan.prompt)) {
+      return this.host.conversation(plan.conversationId);
+    }
+    if (mode === "restart" && this.busy(plan.conversationId)) {
+      const item: CrewQueueItem = { id: randomUUID(), chat: plan.chat, conversationId: plan.conversationId, botId: plan.speaker.id, prompt: plan.prompt,
+        ...(skill ? { skill } : {}), reason: "busy", since: Date.now() };
+      const first = this.items.findIndex((entry) => entry.conversationId === plan.conversationId);
+      this.items.splice(first < 0 ? this.items.length : first, 0, item);
+      await this.save();
+      await this.host.stop(plan.conversationId);
+      return this.host.conversation(plan.conversationId);
+    }
     const reason = this.hold(plan, this.items.filter((item) => item.reason !== "failed"));
     if (reason === null) return this.launch(plan, skill);
     if (this.items.length >= MAX_QUEUE) throw new Error("Too many messages are waiting. Remove some before sending more.");

@@ -1,9 +1,24 @@
 import type { ConnectorId, Conversation, SkillRef } from "./shared.js";
 
-export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate"] as const;
+export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate", "teal", "coral", "cyan", "pink", "lime", "indigo"] as const;
 export type CrewColor = typeof crewColors[number];
-/** How a bot is drawn: its initial on its color, or a small picture. */
-export type CrewAvatar = { kind: "initial" } | { kind: "image"; dataUrl: string };
+/** The procedural looks a bot can wear: a shape with a small face, on the bot's color. */
+export const crewShapes = ["round", "square", "drop", "hex", "star", "cloud", "leaf", "spark", "stack", "orbit"] as const;
+export type CrewShape = typeof crewShapes[number];
+/** A shape's resting expression. */
+export const crewFaces = ["calm", "happy", "curious", "focused", "sleepy", "wink"] as const;
+export type CrewFace = typeof crewFaces[number];
+/** The face's ink: the default for the color, or always light or dark. */
+export const crewInks = ["auto", "light", "dark"] as const;
+export type CrewInk = typeof crewInks[number];
+/** How a shape is filled: flat color, a soft two-tone, or an outline. */
+export const crewFinishes = ["flat", "soft", "line"] as const;
+export type CrewFinish = typeof crewFinishes[number];
+/** How a bot is drawn: its initial on its color, a small picture, or a shape with a face. */
+export type CrewAvatar =
+  | { kind: "initial" }
+  | { kind: "image"; dataUrl: string }
+  | { kind: "shape"; shape: CrewShape; face: CrewFace; ink: CrewInk; finish: CrewFinish };
 /**
  * Data Crew features keep on a bot or a channel, by feature id. Each feature owns its own key and
  * its value's shape; the roster stores it verbatim and never reads it. Voice settings, for example,
@@ -35,6 +50,10 @@ export interface CrewBot {
   conversationId: string;
   /** The bot's other conversations (threads), newest last. Each runs on its own, beside the others. */
   threads: string[];
+  /** Folders the bot's threads are filed in, in the user's order. */
+  folders: CrewThreadFolder[];
+  /** Per-thread folder and snooze, by conversation id. */
+  threadMeta: Record<string, CrewThreadMeta>;
   settings: CrewBotSettings;
   createdAt: number;
   extensions: CrewExtensions;
@@ -63,13 +82,103 @@ export interface CrewBotSettings {
   approval: CrewApprovalMode;
   /** Where the bot's new threads work: its own private folder or a project folder of the user's. */
   folder: CrewFolder;
+  /** Another AI checks each finished answer against the request before it counts as done. */
+  checkWork: CrewCheckWork;
+  /** Keep the model's prompt cache warm on idle threads with a big context: the app default, on or off. */
+  keepWarm: "default" | "on" | "off";
 }
+/** Check before done: up to `CHECK_WORK_ROUNDS` checks and `CHECK_WORK_FIXES` fixes per answer. */
+export interface CrewCheckWork {
+  enabled: boolean;
+  /** `model`: the bot's own check thread on `model`; otherwise the id of the bot that checks. */
+  checker: "model" | string;
+  /** The model a `model` checker runs on; null uses the bot's first backup model, else its own. */
+  model: string | null;
+}
+export const CHECK_WORK_ROUNDS = 3;
+export const CHECK_WORK_FIXES = 2;
+/** A folder of a bot's threads. */
+export interface CrewThreadFolder { id: string; name: string; icon: string }
+/** A snoozed thread leaves the sidebar until a time, or until something new happens in it. */
+export type CrewSnooze = { until: number } | { untilActivity: true; since: number };
+/** What the user set on one thread of a bot: its folder and snooze. */
+export interface CrewThreadMeta { folder?: string; snooze?: CrewSnooze }
 /** Settings for every bot. */
 export interface CrewSettings {
   /** Rules every bot reads before each message, beside its own instructions. */
   rules: string;
   /** The parallel thread limit a bot without its own uses: min(16, max(3, memory / 2 GB)). */
   defaultThreadLimit: number;
+  /** The bot that coordinates the others from its own chat, or null. */
+  chiefId: string | null;
+  /** A channel turn stops when no bot makes progress for this long (1 to 1,440 minutes; default 5). */
+  groupTurnMinutes: number;
+  /** Any turn that stays silent this long is stopped (a running tool may be silent for longer). */
+  stallMinutes: number;
+  /** Whether idle threads with a big context keep the model's prompt cache warm by default. */
+  keepWarm: boolean;
+  /** Per-conversation turn limits in minutes, overriding `groupTurnMinutes`. */
+  turnLimits: Record<string, number>;
+}
+export const MAX_SOUL_BYTES = 24_000;
+/** A bot's standing instructions as a file: `SOUL.md`, mirrored both ways. */
+export interface CrewSoul {
+  path: string;
+  /** The file's text when it was edited outside the app and differs from the saved instructions. */
+  conflict: string | null;
+  /** Changes when the saved instructions change; undo and file choices name the revision they apply to. */
+  revision: string;
+}
+/** One change to a bot, newest first in `botHistory`. Instruction changes can be undone. */
+export interface CrewBotChange { id: string; at: number; summary: string; field: "instructions" | "profile" | "model" | "settings"; undoable: boolean }
+/** One section of what a bot reads before each message. */
+export interface CrewPromptSection { label: string; text: string }
+/** A message found by search. `match` is the span of the first match inside `snippet`. */
+export interface CrewSearchHit {
+  conversationId: string;
+  runId: string;
+  /** Who said it: the user, the bot, or a tool the bot used (by name). */
+  kind: "user" | "bot" | "tool";
+  snippet: string;
+  match: [number, number];
+  at: number;
+  chat: CrewChat | null;
+  /** The conversation's title. */
+  title: string;
+}
+export interface CrewSearchResult { hits: CrewSearchHit[]; more: boolean }
+/**
+ * What waits for the user or happened while they were away. `asked` (a bot's question), `approval`
+ * (a tool waiting for OK), `messaged` (a bot wrote to the user), `failed` (a turn needs a look) count
+ * as needing the user; `finished` is activity.
+ */
+export type CrewInboxKind = "asked" | "approval" | "messaged" | "failed" | "finished";
+export interface CrewInboxItem {
+  id: string;
+  kind: CrewInboxKind;
+  chat: CrewChat;
+  conversationId: string;
+  botId: string;
+  headline: string;
+  text: string;
+  /** For `asked`: the choices the bot offered. For `approval`: the review id is `reviewId`. */
+  options?: string[];
+  reviewId?: string;
+  at: number;
+  read: boolean;
+  done: boolean;
+}
+/** A local place: a folder on this computer where bots work. The private place is the app's own folders. */
+export interface CrewPlace { id: string; kind: "private" | "project"; path: string | null; name: string; color: CrewColor | null }
+export interface CrewPlaces { places: CrewPlace[]; /** One sidebar list of every place's bots, or the open place's only. */ together: boolean }
+/** A channel member the user stopped; its addressed messages wait for it (at most 20). */
+export interface CrewHold { botId: string; since: number; messages: string[] }
+/** How a message sent while its conversation works is handled. */
+export type CrewSendMode = "queue" | "steer" | "restart";
+export interface CrewSendOptions {
+  mode?: CrewSendMode;
+  /** The same id sent twice starts the message once (a retried send). */
+  sendId?: string;
 }
 /**
  * Why a message waits instead of starting: its bot is paused, its conversation is still answering
@@ -184,7 +293,45 @@ export interface CrewApi {
   /** Which bot answered each run of a channel, by run id. */
   speakers(channelId: string): Promise<Record<string, string>>;
   setConnectors(botId: string, connectors: ConnectorId[]): Promise<Conversation>;
-  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: CrewSendOptions): Promise<Conversation>;
+  /** Messages of every conversation (or one), newest first, at most `limit` (1 to 100, default 40). */
+  search(query: string, options?: { limit?: number; conversationId?: string }): Promise<CrewSearchResult>;
+  saveFolder(botId: string, folder: { id?: string; name: string; icon: string }): Promise<CrewThreadFolder>;
+  removeFolder(botId: string, folderId: string): Promise<void>;
+  moveFolder(botId: string, folderId: string, by: -1 | 1): Promise<void>;
+  /** Files a thread in a folder (null: no folder) and snoozes it (null: stop snoozing). */
+  setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null }): Promise<void>;
+  archiveThreads(chats: CrewChat[]): Promise<number>;
+  /** Deletes several threads after one confirmation; resolves to how many were deleted. */
+  deleteThreads(chats: CrewChat[]): Promise<number>;
+  /** Titles threads by their content through the gateway; resolves to how many were renamed. */
+  nameThreads(chats: CrewChat[]): Promise<number>;
+  inbox(): Promise<CrewInboxItem[]>;
+  inboxRead(id: string, read: boolean): Promise<void>;
+  inboxReadAll(): Promise<void>;
+  inboxDone(id: string): Promise<void>;
+  places(): Promise<CrewPlaces>;
+  /** Adds a project folder the user chooses; null when they cancel. */
+  addPlace(): Promise<CrewPlace | null>;
+  savePlace(id: string, change: { name?: string; color?: CrewColor | null }): Promise<CrewPlace>;
+  /** Forgets a project folder (its files stay); bots working there move to their private folders. */
+  removePlace(id: string): Promise<boolean>;
+  setPlacesTogether(together: boolean): Promise<void>;
+  holds(channelId: string): Promise<CrewHold[]>;
+  /** Stops one member of a channel (its turn there ends) or lets it answer again. */
+  hold(channelId: string, botId: string, held: boolean): Promise<void>;
+  saveCrewSettings(change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm">>): Promise<CrewSettings>;
+  /** A conversation's own turn limit in minutes; null returns it to the group default. */
+  setTurnLimit(conversationId: string, minutes: number | null): Promise<void>;
+  setChief(botId: string | null): Promise<void>;
+  soul(botId: string): Promise<CrewSoul>;
+  /** Resolves an outside edit of SOUL.md: use the file, or keep the saved instructions (and rewrite the file). */
+  resolveSoul(botId: string, use: "file" | "saved", revision: string): Promise<CrewSoul>;
+  revealSoul(botId: string): Promise<void>;
+  botHistory(botId: string): Promise<CrewBotChange[]>;
+  /** Restores the instructions from before a change, if they have not changed since `revision`. */
+  undoChange(botId: string, changeId: string, revision: string): Promise<void>;
+  promptPreview(botId: string): Promise<CrewPromptSection[]>;
   /** Stops a bot's work: every running turn of its threads and its turns in channels. Waiting messages stay. */
   stopBot(id: string): Promise<void>;
   /** Calls the handler a Crew feature's host module registered (`desktop:crew-<feature>:<name>`). */

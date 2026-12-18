@@ -1,8 +1,26 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewInboxItem, CrewRoster, CrewSearchResult, DesktopModel } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
 export type { CrewRunPlan };
+
+/** App services every feature may use: search, threads, models and the inbox. */
+export interface CrewAppServices {
+  /** Searches message text of every conversation (or one); see `CrewApi.search`. */
+  search(query: string, options?: { limit?: number; conversationId?: string }): Promise<CrewSearchResult>;
+  /** Renames a conversation (a bot's thread or a channel). */
+  renameConversation(conversationId: string, title: string): Promise<void>;
+  /** Makes a thread its bot's main conversation. */
+  setMainThread(chat: CrewChat): Promise<void>;
+  /** A new thread with a bot, in its working folder. */
+  newThread(botId: string): Promise<CrewChat>;
+  /** Waits for the conversation's current run (or the next one to start) to end; its final answer text. */
+  waitForRun(conversationId: string, signal?: AbortSignal): Promise<{ status: string; text: string }>;
+  /** The gateway's models for this account. */
+  models(): Promise<DesktopModel[]>;
+  /** Puts an item in the user's inbox. */
+  postInbox(item: Pick<CrewInboxItem, "kind" | "chat" | "conversationId" | "botId" | "headline" | "text"> & { options?: string[] }): Promise<CrewInboxItem>;
+}
 
 /** What a feature's host module can reach. One context per feature, made by the feature host. */
 export interface CrewFeatureContext {
@@ -23,6 +41,7 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  readonly app: CrewAppServices;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

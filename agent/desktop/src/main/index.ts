@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CrewFlags, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { DesktopConnectors } from "./connectors.js";
@@ -14,6 +14,7 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { CrewRuns } from "./crew/runs.js";
+import { startCrewServices } from "./crew/wiring.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 
@@ -184,7 +185,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-mark-read", (chat: CrewChat) => crew.markRead(chat));
     handle("desktop:crew-speakers", (id: string) => crew.speakers(id));
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
-    handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
+    handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef, options?: CrewSendOptions) => crew.send(chat, prompt, skill, options));
     handle("desktop:crew-patch-bot", (id: string, patch: unknown) => crew.patchBot(id, patch));
     handle("desktop:crew-restore-bot", (id: string) => crew.restoreBot(id));
     handle("desktop:crew-archive-bot", (id: string, archived: unknown) => crew.archiveBot(id, archived));
@@ -207,8 +208,24 @@ if (ownsLock) void app.whenReady().then(async () => {
       // Turns started before the scheduler knew of them, such as a channel turn a feature started.
       await Promise.all(crew.conversationsOf(bot).map((conversation) => service.stop(conversation)));
     });
+    const services = await startCrewServices({
+      root: join(app.getPath("userData"), "crew"), crew, runs, service, emit, handle,
+      confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
+      reveal: (path) => shell.showItemInFolder(path),
+      chooseFolder: async () => {
+        const result = await dialog.showOpenDialog(window!, { properties: ["openDirectory", "createDirectory"] });
+        return result.canceled ? null : result.filePaths[0] ?? null;
+      },
+      gateway: async () => {
+        const gateway = desktopGateway(process.env, await credentials.read());
+        if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
+        return gateway;
+      },
+      models: async () => (await service.state()).models,
+    });
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     await new CrewFeatureHost(crewFeatures, {
+      services,
       root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt) => {

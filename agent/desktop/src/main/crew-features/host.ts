@@ -6,7 +6,7 @@ import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
-import type { CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
+import type { CrewAppServices, CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -25,6 +25,8 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** App services every feature reaches as `ctx.app`. */
+  services: CrewAppServices;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -77,6 +79,7 @@ export class CrewFeatureHost implements CrewHooks {
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt) => this.app.send(chat, prompt),
+      app: this.app.services,
     };
     this.contexts.set(feature.id, context);
     return context;

@@ -40,11 +40,15 @@ export interface RunAdditions {
   reasoningEffort?: string | null;
   /** Models the run switches to, in order, when its model is unavailable. */
   fallbackModels?: string[];
+  /** Only refresh the model's prompt cache: a hidden run that adds nothing to the conversation. */
+  warm?: boolean;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;
-  ended?(run: ActiveRunRef & { status: RunEndStatus }): void;
+  ended?(run: ActiveRunRef & { status: RunEndStatus; warm?: boolean }): void;
+  /** New events of a running conversation, as the window gets them. */
+  events?(run: ActiveRunRef, events: RunEvent[]): void;
   deleted?(conversationId: string): void;
 }
 /** How many conversations run at once unless `EXP_CODE_DESKTOP_MAX_RUNS` (1 to 32) says otherwise. */
@@ -70,6 +74,8 @@ interface ActiveRun {
   stopTimer?: ReturnType<typeof setTimeout>;
   status?: RunEndStatus;
   done: Promise<void>;
+  /** A cache refresh: not shown, not in the conversation's runs. */
+  warm?: boolean;
 }
 export class DesktopService {
   readonly skills: DesktopSkills;
@@ -123,7 +129,7 @@ export class DesktopService {
     }
   }
   activeState(): ActiveRunRef[] {
-    return [...this.active.values()].map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
+    return [...this.active.values()].filter((run) => !run.warm).map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
   }
   slots(): RunSlots {
     return { active: this.activeState(), queued: this.waiting.map((waiter) => ({ ...waiter.entry })), limit: this.limit };
@@ -289,16 +295,19 @@ export class DesktopService {
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.fallbackModels?.length ? { fallbackModels: additions.fallbackModels } : {}),
+        ...(additions?.warm ? { warm: true } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;
       try {
         const skills = await this.skills.forRun(id, directory, skill);
         await writeJson(join(directory, "run.json"), spec);
-        conversation.runs.push(runId);
-        if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
-        conversation.updatedAt = Date.now();
-        await this.store.save();
+        if (!additions?.warm) {
+          conversation.runs.push(runId);
+          if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
+          conversation.updatedAt = Date.now();
+          await this.store.save();
+        }
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
@@ -316,13 +325,13 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { warm: additions?.warm === true, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
       child.once("disconnect", () => run.toolsAbort.abort());
-      this.notify((listener) => listener.started?.({ conversationId: id, runId }));
+      if (!run.warm) this.notify((listener) => listener.started?.({ conversationId: id, runId }));
       child.once("error", () => this.emit({ type: "error", message: "exp-code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
         toolsAbort.abort();
@@ -358,7 +367,10 @@ export class DesktopService {
     run.poll = run.poll.then(async () => {
       const events = await run.tail.read();
       for (const event of events) if (event.type === "run_end") run.status = event.status;
-      if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+      if (events.length && !run.warm) {
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+        this.notify((listener) => listener.events?.({ conversationId: run.conversationId, runId: run.runId }, events));
+      }
     }).catch((error: Error) => {
       this.emit({ type: "error", message: error.message });
       this.kill(run, "SIGTERM");
@@ -383,14 +395,16 @@ export class DesktopService {
       if (!run.tail.ended) {
         const event: RunEvent = { seq: run.tail.lastSeq + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 };
         await appendFile(join(run.directory, "events.jsonl"), `\n${JSON.stringify(event)}\n`, { mode: 0o600 });
-        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events: [event] });
+        if (!run.warm) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events: [event] });
       }
     } finally {
       if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
       this.credits.clear();
       this.pump();
       this.emitSlots();
-      this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted" }));
+      this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted", ...(run.warm ? { warm: true } : {}) }));
+      // A refresh leaves no trace in the conversation's folder.
+      if (run.warm) await rm(run.directory, { recursive: true, force: true }).catch(() => {});
     }
   }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */

@@ -6,8 +6,8 @@ import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, rowLabel
 const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
   id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, paused: false,
-  archivedAt: null, conversationId: `${id}-main`, threads: [], createdAt: 0, extensions: {},
-  settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" } }, ...extra,
+  archivedAt: null, conversationId: `${id}-main`, threads: [], folders: [], threadMeta: {}, createdAt: 0, extensions: {},
+  settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" }, checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" }, ...extra,
 });
 const conversation = (id: string, title: string, archived = false): Conversation => ({ id, title, workspace: "/w", updatedAt: 0, runs: [], ...(archived ? { archived } : {}) });
 

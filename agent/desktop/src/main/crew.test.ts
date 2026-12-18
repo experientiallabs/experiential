@@ -57,7 +57,7 @@ describe("Crew roster", () => {
     await reopened.load();
     expect(reopened.roster()).toEqual(store.roster());
     const saved = JSON.parse(await readFile(join(root, "roster.json"), "utf8"));
-    expect(saved.version).toBe(3);
+    expect(saved.version).toBe(4);
     expect(saved.bots).toHaveLength(2);
   });
 
@@ -74,7 +74,7 @@ describe("Crew roster", () => {
     expect(store.roster().channels).toEqual([{ ...legacy.teams[0], instructions: "", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, extensions: {} }]);
     expect(store.roster().bots[0]).toMatchObject({ avatar: { kind: "initial" }, hidden: false, extensions: {} });
     expect(store.roster().bots[0]).toMatchObject({ paused: false, archivedAt: null, threads: [], settings: { threadLimit: null, approval: "ask" } });
-    expect(JSON.parse(await readFile(join(root, "roster.json"), "utf8")).version).toBe(3);
+    expect(JSON.parse(await readFile(join(root, "roster.json"), "utf8")).version).toBe(4);
     await writeFile(join(root, "roster.json"), JSON.stringify({ version: 99, bots: [], channels: [] }));
     await expect(new CrewRosterStore(root, host).load()).rejects.toThrow(/newer version/);
   });
@@ -84,7 +84,7 @@ describe("Crew roster", () => {
     const nova = await store.saveBot(null, bot("Nova"));
     const orin = await store.saveBot(null, bot("Orin"));
     await expect(store.saveBot(null, bot("nova"))).rejects.toThrow(/Nova already uses this name/);
-    await expect(store.saveBot(null, { ...bot("Lin"), color: "teal" })).rejects.toThrow(/Choose one of the bot colors/);
+    await expect(store.saveBot(null, { ...bot("Lin"), color: "magenta" })).rejects.toThrow(/Choose one of the bot colors/);
     await expect(store.saveChannel(null, { name: "Solo", leadId: nova.id, memberIds: [] })).rejects.toThrow(/at least one member/);
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
     await expect(store.saveChannel(channel.id, { ...channel, folder: { kind: "project", path: "/tmp" } })).rejects.toThrow(/keeps the folder/);

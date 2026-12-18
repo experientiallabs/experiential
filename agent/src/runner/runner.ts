@@ -12,6 +12,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -407,6 +408,27 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } catch (error) {
     emit({ type: "error", message: `The agent could not start: ${(error as Error).message}` });
     return finish("error");
+  }
+
+  // A warm run only refreshes the prompt cache: it replays the transcript with a one-token cap and
+  // records nothing in the conversation.
+  if (spec.warm === true) {
+    try {
+      const agent = session.agent;
+      const messages = await agent.convertToLlm(agent.state.messages);
+      const context = normalizeContext({ ...(messages.some((message) => (message.role as string) === "system") ? {} : { systemPrompt: agent.state.systemPrompt }), messages, tools: agent.state.tools });
+      const stream = await agent.streamFunction(agent.state.model, context, { maxTokens: 1, sessionId: agent.sessionId });
+      const message = await stream.result();
+      const cost = message.usage.cost.totalFromProvider ? message.usage.cost.total : null;
+      status.costUsd += cost ?? 0;
+      emit({ type: "turn", model: message.responseModel ?? spec.model, inputTokens: message.usage.input + message.usage.cacheRead, cachedInputTokens: message.usage.cacheRead,
+        outputTokens: message.usage.output, costUsd: cost, durationMs: message.durationMs ?? 0, stopReason: message.stopReason });
+      if (message.stopReason === "error") { emit({ type: "error", ...modelErrorEvent(message.errorMessage) }); return finish("error"); }
+      return finish("complete");
+    } catch (error) {
+      emit({ type: "error", message: `The cache could not be refreshed: ${(error as Error).message}` });
+      return finish("error");
+    }
   }
 
   let endStatus = "complete" as RunEndStatus;

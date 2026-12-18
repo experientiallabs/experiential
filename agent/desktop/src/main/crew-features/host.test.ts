@@ -46,14 +46,14 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 function start(features = [hello]) {
   const app = new CrewFeatureHost(features, {
     root: join(root, "crew"), roster, emit: (event) => events.push(event), listen: (listener) => listeners.push(listener),
-    handle: (channel, action) => { handlers.set(channel, action); }, send: vi.fn(),
+    handle: (channel, action) => { handlers.set(channel, action); }, send: vi.fn(), services: {} as never,
   });
   return { app, ready: app.start() };
 }
 const bot = (name: string) => ({ name, role: "", personality: "", model: "m", color: "green" as const });
 
-it("ships with an empty registry and refuses bad or duplicate feature ids", () => {
-  expect(crewFeatures).toEqual([]);
+it("ships with the built-in features and refuses bad or duplicate feature ids", () => {
+  expect(crewFeatures.map((feature) => feature.id)).toEqual(["threads"]);
   expect(() => checkFeatures([hello, hello])).toThrow(/Two Crew features use the id "hello"/);
   expect(() => checkFeatures([{ ...hello, id: "Hello" }])).toThrow(/must be lowercase/);
   expect(() => checkFeatures([{ ...hello, handlers: { "bad name": () => 1 } }])).toThrow(/invalid handler name/);
@@ -97,7 +97,7 @@ it("asks before a first-use tool, and refuses a tool named like exp-code's own",
   await expect(session!.call("ask_twice", { a: 1 }, new AbortController().signal, confirm)).rejects.toThrow(/declined/);
   expect(confirm).toHaveBeenCalledWith({ provider: "crew-asking", providerName: "Asking", account: "Nova", tool: "ask_twice", arguments: { a: 1 }, connectionId: "crew" }, expect.any(AbortSignal));
   const clash = defineCrewFeature({ id: "clash", title: "Clash", tools: () => [{ name: "bash", description: "d", parameters: {}, run: () => "" }] });
-  const other = new CrewFeatureHost([clash], { root, roster, emit: () => {}, listen: () => {}, handle: () => {}, send: vi.fn() });
+  const other = new CrewFeatureHost([clash], { root, roster, emit: () => {}, listen: () => {}, handle: () => {}, send: vi.fn(), services: {} as never });
   await expect(other.extend(plan)).rejects.toThrow(/"bash" is one of exp-code's own tools/);
 });
 
