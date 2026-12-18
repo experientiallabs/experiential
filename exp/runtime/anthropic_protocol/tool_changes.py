@@ -262,7 +262,7 @@ def gateway_tool(tool: CustomTool) -> GatewayToolDefinition:
     Returns:
         The canonical tool definition.
     """
-    return GatewayToolDefinition(
+    return GatewayToolDefinition.from_checked_parameters(
         name=tool.name,
         description=tool.description,
         parameters=tool.input_schema,
