@@ -249,6 +249,14 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       if (surface === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
       return undefined;
     },
+    // The same request as saved steps: repeat them (computer_run_steps) instead of working the task out again.
+    async context(plan) {
+      if (!settings.savedSteps || plan.origin === "feature") return undefined;
+      const { surface, auto } = surfaceOf(plan);
+      if (!surface && !auto) return undefined;
+      const match = await steps.match(plan.speaker.id, plan.prompt);
+      return match ? `The user asked exactly this before and saved your steps as "${match.name}". Call computer_run_steps with that name first, instead of working the task out again; only if it stops, finish the task yourself.` : undefined;
+    },
     // Take control pauses a bot that may use this Mac entirely: its shell, files and connectors wait too.
     // Its computer tools handle the hold themselves (they must look again after it).
     holdTools(plan) {
@@ -440,8 +448,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       take: async () => { control.take(); },
       handBack: async () => { control.handBack(); },
       stopAll: () => stopAll(),
-      completeHandOff: async (_ctx, id) => { if (typeof id === "string") control.completeHandOff(id); },
-      declineHandOff: async (_ctx, id) => { if (typeof id === "string") control.declineHandOff(id); },
+      completeHandOff: async (_ctx, id, note) => { if (typeof id === "string") control.completeHandOff(id, note); },
+      declineHandOff: async (_ctx, id, note) => { if (typeof id === "string") control.declineHandOff(id, note); },
       async pointCapture(ctx, conversationId, displayId) {
         const conversation = conversationOf(ctx, conversationId);
         await screenAllowed();
@@ -463,9 +471,9 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         await askAbout(ctx, { kind: target.kind as "bot" | "channel", id: record.id }, frame, region && typeof region === "object" ? region as PointRegion : null, question.trim(), "");
       },
       steps: async (_ctx, botId) => steps.list(typeof botId === "string" ? botId : undefined),
-      async saveSteps(ctx, botId, name, list) {
+      async saveSteps(ctx, botId, name, list, request) {
         if (!settings.savedSteps) throw new Error("Saving steps is off in Settings.");
-        return steps.save(botOf(ctx, botId).id, name, list);
+        return steps.save(botOf(ctx, botId).id, name, list, request);
       },
       renameSteps: async (_ctx, id, name) => steps.rename(id, name),
       removeSteps: async (_ctx, id) => steps.remove(id),

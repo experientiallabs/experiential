@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ActivityEntry, ComputerOverview, HelperState } from "../../../main/crew/computer/api.js";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsSections.js";
 import { useCrewView } from "../view.js";
+import { useT } from "../locales/use-locale.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { SavedStepsList } from "./SavedSteps.js";
 import { clock, computerApi, useComputer, useFrameUrl } from "./state.js";
@@ -16,6 +17,7 @@ const outcomeWords: Record<ActivityEntry["outcome"], string> = { done: "Done", f
 
 /** Settings → Computer use: the app-wide switch, permissions, the stop shortcut and the activity log. */
 export function ComputerSettings() {
+  const t = useT();
   const { overview, problem } = useComputer();
   const view = useCrewView();
   const [current, setCurrent] = useState<ComputerOverview | null>(null);
@@ -58,8 +60,8 @@ export function ComputerSettings() {
       <Computers />
     </SettingsGroup>
     <SettingsGroup title="Saved steps">
-      <SettingsRow title="Repeat computer tasks without the model" description="Save a turn's steps and run them again; off stops saving and repeating.">
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label="Repeat computer tasks without the model" checked={current.settings.savedSteps} onChange={(event) => void change("savedSteps", event.target.checked)} />
+      <SettingsRow title={t("screen.steps.setting")} description={t(current.platform === "darwin" ? "screen.steps.settingHint" : "screen.steps.settingMacOnly")}>
+        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("screen.steps.setting")} checked={current.settings.savedSteps} onChange={(event) => void change("savedSteps", event.target.checked)} />
       </SettingsRow>
       <SavedStepsList manage names={new Map(view.roster.bots.map((bot) => [bot.id, bot.name]))} report={(problem) => setError(problem)} />
     </SettingsGroup>

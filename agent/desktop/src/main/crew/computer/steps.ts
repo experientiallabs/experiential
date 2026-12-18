@@ -6,7 +6,18 @@ export type ReplayableTool = typeof REPLAYABLE_TOOLS[number];
 
 export interface SavedStep { tool: ReplayableTool; args: Record<string, unknown> }
 /** A named routine of computer steps a bot took once, to run again without the model. */
-export interface SavedSteps { id: string; name: string; botId: string; createdAt: number; steps: SavedStep[]; runs: number; lastRunAt: number | null }
+export interface SavedSteps {
+  id: string; name: string; botId: string; createdAt: number; steps: SavedStep[]; runs: number; lastRunAt: number | null;
+  /** The person's request these steps did, as a key (`requestKey`): the same request later repeats them. */
+  request?: string;
+}
+
+/** A request as a key: lowercase words without punctuation, so "Send the report." and "send the report" match. */
+export function requestKey(text: unknown): string | undefined {
+  if (typeof text !== "string") return undefined;
+  const key = text.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}\s]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+  return key.length >= 3 ? key : undefined;
+}
 
 const MAX_STEPS = 60;
 const MAX_ROUTINES = 100;
@@ -44,12 +55,19 @@ export class StepsStore {
     const list = await this.read();
     return botId ? list.filter((entry) => entry.botId === botId) : list;
   }
-  async save(botId: string, name: unknown, steps: unknown): Promise<SavedSteps> {
+  async save(botId: string, name: unknown, steps: unknown, request?: unknown): Promise<SavedSteps> {
     const list = await this.read();
     if (list.length >= MAX_ROUTINES) throw new Error("Delete a saved routine first.");
-    const entry: SavedSteps = { id: randomUUID(), name: cleanName(name), botId, createdAt: Date.now(), steps: cleanSteps(steps), runs: 0, lastRunAt: null };
-    await this.write([...list, entry]);
+    const key = requestKey(request);
+    const entry: SavedSteps = { id: randomUUID(), name: cleanName(name), botId, createdAt: Date.now(), steps: cleanSteps(steps), runs: 0, lastRunAt: null, ...(key ? { request: key } : {}) };
+    // One recipe per request: saving the same request again replaces the older steps.
+    await this.write([...list.filter((item) => !(key && item.botId === botId && item.request === key)), entry]);
     return entry;
+  }
+  /** The bot's saved steps for this exact request, if any. */
+  async match(botId: string, prompt: unknown): Promise<SavedSteps | undefined> {
+    const key = requestKey(prompt);
+    return key ? (await this.list(botId)).find((item) => item.request === key) : undefined;
   }
   async rename(id: unknown, name: unknown): Promise<void> {
     const list = await this.read();
