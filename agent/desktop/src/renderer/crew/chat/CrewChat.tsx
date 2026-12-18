@@ -78,8 +78,6 @@ export function CrewChat(props: CrewChatProps) {
   const commands = useFeatureCommands(chat, view);
   const preferences = useChatPreferences();
   const [suggestion, setSuggestion] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
-  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(null), 6000); return () => clearTimeout(timer); }, [toast]);
   const name = view.bot?.name ?? view.channel?.name ?? "the bot";
   const reviews = view.reviews.filter((entry) => entry.conversationId === conversationId);
   const pathKey = path.join(",");
@@ -136,7 +134,6 @@ export function CrewChat(props: CrewChatProps) {
     else if (request.type === "start-fresh") { if (!working) act(() => startFresh("")); }
     else if (request.type === "compact") act(() => chatApi.compact(chat));
     else if (request.type === "reveal") transcript.current?.reveal(request.key);
-    else if (request.type === "toast") setToast({ text: request.text, undo: request.undo });
   });
   useEffect(() => {
     // Find, focus and start fresh come through the window's shortcut registry as chat requests.
@@ -245,8 +242,6 @@ export function CrewChat(props: CrewChatProps) {
         after={running && activeRunId ? <div className="mt-6"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
           speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} chat={chat} models={view.state.models} report={report} /></div>
           : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? "Queued messages wait for you." : ""}</p>} />
-      {toast && <div className="crew-toast" role="status"><span className="min-w-0 flex-1">{toast.text}</span>
-        {toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); undo(); }}>Undo</button>}</div>}
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">

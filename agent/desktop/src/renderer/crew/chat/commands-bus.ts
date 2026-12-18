@@ -1,7 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
- * Requests the window header and menus make of the open chat. `conversationId`, when set, names the
+ * Requests the window header and menus make of the open chat. A "toast" goes to the window's one
+ * toast stack (Toasts.tsx), not to a chat. `conversationId`, when set, names the
  * chat meant; a chat showing another conversation ignores the request.
  */
 export type ChatRequest = ({ type: "find" | "close-find" | "start-fresh" | "compact" | "focus" }

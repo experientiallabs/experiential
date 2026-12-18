@@ -378,9 +378,11 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await expect(find).toHaveCount(0);
       },
       "start-fresh": async () => {
-        // Nova's chat has the message the stop check sent.
         await row(page, "Nova").click();
-        await expect(page.getByText("Take your time")).toBeVisible();
+        gateway.script([{ text: "Tea noted." }]);
+        await message(page, "I like tea");
+        await expect(page.getByText("Tea noted.")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
         await page.keyboard.press("ControlOrMeta+Shift+K");
         await expect(page.getByRole("separator").filter({ hasText: "Fresh start" })).toBeVisible();
       },

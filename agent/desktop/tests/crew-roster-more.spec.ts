@@ -71,7 +71,7 @@ test("Crew: message search, the inbox answers a question, and a follow-up steers
     await message(page, "Add a summary table");
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "Message" }).fill("Also add a chart");
-    await expect(page.getByRole("button", { name: "Choose how to send this message" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "More ways to send" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("follow-up-light.png") });
     await page.getByRole("textbox", { name: "Message" }).press("Enter");
     await expect(page.getByText("Done, with the chart too.").first()).toBeVisible({ timeout: 30_000 });

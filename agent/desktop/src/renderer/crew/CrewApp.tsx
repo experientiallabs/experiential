@@ -14,6 +14,7 @@ import { BotEditor, ChannelEditor } from "./Editors.js";
 import { CrewSidebar, chatConversation } from "./CrewSidebar.js";
 import { CrewChat as ChatView } from "./chat/CrewChat.js";
 import { ChatHeading } from "./chat/ChatHeading.js";
+import { useChatRequests } from "./chat/commands-bus.js";
 import type { ComposerHandle } from "./composer/CrewComposer.js";
 import { BotProfile, ChannelProfile } from "./CrewProfile.js";
 import { ArchivedBots } from "./sidebar/ArchivedBots.js";
@@ -84,6 +85,8 @@ export function CrewApp() {
   const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
   const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
   const toasts = useToasts();
+  // Chat toasts (requestChat "toast") go to the window's one toast stack, once however many chats are open.
+  useChatRequests((request) => { if (request.type === "toast") toasts.push(request.text, request.undo); });
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; answer: (confirmed: boolean) => void } | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */

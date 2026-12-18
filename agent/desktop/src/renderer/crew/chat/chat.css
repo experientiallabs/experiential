@@ -102,13 +102,8 @@
 .crew-head-status { font-size: 12px; color: var(--color-muted); white-space: nowrap; }
 .crew-rename { min-width: 0; height: 28px; border: 1px solid var(--color-line-focus); border-radius: 6px; background: var(--color-surface); padding: 0 8px; font-size: 13px; font-weight: 600; color: var(--color-ink); outline: none; }
 
-/* Toast */
-.crew-toast { position: fixed; left: 16px; bottom: 16px; z-index: 70; display: flex; align-items: center; gap: 12px; max-width: 340px; padding: 10px 12px 10px 16px;
-  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); font-size: 13px; box-shadow: 0 3px 10px rgb(0 0 0 / .15); animation: crew-msg-in 180ms cubic-bezier(.22, 1, .36, 1); }
-.crew-toast button { font-weight: 500; color: var(--color-accent); }
-
 @media (prefers-reduced-motion: reduce) {
-  .crew-chat-menu, .crew-msg-in, .crew-jump, .crew-find, .crew-toast, .crew-msg[data-flash] { animation: none; }
+  .crew-chat-menu, .crew-msg-in, .crew-jump, .crew-find, .crew-msg[data-flash] { animation: none; }
 }
 
 /* Shared small pieces */
