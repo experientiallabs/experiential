@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Check, FileCode, FileText, Globe, LoaderCircle, Sparkles, Split, SquareTerminal, Users, X } from "lucide-react";
 import type { StepKind } from "../../../main/crew/workflows/types.js";
 import { ConnectorMark } from "../../components/Connectors.js";
+import { t, useT } from "../locales/use-locale.js";
 
 const KIND_ICONS = { shell: SquareTerminal, program: FileCode, browser: Globe, file: FileText, ai: Sparkles, decide: Split, delegate: Users } as const;
 export interface Mark { kind: StepKind; app?: string }
@@ -38,10 +39,11 @@ export function Marks({ marks, size = 20 }: { marks: readonly Mark[]; size?: num
 export type RowState = "running" | "done" | "failed" | "waiting" | "skipped" | "not-taken";
 /** The icon at the start of a step row. */
 export function StateIcon({ state }: { state: RowState }) {
+  const t = useT();
   switch (state) {
-    case "running": return <LoaderCircle size={13} className="shrink-0 animate-spin text-muted motion-reduce:animate-none" aria-label="Running" />;
-    case "done": return <Check size={13} className="shrink-0 text-accent" aria-label="Done" />;
-    case "failed": return <X size={13} className="shrink-0 text-danger" aria-label="Failed" />;
+    case "running": return <LoaderCircle size={13} className="shrink-0 animate-spin text-muted motion-reduce:animate-none" aria-label={t("automations.workflows.stateRunning")} />;
+    case "done": return <Check size={13} className="shrink-0 text-accent" aria-label={t("automations.workflows.stateDone")} />;
+    case "failed": return <X size={13} className="shrink-0 text-danger" aria-label={t("automations.workflows.stateFailed")} />;
     default: return <span className="size-[13px] shrink-0" aria-hidden="true"><span className="m-[4px] block size-[5px] rounded-full bg-line-strong" /></span>;
   }
 }
@@ -54,7 +56,9 @@ export function LinkButton({ children, onClick, disabled, tone, label }: { child
 
 /** "Judgement": the bot redoes this step with its own judgement. */
 export function JudgementTag() {
-  return <span className="shrink-0 font-mono text-[10px] tracking-[.08em] text-muted" title="The bot does this with its own judgement">AI</span>;
+  const t = useT();
+  return <span className="shrink-0 font-mono text-[10px] tracking-[.08em] text-muted" title={t("automations.workflows.judgementTitle")}>{t("automations.workflows.ai")}</span>;
 }
 
-export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+/** "1 step", "4 steps" in the window's language. */
+export const stepsText = (count: number) => t("automations.workflows.steps", { count });

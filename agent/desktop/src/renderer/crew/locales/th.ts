@@ -4,12 +4,14 @@ import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const th: Messages = {
   ...autoChatPacks["th"],
   ...queuePacks["th"],
   ...chatSlotsPacks["th"],
   ...dedupePacks["th"],
+  ...automationsPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",

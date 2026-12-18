@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import type { CrewChat, CrewRoster } from "../../../shared.js";
+import { useT } from "../locales/use-locale.js";
 import { chatChoices, chatKey, problemText, type Status } from "./logic.js";
 
 export function Switch({ checked, label, disabled, onChange }: { checked: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {
@@ -24,14 +25,15 @@ export function Segmented<T extends string>({ value, options, label, onChange }:
 
 /** A select of every bot and channel. */
 export function ChatSelect({ roster, value, onChange, label, all }: { roster: CrewRoster; value: CrewChat | null; onChange: (chat: CrewChat | null) => void; label: string; all?: string }) {
+  const t = useT();
   const choices = chatChoices(roster);
   const bots = choices.filter((choice) => choice.chat.kind === "bot");
   const channels = choices.filter((choice) => choice.chat.kind === "channel");
   return <select aria-label={label} value={value ? chatKey(value) : ""} onChange={(event) => onChange(choices.find((choice) => chatKey(choice.chat) === event.target.value)?.chat ?? null)}
     className="h-8 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-xs text-ink">
     {all !== undefined && <option value="">{all}</option>}
-    {bots.length > 0 && <optgroup label="Bots">{bots.map((choice) => <option key={chatKey(choice.chat)} value={chatKey(choice.chat)}>{choice.name}</option>)}</optgroup>}
-    {channels.length > 0 && <optgroup label="Channels">{channels.map((choice) => <option key={chatKey(choice.chat)} value={chatKey(choice.chat)}>{choice.name}</option>)}</optgroup>}
+    {bots.length > 0 && <optgroup label={t("automations.bots")}>{bots.map((choice) => <option key={chatKey(choice.chat)} value={chatKey(choice.chat)}>{choice.name}</option>)}</optgroup>}
+    {channels.length > 0 && <optgroup label={t("automations.channels")}>{channels.map((choice) => <option key={chatKey(choice.chat)} value={chatKey(choice.chat)}>{choice.name}</option>)}</optgroup>}
   </select>;
 }
 
@@ -39,6 +41,7 @@ export function ChatSelect({ roster, value, onChange, label, all }: { roster: Cr
 export function Dialog({ title, close, submit, action, busy, wide, footer, children }: {
   title: string; close: () => void; submit: () => Promise<void>; action: string; busy?: boolean; wide?: boolean; footer?: ReactNode; children: ReactNode;
 }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -49,12 +52,12 @@ export function Dialog({ title, close, submit, action, busy, wide, footer, child
   }
   return <dialog ref={dialog} className={`crew-dialog ${wide ? "w-[min(600px,calc(100%-48px))]!" : ""}`} aria-label={title} onClose={close}>
     <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label="Close" onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("automations.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
       <div className="crew-fields">{children}</div>
       <footer className="sticky bottom-0 bg-surface">
         {problem && <p role="alert" className="mr-auto min-w-0 text-xs text-danger">{problem}</p>}
         {footer}
-        <button type="button" className="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
         <button type="submit" className="button primary" disabled={busy}>{action}</button>
       </footer>
     </form>

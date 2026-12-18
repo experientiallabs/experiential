@@ -7,6 +7,7 @@ import type { Automation, AutomationRun, AutomationsSnapshot, GoalRun, GoalStatu
 import { RESULT_KEYS } from "../../../main/crew/automations/types.js";
 import { describeSchedule, formatInstant } from "../../../main/crew/automations/schedule.js";
 import { appEventSentence } from "../../../main/crew/automations/app-sentences.js";
+import { currentLocale, t } from "../locales/use-locale.js";
 
 export type Entry = AutomationsSnapshot["automations"][number];
 const DAY = 24 * 60 * 60 * 1000;
@@ -18,7 +19,7 @@ export function recordOf(roster: CrewRoster, chat: CrewChat): CrewBot | CrewChan
   return chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : roster.channels.find((channel) => channel.id === chat.id);
 }
 export function chatName(roster: CrewRoster, chat: CrewChat): string {
-  return recordOf(roster, chat)?.name ?? (chat.kind === "bot" ? "A removed bot" : "A removed channel");
+  return recordOf(roster, chat)?.name ?? t(chat.kind === "bot" ? "automations.removedBot" : "automations.removedChannel");
 }
 /** The bot whose model runs a chat's automations: the bot itself, or a channel's lead. */
 export function runnerOf(roster: CrewRoster, chat: CrewChat): CrewBot | undefined {
@@ -68,17 +69,17 @@ export function triggerAction(output: string, args: Record<string, unknown>): Ca
 export function triggerPhrase(automation: Automation, viewerZone: string): string {
   switch (automation.kind) {
     case "schedule": {
-      if (!automation.schedule) return "On a schedule";
+      if (!automation.schedule) return t("automations.trigger.schedule");
       const text = describeSchedule(automation.schedule, automation.timeZone);
-      return automation.timeZone === viewerZone || automation.schedule.kind === "interval" ? text : `${text} (${automation.timeZone})`;
+      return automation.timeZone === viewerZone || automation.schedule.kind === "interval" ? text : t("automations.trigger.zone", { schedule: text, zone: automation.timeZone });
     }
-    case "webhook": return automation.webhook?.eventTypes.length ? `When its web address gets ${automation.webhook.eventTypes.join(" or ")}` : "When its web address is called";
-    case "app": return automation.app ? appEventSentence(automation.app) : "When an app has something new";
+    case "webhook": return automation.webhook?.eventTypes.length ? t("automations.trigger.webhookTypes", { types: listText(automation.webhook.eventTypes, "disjunction") }) : t("automations.trigger.webhook");
+    case "app": return automation.app ? appEventSentence(automation.app) : t("automations.trigger.app");
   }
 }
 /** "Every day at 9 AM, Scout: Morning inbox summary". */
 export function sentence(automation: Automation, roster: CrewRoster, viewerZone: string): string {
-  return `${triggerPhrase(automation, viewerZone)}, ${chatName(roster, automation.chat)}: ${automation.name}`;
+  return t("automations.sentence", { trigger: triggerPhrase(automation, viewerZone), chat: chatName(roster, automation.chat), name: automation.name });
 }
 
 export type Status = "needs" | "paused" | "running" | "queued" | "on";
@@ -89,25 +90,31 @@ export function statusOf(entry: Entry): Status {
   if (entry.lastRun?.status === "queued" || entry.pending > 0) return "queued";
   return "on";
 }
-export const statusWord: Record<Status, string> = { needs: "Needs you", paused: "Paused", running: "Running", queued: "Queued", on: "Working" };
+/** "Needs you", "Paused", "Running", "Queued", "Working". */
+export const statusWord = (status: Status): string => t(`automations.status.${status}`);
 
-const needsWords: Record<NeedsReason, string> = {
-  "sign-in": "It's signed out", credits: "It's out of credits", reconnect: "An app needs to be reconnected",
-  approval: "It's waiting for your approval", failing: "It didn't finish the last few times",
+const needsKeys: Record<NeedsReason, string> = {
+  "sign-in": "automations.needs.signIn", credits: "automations.needs.credits", reconnect: "automations.needs.reconnect",
+  approval: "automations.needs.approval", failing: "automations.needs.failing",
 };
 export function needsText(needs: NonNullable<Automation["needs"]>): string {
-  return needs.detail ? `${needsWords[needs.reason]}: ${needs.detail}` : needsWords[needs.reason];
+  const reason = t(needsKeys[needs.reason]);
+  return needs.detail ? t("automations.needs.withDetail", { reason, detail: needs.detail }) : reason;
+}
+/** A list in the window's language: "a, b or c" / "a, b and c". */
+export function listText(items: readonly string[], type: "conjunction" | "disjunction" = "conjunction"): string {
+  try { return new Intl.ListFormat(currentLocale(), { type }).format(items); } catch { return items.join(", "); }
 }
 /** The row's second line: "Working · last ran today 9:00 AM · next: tomorrow 9:00 AM". */
 export function statusLine(entry: Entry, timeZone: string, now: number): string {
   const status = statusOf(entry);
-  if (status === "needs") return `Needs you: ${needsText(entry.needs!)}`;
-  if (status === "paused") return "Paused";
+  if (status === "needs") return t("automations.line.needs", { reason: needsText(entry.needs!) });
+  if (status === "paused") return statusWord("paused");
   const last = entry.lastRun?.startedAt ?? (entry.lastRun && entry.lastRun.status !== "queued" ? entry.lastRun.dueAt : undefined);
-  const parts = [statusWord[status], last ? `last ran ${formatInstant(last, timeZone, now)}` : "hasn't run yet"];
-  if (entry.retryAt && entry.retryAt > now) parts.push(`retrying at ${formatInstant(entry.retryAt, timeZone, now).replace(/^today /, "")}`);
-  else if (entry.nextAt) parts.push(`next: ${formatInstant(entry.nextAt, timeZone, now)}`);
-  if (entry.pending > 1) parts.push(`${entry.pending} waiting`);
+  const parts = [statusWord(status), last ? t("automations.line.lastRan", { time: formatInstant(last, timeZone, now) }) : t("automations.line.notYet")];
+  if (entry.retryAt && entry.retryAt > now) parts.push(t("automations.line.retrying", { time: formatInstant(entry.retryAt, timeZone, now).replace(/^today /, "") }));
+  else if (entry.nextAt) parts.push(t("automations.line.next", { time: formatInstant(entry.nextAt, timeZone, now) }));
+  if (entry.pending > 1) parts.push(t("automations.line.waiting", { count: entry.pending }));
   return parts.join(" · ");
 }
 
@@ -136,20 +143,22 @@ export function groupByChat<T extends Automation>(list: readonly T[], roster: Cr
   return [...groups.entries()].sort(([a], [b]) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9)).map(([, group]) => group);
 }
 
-export const runStatusWord: Record<RunStatus, string> = {
-  queued: "Queued", running: "Running", done: "Done", failed: "Didn't finish", stopped: "Stopped", limit: "Hit its time limit",
-  missed: "Missed", skipped: "Skipped", refused: "Turned away",
+/** "Done", "Didn't finish", "Turned away"... */
+export const runStatusWord = (status: RunStatus): string => t(`automations.run.${status}`);
+const causeKey: Record<RunCause, string> = {
+  schedule: "schedule", late: "schedule", webhook: "webhook", app: "app", manual: "manual", startup: "startup", retry: "retry",
+  "check-back": "checkBack", wait: "wait", goal: "goal",
 };
-export const causeWord: Record<RunCause, string> = {
-  schedule: "schedule", late: "schedule", webhook: "webhook", app: "app event", manual: "you", startup: "app start", retry: "retry",
-  "check-back": "check-back", wait: "wait", goal: "goal",
-};
+/** "by schedule", "by you": who started a run. */
+export const byCause = (cause: RunCause): string => t(`automations.by.${causeKey[cause]}`);
+/** "ran by schedule · today 9:00 AM". */
+export const ranByCause = (cause: RunCause, time: string): string => t(`automations.ranBy.${causeKey[cause]}`, { time });
 export const runOk = (run: AutomationRun) => run.status === "done";
 export const runFailed = (run: AutomationRun) => run.status === "failed" || run.status === "limit" || run.status === "refused";
 /** "Done: Drafted a follow-up for Ada." or "Skipped: the previous run was still working". */
 export function runText(run: AutomationRun): string {
   const extra = run.status === "done" ? run.summary : run.detail;
-  return extra ? `${runStatusWord[run.status]}: ${extra}` : runStatusWord[run.status];
+  return extra ? t("automations.run.text", { status: runStatusWord(run.status), detail: extra }) : runStatusWord(run.status);
 }
 
 /** "3 of 4 runs OK this week", plus failures in a row. */
@@ -163,33 +172,33 @@ export function weekHealth(runs: readonly AutomationRun[], now: number): string 
     if (!runFailed(run)) break;
     streak += 1;
   }
-  return `${ok} of ${week.length} runs OK this week${streak > 1 ? ` · ${streak} failed in a row` : ""}`;
+  const health = t("automations.health.week", { ok, total: week.length });
+  return streak > 1 ? `${health} · ${t("automations.health.streak", { count: streak })}` : health;
 }
 
-const callWords: Record<WebhookCall["outcome"], string> = {
-  accepted: "Received", "bad-secret": "Wrong secret", "bad-signature": "Signature didn't match", filtered: "Skipped: it didn't match the filter",
-  duplicate: "Already received, so it was skipped", paused: "Turned away: it was paused", "too-many": "Turned away: too many still waiting",
-  "too-large": "Turned away: too large", "bad-request": "Turned away: it couldn't be read",
+const callKeys: Record<WebhookCall["outcome"], string> = {
+  accepted: "accepted", "bad-secret": "badSecret", "bad-signature": "badSignature", filtered: "filtered", duplicate: "duplicate",
+  paused: "paused", "too-many": "tooMany", "too-large": "tooLarge", "bad-request": "badRequest",
 };
 export function callText(call: WebhookCall): string {
-  if (call.outcome === "filtered" && call.eventType) return `Skipped: it doesn't accept "${call.eventType}"`;
-  return call.outcome === "accepted" && call.eventType ? `Received ${call.eventType}` : callWords[call.outcome];
+  if (call.outcome === "filtered" && call.eventType) return t("automations.call.filteredType", { type: call.eventType });
+  return call.outcome === "accepted" && call.eventType ? t("automations.call.receivedType", { type: call.eventType }) : t(`automations.call.${callKeys[call.outcome]}`);
 }
 
 /** The sidebar row's subtitle: the most telling recent fact, or null. */
 export function sidebarPreview(snapshot: AutomationsSnapshot, now: number): string | null {
   const needs = snapshot.automations.find((entry) => entry.needs);
-  if (needs) return `"${needs.name}" needs you`;
+  if (needs) return t("automations.preview.needs", { name: needs.name });
   const running = snapshot.automations.find((entry) => entry.lastRun?.status === "running");
-  if (running) return `"${running.name}" is running`;
+  if (running) return t("automations.preview.running", { name: running.name });
   const recent = snapshot.runs.filter((run) => run.endedAt && run.endedAt > now - DAY && run.cause !== "check-back" && run.cause !== "wait" && run.cause !== "goal")
     .sort((a, b) => b.endedAt! - a.endedAt!)[0];
   if (recent) {
-    const verb = recent.status === "done" ? "finished" : recent.status === "missed" ? "didn't run on time" : recent.status === "stopped" ? "was stopped" : runFailed(recent) ? "didn't finish" : null;
-    if (verb) return `"${recent.name}" ${verb}`;
+    const key = recent.status === "done" ? "finished" : recent.status === "missed" ? "late" : recent.status === "stopped" ? "stopped" : runFailed(recent) ? "failed" : null;
+    if (key) return t(`automations.preview.${key}`, { name: recent.name });
   }
   const next = snapshot.automations.filter((entry) => entry.enabled && entry.nextAt).sort((a, b) => a.nextAt! - b.nextAt!)[0];
-  return next ? `Next: ${formatInstant(next.nextAt!, snapshot.timeZone, now)}` : null;
+  return next ? t("automations.preview.next", { time: formatInstant(next.nextAt!, snapshot.timeZone, now) }) : null;
 }
 
 /** Strips Electron's invoke wrapper from a host error. */
@@ -198,17 +207,21 @@ export const problemText = (error: unknown) => ((error as Error)?.message ?? Str
 /** "45 s", "3 min", "1 h 5 min". */
 export function durationText(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 60) return t("automations.duration.seconds", { count: seconds });
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+  if (minutes < 60) return t("automations.duration.minutes", { count: minutes });
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? t("automations.duration.hoursMinutes", { hours, minutes: minutes % 60 }) : t("automations.duration.hours", { hours });
 }
-export const creditsText = (credits: number) => `${credits < 10 ? Math.round(credits * 10) / 10 : Math.round(credits)} ${credits === 1 ? "credit" : "credits"}`;
+export const creditsText = (credits: number) => t("automations.credits", { count: credits < 10 ? Math.round(credits * 10) / 10 : Math.round(credits) });
 
-export const goalStatusWord: Record<GoalStatus, string> = { working: "Working", done: "Done", stopped: "Stopped", limit: "Hit its budget", failed: "Didn't finish" };
+const goalStatusKeys: Record<GoalStatus, string> = { working: "autoChat.goalWorking", done: "autoChat.goalDone", stopped: "autoChat.goalStopped", limit: "autoChat.goalLimit", failed: "autoChat.goalFailed" };
+/** "Working", "Done", "Hit its budget"... */
+export const goalStatusWord = (status: GoalStatus): string => t(goalStatusKeys[status]);
 /** "turn 3 of 20 · 41 credits of 200 · 12 min". */
 export function goalProgress(goal: GoalRun, now: number): string {
-  return `turn ${goal.turns} of ${goal.budget.maxTurns} · ${creditsText(goal.credits)} of ${goal.budget.maxCredits} · ${durationText((goal.endedAt ?? now) - goal.startedAt)}`;
+  return t("automations.goalProgress", { turn: goal.turns, maxTurns: goal.budget.maxTurns, credits: creditsText(goal.credits), maxCredits: goal.budget.maxCredits,
+    duration: durationText((goal.endedAt ?? now) - goal.startedAt) });
 }
 /** The goal whose turn this is. */
 export const goalOfTurn = (goals: readonly GoalRun[], runId: string) => goals.find((goal) => goal.runIds.includes(runId));
@@ -230,7 +243,7 @@ export function parseArgs(text: string): Record<string, string> {
     const line = raw.trim();
     if (!line) continue;
     const at = line.indexOf("=");
-    if (at < 1) throw new Error(`Line ${index + 1} needs the shape key=value.`);
+    if (at < 1) throw new Error(t("automations.argsLine", { line: index + 1 }));
     result[line.slice(0, at).trim()] = line.slice(at + 1).trim();
   }
   return result;

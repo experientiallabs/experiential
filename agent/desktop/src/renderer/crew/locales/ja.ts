@@ -4,12 +4,14 @@ import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const ja: Messages = {
   ...autoChatPacks["ja"],
   ...queuePacks["ja"],
   ...chatSlotsPacks["ja"],
   ...dedupePacks["ja"],
+  ...automationsPacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",

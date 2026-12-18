@@ -4,12 +4,14 @@ import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const vi: Messages = {
   ...autoChatPacks["vi"],
   ...queuePacks["vi"],
   ...chatSlotsPacks["vi"],
   ...dedupePacks["vi"],
+  ...automationsPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",

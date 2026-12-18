@@ -4,12 +4,14 @@ import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
+import { automationsPacks } from "./areas/automations-packs.js";
 
 export const uk: Messages = {
   ...autoChatPacks["uk"],
   ...queuePacks["uk"],
   ...chatSlotsPacks["uk"],
   ...dedupePacks["uk"],
+  ...automationsPacks["uk"],
   "common.back": "Назад",
   "common.cancel": "Скасувати",
   "common.continue": "Продовжити",

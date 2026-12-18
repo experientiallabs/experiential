@@ -6,6 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { DesktopEvent } from "../../../shared.js";
 import type { CrewChat } from "../../../crew-types.js";
 import { AUTOMATIONS_FEATURE, AUTOMATION_EVENTS, type AutomationsApi, type AutomationsSnapshot } from "../../../main/crew/automations/types.js";
+import { t } from "../locales/use-locale.js";
 import { crewFeature } from "../view.js";
 import { problemText } from "./logic.js";
 
@@ -128,7 +129,7 @@ export function useToast(): Toast | null { return useSyncExternalStore(toast.sub
 export async function removeWithUndo(id: string, name: string): Promise<void> {
   const token = await act(() => api.remove(id));
   if (page.get().panel === id) setPage({ panel: null });
-  showToast(`Deleted "${name}"`, () => act(() => api.undo(token)));
+  showToast(t("automations.surfaces.deletedToast", { name }), () => act(() => api.undo(token)));
 }
 
 /** Keeps a value fresh while mounted, e.g. a webhook's calls. */
