@@ -39,7 +39,7 @@
 .crew-menu button:hover, .crew-menu button:focus-visible { background: var(--color-hover); outline: none; }
 .crew-menu button[data-danger] { color: var(--color-danger); }
 .crew-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--color-line); }
-.crew-tabs { display: flex; gap: 4px; margin: -4px 0 2px; border-bottom: 1px solid var(--color-line); overflow-x: auto; scrollbar-width: none; scroll-behavior: smooth; }
+.crew-tabs { display: flex; flex: none; gap: 4px; margin: -4px 0 2px; border-bottom: 1px solid var(--color-line); overflow-x: auto; scrollbar-width: none; scroll-behavior: smooth; }
 .crew-tabs::-webkit-scrollbar { display: none; }
 .crew-tabs button { flex: none; white-space: nowrap; padding: 6px 8px; font-size: 12px; color: var(--color-muted); border-bottom: 2px solid transparent; }
 @media (prefers-reduced-motion: reduce) { .crew-tabs { scroll-behavior: auto; } }
