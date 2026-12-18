@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import type { ReleaseNote, UpdateStatus } from "../../../../main/crew-features/updates/types.js";
 import { Markdown } from "../../../components/Markdown.js";
-import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
+import { Button, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { currentLocale, useT } from "../../locales/use-locale.js";
 import { formatTime } from "../shell/api.js";
-import { SwitchRow } from "../shell/controls.js";
 import { act, problemOf, updates, useUpdateStatus } from "./api.js";
 import { releaseDate, stateLine } from "./describe.js";
 
@@ -20,6 +20,7 @@ export function UpdatesSettings() {
   const status = useUpdateStatus();
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const autoId = useId(), idleId = useId();
   if (!status) return null;
   const run = (action: () => Promise<UpdateStatus>) => { setProblem(""); void act(action).catch((error) => setProblem(problemOf(error))); };
   const { phase, latest, kind } = status;
@@ -34,41 +35,43 @@ export function UpdatesSettings() {
   });
   return <>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
-    <SettingsGroup>
+    <SettingsSection>
       <SettingsRow title={t("updates.version")} description={status.lastCheck ? t("updates.lastCheck", { time: formatTime(status.lastCheck) }) : undefined}>
         <span className="settings-value">{status.current}</span>
-        <button type="button" className="button" disabled={busy || !kind} onClick={() => run(() => updates.check())}>{t("updates.checkNow")}</button>
+        <Button disabled={busy || !kind} onClick={() => run(() => updates.check())}>{t("updates.checkNow")}</Button>
       </SettingsRow>
       <SettingsRow title={t("updates.status")} description={<span role={failed ? "alert" : "status"} className="crew-updates-state" data-failed={failed || undefined}>
         {line}{failed && status.problem?.detail ? ` (${status.problem.detail})` : ""}</span>}>
         {phase === "downloading" && status.progress !== null && <span className="crew-updates-bar" role="progressbar" aria-label={t("updates.progress")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(status.progress * 100)}>
           <i style={{ width: `${Math.max(2, Math.floor(status.progress * 100))}%` }} /></span>}
-        {phase === "available" && <button type="button" className="button primary crew-updates-primary" onClick={() => run(() => updates.download())}>{t("updates.download")}</button>}
-        {phase === "ready" && <button type="button" className="button primary crew-updates-primary" onClick={() => run(() => updates.install())}>{kind === "appimage" ? t("updates.restart") : t("updates.install")}</button>}
-        {failed && <button type="button" className="button" onClick={retry}>{t("updates.tryAgain")}</button>}
+        {phase === "available" && <Button variant="primary" onClick={() => run(() => updates.download())}>{t("updates.download")}</Button>}
+        {phase === "ready" && <Button variant="primary" onClick={() => run(() => updates.install())}>{kind === "appimage" ? t("updates.restart") : t("updates.install")}</Button>}
+        {failed && <Button onClick={retry}>{t("updates.tryAgain")}</Button>}
       </SettingsRow>
-      <SwitchRow title={t("updates.auto")} description={t("updates.autoHint")} checked={status.prefs.auto} disabled={!kind} onChange={(auto) => run(() => updates.setPrefs({ auto }))} />
-      <SwitchRow title={t("updates.idleInstall")} description={kind === "appimage" ? t("updates.idleInstallHint") : t("updates.idleInstallUnavailable")}
-        checked={status.prefs.idleInstall && kind === "appimage"} disabled={kind !== "appimage"} onChange={(idleInstall) => run(() => updates.setPrefs({ idleInstall }))} />
+      <SettingsRow title={t("updates.auto")} description={t("updates.autoHint")} controlId={autoId}>
+        <Switch id={autoId} checked={status.prefs.auto} disabled={!kind} onChange={(event) => run(() => updates.setPrefs({ auto: event.target.checked }))} />
+      </SettingsRow>
+      <SettingsRow title={t("updates.idleInstall")} description={kind === "appimage" ? t("updates.idleInstallHint") : t("updates.idleInstallUnavailable")} controlId={idleId}>
+        <Switch id={idleId} checked={status.prefs.idleInstall && kind === "appimage"} disabled={kind !== "appimage"} onChange={(event) => run(() => updates.setPrefs({ idleInstall: event.target.checked }))} />
+      </SettingsRow>
       <SettingsRow title={t("updates.whatsNewIn", { version: status.current })}>
-        <button type="button" className="button" onClick={() => run(() => updates.openWhatsNew())}>{t("updates.whatsNewOpen")}</button>
+        <Button onClick={() => run(() => updates.openWhatsNew())}>{t("updates.whatsNewOpen")}</Button>
       </SettingsRow>
-    </SettingsGroup>
-    {latest && <SettingsGroup title={t("updates.notesFor", { version: latest.version })}>
+    </SettingsSection>
+    {latest && <SettingsSection title={t("updates.notesFor", { version: latest.version })}>
       <div className="crew-updates-block"><Notes release={latest} /></div>
-    </SettingsGroup>}
-    <section className="settings-group" aria-label={t("updates.past")}>
-      <h4>{t("updates.past")}</h4>
+    </SettingsSection>}
+    <SettingsSection title={t("updates.past")}>
       {status.past.length === 0 ? <p className="settings-empty">{t("updates.pastEmpty")}</p>
         : <ol className="crew-updates-past">{status.past.map((release) => {
           const expanded = open === release.version;
           return <li key={release.version}>
             <button type="button" className="crew-updates-past-row" aria-expanded={expanded} aria-label={t("updates.showNotes", { version: release.version })} onClick={() => setOpen(expanded ? null : release.version)}>
-              <strong>{release.version}</strong><span>{releaseDate(release.publishedAt, currentLocale())}</span>
+              <ChevronRight size={14} aria-hidden className="crew-updates-chevron" /><strong>{release.version}</strong><span>{releaseDate(release.publishedAt, currentLocale())}</span>
             </button>
             {expanded && <div className="crew-updates-past-notes"><Notes release={release} /></div>}
           </li>;
         })}</ol>}
-    </section>
+    </SettingsSection>
   </>;
 }
