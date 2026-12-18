@@ -24,7 +24,8 @@ export function AutomationsCard({ bot, view }: { bot: CrewBot; view: CrewView })
   const shown = mine.slice(0, CARD_AUTOMATIONS);
   const editor = (id: string | null) => openPage({ filter: chat, panel: id, editing: { kind: "editor", id, preset: { chat } } });
   const readOnly = !!snapshot?.problem;
-  return <section aria-label={t("rosterCross.automations")}>
+  // Unnamed on purpose: the Automations page and profile tab already own a region of that name.
+  return <section className="crew-bp-automations">
     <div className="crew-bp-heading"><h3>{t("rosterCross.automations")}</h3>
       <button type="button" className="crew-bp-link" aria-label={t("rosterCross.newAutomation")} title={t("rosterCross.newAutomation")} disabled={readOnly || !snapshot}
         onClick={() => editor(null)}><Plus size={14} /></button></div>

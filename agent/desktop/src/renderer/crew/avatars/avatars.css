@@ -40,5 +40,5 @@
 .crew-look-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .crew-look-confirm p { flex: 1 0 100%; }
 .crew-look-confirm .button { padding: 5px 10px; }
-.crew-avatar-direction { width: 100%; resize: none; font: inherit; font-size: 12px; }
+.crew-look .crew-avatar-direction { width: 100%; height: 56px; min-height: 0; resize: none; font: inherit; font-size: 12px; line-height: 18px; }
 .crew-avatar-direction-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
