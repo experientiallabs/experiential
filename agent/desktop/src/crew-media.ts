@@ -1,0 +1,313 @@
+/**
+ * Crew's voice and media vocabulary, shared by the voice feature's host module and its renderer:
+ * the settings shapes, the gateway's speech voices, how a model id is classified, and the text
+ * helpers read aloud uses. Pure functions only; no Electron or DOM.
+ */
+
+/** The voice feature's id: its IPC channels, data folder and extensions key. */
+export const VOICE_FEATURE = "voice";
+
+/** Playback speeds offered for read aloud, voice notes and calls. */
+export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+/** How long a quiet pause ends your turn in a take-turns call, in seconds. */
+export const TURN_PAUSES = [1.2, 1.7, 2.5, 3.5] as const;
+/** The longest note send_voice_note speaks. */
+export const MAX_VOICE_NOTE_CHARS = 1_000;
+/** One speech request's text: Deepgram's Aura lanes take 2,000 characters; we stay well under. */
+export const MAX_UTTERANCE_CHARS = 500;
+/** The first utterance is short so the first sound comes quickly. */
+export const FIRST_UTTERANCE_CHARS = 90;
+/** The longest recording one transcription request carries (about six minutes of 16 kHz WAV). */
+export const MAX_RECORDING_BYTES = 12 * 1024 * 1024;
+/** Images a user may attach to one message, and each image's size. */
+export const MAX_ATTACHED_IMAGES = 10;
+export const MAX_ATTACHED_IMAGE_BYTES = 10 * 1024 * 1024;
+/** An attached clip's size; stills sampled from it go to the bot. */
+export const MAX_ATTACHED_VIDEO_BYTES = 100 * 1024 * 1024;
+/** Stills sampled from an attached clip. */
+export const CLIP_FRAMES = 4;
+/** The sample every voice reads when you try it. */
+export const VOICE_SAMPLE = "Hello. I finished the report and left two notes for you in the chat.";
+
+/** Languages the gateway's Aura voices speak and Deepgram's Nova models hear. */
+export const VOICE_LANGUAGES = { en: "English", es: "Spanish", de: "German", fr: "French", it: "Italian", ja: "Japanese", nl: "Dutch" } as const;
+export type VoiceLanguage = keyof typeof VOICE_LANGUAGES;
+
+/** The gateway's Deepgram Aura-2 voices, by language (the engine checks the same list). */
+export const AURA_VOICES: Record<VoiceLanguage, readonly string[]> = {
+  en: ["amalthea", "andromeda", "apollo", "arcas", "aries", "asteria", "athena", "atlas", "aurora", "callista", "cora", "cordelia", "delia", "draco", "electra",
+    "harmonia", "helena", "hera", "hermes", "hyperion", "iris", "janus", "juno", "jupiter", "luna", "mars", "minerva", "neptune", "odysseus", "ophelia",
+    "orion", "orpheus", "pandora", "phoebe", "pluto", "saturn", "selene", "thalia", "theia", "vesta", "zeus"],
+  es: ["agustina", "alvaro", "antonia", "aquila", "carina", "celeste", "diana", "estrella", "gloria", "javier", "leon", "luciano", "nestor", "olivia",
+    "selena", "silvia", "sirio", "valentina", "valerio"],
+  de: ["aurelia", "elara", "fabian", "julius", "kara", "lara", "viktoria"],
+  fr: ["agathe", "hector"],
+  it: ["cesare", "cinzia", "demetra", "dionisio", "elio", "flavio", "livia", "maia", "melia"],
+  ja: ["ama", "ebisu", "fujin", "izanami", "uzume"],
+  nl: ["beatrix", "cornelia", "daphne", "hestia", "lars", "leda", "rhea", "roman", "sander"],
+};
+/** The voice a new install reads in. */
+export const DEFAULT_VOICE = "thalia";
+
+export interface VoiceOption { id: string; label: string; language: VoiceLanguage }
+/** Every voice, with a display name ("Thalia") and its language. */
+export const VOICE_OPTIONS: readonly VoiceOption[] = (Object.entries(AURA_VOICES) as [VoiceLanguage, readonly string[]][])
+  .flatMap(([language, names]) => names.map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1), language })));
+export const voiceLabel = (id: string | null | undefined) => VOICE_OPTIONS.find((voice) => voice.id === id)?.label ?? id ?? "";
+export const isVoice = (value: unknown): value is string => typeof value === "string" && VOICE_OPTIONS.some((voice) => voice.id === value);
+
+/** App-wide voice and media settings (Settings > Voice, Settings > Images and video). */
+export interface MediaSettings {
+  /** Text-to-speech model; null picks the gateway's Deepgram Aura model, else the first speech model. */
+  speechModel: string | null;
+  /** Speech-to-text model; null picks Deepgram Nova-3, else the first transcription model. */
+  transcriptionModel: string | null;
+  /** The voice bots without their own speak in; null means no voice is set up. */
+  defaultVoice: string | null;
+  playbackRate: number;
+  /** Every bot also sends each reply as a voice note, unless the bot says otherwise. */
+  everyReplyNote: boolean;
+  /** The quiet that ends your turn in a call, in seconds. */
+  turnPause: number;
+  /** The language you speak; null leaves it to the model (Deepgram defaults to English). */
+  language: VoiceLanguage | null;
+  /** Image model for bots and avatars; null lets each request pick the best listed one. */
+  imageModel: string | null;
+  imagesPerReply: number;
+  /** Image detail for models that take one; auto leaves it to the model. */
+  imageQuality: "auto" | "low" | "medium" | "high";
+  /** The model a message with pictures goes to when the bot's own model cannot see them; null picks one. */
+  pictureModel: string | null;
+  videoModel: string | null;
+  clipsPerReply: number;
+  /** Credits a day bots may spend on clips (1 credit = 1 cent), counted from each clip's cost or published price. */
+  videoDailyCredits: number;
+}
+export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
+  speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, language: null,
+  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000,
+};
+
+/** One bot's voice and media settings: `extensions.voice` on the bot. Null fields follow the app's. */
+export interface BotVoice {
+  voice: string | null;
+  /** Speak this bot's replies as they arrive, even when another chat is open. */
+  readAloud: boolean;
+  /** The bot may send spoken notes (the send_voice_note tool). */
+  voiceNotes: boolean;
+  everyReplyNote: boolean | null;
+  playbackRate: number | null;
+  /** A desktop notice when the bot finishes or needs you while the window is in the background. */
+  notifications: boolean;
+  imageModel: string | null;
+  videoModel: string | null;
+}
+export const DEFAULT_BOT_VOICE: BotVoice = { voice: null, readAloud: false, voiceNotes: true, everyReplyNote: null, playbackRate: null, notifications: true, imageModel: null, videoModel: null };
+
+const clampTo = <T extends number>(values: readonly T[], value: unknown, fallback: T): T => values.includes(value as T) ? value as T : fallback;
+const range = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+const modelId = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9._:/-]{1,160}$/.test(value) ? value : null;
+
+/** Settings from disk or the renderer, with anything unknown replaced by its default. */
+export function checkedSettings(value: unknown): MediaSettings {
+  const raw = (value ?? {}) as Partial<Record<keyof MediaSettings, unknown>>;
+  const d = DEFAULT_MEDIA_SETTINGS;
+  return {
+    speechModel: modelId(raw.speechModel), transcriptionModel: modelId(raw.transcriptionModel),
+    defaultVoice: raw.defaultVoice === null ? null : isVoice(raw.defaultVoice) ? raw.defaultVoice : d.defaultVoice,
+    playbackRate: clampTo(PLAYBACK_RATES, raw.playbackRate, 1), everyReplyNote: raw.everyReplyNote === true,
+    turnPause: clampTo(TURN_PAUSES, raw.turnPause, 1.7),
+    language: typeof raw.language === "string" && Object.hasOwn(VOICE_LANGUAGES, raw.language) ? raw.language as VoiceLanguage : null,
+    imageModel: modelId(raw.imageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
+    imageQuality: (["auto", "low", "medium", "high"] as const).find((quality) => quality === raw.imageQuality) ?? "auto",
+    pictureModel: modelId(raw.pictureModel),
+    videoModel: modelId(raw.videoModel), clipsPerReply: range(raw.clipsPerReply, 1, 30, d.clipsPerReply),
+    videoDailyCredits: range(raw.videoDailyCredits, 100, 100_000, d.videoDailyCredits),
+  };
+}
+
+/** A bot's voice settings, with anything unknown replaced by its default. */
+export function checkedBotVoice(value: unknown): BotVoice {
+  const raw = (value ?? {}) as Partial<Record<keyof BotVoice, unknown>>;
+  return {
+    voice: isVoice(raw.voice) ? raw.voice : null, readAloud: raw.readAloud === true, voiceNotes: raw.voiceNotes !== false,
+    everyReplyNote: typeof raw.everyReplyNote === "boolean" ? raw.everyReplyNote : null,
+    playbackRate: raw.playbackRate === null || raw.playbackRate === undefined ? null : clampTo(PLAYBACK_RATES, raw.playbackRate, 1),
+    notifications: raw.notifications !== false, imageModel: modelId(raw.imageModel), videoModel: modelId(raw.videoModel),
+  };
+}
+
+/** What a bot actually uses: its own choice, else the app's. */
+export function effectiveVoice(bot: BotVoice, app: MediaSettings) {
+  return {
+    voice: bot.voice ?? app.defaultVoice, ownVoice: bot.voice !== null,
+    playbackRate: bot.playbackRate ?? app.playbackRate,
+    everyReplyNote: bot.voiceNotes && (bot.everyReplyNote ?? app.everyReplyNote),
+    imageModel: bot.imageModel ?? app.imageModel, videoModel: bot.videoModel ?? app.videoModel,
+  };
+}
+
+/** Which audio surface a `GET /v1/models` id serves, by its name. Deepgram's Aura and Nova come first. */
+export function audioKind(id: string): "speech" | "transcription" | null {
+  const name = id.toLowerCase().split("/").at(-1)!.split(":")[0]!;
+  if (/^aura(-|$)/.test(name) || /(^|[-_.])tts([-_.]|$)/.test(name) || name.startsWith("eleven_")) return "speech";
+  if (/^nova-[23](-|$)/.test(name) || name.includes("whisper") || name.includes("transcribe")) return "transcription";
+  return null;
+}
+
+/** The speech and transcription models a key can call, Deepgram first. */
+export function audioModels(ids: readonly string[]): { speech: string[]; transcription: string[] } {
+  const deepgramFirst = (pattern: RegExp, preferred: string) => (a: string, b: string) =>
+    Number(b === preferred) - Number(a === preferred) || Number(pattern.test(b)) - Number(pattern.test(a)) || a.localeCompare(b);
+  return {
+    speech: ids.filter((id) => audioKind(id) === "speech").sort(deepgramFirst(/^aura/, "aura-2")),
+    transcription: ids.filter((id) => audioKind(id) === "transcription").sort(deepgramFirst(/^nova-3/, "nova-3")),
+  };
+}
+
+/** Rewrites markdown into words worth saying: prose stays, code and tables are named, syntax goes. */
+export function speakable(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?(```|$)/g, " There is a code block in the chat. ")
+    .replace(/^\s*\|.*\|\s*$(\n^\s*\|.*\|\s*$)*/gm, " There is a table in the chat. ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_all, alt: string) => alt ? ` Image: ${alt}. ` : " An image. ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "a link")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/(\*\*|__|\*|_|~~)(?=\S)([^\n]*?\S)\1/g, "$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Masks anything shaped like a key or token before text leaves for a voice. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\bxpl[a-z]*_[A-Za-z0-9_-]{8,}/g, "a hidden key")
+    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "a hidden key")
+    .replace(/\b(ghp|gho|ghs|github_pat|xox[abpr])_[A-Za-z0-9_-]{16,}/g, "a hidden token")
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, "a hidden key")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "a hidden private key");
+}
+
+/** Splits text into utterances at sentence ends: a short first one, the rest up to the cap. */
+export function utterances(text: string, first = FIRST_UTTERANCE_CHARS, cap = MAX_UTTERANCE_CHARS): string[] {
+  const sentences = text.match(/[^.!?。！？]+[.!?。！？]+["')\]]*\s*|[^.!?。！？]+$/g)?.map((part) => part.trim()).filter(Boolean) ?? [];
+  const out: string[] = [];
+  let current = "";
+  const limit = () => out.length === 0 ? first : cap;
+  const push = () => { if (current) out.push(current); current = ""; };
+  for (const sentence of sentences) {
+    if (sentence.length > limit()) {
+      push();
+      // A sentence longer than the cap splits at word boundaries.
+      let rest = sentence;
+      while (rest.length > limit()) {
+        const cut = rest.lastIndexOf(" ", limit());
+        const at = cut > 20 ? cut : limit();
+        out.push(rest.slice(0, at).trim());
+        rest = rest.slice(at).trim();
+      }
+      current = rest;
+      continue;
+    }
+    if (current && current.length + 1 + sentence.length > limit()) push();
+    current = current ? `${current} ${sentence}` : sentence;
+  }
+  push();
+  return out;
+}
+
+/** A spoken yes or no to an approval; anything else is unclear. Filler is never consent. */
+export function spokenDecision(transcript: string): "yes" | "no" | null {
+  const words = transcript.toLowerCase().replace(/[^a-z' ]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 6) return null;
+  const yes = ["yes", "yeah", "yep", "allow", "approve", "approved", "go", "proceed", "confirm", "do", "it"];
+  const no = ["no", "nope", "deny", "denied", "don't", "dont", "stop", "cancel", "decline", "not"];
+  const hasNo = words.some((word) => no.includes(word));
+  const hasYes = words.some((word) => ["yes", "yeah", "yep", "allow", "approve", "approved", "proceed", "confirm"].includes(word));
+  if (hasNo && !hasYes) return "no";
+  if (hasYes && !hasNo && words.every((word) => yes.includes(word) || ["please", "go", "ahead", "sure"].includes(word))) return "yes";
+  return null;
+}
+
+/** Whether a spoken turn asks to end the call. */
+export const hangUpPhrase = (transcript: string) => /^(please )?(hang up|end (the )?call|goodbye|bye)[.! ]*$/i.test(transcript.trim());
+
+/** "1:05" for 65 seconds. */
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+/** One finished take-turns call, kept so the chat shows a row for it. */
+export interface CallRecord {
+  id: string;
+  conversationId: string;
+  /** The bot called, or the channel. */
+  chatName: string;
+  startedAt: number;
+  endedAt: number;
+  /** The runs the call's spoken turns started, in order. */
+  runIds: string[];
+  requests: string[];
+  approvals: { tool: string; outcome: "allowed" | "denied" }[];
+}
+
+/** A voice note a bot sent, with its words (the transcript). */
+export interface VoiceNote { id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number }
+
+/** Clip spending: today's total (local day) and the first clip ever made, which carries the one-time notice. */
+export interface ClipSpend { day: string; usd: number; firstClip: { conversationId: string; runId: string; toolId: string } | null; counted: string[] }
+/** The local calendar day, `2026-12-17`. */
+export const localDay = (at = new Date()) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+
+/** What the gateway offers for voice and media, for the settings pages. */
+export interface MediaCatalogView {
+  speech: string[];
+  transcription: string[];
+  image: string[];
+  video: string[];
+  /** Chat models that read pictures, for messages with pictures. */
+  seeing: string[];
+  /** Why the media listing could not be read, if it could not. */
+  problem: string | null;
+}
+
+/** The voice feature's renderer-facing API (`crewFeature<VoiceApi>("voice")`). */
+export interface VoiceApi {
+  catalog(): Promise<MediaCatalogView>;
+  settings(): Promise<MediaSettings>;
+  saveSettings(patch: Partial<MediaSettings>): Promise<MediaSettings>;
+  saveBotVoice(botId: string, patch: Partial<BotVoice>): Promise<BotVoice>;
+  /** Speaks one utterance in a bot's voice (or `voice`); `requestId` lets `cancel` stop it. */
+  speak(request: { text: string; botId?: string; voice?: string; requestId?: string }): Promise<{ audio: Uint8Array; mimeType: string }>;
+  cancel(requestId: string): Promise<void>;
+  transcribe(audio: Uint8Array, mimeType: string): Promise<{ text: string }>;
+  microphone(): Promise<"granted" | "denied" | "restricted" | "not-determined" | "unknown">;
+  requestMicrophone(): Promise<boolean>;
+  openMicrophoneSettings(): Promise<void>;
+  /** A file of a chat's folder, for media cards and the viewer (images, audio, clips). */
+  readMedia(conversationId: string, path: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
+  saveMedia(conversationId: string, path: string): Promise<boolean>;
+  copyImage(conversationId: string, path: string): Promise<void>;
+  voiceNote(id: string): Promise<{ note: VoiceNote; audio: Uint8Array; mimeType: string }>;
+  /** Saves a pasted or chosen picture or clip into the chat's folder for the next message; returns its path there. */
+  attachImage(conversationId: string, name: string, bytes: Uint8Array): Promise<string>;
+  detachImage(conversationId: string, path: string): Promise<void>;
+  /** Images waiting to go with the chat's next message. */
+  attachedImages(conversationId: string): Promise<string[]>;
+  generateAvatar(botId: string, direction: string): Promise<string>;
+  avatarFromImage(bytes: Uint8Array): Promise<string>;
+  /** A real short call through the gateway: speech then transcription of it, one small image, the clips surface. */
+  testVoice(): Promise<string>;
+  testImages(): Promise<string>;
+  testVideo(): Promise<string>;
+  clipSpend(): Promise<ClipSpend>;
+  /** Saves stills sampled from an attached clip beside it, for models that read pictures; returns their paths. */
+  attachFrames(conversationId: string, video: string, frames: Uint8Array[]): Promise<string[]>;
+  /** A widget a bot showed with show_widget. */
+  widget(id: string): Promise<{ title: string; html: string; height: number }>;
+  calls(conversationId: string): Promise<CallRecord[]>;
+  recordCall(record: CallRecord): Promise<void>;
+}

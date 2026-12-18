@@ -1,12 +1,13 @@
-import type { RunEndStatus, RunEvent, ToolPolicy } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, RunEvent, RunMediaDefaults, ToolPolicy } from "../../../../src/runner/protocol.js";
+import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
 import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
 import type { CrewAppServices } from "./services.js";
 
 export type { CrewRunPlan, CrewTurnRequest, ToolPolicy };
-/** The signed-in gateway: its OpenAI-compatible root and the user's key. */
-export interface CrewGateway { baseUrl: string; apiKey: string }
+/** What a host-side model call needs from the gateway: its OpenAI-compatible root, the key and the headers every call carries. */
+export interface CrewGateway { baseUrl: string; apiKey: string; headers?: Readonly<Record<string, string>> }
 
 /** What a feature's host module can reach. One context per feature, made by the feature host. */
 export interface CrewFeatureContext {
@@ -35,8 +36,10 @@ export interface CrewFeatureContext {
   stop(conversationId: string): Promise<void>;
   /** Whether a conversation is running, starting or waiting for a run slot. */
   working(conversationId: string): boolean;
-  /** The signed-in gateway, or null before sign-in. Models are reached only through it. */
-  gateway(): Promise<CrewGateway | null>;
+  /** The signed-in gateway (root, key, trace headers), or null before sign-in. Models are reached only through it. */
+  gateway(): Promise<GatewayConfig | null>;
+  /** A conversation's working folder (the bot's or channel's files). */
+  workingDirectory(conversationId: string): Promise<string>;
   /** A new conversation (in a project folder, or a private one), for a feature that keeps threads. */
   newConversation(project?: string): Promise<Conversation>;
   /** A copy of a conversation with its turns so far. */
@@ -106,6 +109,10 @@ export interface CrewFeature {
   handlers?: Record<string, CrewHandler>;
   /** Tools this run's bots may call. */
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
+  /** A model for this run instead of the speaker's own (the last feature that names one wins). */
+  model?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
+  /** Default media models and speech voice for this run's media tools (later features win per field). */
+  media?(plan: CrewRunPlan, ctx: CrewFeatureContext): RunMediaDefaults | undefined | Promise<RunMediaDefaults | undefined>;
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
   /**

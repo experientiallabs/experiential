@@ -19,7 +19,8 @@ function Status({ state }: { state?: AvatarState }) {
 
 export function BotAvatar({ bot, size = 32, state }: { bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "avatar">>; size?: number; state?: AvatarState }) {
   const image = bot.avatar?.kind === "image" ? bot.avatar.dataUrl : null;
-  return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}>
+  const shape = bot.avatar?.kind === "image" ? bot.avatar.shape : undefined;
+  return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} data-shape={shape} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}>
     {image ? <img src={image} alt="" /> : initials(bot.name)}
     <Status state={state} />
   </span>;

@@ -113,3 +113,62 @@ export function fileStem(path: string): string {
   const name = basename(path);
   return name.slice(0, name.length - extname(name).length);
 }
+
+/** Extensions that name the same type (`photo.jpeg` holds a JPEG like `photo.jpg`). */
+const SAME_TYPE: Record<string, string> = { jpeg: "jpg" };
+const canonicalExt = (ext: string) => SAME_TYPE[ext] ?? ext;
+
+/** A `save_as` the agent named: inside the working directory, with one of the allowed extensions. */
+export interface SaveAsTarget {
+  absolute: string;
+  relative: string;
+  /** The extension as written, lower case, without the dot. */
+  ext: string;
+}
+
+/**
+ * Check a `save_as` path before anything is spent: inside the working directory, an allowed
+ * extension, and not an existing file. Throws a message the model can act on.
+ */
+export async function resolveSaveAs(files: MediaFileOperations, cwd: string, path: string, allowed: readonly string[]): Promise<SaveAsTarget> {
+  const resolved = workspacePath(cwd, path.trim());
+  if (resolved === undefined) throw new Error(`save_as ${path} is outside the working directory; give a path inside it.`);
+  const ext = extname(resolved.relative).slice(1).toLowerCase();
+  if (!allowed.includes(ext)) throw new Error(`save_as ${resolved.relative} must end in ${allowed.map((value) => `.${value}`).join(", ")}.`);
+  if (await fileExists(files, resolved.absolute)) throw new Error(`${resolved.relative} already exists; choose another save_as name (files are never overwritten).`);
+  return { ...resolved, ext };
+}
+
+/** Whether a path names an existing file, probed through the read operation (a zero-byte cap). */
+async function fileExists(files: MediaFileOperations, absolute: string): Promise<boolean> {
+  try {
+    await files.readFile(absolute, 0);
+    return true;
+  } catch (error) {
+    return error instanceof FileTooLargeError;
+  }
+}
+
+/** Whether produced bytes of extension `produced` may be saved under a target's extension. */
+export const extensionMatches = (target: SaveAsTarget, produced: string) => canonicalExt(target.ext) === canonicalExt(produced);
+
+/**
+ * Save produced bytes where the agent asked, or, when the name was taken meanwhile or the bytes
+ * are another type than its extension says, under `generated/` so a paid result is never lost.
+ */
+export async function saveWorkingOrOutput(
+  files: MediaFileOperations,
+  cwd: string,
+  target: SaveAsTarget,
+  produced: string,
+  stem: string,
+  bytes: Uint8Array
+): Promise<{ path: string; working: boolean; note: string }> {
+  if (!extensionMatches(target, produced)) {
+    const path = await saveOutput(files, cwd, stem, produced, bytes);
+    return { path, working: false, note: ` The model produced a .${produced} file, not .${target.ext}, so it was saved to ${path} instead of ${target.relative}.` };
+  }
+  if (await files.createFile(target.absolute, bytes)) return { path: target.relative, working: true, note: "" };
+  const path = await saveOutput(files, cwd, stem, produced, bytes);
+  return { path, working: false, note: ` ${target.relative} was created meanwhile, so the result was saved to ${path} instead.` };
+}

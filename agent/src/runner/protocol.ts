@@ -71,6 +71,28 @@ export interface RunSpec {
    * null or absent for every tool without a call limit.
    */
   toolPolicy?: ToolPolicy | null;
+  /**
+   * The models and voice the media tools use when the agent names none (a desktop bot's own media
+   * settings), or null or absent to let each tool pick the best listed model. A default the
+   * gateway does not list for that kind is ignored, never called.
+   */
+  media?: RunMediaDefaults | null;
+}
+
+/** A host's default media models and speech voice for one run. */
+export interface RunMediaDefaults {
+  image?: string;
+  video?: string;
+  speech?: string;
+  transcription?: string;
+  /** The speech voice (`thalia`, `alloy`, ...). */
+  voice?: string;
+  /** Image detail when the agent names none, for models that take a quality. */
+  imageQuality?: "low" | "medium" | "high";
+  /** The run was not started by a person (a trigger or schedule): images and clips are refused. */
+  automated?: boolean;
+  /** What clips may still spend today, in USD; a clip whose estimate exceeds it is refused before any call. */
+  videoBudgetUsd?: number;
 }
 
 /** One agent a run may delegate to. */
@@ -120,6 +142,14 @@ export interface ToolMedia {
   voice?: string;
   /** A transcript's text, at most 4,000 characters (the file holds all of it). */
   text?: string;
+  /** What the file cost in USD: the gateway's charge, or an estimate from the published price. */
+  costUsd?: number;
+  /** `costUsd` is estimated from the catalog's published price, not reported by the gateway. */
+  costEstimated?: boolean;
+  /** Saved where the agent asked (`save_as`): a working file, shown small rather than as the answer. */
+  working?: boolean;
+  /** An animated GIF's frame count. */
+  frames?: number;
 }
 
 /** A long media job's progress (a video rendering), carried on its tool's `tool_update`. */

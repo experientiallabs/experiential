@@ -104,6 +104,40 @@ export function mediaOrigin(gateway: GatewayConfig): string | undefined {
   return base.slice(0, -3);
 }
 
+/** A model's published per-second video rates: variant (`""`, `720p`, `1280x720`) to integer nano-USD. */
+export type VideoSecondRates = Record<string, number>;
+
+/**
+ * The first `video_second` price card in a model's provider listing
+ * (`GET /api/models/{slug}/providers`), or null when none is published.
+ */
+export function parseVideoSecondRates(body: unknown): VideoSecondRates | null {
+  const providers = (body as { providers?: unknown } | null)?.providers;
+  if (!Array.isArray(providers)) return null;
+  for (const provider of providers) {
+    const card = (provider as { unit_prices?: { kind?: unknown; rates?: unknown } | null } | null)?.unit_prices;
+    if (card?.kind !== "video_second" || card.rates === null || typeof card.rates !== "object") continue;
+    const rates: VideoSecondRates = {};
+    for (const [variant, value] of Object.entries(card.rates as Record<string, unknown>)) {
+      if (typeof value === "number" && Number.isInteger(value) && value >= 0) rates[variant] = value;
+    }
+    if (Object.keys(rates).length > 0) return rates;
+  }
+  return null;
+}
+
+/**
+ * The USD per second for a clip size: the variant naming its resolution (`720p`, the shorter
+ * side), else the size itself, else the flat rate; undefined when none applies.
+ */
+export function videoSecondUsd(rates: VideoSecondRates | null, size: string): number | undefined {
+  if (rates === null) return undefined;
+  const sides = size.split("x").map(Number);
+  const resolution = sides.length === 2 && sides.every(Number.isFinite) ? `${Math.min(sides[0]!, sides[1]!)}p` : undefined;
+  const nano = (resolution === undefined ? undefined : rates[resolution]) ?? rates[size] ?? rates[""];
+  return nano === undefined ? undefined : nano / 1e9;
+}
+
 export interface MediaCatalogOptions {
   fetch?: typeof globalThis.fetch;
   now?: () => number;
@@ -113,6 +147,7 @@ export interface MediaCatalogOptions {
 export class MediaCatalog {
   private cached: { at: number; models: MediaModel[] } | undefined;
   private pending: Promise<MediaModel[]> | undefined;
+  private readonly prices = new Map<string, { at: number; rates: VideoSecondRates | null }>();
 
   constructor(
     private readonly gateway: GatewayConfig,
@@ -128,6 +163,33 @@ export class MediaCatalog {
     });
     if (!response.ok) throw new Error(`The model list could not be read (${response.status}).`);
     return parseMediaListing(await response.json());
+  }
+
+  /**
+   * A video model's published per-second rates, reused for a few minutes; null when the catalog
+   * publishes none or cannot be read (a price is never assumed).
+   */
+  async videoSecondRates(model: string, signal?: AbortSignal): Promise<VideoSecondRates | null> {
+    const now = (this.options.now ?? Date.now)();
+    const cached = this.prices.get(model);
+    if (cached !== undefined && now - cached.at < MEDIA_CATALOG_TTL_MS) return cached.rates;
+    const origin = mediaOrigin(this.gateway);
+    if (origin === undefined) return null;
+    const deadline = AbortSignal.timeout(LISTING_TIMEOUT_MS);
+    let rates: VideoSecondRates | null;
+    try {
+      const response = await (this.options.fetch ?? globalThis.fetch)(`${origin}/api/models/${encodeURIComponent(model)}/providers`, {
+        headers: { accept: "application/json", authorization: `Bearer ${this.gateway.apiKey}`, "user-agent": expCodeUserAgent() },
+        signal: signal === undefined ? deadline : AbortSignal.any([signal, deadline])
+      });
+      if (!response.ok) return null;
+      rates = parseVideoSecondRates(await response.json());
+    } catch {
+      if (signal?.aborted === true) throw new Error("The request was cancelled.");
+      return null;
+    }
+    this.prices.set(model, { at: now, rates });
+    return rates;
   }
 
   /**
@@ -159,8 +221,10 @@ export class MediaCatalog {
    * The model a call uses: the one the agent named when the listing offers it for this kind,
    * else the best listed one. Throws a message that lists the alternatives otherwise.
    */
-  async choose(kind: MediaKind, requested: string | undefined, signal?: AbortSignal): Promise<{ model: string; others: string[] }> {
-    const ranked = rankForKind(await this.models(signal), kind);
+  async choose(kind: MediaKind, requested: string | undefined, signal?: AbortSignal, preferred?: string): Promise<{ model: string; others: string[] }> {
+    const listed = rankForKind(await this.models(signal), kind);
+    // A host's default leads when the listing offers it for this kind; otherwise it is ignored.
+    const ranked = preferred !== undefined && listed.includes(preferred) ? [preferred, ...listed.filter((id) => id !== preferred)] : listed;
     if (ranked.length === 0) throw new Error(`No model for ${KIND_WORDS[kind]} is available to this key right now.`);
     const wanted = requested?.trim();
     if (wanted !== undefined && wanted !== "") {

@@ -1,6 +1,8 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
+import type { RunMediaDefaults } from "../../../../src/runner/protocol.js";
+import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import { checkedToolPolicy, mergeToolPolicies, type ToolPolicy } from "../../../../src/runner/tool-policy.js";
 import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef, type Turn } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
@@ -8,7 +10,7 @@ import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
 import { missingServices, type CrewAppServices } from "./services.js";
-import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewGateway, CrewTool, CrewWorkspace } from "./types.js";
+import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewTool, CrewWorkspace } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -32,7 +34,10 @@ export interface CrewFeatureApp {
   connectorSessions?(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
   workspace?(conversationId: string): Promise<CrewWorkspace>;
   history?(conversationId: string): Promise<Turn[]>;
-  gateway?(): Promise<CrewGateway | null>;
+  /** The signed-in gateway, for host-side model calls (rooms routing, voice, images); null when signed out. */
+  gateway?(): Promise<GatewayConfig | null>;
+  /** A conversation's working folder. */
+  workingDirectory?(conversationId: string): Promise<string>;
   newConversation?(project?: string): Promise<Conversation>;
   forkConversation?(conversationId: string): Promise<Conversation>;
   deleteConversation?(conversationId: string): Promise<void>;
@@ -100,6 +105,7 @@ export class CrewFeatureHost implements CrewHooks {
       connectorSessions: async (id, signal) => this.app.connectorSessions ? this.app.connectorSessions(id, signal) : [],
       workspace: (id) => { if (!this.app.workspace) throw new Error("Conversations are unavailable."); return this.app.workspace(id); },
       gateway: async () => this.app.gateway ? this.app.gateway() : null,
+      workingDirectory: (id) => { if (!this.app.workingDirectory) throw new Error("Conversations are unavailable."); return this.app.workingDirectory(id); },
       newConversation: (project) => { if (!this.app.newConversation) throw new Error("Conversations are unavailable."); return this.app.newConversation(project); },
       forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
       deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
@@ -184,8 +190,13 @@ export class CrewFeatureHost implements CrewHooks {
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
     const policies: ToolPolicy[] = [];
+    let media: RunMediaDefaults | undefined;
+    let model: string | undefined;
     for (const feature of this.features) {
       const ctx = this.context(feature);
+      model = await feature.model?.(plan, ctx) ?? model;
+      const defaults = await feature.media?.(plan, ctx);
+      if (defaults) media = { ...media, ...defaults };
       const text = feature.instructions?.(plan, ctx)?.trim();
       if (text) instructions.push(text);
       const offered = feature.tools?.(plan, ctx) ?? [];
@@ -202,7 +213,7 @@ export class CrewFeatureHost implements CrewHooks {
       }
     }
     const toolPolicy = mergeToolPolicies(policies);
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(toolPolicy ? { toolPolicy } : {}) };
+    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(toolPolicy ? { toolPolicy } : {}), ...(media ? { media } : {}), ...(model ? { model } : {}) };
   }
 }
 

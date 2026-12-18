@@ -17,6 +17,7 @@ import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { conversationActions } from "./crew/conversation-actions.js";
 import { HtmlPreviews } from "./crew/chat/web.js";
+import { audioOnly, microphoneStatus, requestMicrophone } from "./crew-features/microphone.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
 import { attachCrewAppearance, savedWindowBounds, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
@@ -77,8 +78,14 @@ function handle<Args extends unknown[]>(channel: string, action: (...args: Args)
 async function openWindow(): Promise<void> {
   // The composer saves drafts in localStorage for this desktop profile.
   const isolated = session.fromPath(join(app.getPath("userData"), "renderer"), { cache: false });
-  isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  isolated.setPermissionCheckHandler(() => false);
+  // Crew's voice records from the microphone (audio only, in the app window, after macOS agrees);
+  // every other permission stays denied.
+  const microphone = (contents: Electron.WebContents | null) => variant === "crew" && !!window && contents === window.webContents;
+  isolated.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (microphone(contents) && audioOnly(permission, details)) { void requestMicrophone().then(callback, () => callback(false)); return; }
+    callback(false);
+  });
+  isolated.setPermissionCheckHandler((contents, permission, _origin, details) => microphone(contents) && permission === "media" && details.mediaType !== "video" && microphoneStatus() === "granted");
   const assets: Record<string, [string, string]> = {
     "/index.html": ["index.html", "text/html"], "/app.js": [variant === "crew" ? "crew.js" : "app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
     "/diagrams.js": ["diagrams.js", "text/javascript"], "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
@@ -87,12 +94,20 @@ async function openWindow(): Promise<void> {
     const url = new URL(request.url);
     // Crew's HTML previews: pages the window handed over, served under their own no-script, no-network policy.
     if (url.host === "preview") return htmlPreviews.response(request);
+    // A Crew widget page (`exp-code://frame/<feature>/<id>`): its own origin, sandboxed, no network.
+    const frame = variant === "crew" && url.host === "frame" ? /^\/([a-z][a-z0-9-]{0,40})\/([0-9a-f-]{36})$/.exec(url.pathname) : null;
+    if (frame && request.method === "GET") {
+      const page = await readFile(join(app.getPath("userData"), "crew", frame[1]!, "frames", `${frame[2]}.html`)).catch(() => null);
+      if (!page) return new Response("Not found", { status: 404 });
+      return new Response(new Uint8Array(page), { headers: { "content-type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'" } });
+    }
     const asset = url.host === "app" ? assets[url.pathname] : undefined;
     if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
       "content-type": asset[1],
-      // HTML previews of a reply (exp-code://preview) and, in Crew, pages the bots build in sandboxed frames of their own scheme (local-apps-electron.ts).
-      "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://preview${variant === "crew" ? " crew-app:" : ""}`,
+      // HTML previews of a reply (exp-code://preview), Crew widget pages (exp-code://frame) and, in Crew, pages the bots build (crew-app:, local-apps-electron.ts); recorded and pictured media play from blob: URLs.
+      "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; media-src blob:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://preview exp-code://frame${variant === "crew" ? " crew-app:" : ""}`,
       "X-Content-Type-Options": "nosniff",
     } });
   });
@@ -343,7 +358,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt, skill);
+        return crew.send(chat, prompt, skill, { origin: "feature" });
       },
       history: (id) => service.store.history(id),
       newConversation: (project) => service.store.newConversation(project, []),
@@ -351,10 +366,8 @@ if (ownsLock) void app.whenReady().then(async () => {
       deleteConversation: (id) => service.changeConversation(id, "delete"),
       stop: (id) => service.stop(id),
       working: (id) => service.isWorking(id),
-      gateway: async () => {
-        const gateway = desktopGateway(process.env, await credentials.read());
-        return gateway ? { baseUrl: gateway.baseUrl, apiKey: gateway.apiKey } : null;
-      },
+      // The signed-in gateway with its trace headers, or null before sign-in (features that need one say so).
+      gateway: () => service.gatewayConfig().catch(() => null),
       connectorSessions: async (id, signal) => {
         const names = new Map((await connectors.statuses()).map((status) => [status.id, status.name]));
         const opened = await Promise.all((service.store.get(id).connectors ?? []).map(async (selection) => {
@@ -369,6 +382,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         const conversation = service.store.get(id);
         return { path: await service.store.workingDirectory(id), private: conversation.temporary === true, updatedAt: conversation.updatedAt };
       },
+      workingDirectory: (conversationId) => service.store.workingDirectory(conversationId),
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

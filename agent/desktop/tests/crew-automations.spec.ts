@@ -67,7 +67,7 @@ test("Crew automations: a reminder asked for in chat fires on time and posts its
     // The automation's request is a quiet note, not a message from the user.
     const note = page.getByRole("group", { name: "Automation request" });
     await expect(note).toContainText("Request from Stretch");
-    await expect(page.locator(".crew-user-bubble", { hasText: "Remind me to stretch." })).toHaveCount(0);
+    await expect(page.locator(".crew-msg-user .crew-bubble", { hasText: "Remind me to stretch." })).toHaveCount(0);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

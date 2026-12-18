@@ -1,0 +1,97 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { LoaderCircle, Mic, Square } from "lucide-react";
+import type { CrewView } from "../../slots/types.js";
+import { problemText, voiceApi } from "./api.js";
+import { callActive } from "./call-store.js";
+import { mark } from "./probe.js";
+import { microphoneProblem, Recorder } from "./recorder.js";
+
+type DictationState = "idle" | "starting" | "recording" | "transcribing";
+
+/**
+ * Dictation into the message box: record until stopped (the button, Cmd+D or Esc), then the words
+ * land in the draft. A session counter keeps a late microphone grant or transcript out of the next one.
+ */
+class Dictation {
+  state: DictationState = "idle";
+  level = 0;
+  private recorder: Recorder | null = null;
+  private session = 0;
+  private listeners = new Set<() => void>();
+  private insert: ((text: string) => void) | null = null;
+  private report: ((problem: string) => void) | null = null;
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
+  snapshot = () => `${this.state}:${Math.round(this.level * 10)}`;
+  private set(state: DictationState) { this.state = state; for (const listener of this.listeners) listener(); }
+
+  bind(view: CrewView) { this.insert = view.insert; this.report = view.report; }
+
+  async start(): Promise<void> {
+    if (this.state !== "idle" || callActive()) return;
+    const session = ++this.session;
+    this.set("starting");
+    const recorder = new Recorder({ level: (level) => { this.level = level; for (const listener of this.listeners) listener(); } });
+    try {
+      await recorder.start();
+      if (session !== this.session) { recorder.stop(); return; }
+      this.recorder = recorder;
+      this.set("recording");
+    } catch (error) {
+      recorder.stop();
+      if (session === this.session) { this.set("idle"); this.report?.(await microphoneProblem(error)); }
+    }
+  }
+
+  /** Stops recording and sends the words to the message box (`keep` false drops them). */
+  async stop(keep = true): Promise<void> {
+    const recorder = this.recorder;
+    if (!recorder) { if (this.state === "starting") { this.session += 1; this.set("idle"); } return; }
+    this.recorder = null;
+    const session = this.session;
+    const audio = recorder.take();
+    recorder.stop();
+    this.level = 0;
+    if (!keep || !audio) { this.set("idle"); return; }
+    this.set("transcribing");
+    mark("dictation-stopped");
+    try {
+      const { text } = await voiceApi.transcribe(audio, "audio/wav");
+      mark("dictation-text", text);
+      if (session === this.session && text) this.insert?.(text);
+    } catch (error) {
+      if (session === this.session) this.report?.(`Dictation stopped: ${problemText(error)}`);
+    } finally {
+      if (session === this.session) this.set("idle");
+    }
+  }
+
+  toggle() { void (this.state === "idle" ? this.start() : this.stop()); }
+}
+
+export const dictation = new Dictation();
+
+/** The microphone beside the model name: starts and stops dictation. */
+export function DictationButton({ view }: { view: CrewView }) {
+  useSyncExternalStore(dictation.subscribe, dictation.snapshot);
+  dictation.bind(view);
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "d") { event.preventDefault(); dictation.toggle(); }
+      else if (event.key === "Escape" && dictation.state === "recording") { event.preventDefault(); void dictation.stop(); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, []);
+  // Leaving the chat drops an unfinished recording.
+  useEffect(() => () => { void dictation.stop(false); }, [view.conversationId]);
+  const state = dictation.state;
+  const recording = state === "recording";
+  const shortcut = navigator.platform.startsWith("Mac") ? "⌘D" : "Ctrl+D";
+  return <button type="button" className="crew-mic" data-state={state} aria-pressed={recording}
+    aria-label={recording ? "Stop dictation" : state === "transcribing" ? "Transcribing" : "Start dictation"}
+    title={recording ? `Stop dictation (Esc or ${shortcut})` : `Dictate (${shortcut})`} disabled={state === "transcribing" || state === "starting"} onClick={() => dictation.toggle()}>
+    {state === "transcribing" || state === "starting" ? <LoaderCircle size={15} className="animate-spin" />
+      : recording ? <><Square size={11} className="fill-current" /><span className="crew-mic-level" style={{ transform: `scaleY(${0.25 + dictation.level * 0.75})` }} /></>
+        : <Mic size={15} />}
+  </button>;
+}

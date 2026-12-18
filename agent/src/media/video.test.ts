@@ -8,8 +8,8 @@ import { MediaCatalog } from "./catalog.js";
 import { MP4 } from "./files.test.js";
 import { localMediaFileOperations } from "./files.js";
 import { MediaGateway } from "./gateway.js";
-import type { MediaToolDetails } from "./tools.js";
-import { clipSeconds, createGenerateVideoTool, parseVideoJob } from "./video.js";
+import type { MediaToolDeps, MediaToolDetails } from "./tools.js";
+import { clipSeconds, createGenerateVideoTool, formatUsd, parseVideoJob, reportedCost, videoPollDelay } from "./video.js";
 
 const hosted: GatewayConfig = { kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_k" };
 let cwd: string;
@@ -20,22 +20,35 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true });
 });
 
-function setup(statuses: { status: string; progress: number; error?: { message: string } }[]) {
+type Answer = { status: string; progress: number; error?: { message: string }; usage?: { cost: number }; http?: number; retryAfter?: string };
+
+const PRICED = { providers: [{ unit_prices: { kind: "video_second", rates: { "": 50_000_000, "720p": 82_500_000 } } }] };
+
+function setup(statuses: Answer[], options: { prices?: unknown; defaults?: MediaToolDeps["defaults"]; submit?: () => Response } = {}) {
   const urls: string[] = [];
   let reads = 0;
   const fetch = (async (url: string, init: RequestInit = {}) => {
     if (url.endsWith("/api/v1/models")) return Response.json(LISTING);
+    if (url.endsWith("/providers")) return Response.json(options.prices ?? { providers: [] });
+    if (init.method === "POST" && options.submit !== undefined) {
+      urls.push(`POST ${url}`);
+      return options.submit();
+    }
     urls.push(`${init.method} ${url}${typeof init.body === "string" ? ` ${init.body}` : ""}`);
     if (url.endsWith("/content")) return new Response(MP4, { headers: { "content-type": "video/mp4" } });
-    const state = statuses[Math.min(reads, statuses.length - 1)]!;
+    const { http, retryAfter, ...state } = statuses[Math.min(reads, statuses.length - 1)]!;
     reads += 1;
+    if (http !== undefined) return new Response("busy", { status: http, headers: retryAfter === undefined ? {} : { "retry-after": retryAfter } });
     return Response.json({ id: "video_ab12", ...state });
   }) as unknown as typeof globalThis.fetch;
-  const deps = { catalog: new MediaCatalog(hosted, { fetch }), gateway: new MediaGateway(hosted, { fetch }), files: localMediaFileOperations, cwd, fetch };
+  const deps: MediaToolDeps = { catalog: new MediaCatalog(hosted, { fetch }), gateway: new MediaGateway(hosted, { fetch }), files: localMediaFileOperations, cwd, fetch, defaults: options.defaults };
   return { deps, urls };
 }
 
 const mediaOf = (result: { details: unknown }) => (result.details as MediaToolDetails).media;
+const text = (result: { content: { type: string; text?: string }[] }) => result.content.map((part) => part.text ?? "").join("");
+const run = (deps: MediaToolDeps, params: Record<string, unknown>, options: Parameters<typeof createGenerateVideoTool>[1] = { sleep: async () => undefined }) =>
+  createGenerateVideoTool(deps, options).execute("t", params as never, undefined, undefined, undefined as never);
 
 describe("generate_video", () => {
   it("submits, polls with progress until done, and saves the clip", async () => {
@@ -83,5 +96,70 @@ describe("generate_video", () => {
     expect(clipSeconds(undefined)).toBe(4);
     expect(clipSeconds(5.9)).toBe(6);
     expect(clipSeconds(20)).toBe(8);
+  });
+
+  it("quotes the published price and makes nothing", async () => {
+    const priced = setup([{ status: "completed", progress: 100 }], { prices: PRICED });
+    const quote = await run(priced.deps, { prompt: "x", quote: true });
+    expect(text(quote)).toMatch(/^About \$0\.33 for a 4 s 1280x720 clip on veo-3\.1-generate-preview\./);
+    expect(priced.urls).toEqual([]);
+    const unknown = setup([{ status: "completed", progress: 100 }]);
+    expect(text(await run(unknown.deps, { prompt: "x", quote: true, size: "1920x1080" }))).toMatch(/price of a 4 s 1920x1080 clip on veo-3.1-generate-preview is not published/);
+  });
+
+  it("refuses a clip over the budget, or of unknown price under one, before any submit", async () => {
+    const over = setup([{ status: "completed", progress: 100 }], { prices: PRICED, defaults: { videoBudgetUsd: 0.5 } });
+    expect(text(await run(over.deps, { prompt: "x", seconds: 8 }))).toBe(
+      "This clip would cost about $0.66, more than the $0.50 left in today's video budget. Try a shorter or smaller clip, or a cheaper model."
+    );
+    const unpriced = setup([{ status: "completed", progress: 100 }], { defaults: { videoBudgetUsd: 5 } });
+    expect(text(await run(unpriced.deps, { prompt: "x" }))).toMatch(/price is not published, so it cannot be checked against the \$5\.00 left/);
+    expect([...over.urls, ...unpriced.urls]).toEqual([]);
+    const automated = setup([{ status: "completed", progress: 100 }], { defaults: { automated: true } });
+    expect(text(await run(automated.deps, { prompt: "x" }))).toBe("Videos are made only in chats a person started.");
+  });
+
+  it("puts the gateway's cost on the clip, else the estimate, and saves a working file", async () => {
+    const charged = setup([{ status: "completed", progress: 100, usage: { cost: 0.3 } }], { prices: PRICED, defaults: { videoBudgetUsd: 1 } });
+    const result = await run(charged.deps, { prompt: "A boat", save_as: "clips/boat.mp4" });
+    expect(mediaOf(result)[0]).toMatchObject({ path: "clips/boat.mp4", working: true, costUsd: 0.3 });
+    expect(mediaOf(result)[0]).not.toHaveProperty("costEstimated");
+    expect(text(result)).toMatch(/^Saved the 4 s video as a working file at clips\/boat.mp4 \(model veo-3.1-generate-preview\) for \$0\.30\./);
+    const estimated = setup([{ status: "completed", progress: 100 }], { prices: PRICED });
+    const second = await run(estimated.deps, { prompt: "A boat" });
+    expect(mediaOf(second)[0]).toMatchObject({ path: "generated/boat.mp4", costUsd: 0.33, costEstimated: true });
+    expect(text(second)).toMatch(/for about \$0\.33\./);
+    const unknown = setup([{ status: "completed", progress: 100 }]);
+    expect(mediaOf(await run(unknown.deps, { prompt: "A boat" }))[0]).not.toHaveProperty("costUsd");
+  });
+
+  it("polls every 10 s, then 20 s, and honors a poll's Retry-After", async () => {
+    expect(videoPollDelay(0)).toBe(10_000);
+    expect(videoPollDelay(59_000)).toBe(10_000);
+    expect(videoPollDelay(60_000)).toBe(20_000);
+    const waits: number[] = [];
+    const { deps } = setup([{ status: "queued", progress: 0 }, { status: "queued", progress: 0, http: 429, retryAfter: "7" }, { status: "completed", progress: 100 }]);
+    const result = await run(deps, { prompt: "x" }, { sleep: async (ms) => void waits.push(ms) });
+    expect(result.isError).toBeUndefined();
+    expect(waits).toEqual([10_000, 7_000, 10_000]);
+  });
+
+  it("never resubmits a create whose answer may be lost, and says not to remake it", async () => {
+    for (const status of [500, 408, 409]) {
+      const { deps, urls } = setup([], { submit: () => new Response("x", { status }) });
+      const result = await run(deps, { prompt: "x" });
+      expect(text(result)).toMatch(/may still have been accepted and billed, so do not make this clip again without asking the user/);
+      expect(urls).toEqual(["POST https://api.example/v1/videos"]);
+    }
+    const refused = setup([], { submit: () => Response.json({ error: { message: "bad size" } }, { status: 400 }) });
+    expect(text(await run(refused.deps, { prompt: "x" }))).toBe("The gateway refused the request (400): bad size");
+  });
+
+  it("reads reported costs and formats dollars", () => {
+    expect(reportedCost({ usage: { cost: 0.25 } })).toBe(0.25);
+    expect(reportedCost({ cost: "1.5" })).toBe(1.5);
+    expect(reportedCost({ id: "video_1" })).toBeUndefined();
+    expect(formatUsd(0.33)).toBe("$0.33");
+    expect(formatUsd(0.0042)).toBe("$0.0042");
   });
 });

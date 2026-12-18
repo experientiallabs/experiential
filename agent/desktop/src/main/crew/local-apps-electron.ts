@@ -13,6 +13,9 @@ export const localAppSchemePrivileges = { scheme: LOCAL_APP_SCHEME, privileges: 
 const served = new WeakSet<Session>();
 const windows = new Map<string, BrowserWindow>();
 
+/** The window's own frame pages: `exp-code://preview/...` and `exp-code://frame/...`. */
+const APP_FRAMES = /^exp-code:\/\/(preview|frame)\//;
+
 function hostOf(url: string): string | null {
   try { const parsed = new URL(url); return parsed.protocol === `${LOCAL_APP_SCHEME}:` ? parsed.hostname : null; } catch { return null; }
 }
@@ -38,7 +41,8 @@ export function serveLocalAppFrames(ses: Session, contents: WebContents): void {
     ses.protocol.handle(LOCAL_APP_SCHEME, (request) => request.method === "GET" ? localAppServer.respond(request.url) : Promise.resolve(new Response("", { status: 405 })));
   }
   contents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame && hostOf(event.url) === null) event.preventDefault();
+    // Besides app pages, the window's own sandboxed frames: reply previews and Crew widgets (served by main/index.ts).
+    if (!event.isMainFrame && hostOf(event.url) === null && !APP_FRAMES.test(event.url)) event.preventDefault();
   });
   contents.once("destroyed", () => { for (const window of windows.values()) if (!window.isDestroyed()) window.close(); });
 }

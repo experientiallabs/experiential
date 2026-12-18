@@ -10,7 +10,7 @@ import { BranchNav, MenuAtPointer } from "./UserMessage.js";
 import { timeLabel, type ReplySegment } from "./message-model.js";
 
 /** The bot's side of one run: who answered, its work, its reply (split where the user steered), and how it ended. */
-export function BotMessage({ runId, speaker, ts, model, running, segments, raw, activity, cards, ending, markdown, cost, pinned, reactions, forks, versions,
+export function BotMessage({ runId, speaker, ts, model, running, segments, raw, activity, cards, footer, ending, markdown, cost, pinned, reactions, forks, versions,
   copy, reply, react, menu, openFork }: {
   runId: string;
   speaker: CrewBot | undefined;
@@ -22,6 +22,8 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
   raw: boolean;
   activity: ReactNode;
   cards: ReactNode;
+  /** Feature rows under the reply's text (read aloud, media): the `messageFooters` slot. */
+  footer?: ReactNode;
   ending: ReactNode;
   markdown(text: string, streaming: boolean): ReactNode;
   cost: number;
@@ -59,6 +61,7 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
       {segments.map((segment, index) => segment.kind === "steer"
         ? <div key={`steer-${index}`} className="crew-steered"><div className="crew-bubble">{segment.text}</div><p className="crew-bubble-note">Sent mid-turn</p></div>
         : <div key={`text-${index}`}>{raw ? <pre className="crew-raw">{segment.text}</pre> : markdown(segment.text, running && index === lastText)}</div>)}
+      {footer}
       {ending}
       <Reactions reactions={reactions} toggle={react} />
       {forks.length > 0 && <div className="crew-forks">{forks.map((fork) => <button key={fork.conversationId} type="button" onClick={() => openFork(fork)}>

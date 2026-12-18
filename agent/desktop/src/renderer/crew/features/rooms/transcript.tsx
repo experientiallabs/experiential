@@ -38,7 +38,7 @@ export const relayAbove = (props: TurnProps) => props.view.channel ? <RelayLine 
 export const afterTurn = (props: TurnProps) => props.view.channel ? <AfterTurn props={props} /> : null;
 
 function Row({ view, row }: { view: CrewView; row: RoomRow }) {
-  if (row.kind === "message") return <div className="crew-user-bubble">{row.text}</div>;
+  if (row.kind === "message") return <div className="crew-msg crew-msg-user"><div className="crew-bubble">{row.text}</div></div>;
   const bot = botOf(view, row.botId);
   const channel = view.channel;
   const fresh = row.kind === "context" && channel ? <button type="button" className="crew-room-link" onClick={() => {

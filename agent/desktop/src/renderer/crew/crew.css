@@ -4,6 +4,7 @@
 @import "./features/inbox/inbox.css";
 @import "./features/updates/updates.css";
 @import "./features/appearance/appearance.css";
+@import "./features/voice/voice.css";
 .crew-avatar {
   --avatar: light-dark(#168a49, #b6f7c8);
   --avatar-ink: light-dark(#ffffff, #0a0a0a);
@@ -16,6 +17,8 @@
 .crew-avatar[data-color="rose"] { --avatar: light-dark(#be3455, #ffb3c4); }
 .crew-avatar[data-color="slate"] { --avatar: light-dark(#4b5563, #cfd5dd); }
 .crew-avatar > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.crew-avatar[data-shape="rounded"] { border-radius: 22%; }
+.crew-avatar[data-shape="square"] { border-radius: 0; }
 .crew-avatar[data-channel] { border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
 .crew-avatar-status { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--color-background); background: var(--color-accent); }
 .crew-avatar-status[data-state="working"] { animation: crew-pulse 1.4s ease-in-out infinite; }

@@ -22,3 +22,4 @@ import "./backup/index.js";
 import "./localapps/index.js";
 
 export {};
+import "./voice/index.js";

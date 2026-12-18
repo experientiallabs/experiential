@@ -3,7 +3,7 @@ import { crewAgentName, type CrewBot, type CrewChat as CrewChatRef, type SkillSu
 import type { ChatSendOptions } from "../../../crew-chat-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { messageRenderers } from "../slots/messages.js";
-import { composerAccessories, composerAddons } from "../slots/composer.js";
+import { composerAccessories, composerAddons, composerBanners } from "../slots/composer.js";
 import { useCrewView } from "../view.js";
 import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
@@ -239,9 +239,10 @@ export function CrewChat(props: CrewChatProps) {
           connected={view.state.connected && !props.signingIn} working={working} running={running}
           blocked={review ? APPROVAL_BLOCKED_PLACEHOLDER : null} queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
           send={send} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
-          above={review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
+          above={<>{composerBanners.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
+            {review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
-            decide={(decision) => window.desktop.decideTool(review.id, decision)} />}
+            decide={(decision) => window.desktop.decideTool(review.id, decision)} />}</>}
           accessories={<><ApprovalLevelChip conversationId={conversationId} botName={name} />
             {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}</>}
           addons={(field) => composerAddons.entries().map((addon) => addon.render ? <Fragment key={addon.id}>{addon.render({ chat, view, ...field })}</Fragment> : null)}

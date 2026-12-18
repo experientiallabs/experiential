@@ -16,6 +16,7 @@ import { assignments } from "./assignments.js";
 import { plugins } from "./plugins.js";
 import { backup } from "./backup.js";
 import { localapps } from "./localapps.js";
+import { voice } from "./voice.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -40,4 +41,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   plugins,
   backup,
   localapps,
+  voice,
 ];

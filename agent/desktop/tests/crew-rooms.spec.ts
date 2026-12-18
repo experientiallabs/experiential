@@ -73,7 +73,7 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
     // 1. Only when mentioned: a plain message wakes nobody; "@Orin" runs only Orin, on its own model and prompt.
     await responder.selectOption("mentioned");
     expect(await send(page, gateway, "hi", [])).toEqual([]);
-    await expect(page.locator(".crew-user-bubble", { hasText: "hi" })).toBeVisible();
+    await expect(page.locator(".crew-msg-user .crew-bubble", { hasText: "hi" }).first()).toBeVisible();
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("@Or");
     const menu = page.getByRole("listbox", { name: "Mention a bot" });

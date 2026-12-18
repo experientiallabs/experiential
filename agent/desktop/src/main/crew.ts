@@ -21,6 +21,8 @@ export interface CrewRunPlan {
   teammates: CrewBot[];
   /** The skill the message runs, when the person chose one. */
   skill?: SkillRef;
+  /** Who started the run: a person in the app, or a feature (a trigger or schedule). */
+  origin?: "person" | "feature";
 }
 
 /** Per-message choices of a Crew send. */
@@ -31,6 +33,8 @@ export interface CrewSendOptions {
   model?: string;
   /** A fork of the chat's conversation to send in, instead of the conversation itself. */
   conversationId?: string;
+  /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
+  origin?: "person" | "feature";
 }
 
 /** One member's turn in a channel, started by the feature that runs the channel's rounds. */
@@ -379,7 +383,7 @@ export class CrewRosterStore {
    */
   async send(chat: CrewChat, prompt: string, skill?: SkillRef, options: CrewSendOptions = {}): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
-    const plan: CrewRunPlan = { ...this.plan(chat, prompt), ...(skill ? { skill } : {}) };
+    const plan: CrewRunPlan = { ...this.plan(chat, prompt), ...(skill ? { skill } : {}), origin: options.origin ?? "person" };
     if (options.conversationId !== undefined) plan.conversationId = this.forkOf(plan.conversationId, checkedId(options.conversationId));
     // A paused or capped bot keeps the message first; then a channel's rounds feature may take it (never a fork's).
     if (await this.hooks?.hold?.(plan)) return this.host.store.get(plan.conversationId);
@@ -428,8 +432,10 @@ export class CrewRosterStore {
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
       ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),
+      ...(extra.media ? { media: extra.media } : {}),
     };
-    const conversation = await this.host.send(plan.conversationId, plan.prompt, options.model ?? plan.speaker.model, skill, additions);
+    // The message's own model choice wins, then a feature's (voice, images), then the bot's.
+    const conversation = await this.host.send(plan.conversationId, plan.prompt, options.model ?? extra.model ?? plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1) ?? "";
     if (plan.channel && runId && ID.test(runId)) {
       await this.change(async () => {

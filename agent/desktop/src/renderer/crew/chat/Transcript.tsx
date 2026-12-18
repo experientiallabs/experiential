@@ -13,6 +13,7 @@ import { chatApi, problemText } from "./useConversation.js";
 import { requestChat } from "./commands-bus.js";
 import { timelineSources, turnDecorations } from "../slots/turns.js";
 import { promptRenderers } from "../slots/prompts.js";
+import { messageFooters } from "../slots/messages.js";
 import { useCrewView } from "../view.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
@@ -255,6 +256,7 @@ export function Transcript(props: TranscriptProps) {
               model={prompt.model}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
+              footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}
               ending={props.renderEnding(turn, latest, position < shown.length - 1)} markdown={props.markdown}
               cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
               pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}

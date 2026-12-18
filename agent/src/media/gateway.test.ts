@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorText, MediaGateway, readBounded } from "./gateway.js";
+import { errorText, MediaCallError, MediaGateway, readBounded, retryAfterMs } from "./gateway.js";
 
 describe("media gateway", () => {
   it("sends the run's key and trace headers and reports refusals without the key", async () => {
@@ -33,5 +33,23 @@ describe("media gateway", () => {
     expect(pulled).toBeLessThan(10);
     await expect(readBounded(new Response("x", { headers: { "content-length": "99" } }), 25)).rejects.toThrow(/larger than/);
     expect(await readBounded(new Response(new Uint8Array([1, 2, 3])), 25)).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("carries a refusal's Retry-After and marks a lost answer", async () => {
+    expect(retryAfterMs("7")).toBe(7000);
+    expect(retryAfterMs("Thu, 01 Jan 1970 00:00:10 GMT", 4000)).toBe(6000);
+    expect(retryAfterMs(null)).toBeUndefined();
+    const busy = new MediaGateway({ kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_k" }, {
+      fetch: (async () => new Response("slow down", { status: 429, headers: { "retry-after": "3" } })) as unknown as typeof globalThis.fetch
+    });
+    const refused = await busy.getJson("/videos/video_1").catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(MediaCallError);
+    expect((refused as MediaCallError).facts).toEqual({ retryAfterMs: 3000 });
+    const dropped = new MediaGateway({ kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_k" }, {
+      fetch: (async () => {
+        throw new Error("socket hang up");
+      }) as unknown as typeof globalThis.fetch
+    });
+    expect(((await dropped.postJson("/videos", {}).catch((error: unknown) => error)) as MediaCallError).facts).toEqual({ answerLost: true });
   });
 });

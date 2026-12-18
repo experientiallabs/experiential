@@ -22,6 +22,8 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
 | `holdSend(plan, ctx)` | Return true to keep a message instead of running it (the shell does this for paused or capped bots); send it later with `ctx.send`. |
 | `toolPolicy(plan, ctx)` | Which tools the run may list and call: `{ allow?, deny?, scopes?, maxToolCalls? }` (names or `prefix*`; `src/runner/tool-policy.ts`). Covers the runner's own tools, connectors and every feature's tools. Features merge: allow lists intersect, deny lists add up, the lowest `maxToolCalls` wins; `{ allow: [] }` lists no tools. A thrown error stops the message. |
+| `model(plan, ctx)` | A model for this run instead of the speaker's own (the last feature naming one wins). |
+| `media(plan, ctx)` | Default media models and speech voice for the run's media tools (`RunSpec.media`); later features win per field. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
@@ -30,10 +32,14 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
 (to the renderer), `send(chat, prompt)` (starts a run as if the user typed it), `runTurn(request)`
-(one member's turn in a channel with its own instructions), `history(conversationId)`,
-`stop(conversationId)`, `working(conversationId)`, `connectorSessions(conversationId, signal)` (the
-chat's connectors, opened; close them), `workspace(conversationId)` and `gateway()` (the signed-in
-gateway root and key, for a feature's own model calls; models are reached only through it).
+(one member's turn in a channel with its own instructions), `history(conversationId)` (its runs and
+events), `stop(conversationId)`, `working(conversationId)`, `connectorSessions(conversationId, signal)`
+(the chat's connectors, opened; close them), `workspace(conversationId)`, `workingDirectory(conversationId)`
+(a chat's folder) and `gateway()` (the signed-in gateway's base URL, key and trace headers, or null when
+signed out, for a feature's own model calls such as voice; models are reached only through it).
+`plan.origin` says whether a person or a feature (`ctx.send`) started the run. A feature may show a
+sandboxed page in the chat at `exp-code://frame/<feature id>/<uuid>`, served from
+`<dataDir>/frames/<uuid>.html` with no network and no access to the app.
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
@@ -63,6 +69,8 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `promptRenderers` (`prompts.ts`) | `render({ turn, prompt, bubble, view })` | A turn's user message; return `bubble` for turns the feature does not own. |
 | `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
+| `composerBanners` (`composer.ts`) | `render({ chat, view })` | Strips above the message box, above any tool review (a call in progress, attached pictures). |
+| `messageFooters` (`messages.ts`) | `render({ turn, text, running, speaker, view })` | Under a reply, after its text (read aloud, a call's row). |
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |
 | `settingsSections` (`settings.ts`) | `label`, `render(view)` | Settings, after the app's own sections. |
 | `chatMenuItems` (`chat-menu.ts`) | `label`, `appliesTo` (default bots), `hidden?`, `run(record, view)` | A bot's or channel's context menu (right click or the row's "...") . |

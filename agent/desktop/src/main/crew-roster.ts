@@ -49,7 +49,10 @@ export function checkedAvatar(value: unknown): CrewAvatar {
   const avatar = (value ?? { kind: "initial" }) as Partial<{ kind: string; dataUrl: unknown }>;
   if (avatar.kind === "initial") return { kind: "initial" };
   if (avatar.kind === "image" && typeof avatar.dataUrl === "string" && avatar.dataUrl.length <= MAX_AVATAR
-    && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(avatar.dataUrl)) return { kind: "image", dataUrl: avatar.dataUrl };
+    && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(avatar.dataUrl)) {
+    const shape = (avatar as { shape?: unknown }).shape;
+    return shape === "rounded" || shape === "square" ? { kind: "image", dataUrl: avatar.dataUrl, shape } : { kind: "image", dataUrl: avatar.dataUrl };
+  }
   throw new Error("Choose a PNG, JPEG or WebP picture smaller than 300 KB.");
 }
 

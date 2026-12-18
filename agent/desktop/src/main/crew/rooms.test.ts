@@ -44,7 +44,7 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
     },
     history: async (conversationId) => turns[conversationId] ?? [],
     stop: async () => {},
-    gateway: async () => ({ baseUrl: "http://gateway/v1", apiKey: "key" }),
+    gateway: async () => ({ kind: "hosted" as const, baseUrl: "http://gateway/v1", apiKey: "key" }),
     routing: async () => ({ enabled: true, model: "experiential-small" }),
     departments: async () => [],
     saveSettings: async (_id, next) => { channel.extensions = { rooms: next }; },

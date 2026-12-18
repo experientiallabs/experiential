@@ -6,7 +6,7 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
-import type { RunAgent, RunEndStatus, RunEvent, ToolPolicy } from "../../../src/runner/protocol.js";
+import type { RunAgent, RunEndStatus, RunEvent, RunMediaDefaults, ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
 import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
@@ -49,6 +49,9 @@ export interface RunAdditions {
    * the user's saved key and asks the app for a run-scoped one instead.
    */
   crewBotId?: string;
+  media?: RunMediaDefaults;
+  /** A model for this one run instead of the bot's (a Crew feature's choice, such as a picture-reading model). */
+  model?: string;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
@@ -211,6 +214,10 @@ export class DesktopService {
     if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
     return gateway;
   }
+  /** The signed-in gateway (base URL, key, trace headers), for host-side calls such as Crew's voice. */
+  async gatewayConfig() {
+    return this.gateway();
+  }
   async accountUsage() {
     return readAccountUsage(await this.gateway(), this.credits);
   }
@@ -314,6 +321,7 @@ export class DesktopService {
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
+        ...(additions?.media ? { media: additions.media } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;

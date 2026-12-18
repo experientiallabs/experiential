@@ -9,6 +9,7 @@
 
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { GatewayConfig } from "../gateway/config.js";
+import type { RunMediaDefaults } from "../runner/protocol.js";
 import { MediaCatalog, mediaOrigin } from "./catalog.js";
 import { localMediaFileOperations, type MediaFileOperations } from "./files.js";
 import { MediaGateway } from "./gateway.js";
@@ -24,6 +25,8 @@ export interface MediaToolsOptions {
   files?: MediaFileOperations;
   /** The working directory outputs are saved under; defaults to the session's. */
   cwd?: string;
+  /** Default models and voice when the agent names none (a desktop bot's media settings). */
+  defaults?: RunMediaDefaults;
 }
 
 /** The media tools for a gateway, or none for a gateway without the platform's media surfaces. */
@@ -34,7 +37,8 @@ export function createMediaTools(gateway: GatewayConfig, options: MediaToolsOpti
     gateway: new MediaGateway(gateway, { fetch: options.fetch }),
     files: options.files ?? localMediaFileOperations,
     cwd: options.cwd,
-    fetch: options.fetch
+    fetch: options.fetch,
+    defaults: options.defaults
   };
   return [createGenerateImageTool(deps), createEditImageTool(deps), createSpeakTool(deps), createTranscribeTool(deps), createGenerateVideoTool(deps)] as unknown as ToolDefinition[];
 }
