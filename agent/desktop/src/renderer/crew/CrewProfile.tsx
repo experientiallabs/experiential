@@ -20,9 +20,23 @@ function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot
   }), [tabs]);
   const current = tabs.find((tab) => tab.id === open);
   return <div className="workspace-pane crew-profile" aria-label={label}>
-    {tabs.length > 0 && <div className="crew-tabs" role="tablist" aria-label="Profile sections">
-      {[{ id: "about", label: "About" }, ...tabs].map((tab) => <button key={tab.id} role="tab" id={`crew-tab-${tab.id}`} aria-selected={(current?.id ?? "about") === tab.id}
-        aria-controls="crew-profile-panel" onClick={() => setOpen(tab.id)}>{tab.label}</button>)}
+    {tabs.length > 0 && <div className="crew-tabs" role="tablist" aria-label="Profile sections" onKeyDown={(event) => {
+      // Arrows, Home and End move between tabs (the row scrolls when there are more than fit).
+      const ids = ["about", ...tabs.map((tab) => tab.id)];
+      const at = ids.indexOf(current?.id ?? "about");
+      const next = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? ids.length - 1 : null;
+      if (next === null) return;
+      event.preventDefault();
+      const id = ids[(next + ids.length) % ids.length]!;
+      setOpen(id);
+      document.getElementById(`crew-tab-${id}`)?.focus();
+    }}>
+      {[{ id: "about", label: "About" }, ...tabs].map((tab) => {
+        const selected = (current?.id ?? "about") === tab.id;
+        return <button key={tab.id} role="tab" id={`crew-tab-${tab.id}`} aria-selected={selected} tabIndex={selected ? 0 : -1}
+          ref={selected ? (node) => node?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+          aria-controls="crew-profile-panel" onClick={() => setOpen(tab.id)}>{tab.label}</button>;
+      })}
     </div>}
     <div id="crew-profile-panel" role={tabs.length ? "tabpanel" : undefined} aria-labelledby={tabs.length ? `crew-tab-${current?.id ?? "about"}` : undefined} className="crew-profile">
       {current ? <Fragment key={current.id}>{current.render({ chat, bot, channel, view })}</Fragment> : about}
