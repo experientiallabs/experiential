@@ -10,15 +10,18 @@ const bot = (n: number, name: string, role = ""): CrewBot => ({ id: id(n), name,
   avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, extensions: {} });
 
 /** A fake app: each started turn answers with the next scripted reply (or "ok"), right after it starts. */
-function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict) {
+function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict,
+  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean } = {}) {
   const ada = bot(1, "Ada", "Lead"), ben = bot(2, "Ben", "Writer"), cy = bot(3, "Cy", "Checker"), out = bot(4, "Kai");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" },
     responder, pinned: false, unread: false, conversationId: id(20), createdAt: 0, extensions: { rooms: { ...DEFAULT_ROOM_SETTINGS, ...settings } } };
   const roster: CrewRoster = { bots: [ada, ben, cy, out], channels: [channel] };
   const requests: CrewTurnRequest[] = [];
-  const turns: Turn[] = [];
+  const turns: Record<string, Turn[]> = {};
+  const all = () => Object.values(turns).flat();
+  let conversations = 0;
   const replies: string[] = [];
-  let log: RoomLog | null = null;
+  const logs: Record<string, RoomLog> = {};
   let clock = 1000, runs = 0;
   const engine: RoomEngine = new RoomEngine({
     roster: () => roster,
@@ -26,30 +29,45 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
       requests.push(request);
       const runId = id(1000 + ++runs);
       const text = replies.shift() ?? "ok";
-      const events: RunEvent[] = [
+      const tool = script.tools?.shift() ?? false, tokens = script.tokens?.shift() ?? 1000;
+      const events = [
         { seq: 1, ts: clock++, type: "run_start", runId, model: "m", prompt: request.prompt, attachments: [], restored: false },
-        { seq: 2, ts: clock++, type: "text", delta: text },
-        { seq: 3, ts: clock++, type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 },
+        ...(tool ? [{ seq: 2, ts: clock++, type: "tool_start", id: "t", name: "bash", args: {} }] : []),
+        { seq: 3, ts: clock++, type: "turn", model: "m", inputTokens: tokens, cachedInputTokens: 0, outputTokens: 1, costUsd: 0, durationMs: 1, stopReason: "stop" },
+        { seq: 4, ts: clock++, type: "text", delta: text },
+        { seq: 5, ts: clock++, type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 },
       ] as RunEvent[];
-      turns.push({ id: runId, index: turns.length, events });
+      const conversationId = request.conversationId ?? channel.conversationId;
+      (turns[conversationId] ??= []).push({ id: runId, index: turns[conversationId].length, events });
       setTimeout(() => engine.ended(runId, "complete"), 25);
-      return { conversationId: channel.conversationId, runId };
+      return { conversationId, runId };
     },
-    history: async () => turns,
+    history: async (conversationId) => turns[conversationId] ?? [],
     stop: async () => {},
     gateway: async () => ({ baseUrl: "http://gateway/v1", apiKey: "key" }),
     routing: async () => ({ enabled: true, model: "experiential-small" }),
     departments: async () => [],
     saveSettings: async (_id, next) => { channel.extensions = { rooms: next }; },
-    load: async () => log,
-    save: async (_id, next) => { log = structuredClone(next); },
+    load: async (key) => logs[key] ?? null,
+    save: async (key, next) => { logs[key] = structuredClone(next); },
     changed: () => {},
     report: (error) => { throw error; },
     route: async (request) => route ? route(request.message) : { kind: "fallback", reason: "error" },
+    availability: () => script.busy?.() ? "busy" : "free",
+    title: async () => "Model title",
+    threads: {
+      load: async () => null, save: async () => {}, changed: () => {}, now: () => clock++,
+      newConversation: async () => ({ id: id(5000 + ++conversations) }),
+      forkConversation: async () => ({ id: id(5000 + ++conversations) }),
+      deleteConversation: async () => {},
+      history: async (conversationId) => turns[conversationId] ?? [],
+    },
     now: () => clock++,
   });
-  const idle = async () => { for (let i = 0; i < 2000; i += 1) { await new Promise((resolve) => setTimeout(resolve, 2)); if (!(await engine.state(channel.id)).working) return; } throw new Error("still working"); };
-  return { engine, channel, ada, ben, cy, out, requests, replies, idle, speakers: () => requests.map((request) => roster.bots.find((entry) => entry.id === request.speakerId)!.name) };
+  const idle = async () => { for (let i = 0; i < 2000; i += 1) { await new Promise((resolve) => setTimeout(resolve, 2)); const states = await Promise.all((await engine.threads.list(channel)).map((thread) => engine.state(channel.id, thread.conversationId)));
+    if (!states.some((state) => state.working)) return; } throw new Error("still working"); };
+  if (script.replies) replies.push(...script.replies);
+  return { engine, channel, ada, ben, cy, out, requests, replies, idle, all, speakers: () => requests.map((request) => roster.bots.find((entry) => entry.id === request.speakerId)!.name) };
 }
 
 describe("channel rounds", () => {
@@ -168,5 +186,67 @@ describe("channel rounds", () => {
     await room.idle();
     expect(room.speakers()).toEqual(["Ada", "Cy", "Ada"]);
     expect((await room.engine.state(room.channel.id)).goals[0]).toMatchObject({ status: "completed", detail: "Shipped" });
+  });
+
+  it("runs a thread in its own conversation, titles it, and closes it when a bot asks", async () => {
+    const room = setup("mentioned");
+    const thread = await room.engine.threads.create(room.channel);
+    await room.engine.post(room.channel, "@Ben draft the launch email please", undefined, thread.conversationId);
+    await room.idle();
+    expect(room.requests[0]!.conversationId).toBe(thread.conversationId);
+    const [, made] = await room.engine.threads.list(room.channel);
+    expect(made).toMatchObject({ unread: true });
+    await expect.poll(async () => (await room.engine.threads.list(room.channel))[1]!.title).toBe("Model title");
+    expect((await room.engine.state(room.channel.id)).runs).toEqual({});
+    await room.engine.threads.update(room.channel, thread.conversationId, (entry) => { entry.closing = id(2); });
+    await room.engine.post(room.channel, "@Ben one more", undefined, thread.conversationId);
+    await room.idle();
+    expect((await room.engine.threads.list(room.channel))[1]!.closing).toBeUndefined();
+  });
+
+  it("asks once for a short result when a turn worked but said nothing", async () => {
+    const room = setup("mentioned", {}, undefined, { replies: ["", "Did it."], tools: [true, false] });
+    await room.engine.post(room.channel, "@Ben fix it");
+    await room.idle();
+    expect(room.requests).toHaveLength(2);
+    expect(room.requests[1]!.prompt).toContain("Reply now with one short message");
+    expect((await room.engine.state(room.channel.id)).rows.map((row) => row.kind)).toEqual(["summary"]);
+  });
+
+  it("flags a large context once and can continue in a fresh thread", async () => {
+    const room = setup("mentioned", {}, undefined, { tokens: [150_000, 160_000] });
+    await room.engine.post(room.channel, "@Ben go");
+    await room.idle();
+    await room.engine.post(room.channel, "@Ben again");
+    await room.idle();
+    const state = await room.engine.state(room.channel.id);
+    expect(state.context[id(2)]).toBe(160_000);
+    expect(state.rows.filter((row) => row.kind === "context")).toHaveLength(1);
+    const fresh = await room.engine.continueFresh(room.channel.id, room.channel.conversationId);
+    expect((await room.engine.threads.list(room.channel)).find((entry) => entry.conversationId === fresh)!.seed).toContain("User: @Ben go");
+  });
+
+  it("waits for a member busy elsewhere before its turn", async () => {
+    let busy = true;
+    const room = setup("mentioned", {}, undefined, { busy: () => busy });
+    await room.engine.post(room.channel, "@Ben go");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(room.requests).toHaveLength(0);
+    expect((await room.engine.state(room.channel.id)).busy.map((entry) => entry.botId)).toEqual([id(2)]);
+    busy = false;
+    await room.idle();
+    expect(room.speakers()).toEqual(["Ben"]);
+  }, 10_000);
+
+  it("in a bot-to-bot channel the last speaker answers a plain message", async () => {
+    const room = setup("mentioned", { dm: true });
+    await room.engine.wake(room.channel.id, [id(2)], id(1), "hello Ben");
+    await room.idle();
+    await room.engine.post(room.channel, "what did you decide?");
+    await room.idle();
+    expect(room.speakers()).toEqual(["Ben", "Ben"]);
+    await room.engine.post(room.channel, "/goal ship");
+    await room.idle();
+    expect(room.requests).toHaveLength(2);
   });
 });

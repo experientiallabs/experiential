@@ -2,6 +2,7 @@ import { crewAgentName, type CrewBot, type CrewChannel, type CrewRoster } from "
 import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
+import { DEFAULT_ROOM_SETTINGS, ROOMS_FEATURE, type RoomSettings } from "../../crew-rooms.js";
 
 /** Per-bot posting limits that stop bots from flooding channels or looping on each other. */
 export class PostBudget {
@@ -44,10 +45,22 @@ type Plan = Record<string, string>;
 
 /** Tools a bot uses in a channel: list channels and teammates, post into another channel, keep a shared plan. */
 export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: RoomEngine, budget: PostBudget): CrewTool[] {
-  if (!plan.channel) return [];
+  const talk = talkTool(plan, ctx, engine, budget);
+  if (!plan.channel) return [talk];
   const speaker = plan.speaker, here = plan.channel;
   const planFile = `plan-${here.id}.json`;
   return [
+    talk,
+    {
+      name: "close_thread", approval: "never",
+      description: "Closes this thread when your turn ends, once its work is finished. A person's next message reopens it.",
+      parameters: { type: "object", properties: {} },
+      run: async () => {
+        if (plan.conversationId === here.conversationId) throw new Error("The channel's main thread stays open. Close threads started beside it.");
+        await engine.threads.update(here, plan.conversationId, (thread) => { thread.closing = speaker.id; });
+        return "This thread closes when your turn ends.";
+      },
+    },
     {
       name: "list_rooms", readOnly: true, approval: "never",
       description: "Lists the channels (group chats) you belong to, with their members and ids.",
@@ -128,4 +141,43 @@ export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       },
     },
   ];
+}
+
+/** The bot-to-bot channel of two bots, if they have one. */
+export function directChannel(roster: CrewRoster, a: string, b: string): CrewChannel | undefined {
+  return roster.channels.find((channel) => (channel.extensions[ROOMS_FEATURE] as Partial<RoomSettings> | undefined)?.dm === true
+    && new Set([channel.leadId, ...channel.memberIds]).size === 2 && inChannel(channel, a) && inChannel(channel, b));
+}
+
+/** talk_to_bot: one bot starts (or continues) a conversation with another, in a channel the user can read and reply into. */
+function talkTool(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: RoomEngine, budget: PostBudget): CrewTool {
+  const speaker = plan.speaker;
+  return {
+    name: "talk_to_bot",
+    description: "Talks to another of the user's bots in a channel of your own with it, which the user can read and reply into. Its answer appears there, not here.",
+    parameters: {
+      type: "object", required: ["bot", "text"],
+      properties: { bot: { type: "string", description: "The bot's name or @name." }, text: { type: "string", description: "What you want to say or ask, at most 4,000 characters." } },
+    },
+    run: async (args) => {
+      const roster = ctx.roster();
+      const wanted = typeof args.bot === "string" ? crewAgentName({ name: args.bot.replace(/^@/, "") }) : "";
+      const other = roster.bots.find((bot) => crewAgentName(bot) === wanted && bot.id !== speaker.id);
+      if (!other) throw new Error("There is no other bot by that name.");
+      const text = typeof args.text === "string" ? args.text.trim() : "";
+      if (!text || text.length > 4000) throw new Error("Write a message of 1 to 4,000 characters.");
+      let channel = directChannel(roster, speaker.id, other.id);
+      if (!channel) {
+        channel = await ctx.saveChannel(null, { name: `${speaker.name} and ${other.name}`, leadId: speaker.id, memberIds: [other.id], responder: "mentioned", instructions: "" });
+        const settings: RoomSettings = { ...DEFAULT_ROOM_SETTINGS, dm: true };
+        await ctx.setExtension({ kind: "channel", id: channel.id }, settings);
+      }
+      const refusal = budget.check(plan.chat.id, channel.id, text);
+      if (refusal) throw new Error(refusal);
+      budget.record(plan.chat.id, channel.id, text);
+      await engine.postRow(channel.id, `${speaker.name}: ${text}`, speaker.id);
+      await engine.wake(channel.id, [other.id], speaker.id, text);
+      return `Sent to ${other.name} in “${channel.name}”. ${other.name}'s answer appears there, where the user can read and reply.`;
+    },
+  };
 }
