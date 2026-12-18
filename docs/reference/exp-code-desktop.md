@@ -241,7 +241,16 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   and remote images only after **Load image**. Bots can ask for a key (saved privately in the chat's
   folder), a sign-in, or a connector through cards in the chat. Settings → Chat chooses the send key,
   suggested replies (off by default; one small model call per reply) and whether each turn's steps show.
-  The chat's state beside its runs (versions, pins, reactions, queue) is kept in `crew/chat/`.
+  The chip under the message box sets how much a bot may do before it asks (**Ask for approval**,
+  **Auto-accept edits**, **Full access**, plus commands that run without asking), per chat. A finished
+  turn that changed files offers **Put files back** (the files it wrote or edited are restored from
+  copies taken before each change; commands cannot be undone) and **Redo this step**. Bots can ask
+  several questions at once, update their own role or instructions (with Undo), and teammates can
+  ask their lead a question the lead answers when it delegates again. Mermaid diagrams render from a
+  separately loaded part of the app; HTML pages preview in a frame that runs no script and loads
+  nothing. Links like `exp-code://settings/connectors` open Settings.
+  The chat's state beside its runs (versions, pins, reactions, queue, file copies, waiting cards) is
+  kept in `crew/chat/`; approval levels in `tool-approvals.json`.
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
