@@ -9,12 +9,15 @@ import type { CrewView } from "../../slots/types.js";
 import { api, departmentOf, message, openDialog, reload, type DepartmentDialog } from "./store.js";
 import { CoordinationDialog } from "./coordination.js";
 import { SaveTemplate } from "./templates.js";
+import { BulkSettings } from "./bulk.js";
 
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** A modal form in Crew's dialog style. `guard` asks before closing with unsaved changes. */
-export function Dialog({ title, action, submit, children, disabled, danger, guard }: {
+export function Dialog({ title, action, submit, children, disabled, danger, guard, stay }: {
   title: string; action: string; submit: () => Promise<void>; children: ReactNode; disabled?: boolean; danger?: boolean; guard?: () => boolean | Promise<boolean>;
+  /** Keeps the dialog open after this submit (a result to read before Done). */
+  stay?: () => boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState("");
@@ -24,7 +27,7 @@ export function Dialog({ title, action, submit, children, disabled, danger, guar
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setProblem(""); setBusy(true);
-    try { await submit(); dialog.current?.close(); } catch (error) { setProblem(message(error)); } finally { setBusy(false); }
+    try { await submit(); if (!stay?.()) dialog.current?.close(); } catch (error) { setProblem(message(error)); } finally { setBusy(false); }
   }
   return <dialog ref={dialog} className="crew-dialog" aria-label={title} onClose={() => openDialog(null)}
     onCancel={(event) => { if (guard) { event.preventDefault(); close(); } }}>
@@ -198,6 +201,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "rename": return department ? <Rename department={department} /> : null;
     case "delete": return department ? <Delete department={department} /> : null;
     case "new-bot": return department ? <NewBot view={view} department={department} /> : null;
+    case "bulk": return department ? <BulkSettings view={view} department={department} /> : null;
     case "template": return department ? <SaveTemplate view={view} department={department} /> : null;
     case "coordination": return <CoordinationDialog view={view} list={list} />;
     case "move-bot": return bot ? <MoveBot list={list} bot={bot} /> : null;

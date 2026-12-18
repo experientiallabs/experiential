@@ -305,3 +305,7 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-map-flow-state { flex: none; font-size: 11px; }
 .crew-map-flow-state[data-state="working"] { color: var(--color-accent); }
 .crew-map-flow-state[data-state="failed"] { color: var(--color-danger); }
+.crew-bulk-rows { display: flex; flex-direction: column; max-height: 220px; overflow: auto; }
+.crew-bulk-rows li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--color-line); }
+.crew-bulk-rows li:last-child { border-bottom: 0; }
+.crew-bulk-rows [data-kind="change"] { color: var(--color-accent); }

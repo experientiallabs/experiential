@@ -19,7 +19,8 @@ export type DepartmentDialog =
   | { kind: "confirm-move"; botId: string; to: string }
   | { kind: "new-bot"; id: string }
   | { kind: "coordination" }
-  | { kind: "template"; id: string };
+  | { kind: "template"; id: string }
+  | { kind: "bulk"; id: string };
 
 interface Snapshot { list: Department[]; loaded: boolean; dialog: DepartmentDialog | null; map: boolean; problem: string | null }
 let snapshot: Snapshot = { list: [], loaded: false, dialog: null, map: false, problem: null };

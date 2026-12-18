@@ -53,6 +53,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     {item(department.botIds.length ? "Add or remove bots" : "Add bots", () => openDialog({ kind: "members", id: department.id }))}
     {item("Shared instructions", () => openDialog({ kind: "instructions", id: department.id }))}
     {item("New bot defaults", () => openDialog({ kind: "defaults", id: department.id }))}
+    {item("Settings for all bots…", () => openDialog({ kind: "bulk", id: department.id }), { disabled: !department.botIds.length })}
     {item("New bot", () => openDialog({ kind: "new-bot", id: department.id }))}
     {item("Rename", () => openDialog({ kind: "rename", id: department.id }))}
     {item("Save as template…", () => openDialog({ kind: "template", id: department.id }), { disabled: !department.botIds.length })}
