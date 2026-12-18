@@ -107,6 +107,10 @@ stops answering, at most 5 times a minute. Linux has no helper (`status` is `una
 `EXP_CODE_DESKTOP_NATIVE_HELPER=off` turns it off. Tests construct `new NativeHelper({ path, spawn })`
 with a fake process (see `native/helper.test.ts`).
 
+Held keys already taken (holds are exact, so a new hold must not reuse these): Control+Option is
+point and ask, Control tapped three times is show and tell, Control+Shift is the voice talk key
+(`crew-features/voice-talk-key.ts`, on when Settings > Voice > Talk from any app is on).
+
 ## Renderer side
 
 Each slot is a registry in `renderer/crew/slots/`; register entries at the top level of the

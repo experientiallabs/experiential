@@ -9,7 +9,10 @@ import { hasShellPlatform, shellPlatform } from "./platform.js";
 import { runWithSecrets } from "./run-command.js";
 import type { NotifyRule, ShellSettings, SpendCap } from "./settings.js";
 import type { SecretDraft, SecretInfo } from "./vault.js";
+import { LoginRequests, type LoginRequest } from "./login-requests.js";
+import type { LoginDraft, LoginInfo } from "./logins.js";
 
+export type { LoginDraft, LoginInfo, LoginRequest };
 export type { HeldMessage, ShellStatus, FeedEntry, LogEntry, RunRecord, SecretInfo, SecretDraft, ShellSettings, SpendCap, NotifyRule, CrewNotice };
 
 /** What Crew's settings, onboarding and shell controls call in the host. */
@@ -48,6 +51,15 @@ export interface ShellApi {
   passwordManagers(): Promise<import("./password-managers.js").ManagerStatus[]>;
   unlockBitwarden(password: string): Promise<import("./password-managers.js").ManagerStatus>;
   lockBitwarden(): Promise<void>;
+  /** Saved website logins, without passwords or 2FA keys. */
+  logins(): Promise<LoginInfo[]>;
+  saveLogin(draft: LoginDraft): Promise<LoginInfo>;
+  removeLogin(id: string): Promise<void>;
+  removeLoginTotp(id: string): Promise<LoginInfo>;
+  /** Bots' requests to save a login, waiting on a card in this chat. */
+  loginRequests(conversationId: string): Promise<LoginRequest[]>;
+  answerLoginRequest(id: string, draft: { username?: string; password: string; totpKey?: string; exactHost?: boolean }): Promise<LoginInfo>;
+  declineLoginRequest(id: string): Promise<void>;
 }
 
 let instance: CrewShell | null = null;
@@ -55,6 +67,9 @@ function shell(): CrewShell {
   if (!instance) throw new Error("Crew's app settings are not available in this window.");
   return instance;
 }
+/** Login cards in chats; they save into the running shell's login vault. */
+const loginRequests = new LoginRequests(() => shell().logins, (conversationId) => instance?.ctx.emit("login-requests", { conversationId }));
+
 /** The running shell, for the app's own wiring (index.ts) and other Crew features. Null before it starts. */
 export function runningShell(): CrewShell | null { return instance; }
 
@@ -131,6 +146,13 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     passwordManagers: () => shell().vault.managers.status(),
     unlockBitwarden: async (_ctx, password) => { const state = await shell().vault.managers.unlockBitwarden(password); shell().log.add("info", "vault", "Unlocked Bitwarden for 30 minutes."); return state; },
     lockBitwarden: () => { shell().vault.managers.lockBitwarden(); },
+    logins: () => shell().logins.list(),
+    saveLogin: async (_ctx, draft) => { const info = await shell().logins.save(draft); shell().log.add("info", "vault", `Saved a login for ${info.host}.`); return info; },
+    removeLogin: async (_ctx, id) => { await shell().logins.remove(id); shell().log.add("info", "vault", "Deleted a login."); },
+    removeLoginTotp: (_ctx, id) => shell().logins.removeTotp(id),
+    loginRequests: (_ctx, conversationId) => loginRequests.list(conversationId),
+    answerLoginRequest: async (_ctx, id, draft) => { const info = await loginRequests.submit(id, draft); shell().log.add("info", "vault", `Saved a login for ${info.host} from a chat.`); return info; },
+    declineLoginRequest: (_ctx, id) => { loginRequests.decline(id); },
   },
   instructions: (plan) => {
     // Called as a run starts: the shell learns who answers its conversation.
@@ -140,6 +162,7 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     return lines.length ? lines.join("\n") : undefined;
   },
   tools: (plan) => [
+    loginRequests.tool(),
     {
       name: "usage_read", readOnly: true, approval: "never",
       description: "Read how many credits you have used today, this month and in total, and the spend cap the person set for you, if any. Credits pay for model usage (1 credit = 1 cent). When a cap is reached you are paused until it resets or the person raises it.",

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createMcpToolName, McpError, McpHttpError, McpTimeoutError, normalizeMcpInputSchema, toLlmContent, type McpClient, type Tool } from "@earendil-works/pi-mcp";
 import type { HostTool } from "../../../src/runner/host-tools.js";
 import { CALL_TIMEOUT, RESULT_LIMIT } from "../connector-spec.js";
+import { saveToolImages } from "./connector-images.js";
 import { schemaProblem } from "./connector-schema.js";
 import type { CallContext, ConnectorSession, ToolOutput } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
@@ -79,7 +80,10 @@ async function outputOf(result: Awaited<ReturnType<McpClient["callTool"]>>, serv
   const limit = server.resultLimit ?? RESULT_LIMIT.default;
   const bounded = await boundedText(redact(text, server.secrets), limit, `${server.namespace}-${tool}`, context);
   const images = content.flatMap(item => item.type === "image" && item.data.length * 0.75 <= MAX_IMAGE_BYTES ? [{ data: item.data, mimeType: item.mimeType }] : []).slice(0, MAX_IMAGES);
-  return images.length ? { text: bounded, images } : { text: bounded };
+  if (!images.length) return { text: bounded };
+  // The chat shows the pictures too; failing to save one never fails the call.
+  const media = context?.workDir ? await saveToolImages(context.workDir, `${server.name}-${tool}`, images, server.name).catch(() => []) : [];
+  return media.length ? { text: bounded, images, media } : { text: bounded, images };
 }
 
 /** Turns a failed call into the message the model and the person see. */

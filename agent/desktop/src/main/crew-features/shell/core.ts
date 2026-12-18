@@ -13,6 +13,7 @@ import { KeepAwake } from "./power.js";
 import { applyChange, checkedCap, extensionOf, normalizedSettings, notifyRules, type NotifyRule, type ShellExtension, type ShellSettings, type SpendCap } from "./settings.js";
 import { trayMenu, trayTooltip, type TrayAction } from "./tray.js";
 import { SecretVault } from "./vault.js";
+import { LoginVault } from "./logins.js";
 
 /** Why a message waits instead of running. */
 export type HoldReason = "all-paused" | "paused" | "cap" | "app-cap" | "channel-cap";
@@ -50,6 +51,8 @@ export class CrewShell {
   readonly log: ShellLog;
   readonly notifier: CrewNotifier;
   readonly vault: SecretVault;
+  /** Website logins the browser fill tool types (S-067); sealed like the vault. */
+  readonly logins: LoginVault;
   private readonly keepAwake: KeepAwake;
   /** Caps already announced, by `bot:<id>:<window start>` or `app:<window start>`: one notice per cap and window. */
   private announced = new Set<string>();
@@ -75,6 +78,7 @@ export class CrewShell {
       changed: () => { this.save("feed.json", () => this.notifier.feed().reverse()); this.changed(); },
     });
     this.vault = new SecretVault(join(ctx.dataDir, "vault.json"), platform.encryption);
+    this.logins = new LoginVault(join(ctx.dataDir, "logins.json"), platform.encryption);
     this.keepAwake = new KeepAwake((on) => { platform.keepAwake(on); this.log.add("info", "power", on ? "Keeping the computer awake while bots work." : "Released the keep-awake hold."); });
   }
 

@@ -4,12 +4,14 @@ import { chatMenuItems } from "../../slots/chat-menu.js";
 import { composerAccessories } from "../../slots/composer.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
+import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { settingsSections } from "../../slots/settings.js";
 import type { ProfileTab, SettingsSectionEntry } from "../../slots/types.js";
 import { problemOf, shell } from "./api.js";
 import { ShellBridge } from "./bridge.js";
 import { ShellLinks } from "./links.js";
 import { BotUsageTab, ChannelAlertsTab, HeldRow } from "./chat-controls.js";
+import { LoginRequestCard } from "./login-card.js";
 import { Onboarding } from "./onboarding.js";
 import { DiagnosticsSettings } from "./settings-diagnostics.js";
 import { NotificationSettings } from "./settings-notifications.js";
@@ -28,7 +30,10 @@ overlays.register({ id: "shell-onboarding", order: 1, render: (view) => <Onboard
 
 settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.sendTest","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat","notifications.recent"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.spending", { id: "spending", rows: () => (["spend.appCap","spend.byBot","spend.runs","spend.export"] as const).map((key) => t(key)), order: 11, render: (view) => <SpendingSettings view={view} /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id: "secrets", rows: () => (["secrets.title","secrets.import","secrets.add"] as const).map((key) => t(key)), order: 12, render: (view) => <SecretsSettings view={view} /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id: "secrets", rows: () => (["secrets.title","secrets.import","secrets.add","logins.title","logins.add"] as const).map((key) => t(key)), order: 12, render: (view) => <SecretsSettings view={view} /> }));
+// S-073: a bot's request_login card, saving into the login vault.
+messageRenderers.register(toolRenderer({ id: "shell-request-login", tool: "request_login",
+  render: ({ tool, running, view }) => <LoginRequestCard tool={tool} running={running} conversationId={view.conversationId} botName={view.bot?.name ?? view.channel?.name ?? ""} /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", rows: () => (["system.openAtLogin","system.tray","system.closeToTray","system.keepAwake","system.onBattery","system.pauseAll","system.name"] as const).map((key) => t(key)), order: 13, render: () => <SystemSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", rows: () => (["language.title"] as const).map((key) => t(key)), order: 14, render: () => <LanguageSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => (["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), order: 90, render: () => <DiagnosticsSettings /> }));

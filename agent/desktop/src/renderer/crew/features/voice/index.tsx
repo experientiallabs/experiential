@@ -1,6 +1,6 @@
 import { composerAccessories, composerBanners } from "../../slots/composer.js";
 import { headerActions } from "../../slots/header.js";
-import { messageFooters, messageRenderers, toolRenderer } from "../../slots/messages.js";
+import { eventRenderer, messageFooters, messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
@@ -10,7 +10,7 @@ import { AutoRead } from "./AutoRead.js";
 import { BotVoiceTab } from "./BotVoiceTab.js";
 import { CallBar, CallButton, CallPresence, CallRecordRow, TalkKey } from "./Call.js";
 import { DictationButton } from "./Dictation.js";
-import { AttachedFileCard, MediaToolCard, VoiceNoteCard, WidgetCard, WorkingFiles } from "./MediaCards.js";
+import { AttachedFileCard, MediaToolCard, ToolImagesCard, VoiceNoteCard, WidgetCard, WorkingFiles } from "./MediaCards.js";
 import { PictureModelNote } from "./PictureModelNote.js";
 import { MediaViewer } from "./MediaViewer.js";
 import { MediaGenerationSettings, VoiceSettings } from "./Settings.js";
@@ -25,6 +25,9 @@ for (const tool of ["generate_image", "edit_image", "generate_video", "speak", "
 messageRenderers.register(toolRenderer({ id: "voice-attach-file", tool: "attach_file", render: ({ tool, running, view }) => <AttachedFileCard tool={tool} running={running} view={view} /> }));
 messageRenderers.register(toolRenderer({ id: "voice-widget", tool: "show_widget", render: ({ tool, running }) => <WidgetCard tool={tool} running={running} /> }));
 messageRenderers.register(toolRenderer({ id: "voice-note", tool: "send_voice_note", render: ({ tool, running }) => <VoiceNoteCard tool={tool} running={running} /> }));
+// A connector's pictures (V-787): any tool without its own card whose end lists saved images.
+messageRenderers.register(eventRenderer({ id: "voice-tool-images", event: "tool_end",
+  render: ({ event, view }) => event.type === "tool_end" && !messageRenderers.entries().some((entry) => "tool" in entry && entry.tool === event.name) ? <ToolImagesCard event={event} view={view} /> : null }));
 
 messageFooters.register({ id: "voice-read-aloud", render: ({ turn, text, running, speaker, view }) =>
   <>

@@ -1,6 +1,7 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -8,6 +9,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 export const ja: Messages = {
   ...autoChatPacks["ja"],
   ...queuePacks["ja"],
+  ...p6MediaPacks["ja"],
   ...chatSlotsPacks["ja"],
   ...dedupePacks["ja"],
   "common.back": "戻る",

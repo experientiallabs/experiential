@@ -1,5 +1,6 @@
-import { BrowserWindow, desktopCapturer, ipcMain, session, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { BrowserWindow, desktopCapturer, ipcMain, session, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
+import { requestMicrophone } from "../../crew-features/microphone.js";
 import type { ScreenRecording } from "./platform.js";
 import { RECORDER_PAGE } from "./recorder-page.js";
 
@@ -39,8 +40,8 @@ function register(): void {
 export async function recordScreen(options: { displayId?: string; narration: boolean; synthetic: boolean }): Promise<ScreenRecording> {
   if (active) throw new Error("A recording is already running.");
   register();
-  if (options.narration && !options.synthetic && process.platform === "darwin" && systemPreferences.getMediaAccessStatus("microphone") !== "granted"
-    && !await systemPreferences.askForMediaAccess("microphone")) throw new Error("Allow the microphone for exp-code in System Settings to narrate.");
+  // The one microphone grant voice uses too (crew-features/microphone.ts): asked once, then remembered by macOS.
+  if (options.narration && !options.synthetic && !await requestMicrophone()) throw new Error("Allow the microphone for exp-code in System Settings to narrate.");
   let sourceId: string | null = null;
   if (!options.synthetic) {
     const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } });

@@ -9,6 +9,7 @@ import {
 } from "../../crew-media.js";
 import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
+import { TalkKeyListener } from "./voice-talk-key.js";
 import { avatarDataUrl, bytesOf, ID, MAX_CALLS, MAX_MEDIA_BYTES, MEDIA_TYPES, text, VoiceHost } from "./voice-host.js";
 import { countClips, mediaHandlers, pictureModel, runMedia, widgetTool } from "./voice-media.js";
 
@@ -38,6 +39,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
         if (typeof patch !== "object" || patch === null) throw new Error("Invalid voice settings.");
         const next = checkedSettings({ ...await host.settings(ctx), ...patch });
         await ctx.writeJson("settings.json", next);
+        talkListener.apply(next.talkAnywhere);
         return host.latest = next;
       },
       saveBotVoice: async (ctx, botId, patch) => {
@@ -66,6 +68,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
       microphone: () => microphoneStatus(),
       requestMicrophone: () => requestMicrophone(),
       openMicrophoneSettings: () => openMicrophoneSettings(),
+      talkKeyAvailable: () => talkListener.available(),
       readMedia: async (ctx, conversationId, path) => {
         const file = await host.file(ctx, conversationId, path);
         if ((await stat(file)).size > MAX_MEDIA_BYTES) throw new Error("This file is too large to show here. Use Show in folder.");
@@ -178,7 +181,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
       host.attached.delete(run.conversationId);
       ctx.emit("attachments", { conversationId: run.conversationId });
     },
-    onReady: async (ctx) => { talkTarget = ctx; await host.settings(ctx); },
+    onReady: async (ctx) => { talkTarget = ctx; talkListener.apply((await host.settings(ctx)).talkAnywhere); },
     media: async (plan, ctx) => {
       const settings = await host.settings(ctx);
       const voice = effectiveVoice(host.botVoice(plan.speaker), settings);
@@ -218,4 +221,6 @@ let talkTarget: CrewFeatureContext | null = null;
 export function talkKeyChanged(state: "down" | "up"): void {
   talkTarget?.emit("talk-key", { state });
 }
+/** The native helper's held Control+Shift drives the talk key while Settings > Voice says so. */
+const talkListener = new TalkKeyListener(talkKeyChanged);
 export { mediaInstructions, VoiceHost };
