@@ -9,6 +9,7 @@ import { secretsEn } from "./secrets.js";
 import { roomsHeadEn } from "./rooms-head.js";
 import { updatesEn } from "./updates.js";
 import { queueEn } from "./queue.js";
+import { teamsEn } from "./teams.js";
 
 /** Every area's English text. Merged into `en`; each translated pack has its own copy of these keys. */
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn } as const;
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...teamsEn } as const;

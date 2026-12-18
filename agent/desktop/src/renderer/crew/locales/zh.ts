@@ -1,6 +1,7 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { teamsPacks } from "./areas/teams-packs.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -8,6 +9,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 export const zh: Messages = {
   ...autoChatPacks["zh"],
   ...queuePacks["zh"],
+  ...teamsPacks["zh"],
   ...chatSlotsPacks["zh"],
   ...dedupePacks["zh"],
   "common.back": "返回",

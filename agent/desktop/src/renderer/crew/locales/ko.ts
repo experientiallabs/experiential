@@ -1,6 +1,7 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { teamsPacks } from "./areas/teams-packs.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -8,6 +9,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 export const ko: Messages = {
   ...autoChatPacks["ko"],
   ...queuePacks["ko"],
+  ...teamsPacks["ko"],
   ...chatSlotsPacks["ko"],
   ...dedupePacks["ko"],
   "common.back": "뒤로",
