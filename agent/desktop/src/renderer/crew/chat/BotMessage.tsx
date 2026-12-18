@@ -65,8 +65,8 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
         <GitFork size={12} className="mr-1 inline" aria-hidden="true" />Open fork: {fork.title}</button>)}</div>}
       {!running && (hasText || cost > 0 || versions) && <div className="crew-msg-meta">
         {versions && <BranchNav {...versions} />}
-        {hasText && <MessageActions copy={copy} reply={reply} react={react} menu={menu} />}
         {cost > 0 && <span title={`$${cost.toFixed(4)}`}>{creditsLabel(cost)}</span>}
+        {hasText && <MessageActions copy={copy} reply={reply} react={react} menu={menu} />}
       </div>}
     </div>
     {menuAt && <MenuAtPointer at={menuAt} entries={menu} close={() => setMenuAt(null)} />}

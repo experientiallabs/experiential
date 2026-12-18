@@ -100,7 +100,7 @@ function classifyError(error: ErrorEvent, all: string, now: number): EndingInfo 
   if (/content.?filter|safety|refus|content policy|flagged/i.test(message)) {
     return info("refused", "Stopped by a safety check", "The provider's safety check stopped this reply. Rephrase the request or pick another model.", { details, fix: "switch_model" });
   }
-  if (/interrupted after it started|stream|ECONNRESET|socket hang up|terminated|network|fetch failed/i.test(message)) {
+  if (/interrupted after it started|\bstream (?:ended|closed|dropped|interrupted|error)|ECONNRESET|socket hang up|terminated|network|fetch failed/i.test(message)) {
     return info("stream_dropped", "Connection dropped", "The reply was cut off partway. Check what already ran, then send a follow-up to continue.", { details });
   }
   if ((status === 403 || status === 404) && /model/i.test(message)) {

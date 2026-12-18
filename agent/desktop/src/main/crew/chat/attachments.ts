@@ -85,8 +85,9 @@ export class AttachmentStaging {
     return readFile(path, "utf8");
   }
 
-  discard(id: string): Promise<void> {
-    return rm(this.directory(id), { recursive: true, force: true });
+  async discard(id: string): Promise<void> {
+    // Async so a bad id rejects (callers `.catch` it) rather than throwing synchronously.
+    await rm(this.directory(id), { recursive: true, force: true });
   }
 
   /**

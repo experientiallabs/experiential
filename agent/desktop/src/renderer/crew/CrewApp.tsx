@@ -178,9 +178,11 @@ export function CrewApp() {
   const heading = <>
     <span className="shrink-0 text-[13px] text-muted">Crew</span>
     {(bot || channel) && <><span aria-hidden="true" className="text-line-strong">/</span>
-      <ChatHeading bot={bot} channel={channel} lead={lead} turns={turns}
-        editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
-      <span className="flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <ChatHeading bot={bot} channel={channel} lead={lead} turns={turns}
+          editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
+        <span className="flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
+      </span>
     </>}
   </>;
   const notices = <>

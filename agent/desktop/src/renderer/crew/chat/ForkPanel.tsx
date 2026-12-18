@@ -27,6 +27,9 @@ export function ForkPanel({ fork, chat, speaker, close, report }: { fork: OpenFo
   const composer = useRef<ComposerHandle>(null);
   const id = fork.conversationId;
   const runs = useMemo(() => (turns ?? []).map((turn) => turn.id), [turns]);
+  // The panel shows what happened in the fork; the inherited history stays in the chat beside it.
+  const inherited = view.state.conversations.find((entry) => entry.id === id)?.forkedFrom?.runCount ?? 0;
+  const own = useMemo(() => (turns ?? []).filter((turn) => turn.index >= inherited), [turns, inherited]);
   const { meta, queue, path } = useConversation(id, runs);
   const activeRunId = view.state.active.find((run) => run.conversationId === id)?.runId ?? null;
   const working = activeRunId !== null || view.state.queued.some((entry) => entry.conversationId === id);
@@ -62,7 +65,7 @@ export function ForkPanel({ fork, chat, speaker, close, report }: { fork: OpenFo
     </header>
     {problem ? <div className="p-4 text-[13px] text-muted"><p>Conversation unavailable.</p><p className="mt-1">{problem}</p></div>
       : !turns ? <p className="p-4 text-[13px] text-muted">Loading conversation...</p>
-      : <Transcript chat={chat} conversationId={id} turns={turns} path={path} meta={meta} speakerOf={() => speaker} activeRunId={activeRunId} busy={working}
+      : <Transcript chat={chat} conversationId={id} turns={own} path={path} meta={meta} speakerOf={() => speaker} activeRunId={activeRunId} busy={working}
         showAll={false} seenBefore={null} limited reply={(quote) => composer.current?.reply(quote)} openFile={() => {}} openFork={() => {}} report={report}
         renderActivity={(turn, running) => <TurnActivity turn={turn} running={running} speaker={speaker} bots={view.roster.bots} queuedCount={0} />}
         renderCards={() => null}

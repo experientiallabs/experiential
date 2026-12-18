@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activePath, emptyMeta, newestLeaf } from "../../crew-chat-branches.js";
 import type { AttachmentRef, ChatApi, ChatSendOptions, ConversationMeta, ConversationQueue, QueuedMessage, RunLink, SendResult } from "../../crew-chat-types.js";
@@ -68,7 +68,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
   const directory = (id: string) => service.store.directory(id);
   const saveQueues = () => {
     const snapshot = structuredClone(queues);
-    queueWrite = queueWrite.catch(() => {}).then(() => writeJson(queuesPath, snapshot));
+    queueWrite = queueWrite.catch(() => {}).then(async () => { await mkdir(deps.root, { recursive: true, mode: 0o700 }); await writeJson(queuesPath, snapshot); });
     return queueWrite;
   };
   const queueOf = (id: string): ConversationQueue => queues[id] ?? { items: [], paused: false };

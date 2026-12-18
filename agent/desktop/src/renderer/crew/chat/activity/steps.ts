@@ -166,9 +166,14 @@ export function count(n: number, noun: string): string {
  */
 export function narration(events: readonly RunEvent[]): { progress: string[]; reply: string } {
   const segments: string[] = [""];
+  let boundary = false;
   for (const event of events) {
-    if (event.type === "text") segments[segments.length - 1] += event.delta;
-    else if (event.type === "tool_start" && segments.at(-1)!.trim() !== "") segments.push("");
+    if (event.type === "text") {
+      // Text from separate model calls reads as separate paragraphs.
+      segments[segments.length - 1] += boundary && segments.at(-1)!.trim() ? `\n\n${event.delta}` : event.delta;
+      boundary = false;
+    } else if (event.type === "tool_start" && segments.at(-1)!.trim() !== "") segments.push("");
+    else if (event.type === "turn") boundary = true;
   }
   const reply = segments.pop() ?? "";
   return { progress: segments.map((segment) => segment.trim()).filter(Boolean), reply };

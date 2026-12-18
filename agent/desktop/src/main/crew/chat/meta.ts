@@ -31,7 +31,8 @@ export class ConversationMetaStore {
   }
 
   async read(id: string): Promise<{ meta: ConversationMeta; session: Record<string, RunSession> }> {
-    await this.chains.get(id);
+    // A failed change already told its caller; reads still see the last saved record.
+    await this.chains.get(id)?.catch(() => {});
     return structuredClone(await this.load(id));
   }
 

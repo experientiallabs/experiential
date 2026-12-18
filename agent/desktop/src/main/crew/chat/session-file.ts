@@ -21,6 +21,11 @@ export function sessionPath(directory: string): string {
 }
 
 async function readEntries(path: string): Promise<Entry[]> {
+  return (await readSession(path)).entries;
+}
+
+/** The entries, and whether the file ends mid-line (a runner that stopped while writing). */
+async function readSession(path: string): Promise<{ entries: Entry[]; torn: boolean }> {
   let text: string;
   try {
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -31,7 +36,7 @@ async function readEntries(path: string): Promise<Entry[]> {
       text = (await readBytes(file, info.size)).toString("utf8");
     } finally { await file.close(); }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { entries: [], torn: false };
     throw error;
   }
   const entries: Entry[] = [];
@@ -39,7 +44,7 @@ async function readEntries(path: string): Promise<Entry[]> {
     if (!line.trim()) continue;
     try { entries.push(JSON.parse(line) as Entry); } catch { /* A torn last line is the runner's to finish. */ }
   }
-  return entries;
+  return { entries, torn: text.length > 0 && !text.endsWith("\n") };
 }
 
 /** The id of the entry the next run continues from, or null when the transcript is empty. */
@@ -68,7 +73,7 @@ function entryId(existing: Set<string>): string {
  */
 export async function continueFrom(directory: string, parent: string | null, summary?: string): Promise<string | null> {
   const path = sessionPath(directory);
-  const entries = await readEntries(path);
+  const { entries, torn } = await readSession(path);
   if (!entries.some((entry) => entry.type === "session")) {
     if (parent !== null) throw new Error("This conversation's model transcript is missing.");
     if (summary === undefined) return null;
@@ -84,6 +89,7 @@ export async function continueFrom(directory: string, parent: string | null, sum
     content: `Summary of our conversation so far (older messages were condensed to save context):\n\n${summary}`, display: false };
   if (note) lines.push(note as typeof marker);
   if (!entries.length) throw new Error("This conversation's model transcript is missing.");
-  await appendFile(path, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, { mode: 0o600 });
+  // After a torn last line, start a new line so the marker is not glued to it (and lost).
+  await appendFile(path, `${torn ? "\n" : ""}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, { mode: 0o600 });
   return note?.id ?? marker.id;
 }

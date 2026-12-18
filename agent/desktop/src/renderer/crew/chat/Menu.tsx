@@ -36,9 +36,11 @@ export function Menu({ entries, anchor, label, close, align = "start", placement
     items()[0]?.focus({ preventScroll: true });
   }, [anchor, align, placement]);
 
+  const closeRef = useRef(close);
+  closeRef.current = close;
   useEffect(() => {
-    const outside = (event: PointerEvent) => { if (!list.current?.contains(event.target as Node)) close(); };
-    const blur = () => close();
+    const outside = (event: PointerEvent) => { if (!list.current?.contains(event.target as Node)) closeRef.current(); };
+    const blur = () => closeRef.current();
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("blur", blur);
     window.addEventListener("resize", blur);
@@ -48,7 +50,7 @@ export function Menu({ entries, anchor, label, close, align = "start", placement
       window.removeEventListener("resize", blur);
       if (opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
     };
-  }, [close]);
+  }, []);
 
   function keyDown(event: KeyboardEvent) {
     const all = items();
