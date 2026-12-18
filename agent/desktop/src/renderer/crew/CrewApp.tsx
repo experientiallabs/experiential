@@ -42,6 +42,7 @@ import { useCrewUiWords } from "./ui-words.js";
 import { composerAccessories } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
+import { windowNotices } from "./slots/notices.js";
 import { mainViews } from "./slots/main-views.js";
 import { settingsSections } from "./slots/settings.js";
 import { settingsWords } from "./settings-words.js";
@@ -299,13 +300,14 @@ function CrewWindow() {
           <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
         {bot?.paused && <span className="shrink-0 text-xs text-muted">{t("shellui.app.paused")}</span>}
-        <span className="ml-auto flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
+        <span className="ms-auto flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>
     </>}
   </>;
   const notices = <>
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
+    {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
   const launch = (skill: SkillRef) => void send(skill);
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
