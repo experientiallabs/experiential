@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
+import { useT } from "../../locales/use-locale.js";
 
 /** Errors from the host arrive wrapped by Electron's invoke; show only the message. */
 export const messageOf = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -11,14 +12,15 @@ export const messageOf = (error: unknown) => (error as Error).message.replace(/^
 export function ShareDialog({ title, close, back, wide, footer, children, label }: {
   title: string; close: () => void; back?: () => void; wide?: boolean; footer?: ReactNode; children: ReactNode; label?: string;
 }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="crew-dialog share-dialog" data-wide={wide ? "" : undefined} aria-label={label ?? title} onClose={close}>
     <div className="share-frame">
       <header>
-        {back && <button type="button" className="icon-button" aria-label="Back" onClick={back}><ArrowLeft size={16} /></button>}
+        {back && <button type="button" className="icon-button" aria-label={t("common.back")} onClick={back}><ArrowLeft size={16} /></button>}
         <h2>{title}</h2>
-        <button type="button" className="icon-button ml-auto" aria-label="Close" onClick={() => dialog.current?.close()}><X size={16} /></button>
+        <button type="button" className="icon-button ml-auto" aria-label={t("sharing.close")} onClick={() => dialog.current?.close()}><X size={16} /></button>
       </header>
       <div className="share-body">{children}</div>
       {footer && <footer>{footer}</footer>}

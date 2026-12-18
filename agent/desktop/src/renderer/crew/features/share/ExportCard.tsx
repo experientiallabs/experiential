@@ -3,10 +3,10 @@ import type { ExportCardView, ShareApi } from "../../../../main/crew-features/sh
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf } from "./ShareDialog.js";
 import { openShare } from "./store.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<ShareApi>("share");
 const MARKER = "crew-share-card ";
-const statusText = { draft: "Not saved yet", saved: "Saved", published: "Published" } as const;
 
 /** The card a token in a crew_share result points at, or null for other results (errors, imports). */
 export function cardToken(output: string): string | null {
@@ -19,6 +19,7 @@ export function cardToken(output: string): string | null {
 
 /** A Crew file a bot exported in chat: what it holds, where it went, and what to do with it next. */
 export function ExportCard({ token }: { token: string }) {
+  const t = useT();
   const [card, setCard] = useState<ExportCardView | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,36 +30,36 @@ export function ExportCard({ token }: { token: string }) {
     setBusy(true); setProblem("");
     try { setCard(await action()); } catch (error) { setProblem(messageOf(error)); } finally { setBusy(false); }
   }
-  if (!card) return <section className="crew-handoff share-card-chat" aria-label="Crew file">{problem ? <p className="text-xs text-danger">{problem}</p> : <p className="text-xs text-muted">Preparing the Crew file…</p>}</section>;
+  if (!card) return <section className="crew-handoff share-card-chat" aria-label={t("sharing.crewFile")}>{problem ? <p className="text-xs text-danger">{problem}</p> : <p className="text-xs text-muted">{t("sharing.card.preparing")}</p>}</section>;
   const lead = card.channels[0]?.lead;
   const rows: [string, string][] = [
-    ...(card.kind === "bot" ? [["Personality", card.bots[0]?.personality || "None"] as [string, string]] : []),
-    ...(lead ? [["Team lead", lead] as [string, string], ["Teammates", card.channels[0]!.members.join(", ")] as [string, string]] : []),
-    ...(card.kind === "team" && !lead ? [["Bots", card.bots.map((bot) => bot.name).join(", ")] as [string, string]] : []),
-    ["Skills", [...new Set(card.bots.flatMap((bot) => bot.skills))].join(", ") || "None"],
-    ["Connectors to connect", [...new Set(card.bots.flatMap((bot) => bot.connectors))].join(", ") || "None"],
+    ...(card.kind === "bot" ? [[t("sharing.card.personality"), card.bots[0]?.personality || t("sharing.card.none")] as [string, string]] : []),
+    ...(lead ? [[t("sharing.card.lead"), lead] as [string, string], [t("sharing.card.teammates"), card.channels[0]!.members.join(", ")] as [string, string]] : []),
+    ...(card.kind === "team" && !lead ? [[t("sharing.bots"), card.bots.map((bot) => bot.name).join(", ")] as [string, string]] : []),
+    [t("sharing.skills"), [...new Set(card.bots.flatMap((bot) => bot.skills))].join(", ") || t("sharing.card.none")],
+    [t("sharing.card.connectors"), [...new Set(card.bots.flatMap((bot) => bot.connectors))].join(", ") || t("sharing.card.none")],
   ];
-  return <section className="crew-handoff share-card-chat" aria-label={`Crew file ${card.name}`}>
+  return <section className="crew-handoff share-card-chat" aria-label={t("sharing.card.named", { name: card.name })}>
     <div className="flex items-baseline gap-2">
       <strong className="text-[13px]">{card.name}</strong>
-      <span className="text-xs text-muted">{card.kind === "bot" ? "Bot" : card.kind === "channel" ? "Channel" : "Team"} · {statusText[card.status]}</span>
+      <span className="text-xs text-muted">{t(`sharing.kind.${card.kind}`)} · {t(`sharing.card.status.${card.status}`)}</span>
     </div>
     <dl className="share-details">
       {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
-    {card.removedSecrets > 0 && <p className="text-xs text-muted">{card.removedSecrets} credential-like value{card.removedSecrets === 1 ? " was" : "s were"} removed from the file. Remove {card.removedSecrets === 1 ? "it" : "them"} from the bot to publish.</p>}
-    {card.savedPath && <p className="truncate text-xs text-muted" title={card.savedPath}>Saved to {card.savedPath}</p>}
-    {card.published && <p className="text-xs text-muted">Published to {card.published.repo}
-      {" · "}<button className="underline" onClick={() => void api.openPublished(token, "file")}>View on GitHub</button>
-      {card.published.pullRequestUrl && <>{" · "}<button className="underline" onClick={() => void api.openPublished(token, "pull")}>View pull request</button></>}
-      {" · "}<button className="underline" onClick={() => void window.desktop.copyText(card.published!.pullRequestUrl ?? card.published!.fileUrl)}>Copy link</button></p>}
+    {card.removedSecrets > 0 && <p className="text-xs text-muted">{t("sharing.card.removed", { count: card.removedSecrets })}</p>}
+    {card.savedPath && <p className="truncate text-xs text-muted" title={card.savedPath}>{t("sharing.savedTo", { path: card.savedPath })}</p>}
+    {card.published && <p className="text-xs text-muted">{t("sharing.card.publishedTo", { repo: card.published.repo })}
+      {" · "}<button className="underline" onClick={() => void api.openPublished(token, "file")}>{t("sharing.viewOnGithub")}</button>
+      {card.published.pullRequestUrl && <>{" · "}<button className="underline" onClick={() => void api.openPublished(token, "pull")}>{t("sharing.viewPull")}</button></>}
+      {" · "}<button className="underline" onClick={() => void window.desktop.copyText(card.published!.pullRequestUrl ?? card.published!.fileUrl)}>{t("sharing.copyLink")}</button></p>}
     <div className="flex flex-wrap gap-2">
-      <button className="button" disabled={busy} onClick={() => void act(() => api.cardSaveFile(token))}>Save file…</button>
-      <button className="button" disabled={busy} onClick={() => void act(() => api.cardSaveTemplate(token))}>{card.templateId ? "Template saved" : "Save as template"}</button>
-      <button className="button" disabled={busy} onClick={() => openShare({ kind: "publish", token })}>Publish to GitHub…</button>
+      <button className="button" disabled={busy} onClick={() => void act(() => api.cardSaveFile(token))}>{t("sharing.saveFile")}</button>
+      <button className="button" disabled={busy} onClick={() => void act(() => api.cardSaveTemplate(token))}>{card.templateId ? t("sharing.card.templateSaved") : t("sharing.saveTemplate")}</button>
+      <button className="button" disabled={busy} onClick={() => openShare({ kind: "publish", token })}>{t("sharing.card.publish")}</button>
       {(card.savedPath || card.templateId) && <>
-        <button className="button" disabled={busy} onClick={() => void act(() => api.cardUpdate(token))}>Update</button>
-        <button className="button" disabled={busy} onClick={() => void act(() => api.cardRemove(token))}>Delete</button>
+        <button className="button" disabled={busy} onClick={() => void act(() => api.cardUpdate(token))}>{t("sharing.card.update")}</button>
+        <button className="button" disabled={busy} onClick={() => void act(() => api.cardRemove(token))}>{t("sharing.delete")}</button>
       </>}
     </div>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}

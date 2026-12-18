@@ -2,16 +2,16 @@ import { useEffect, useState } from "react";
 import type { AppFindings, ImportResult, PluginsApi } from "../../../../main/crew-features/plugins.js";
 import { crewFeature } from "../../view.js";
 import { messageOf } from "../share/ShareDialog.js";
-import { plural } from "./store.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<PluginsApi>("plugins");
-const stateText = { present: "Already here", conflict: "Different one here" } as const;
 
 /**
  * Brings skills and MCP servers in from other AI apps on this computer. In Settings it waits for
  * "Look"; as a first-run step (`mode="onboarding"`) it looks at once and offers Skip.
  */
 export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" | "onboarding"; onDone?: (result: ImportResult | null) => void }) {
+  const t = useT();
   const [found, setFound] = useState<AppFindings[] | null>(null);
   const [looking, setLooking] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -48,19 +48,24 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
   const fresh = found?.reduce((total, group) => total + [...group.skills, ...group.tools].filter((item) => item.state === "new").length, 0) ?? 0;
   const toggle = (key: string, on: boolean) => setChosen((current) => { const next = new Set(current); if (on) next.add(key); else next.delete(key); return next; });
   const check = (key: string, label: string, state: "new" | "present" | "conflict") => state === "new"
-    ? <input type="checkbox" className="flex-none" aria-label={`Bring in ${label}`} checked={chosen.has(key)} onChange={(event) => toggle(key, event.target.checked)} />
-    : <span className="plugins-state">{stateText[state]}</span>;
+    ? <input type="checkbox" className="flex-none" aria-label={t("sharing.ai.bringNamed", { name: label })} checked={chosen.has(key)} onChange={(event) => toggle(key, event.target.checked)} />
+    : <span className="plugins-state">{t(state === "present" ? "sharing.ai.present" : "sharing.ai.conflict")}</span>;
 
-  return <div className="flex flex-col gap-3" aria-label="From your AI apps">
+  const brought = (done: ImportResult) => {
+    const skills = done.skillsAdded.length ? t("sharing.count.skill", { count: done.skillsAdded.length }) : "";
+    const servers = done.toolsAdded.length ? t("sharing.count.mcpServer", { count: done.toolsAdded.length }) : "";
+    return skills && servers ? t("sharing.and", { first: skills, second: servers }) : skills || servers;
+  };
+  return <div className="flex flex-col gap-3" aria-label={t("sharing.ai.title")}>
     {!found && !result && mode === "settings" && <div className="settings-row">
       <div className="settings-row-copy">
-        <span className="settings-row-title">From your AI apps</span>
-        <p>Copy skills and MCP servers from Claude Code, Codex, Cursor, Claude Desktop, Gemini CLI, Hermes Agent and OpenClaw. Servers come in switched off.</p>
+        <span className="settings-row-title">{t("sharing.ai.title")}</span>
+        <p>{t("sharing.ai.line")}</p>
       </div>
-      <div className="settings-row-control"><button type="button" className="button" disabled={looking} onClick={() => void look()}>{looking ? "Looking on this computer…" : "Look…"}</button></div>
+      <div className="settings-row-control"><button type="button" className="button" disabled={looking} onClick={() => void look()}>{looking ? t("sharing.ai.looking") : t("sharing.ai.look")}</button></div>
     </div>}
-    {looking && mode === "onboarding" && <p className="text-xs text-muted" role="status">Looking on this computer…</p>}
-    {found && fresh === 0 && <p className="text-xs text-muted" role="status">Nothing new to bring in from your other AI apps.</p>}
+    {looking && mode === "onboarding" && <p className="text-xs text-muted" role="status">{t("sharing.ai.looking")}</p>}
+    {found && fresh === 0 && <p className="text-xs text-muted" role="status">{t("sharing.ai.nothingNew")}</p>}
     {found && found.length > 0 && <div className="plugins-found">
       {found.map((group) => <section key={group.app} aria-label={group.label} className="flex flex-col">
         <h4 className="plugins-app">{group.label}</h4>
@@ -68,14 +73,14 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
           {group.skills.map((skill) => <label key={`s-${skill.name}`} className="share-row cursor-pointer">
             <span className="share-row-copy">
               <strong>{skill.name}</strong>
-              <span>Skill{skill.leftOut > 0 ? `, ${plural(skill.leftOut, "file")} beside it stay behind` : ""}</span>
+              <span>{skill.leftOut > 0 ? t("sharing.ai.skillLeft", { count: skill.leftOut }) : t("sharing.ai.skill")}</span>
             </span>
             {check(`skill:${skill.name}`, skill.name, skill.state)}
           </label>)}
           {group.tools.map((tool) => <label key={`t-${tool.name}`} className="share-row cursor-pointer">
             <span className="share-row-copy">
               <strong>{tool.name}</strong>
-              <span className="plugins-where">MCP server{tool.where ? `, ${tool.where}` : ""}{tool.needsValues ? `, ${plural(tool.needsValues, "value")} to fill in` : ""}</span>
+              <span className="plugins-where">{[t("sharing.ai.server"), tool.where, tool.needsValues ? t("sharing.ai.values", { count: tool.needsValues }) : ""].filter(Boolean).join(", ")}</span>
             </span>
             {check(`tool:${tool.name}`, tool.name, tool.state)}
           </label>)}
@@ -84,17 +89,17 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
     </div>}
     {result && <div role="status" className="flex flex-col gap-1 text-xs leading-5">
       <span className="font-medium">{result.skillsAdded.length || result.toolsAdded.length
-        ? `Brought in ${[result.skillsAdded.length ? plural(result.skillsAdded.length, "skill") : "", result.toolsAdded.length ? plural(result.toolsAdded.length, "MCP server") : ""].filter(Boolean).join(" and ")}.`
-        : "Nothing was brought in."}</span>
-      {result.skillsAdded.length > 0 && <span className="text-muted">Skills are copied into every bot's library.</span>}
-      {result.toolsAdded.length > 0 && <span className="text-muted">Servers are switched off. Turn them on in Settings, Connectors.</span>}
+        ? t("sharing.ai.brought", { what: brought(result) })
+        : t("sharing.ai.nothing")}</span>
+      {result.skillsAdded.length > 0 && <span className="text-muted">{t("sharing.ai.skillsCopied")}</span>}
+      {result.toolsAdded.length > 0 && <span className="text-muted">{t("sharing.ai.serversOff")}</span>}
       {result.skipped.map((entry) => <span key={entry.name} className="text-muted">{entry.name}: {entry.reason}</span>)}
     </div>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
     {(found || mode === "onboarding") && !result && <div className="flex flex-wrap items-center justify-end gap-2">
-      {mode === "onboarding" && <button type="button" className="button" onClick={() => onDone?.(null)}>Skip</button>}
-      {mode === "settings" && found && <button type="button" className="button" onClick={() => setFound(null)}>Cancel</button>}
-      {found && fresh > 0 && <button type="button" className="button primary" disabled={busy || !chosen.size} onClick={() => void bring()}>{busy ? "Bringing them in…" : "Bring them in"}</button>}
+      {mode === "onboarding" && <button type="button" className="button" onClick={() => onDone?.(null)}>{t("sharing.skip")}</button>}
+      {mode === "settings" && found && <button type="button" className="button" onClick={() => setFound(null)}>{t("common.cancel")}</button>}
+      {found && fresh > 0 && <button type="button" className="button primary" disabled={busy || !chosen.size} onClick={() => void bring()}>{busy ? t("sharing.ai.bringing") : t("sharing.ai.bring")}</button>}
     </div>}
   </div>;
 }

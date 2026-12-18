@@ -5,26 +5,29 @@ import { BotAvatar } from "../../Avatar.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf, Problem, ShareDialog } from "./ShareDialog.js";
 import { openShare } from "./store.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<ShareApi>("share");
 
 function Card({ card, open, remove }: { card: TemplateCard; open: () => void; remove?: () => void }) {
-  const counts = card.kind === "team" ? `${card.bots.length} bots · ${card.channels.length === 1 ? "1 channel" : `${card.channels.length} channels`}` : card.bots[0]?.role ?? "Bot";
+  const t = useT();
+  const counts = card.kind === "team" ? `${t("sharing.count.bot", { count: card.bots.length })} · ${t("sharing.count.channel", { count: card.channels.length })}` : card.bots[0]?.role ?? t("sharing.kind.bot");
   return <div className="share-card-wrap">
     <button type="button" className="share-card" onClick={open} aria-label={`${card.name}: ${card.description || counts}`}>
       <strong>{card.name}</strong>
       {card.description && <p>{card.description}</p>}
       <span className="share-card-foot">
         <span className="share-faces">{card.bots.slice(0, 5).map((bot) => <BotAvatar key={bot.name} bot={bot} size={22} />)}</span>
-        <span className="truncate">{counts}{card.skills ? ` · ${card.skills} ${card.skills === 1 ? "skill" : "skills"}` : ""}</span>
+        <span className="truncate">{counts}{card.skills ? ` · ${t("sharing.count.skill", { count: card.skills })}` : ""}</span>
       </span>
     </button>
-    {remove && <button type="button" className="icon-button share-card-remove" aria-label={`Remove ${card.name} from your templates`} title="Remove" onClick={remove}><Trash2 size={14} /></button>}
+    {remove && <button type="button" className="icon-button share-card-remove" aria-label={t("sharing.gallery.removeNamed", { name: card.name })} title={t("common.remove")} onClick={remove}><Trash2 size={14} /></button>}
   </div>;
 }
 
 /** Bundled teams and bots, and the ones the user saved; choosing one opens its review. */
 export function TemplateGallery({ close }: { close: () => void }) {
+  const t = useT();
   const [cards, setCards] = useState<TemplateCard[] | null>(null);
   const [problem, setProblem] = useState("");
   const [query, setQuery] = useState("");
@@ -46,23 +49,23 @@ export function TemplateGallery({ close }: { close: () => void }) {
     return (cards ?? []).filter((card) => !words || [card.name, card.description, ...card.bots.flatMap((bot) => [bot.name, bot.role])].join(" ").toLowerCase().includes(words));
   }, [cards, query]);
   const groups: { title: string; cards: TemplateCard[] }[] = [
-    { title: "Your templates", cards: shown.filter((card) => card.source === "saved") },
-    { title: "Teams", cards: shown.filter((card) => card.source === "builtin" && card.kind === "team") },
-    { title: "Bots", cards: shown.filter((card) => card.source === "builtin" && card.kind !== "team") },
+    { title: t("sharing.gallery.yours"), cards: shown.filter((card) => card.source === "saved") },
+    { title: t("sharing.gallery.teams"), cards: shown.filter((card) => card.source === "builtin" && card.kind === "team") },
+    { title: t("sharing.bots"), cards: shown.filter((card) => card.source === "builtin" && card.kind !== "team") },
   ];
-  return <ShareDialog title="Templates" wide close={close} footer={<>
-    <button type="button" className="button" onClick={() => openShare({ kind: "import" })}><Download size={14} />Import…</button>
+  return <ShareDialog title={t("sharing.templates")} wide close={close} footer={<>
+    <button type="button" className="button" onClick={() => openShare({ kind: "import" })}><Download size={14} />{t("sharing.importAction")}</button>
   </>}>
-    <label className="share-link" aria-label="Search templates">
-      <input type="search" placeholder="Search templates" value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
+    <label className="share-link" aria-label={t("sharing.gallery.search")}>
+      <input type="search" placeholder={t("sharing.gallery.search")} value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
     </label>
-    {cards === null && !problem && <p className="text-xs text-muted">Loading…</p>}
+    {cards === null && !problem && <p className="text-xs text-muted">{t("sharing.loading")}</p>}
     {groups.filter((group) => group.cards.length).map((group) => <section key={group.title} aria-label={group.title} className="flex flex-col gap-2">
       <h3>{group.title}</h3>
       <div className="share-gallery">{group.cards.map((card) => <Card key={`${card.source}-${card.id}`} card={card} open={() => void open(card)}
         remove={card.source === "saved" ? () => void remove(card) : undefined} />)}</div>
     </section>)}
-    {cards !== null && !shown.length && <p className="flex items-center gap-2 text-xs text-muted"><Search size={13} />No template matches “{query.trim()}”.</p>}
+    {cards !== null && !shown.length && <p className="flex items-center gap-2 text-xs text-muted"><Search size={13} />{t("sharing.gallery.noMatch", { query: query.trim() })}</p>}
     <Problem text={problem} />
   </ShareDialog>;
 }

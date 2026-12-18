@@ -1,4 +1,5 @@
 import type { ChartSpec } from "../../../../main/crew-features/data-tools.js";
+import { useT } from "../../locales/use-locale.js";
 
 const WIDTH = 560;
 const HEIGHT = 220;
@@ -29,8 +30,9 @@ export function ticks(min: number, max: number, count = 4): number[] {
 
 /** A bar or line chart of the view's first column (x) against its second (y), drawn as inline SVG. */
 export function DataChart({ chart, rows, title }: { chart: ChartSpec; rows: unknown[][]; title: string }) {
-  const points = rows.flatMap((row) => typeof row[1] === "number" && Number.isFinite(row[1]) ? [{ label: row[0] === null ? "(empty)" : String(row[0]), value: row[1] }] : []);
-  if (!points.length) return <p className="data-meta">No numbers to chart.</p>;
+  const t = useT();
+  const points = rows.flatMap((row) => typeof row[1] === "number" && Number.isFinite(row[1]) ? [{ label: row[0] === null ? t("sharing.data.empty") : String(row[0]), value: row[1] }] : []);
+  if (!points.length) return <p className="data-meta">{t("sharing.data.noNumbers")}</p>;
   const scale = ticks(Math.min(...points.map((point) => point.value)), Math.max(...points.map((point) => point.value)));
   const low = scale[0]!, high = scale.at(-1)!;
   const plotWidth = WIDTH - PAD.left - PAD.right, plotHeight = HEIGHT - PAD.top - PAD.bottom;
@@ -38,9 +40,9 @@ export function DataChart({ chart, rows, title }: { chart: ChartSpec; rows: unkn
   const band = plotWidth / points.length;
   const x = (index: number) => PAD.left + band * index + band / 2;
   const labelEvery = Math.max(1, Math.ceil(points.length / 8));
-  const yLabel = chart.agg ? (chart.agg === "count" ? "count" : `${chart.agg} of ${chart.y}`) : chart.y;
+  const yLabel = chart.agg ? (chart.agg === "count" ? t("sharing.data.count") : t("sharing.data.aggOf", { agg: chart.agg, y: chart.y })) : chart.y;
   return <figure className="data-chart">
-    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${title}: ${chart.type} chart of ${yLabel} by ${chart.x}`}>
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={t(chart.type === "bar" ? "sharing.data.chart.bar" : "sharing.data.chart.line", { title, y: yLabel, x: chart.x })}>
       {scale.map((tick) => <g key={tick}>
         <line className="data-chart-grid" x1={PAD.left} x2={WIDTH - PAD.right} y1={y(tick)} y2={y(tick)} />
         <text className="data-chart-tick" x={PAD.left - 6} y={y(tick)} dy="0.32em" textAnchor="end">{shortNumber(tick)}</text>
@@ -62,6 +64,6 @@ export function DataChart({ chart, rows, title }: { chart: ChartSpec; rows: unkn
         {point.label.length > 12 ? `${point.label.slice(0, 11)}…` : point.label}
       </text>)}
     </svg>
-    <figcaption className="data-meta">{yLabel} by {chart.x}</figcaption>
+    <figcaption className="data-meta">{t("sharing.data.by", { y: yLabel, x: chart.x })}</figcaption>
   </figure>;
 }

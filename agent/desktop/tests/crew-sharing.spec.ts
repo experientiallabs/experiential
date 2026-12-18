@@ -137,7 +137,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
     await review.getByRole("button", { name: "Add to crew" }).click();
     const added = page.getByRole("dialog", { name: "Added to your crew" });
     await expect(added).toContainText("Added 3 bots and 1 channel.");
-    await expect(added).toContainText("1 skill stay off");
+    await expect(added).toContainText("1 skill stays off");
     await shots(page, testInfo, "share-added");
     await added.getByRole("button", { name: "Open Launch team" }).click();
     const roster = await page.evaluate(() => window.desktop.crew.roster());

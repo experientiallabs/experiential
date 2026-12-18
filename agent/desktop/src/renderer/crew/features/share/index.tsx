@@ -25,6 +25,7 @@ import { useConnectors } from "../../../components/Connectors.js";
 import { Fragment } from "react";
 import { TemplateGallery } from "./TemplateGallery.js";
 import "./department-exporters.js";
+import { t, useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<ShareApi>("share");
 const isChannel = (record: CrewBot | CrewChannel): record is CrewChannel => "leadId" in record;
@@ -40,26 +41,33 @@ export function LibraryRow({ icon, label, line, open }: { icon: ReactNode; label
 
 /** Apps, with a nudge to connect one while none is connected. */
 function AppsRow() {
+  const t = useT();
   const { rows } = useConnectors();
   const connected = rows.filter((row) => row.connectionId).length;
-  return <LibraryRow icon={<Plug size={15} />} label="Apps" line={connected ? undefined : "Connect apps"} open={() => openShare({ kind: "apps" })} />;
+  return <LibraryRow icon={<Plug size={15} />} label={t("sharing.apps.title")} line={connected ? undefined : t("sharing.library.connect")} open={() => openShare({ kind: "apps" })} />;
 }
 
-sidebarSections.register({ id: "share-library", order: 50, render: () => <Section title="Library" add={() => openShare({ kind: "import" })} addLabel="Import a Crew file">
-  <LibraryRow icon={<LayoutGrid size={15} />} label="Templates" open={() => openShare({ kind: "gallery" })} />
-  <AppsRow />
-  {libraryRows.entries().map((row) => <Fragment key={row.id}>{row.render()}</Fragment>)}
-</Section> });
+/** The sidebar's Library section: Templates, Apps, then rows other features add. */
+function LibrarySection() {
+  const t = useT();
+  return <Section title={t("sharing.library.title")} add={() => openShare({ kind: "import" })} addLabel={t("sharing.library.import")}>
+    <LibraryRow icon={<LayoutGrid size={15} />} label={t("sharing.templates")} open={() => openShare({ kind: "gallery" })} />
+    <AppsRow />
+    {libraryRows.entries().map((row) => <Fragment key={row.id}>{row.render()}</Fragment>)}
+  </Section>;
+}
 
-chatMenuItems.register({ id: "share-export", order: 50, label: "Export…", appliesTo: ["bot", "channel"], run: (record) => openShare({ kind: "export", target: targetOf(record) }) });
-chatMenuItems.register({ id: "share-template", order: 51, label: "Save as template", appliesTo: ["bot", "channel"],
+sidebarSections.register({ id: "share-library", order: 50, render: () => <LibrarySection /> });
+
+chatMenuItems.register({ id: "share-export", order: 50, get label() { return t("sharing.exportAction"); }, appliesTo: ["bot", "channel"], run: (record) => openShare({ kind: "export", target: targetOf(record) }) });
+chatMenuItems.register({ id: "share-template", order: 51, get label() { return t("sharing.saveTemplate"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.saveTemplate(targetOf(record)); openShare({ kind: "gallery" }); } });
-chatMenuItems.register({ id: "share-transcript", order: 52, label: "Export conversation…", appliesTo: ["bot", "channel"],
+chatMenuItems.register({ id: "share-transcript", order: 52, get label() { return t("sharing.menu.conversation"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.exportConversation(targetOf(record)); } });
 
-profileTabs.register({ id: "share", order: 90, label: "Sharing", appliesTo: ["bot", "channel"], render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });
+profileTabs.register({ id: "share", order: 90, get label() { return t("sharing.tab.label"); }, appliesTo: ["bot", "channel"], render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });
 
-settingsSections.register({ id: "share", order: 50, label: "Sharing", render: (view) => <SharingSettings view={view} /> });
+settingsSections.register({ id: "share", order: 50, get label() { return t("sharing.tab.label"); }, render: (view) => <SharingSettings view={view} /> });
 
 /** The open sharing screen, plus the host's events: a bot opened a review, or the roster changed from the CLI. */
 function ShareOverlay({ view }: { view: CrewView }) {
@@ -84,7 +92,7 @@ function ShareOverlay({ view }: { view: CrewView }) {
 messageRenderers.register(toolRenderer({ id: "share-card", tool: "crew_share", render: ({ tool, running }) => {
   const token = tool.done && !tool.error ? cardToken(tool.output) : null;
   if (token) return <ExportCard token={token} />;
-  return <section className="crew-handoff" aria-label="Crew file"><p className="text-xs text-muted">{running && !tool.done ? "Preparing the Crew file…" : tool.output.split("\n")[0]}</p></section>;
+  return <section className="crew-handoff" aria-label={t("sharing.crewFile")}><p className="text-xs text-muted">{running && !tool.done ? t("sharing.card.preparing") : tool.output.split("\n")[0]}</p></section>;
 } }));
 
 overlays.register({ id: "share", render: (view) => <ShareOverlay view={view} /> });
