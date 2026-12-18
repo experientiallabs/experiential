@@ -1,4 +1,5 @@
 import type { CrewFeatureContext } from "./types.js";
+import type { DispatchPause } from "./board-caps.js";
 import { readBoard, type BoardFile } from "./board-model.js";
 
 /**
@@ -63,6 +64,13 @@ export interface BoardSettings {
   reportTo: string | null;
   /** When the person last caught up on the board. */
   lastSeenAt: number;
+  /** Automatic starts wait for this (a spend limit or no credits); null while they may go. */
+  dispatchPause: DispatchPause | null;
+}
+function readPause(value: unknown): DispatchPause | null {
+  const pause = value as Partial<DispatchPause> | null;
+  if (!pause || (pause.reason !== "app-cap" && pause.reason !== "credits") || typeof pause.since !== "number") return null;
+  return { reason: pause.reason, since: pause.since, until: typeof pause.until === "number" ? pause.until : null };
 }
 export function readSettings(value: unknown): BoardSettings {
   const stored = (value && typeof value === "object" ? value : {}) as Partial<Record<keyof BoardSettings, unknown>>;
@@ -70,6 +78,7 @@ export function readSettings(value: unknown): BoardSettings {
     autoDispatch: stored.autoDispatch !== false,
     reportTo: typeof stored.reportTo === "string" && stored.reportTo ? stored.reportTo : null,
     lastSeenAt: typeof stored.lastSeenAt === "number" && Number.isFinite(stored.lastSeenAt) ? stored.lastSeenAt : 0,
+    dispatchPause: readPause(stored.dispatchPause),
   };
 }
 export class SettingsStore extends JsonStore<BoardSettings> {
