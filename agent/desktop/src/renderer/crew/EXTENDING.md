@@ -57,6 +57,8 @@ helper.status;               // { status: "running" | "starting" | "restarting" 
 helper.onState((state) => {}); helper.onFlags((held) => {});
 await helper.permissions();  // { accessibility, screen } as macOS reports them for this app
 await helper.pointer();      // { x, y } in screen points
+await helper.element(x, y);  // { app, role, name, value } of the accessibility element there (needs Accessibility)
+await helper.press(x, y);    // presses the control there without moving the pointer; false when nothing pressable
 await helper.input({ kind: "click", x, y, button: "left", count: 1 }); // also move, drag, scroll, key, type
 ```
 

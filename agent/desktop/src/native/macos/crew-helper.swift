@@ -2,7 +2,7 @@
 // system's swiftc; links only Apple frameworks. It speaks JSON lines on stdin and stdout:
 //   out: {"type":"ready","version":1}            once, at start
 //   out: {"type":"flags","flags":["control",...]} whenever the held modifier keys change
-//   in:  {"id":1,"cmd":"ping"|"permissions"|"pointer"|"element"|"input", ...}
+//   in:  {"id":1,"cmd":"ping"|"permissions"|"pointer"|"element"|"press"|"input", ...}
 //   out: {"id":1,"ok":true,...} or {"id":1,"ok":false,"error":"..."}
 // Modifier state is read with CGEventSource.flagsState, which needs no permission. Input events
 // need the app's Accessibility permission; macOS attributes them to the app that started us.
@@ -104,6 +104,19 @@ func element(at x: Double, _ y: Double) -> [String: Any] {
   return result
 }
 
+/** Presses a control under a point through accessibility, without moving the user's pointer. False when there is nothing to press. */
+func press(at x: Double, _ y: Double) -> Bool {
+  var found: AXUIElement?
+  guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &found) == .success, let item = found else { return false }
+  var role: CFTypeRef?
+  AXUIElementCopyAttributeValue(item, kAXRoleAttribute as CFString, &role)
+  let pressable = ["AXButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXMenuBarItem", "AXLink", "AXPopUpButton", "AXDisclosureTriangle", "AXTab"]
+  guard let name = role as? String, pressable.contains(name) else { return false }
+  var actions: CFArray?
+  guard AXUIElementCopyActionNames(item, &actions) == .success, let list = actions as? [String], list.contains(kAXPressAction as String) else { return false }
+  return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+}
+
 func answer(_ line: String) {
   guard let data = line.data(using: .utf8), let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = request["id"] else { return }
   switch request["cmd"] as? String {
@@ -118,6 +131,9 @@ func answer(_ line: String) {
     var reply = element(at: number(request["x"]) ?? 0, number(request["y"]) ?? 0)
     reply["id"] = id; reply["ok"] = true
     send(reply)
+  case "press":
+    guard AXIsProcessTrusted() else { send(["id": id, "ok": false, "error": "Accessibility is not allowed for this app."]); return }
+    send(["id": id, "ok": true, "pressed": press(at: number(request["x"]) ?? 0, number(request["y"]) ?? 0)])
   case "input":
     guard AXIsProcessTrusted() else { send(["id": id, "ok": false, "error": "Accessibility is not allowed for this app."]); return }
     do { try perform(request["action"] as? [String: Any] ?? [:]); send(["id": id, "ok": true]) }

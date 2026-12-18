@@ -58,6 +58,7 @@ export function ScreenView({ overview, conversationId, frames, botName, botId, c
     : latest ? `${latest.caption} · ${clock(latest.at)}` : `${botName} has not looked at the screen yet.`;
   const picture = watching && live.frame ? live.frame.dataUrl : latestUrl;
   return <section aria-label="Screen" className="screen-view">
+    <span className="screen-label">{overview.platform === "darwin" ? "This Mac" : "This computer"}{display && overview.displays.length > 1 ? ` · ${display.name}` : ""}</span>
     {overview.displays.length > 1 && <label className="screen-display">
       <span>Display</span>
       <select value={display?.id ?? ""} onChange={(event) => void computerApi.setDisplay(botId, event.target.value).catch((error: Error) => report(error.message))}>

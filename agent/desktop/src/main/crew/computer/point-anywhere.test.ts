@@ -12,6 +12,7 @@ function fakeHelper(points: { x: number; y: number }[]) {
     start: async () => {},
     pointer: async () => points[Math.min(index++, points.length - 1)]!,
     element: async () => ({ app: "Mail", role: "button", name: "Send" }),
+    permissions: async () => ({ accessibility: true, screen: true }),
     press: (flags: Modifier[]) => { for (const listener of listeners) listener(flags); },
   };
 }
@@ -86,4 +87,16 @@ it("a triple tap of ⌃ records pictures until the next one, then sends them wit
 it("describes an element in plain words", () => {
   expect(describeElement(null)).toBe("");
   expect(describeElement({ role: "text field", value: "hello" })).toBe(' The pointer was on a text field showing "hello".');
+});
+
+it("says beside the pointer which permission is missing instead of capturing", async () => {
+  const helper = { ...fakeHelper([{ x: 5, y: 5 }]), permissions: async () => ({ accessibility: true, screen: false }) };
+  const { deps: d } = deps(helper as ReturnType<typeof fakeHelper>, null);
+  const pointing = new PointAnywhere(d);
+  pointing.setPointing(true);
+  helper.press(["control", "option"]); await tick(300);
+  helper.press([]); await tick(50);
+  expect(d.askNearPointer).toHaveBeenCalledWith(expect.objectContaining({ title: "exp-code needs your permission", note: "Allow Screen Recording in System Settings." }));
+  expect(d.save).not.toHaveBeenCalled();
+  pointing.stop();
 });

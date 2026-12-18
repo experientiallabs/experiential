@@ -4,7 +4,7 @@ import { SettingsGroup, SettingsRow } from "../../components/SettingsSections.js
 import { useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { SavedStepsList } from "./SavedSteps.js";
-import { clock, computerApi, useComputer } from "./state.js";
+import { clock, computerApi, useComputer, useFrameUrl } from "./state.js";
 
 /** Electron's accelerator in macOS key symbols: CommandOrControl+Shift+Escape → ⌘⇧Esc. */
 export function shortcutLabel(accelerator: string): string {
@@ -26,7 +26,7 @@ export function ComputerSettings() {
   useEffect(() => setCurrent(overview), [overview]);
   useEffect(() => { void computerApi.activity().then(setActivity, () => {}); }, [overview?.control]);
   if (!current) return <p className="text-xs text-muted">{problem || "Loading..."}</p>;
-  async function change(key: "enabled" | "keepAwake" | "pointAnywhere" | "showAndTell", value: boolean) {
+  async function change(key: "enabled" | "keepAwake" | "pointAnywhere" | "showAndTell" | "savedSteps", value: boolean) {
     setError("");
     try { setCurrent(await computerApi.setSettings({ [key]: value })); } catch (failure) { setError((failure as Error).message); }
   }
@@ -54,7 +54,13 @@ export function ComputerSettings() {
         <span className="settings-value">{helperWords[helper.status]}</span>
       </SettingsRow>}
     </SettingsGroup>
+    <SettingsGroup title="Who works where">
+      <Computers />
+    </SettingsGroup>
     <SettingsGroup title="Saved steps">
+      <SettingsRow title="Repeat computer tasks without the model" description="Save a turn's steps and run them again; off stops saving and repeating.">
+        <input type="checkbox" role="switch" className="browser-access-switch" aria-label="Repeat computer tasks without the model" checked={current.settings.savedSteps} onChange={(event) => void change("savedSteps", event.target.checked)} />
+      </SettingsRow>
       <SavedStepsList manage names={new Map(view.roster.bots.map((bot) => [bot.id, bot.name]))} report={(problem) => setError(problem)} />
     </SettingsGroup>
     <SettingsGroup title="Activity">
@@ -65,6 +71,25 @@ export function ComputerSettings() {
       </li>)}</ol> : <p className="py-3 text-xs text-muted">Every computer action a bot takes is listed here.</p>}
       {activity.length > 0 && <div className="flex justify-end pb-3"><button type="button" className="button" onClick={() => void computerApi.clearActivity().then(() => setActivity([]))}>Clear</button></div>}
     </SettingsGroup>
+    <div className="flex justify-end"><button type="button" className="screen-link" onClick={() => void computerApi.openSettingsFile().catch((failure: Error) => setError(failure.message))}>Open the settings file</button></div>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}
   </>;
+}
+
+const placeNames = { off: "No computer", auto: "Lets it choose", mac: "This Mac", sandbox: "Private sandbox" } as const;
+/** Every bot that may use a computer: where it works, whether it is using it now, and its latest picture. */
+function Computers() {
+  const [list, setList] = useState<Awaited<ReturnType<typeof computerApi.computers>> | null>(null);
+  const { overview } = useComputer();
+  useEffect(() => { void computerApi.computers().then(setList, () => setList([])); }, [overview?.control]);
+  if (!list?.length) return <p className="py-3 text-xs text-muted">No bot uses a computer yet. Choose one in a bot's Screen tab.</p>;
+  return <ul className="screen-computers">{list.map((entry) => <li className="screen-computer" key={entry.botId}>
+    {entry.frame ? <Thumb conversationId={entry.frame.conversationId} id={entry.frame.id} /> : <span className="screen-step-thumb" aria-hidden />}
+    <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{entry.name}</strong><span className="block text-[11px] text-muted">{placeNames[entry.place]}</span></span>
+    <span className="text-[11px] text-muted">{entry.working ? "Working" : "Idle"}</span>
+  </li>)}</ul>;
+}
+function Thumb({ conversationId, id }: { conversationId: string; id: string }) {
+  const url = useFrameUrl(conversationId, id);
+  return <span className="screen-step-thumb">{url && <img src={url} alt="" />}</span>;
 }

@@ -14,6 +14,7 @@ export function PermissionRows({ overview, changed }: { overview: ComputerOvervi
     setProblem("");
     try { changed(await computerApi.requestAccess(kind)); setAsked(true); } catch (error) { setProblem((error as Error).message); }
   }
+  if (overview.platform === "linux" && permissions.screen === "granted" && permissions.accessibility) return <p className="screen-note" role="note">Ready for approved bot actions.</p>;
   const rows = [
     { kind: "screen" as const, title: "Screen Recording", state: screenWords[permissions.screen], ok: permissions.screen === "granted" },
     { kind: "accessibility" as const, title: "Accessibility", state: permissions.accessibility ? "Allowed" : "Not granted", ok: permissions.accessibility },

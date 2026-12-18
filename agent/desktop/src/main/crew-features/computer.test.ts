@@ -55,7 +55,8 @@ async function start(granted = true) {
 
 it("offers nothing until the user lets a bot use the Mac and turns computer use on", async () => {
   const { call, bot, names, platform } = await start();
-  expect(await names()).toEqual([]);
+  // A bot without a computer can only ask for one.
+  expect(await names()).toEqual(["request_computer"]);
   await call("setPlace", bot.id, "mac");
   expect(placeOf(roster.roster().bots[0])).toBe("mac");
   expect(await names()).toEqual([]);
@@ -187,4 +188,20 @@ it("under Auto a bot picks a computer per conversation; the user's pin overrides
   expect((await app.extend(plan(roster.roster().bots[0]!))).tools?.[0]?.tools.map((tool) => tool.name) ?? []).not.toContain("computer_click");
   await call("setPin", bot.conversationId, null);
   await expect(call("setPin", bot.conversationId, "cloud")).rejects.toThrow(/Choose where/);
+});
+
+it("a bot may ask for a computer, the user may turn its shell off, and Settings lists who works where", async () => {
+  const { call, bot, app, plan } = await start();
+  const session = (await app.extend(plan(roster.roster().bots[0]!))).tools![0]!;
+  expect(await session.call("request_computer", { place: "sandbox", reason: "To build the project" }, new AbortController().signal, async () => true)).toMatch(/allowed your private sandbox/);
+  expect(placeOf(roster.roster().bots[0])).toBe("sandbox");
+  await call("setShell", bot.id, false);
+  const gate = (await app.extend(plan(roster.roster().bots[0]!))).gate!;
+  await expect(gate("bash", new AbortController().signal)).rejects.toThrow(/turned off shell commands/);
+  await gate("read", new AbortController().signal);
+  await call("setPlace", bot.id, "mac");
+  expect(roster.roster().bots[0]!.extensions.computer).toMatchObject({ place: "mac", shell: false });
+  expect(await call("computers")).toEqual([{ botId: bot.id, name: "Nova", place: "mac", working: false, frame: null }]);
+  await call("setSettings", { savedSteps: false });
+  await expect(call("saveSteps", bot.id, "x", [])).rejects.toThrow(/off in Settings/);
 });

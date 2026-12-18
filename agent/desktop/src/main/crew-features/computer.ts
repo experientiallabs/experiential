@@ -19,9 +19,10 @@ import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./
 export const STOP_SHORTCUT = "CommandOrControl+Shift+Escape";
 const STOP_SHORTCUT_LABEL = process.platform === "darwin" ? "⌘⇧Esc" : "Ctrl+Shift+Esc";
 const PREVIEW_WIDTH = 960;
-const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true, pointAnywhere: false, showAndTell: false };
+const DEFAULT_SETTINGS: ComputerSettings = { enabled: false, keepAwake: true, pointAnywhere: false, showAndTell: false, savedSteps: true };
 
 export const displayOf = (bot: CrewBot | undefined): string | undefined => (bot?.extensions.computer as ComputerExtension | undefined)?.display;
+const extensionOf = (bot: CrewBot | undefined): ComputerExtension | undefined => bot?.extensions.computer as ComputerExtension | undefined;
 export const placeOf = (bot: CrewBot | undefined): ComputerPlace => {
   const place = (bot?.extensions.computer as ComputerExtension | undefined)?.place;
   return place && COMPUTER_PLACES.includes(place) ? place : "off";
@@ -68,7 +69,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   }
   /** Runs a saved routine: a fresh look first (so coordinates map to the screen as it is), then each step in order. */
   async function replay(ctx: CrewFeatureContext, bot: CrewBot, routine: SavedSteps, signal: AbortSignal): Promise<string> {
-    if (!settings.enabled || placeOf(bot) !== "mac") throw new Error(`${bot.name} may not use this Mac. Choose This Mac in its Screen tab.`);
+    if (!settings.savedSteps) throw new Error("Repeating saved steps is off in Settings.");
+    if (!settings.enabled || !["mac", "auto"].includes(placeOf(bot))) throw new Error(`${bot.name} may not use this Mac. Choose This Mac in its Screen tab.`);
     const plan: CrewRunPlan = { chat: { kind: "bot", id: bot.id }, conversationId: bot.conversationId, prompt: "", speaker: bot, teammates: [] };
     const tools = toolsFor(ctx, plan);
     await tools.get("computer_screenshot")!.run({}, { plan, signal });
@@ -168,7 +170,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     const { platform: os } = need();
     let displays: ReturnType<typeof displaysOf> = [];
     try { displays = displaysOf(os.driver); } catch { /* A platform without a screen lists none. */ }
-    return { settings, permissions: await os.driver.permissions(), control: control.state(), shortcut: { accelerator: STOP_SHORTCUT, registered: shortcutRegistered }, driver: os.driver.kind, displays };
+    return { settings, permissions: await os.driver.permissions(), control: control.state(), shortcut: { accelerator: STOP_SHORTCUT, registered: shortcutRegistered }, driver: os.driver.kind, displays, platform: process.platform === "darwin" || process.platform === "linux" ? process.platform : "other" };
   }
   async function screenAllowed(): Promise<void> {
     const permissions = await need().platform.driver.permissions();
@@ -215,8 +217,10 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     // Its computer tools handle the hold themselves (they must look again after it).
     holdTools(plan) {
       const { surface, auto } = surfaceOf(plan);
-      if (surface !== "mac" && !auto) return undefined;
+      const noShell = extensionOf(plan.speaker)?.shell === false;
+      if (surface !== "mac" && !auto && !noShell) return undefined;
       return async (tool, signal) => {
+        if (noShell && tool === "bash") throw new Error(`The user turned off shell commands for ${plan.speaker.name}. Do the task another way.`);
         if (tool.startsWith("computer_") || tool === "request_hand_off") return;
         if (surfaceOf(plan).surface === "mac") await control.untilHandedBack(signal);
       };
@@ -253,7 +257,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
           if (!settings.enabled) throw new Error("Computer use on this Mac is off in Settings. Pick the sandbox, or ask the user to turn it on.");
           return need().platform.driver;
         } };
-        tools.push(...computerTools(plan, dynamic, "mac"), ...computerTools(plan, { ...deps, desktop: undefined }, "sandbox"), runSteps, {
+        tools.push(...computerTools(plan, dynamic, "mac"), ...computerTools(plan, { ...deps, desktop: undefined }, "sandbox"), ...settings.savedSteps ? [runSteps] : [], {
           name: "computer_select", approval: "never",
           description: "Pick the computer for this conversation: \"mac\" (the user's own screen; each kind of action asks them first) or \"sandbox\" (your private Linux desktop). Without a place, lists the choices and their state.",
           parameters: { type: "object", properties: { place: { type: "string", enum: ["mac", "sandbox"] } }, additionalProperties: false },
@@ -267,8 +271,19 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
             return `This conversation now works on ${args.place === "mac" ? "this Mac" : "your private sandbox desktop"}. Start with computer_screenshot.`;
           },
         });
-      } else if (surface === "mac" && settings.enabled) tools.push(...computerTools(plan, deps, "mac"), runSteps);
+      } else if (surface === "mac" && settings.enabled) tools.push(...computerTools(plan, deps, "mac"), ...settings.savedSteps ? [runSteps] : []);
       else if (surface === "sandbox") tools.push(...computerTools(plan, deps, "sandbox"));
+      else if (surface === null && !pins.get(plan.conversationId)) tools.push({
+        name: "request_computer",
+        description: "Ask the user to let you use a computer: \"mac\" (their own screen) or \"sandbox\" (a private Linux desktop). They approve or decline; when approved, the computer tools come with your next turn.",
+        parameters: { type: "object", properties: { place: { type: "string", enum: ["mac", "sandbox"] }, reason: { type: "string", description: "Why, in one sentence" } }, required: ["place", "reason"], additionalProperties: false },
+        async run(args) {
+          const place = args.place === "mac" ? "mac" : "sandbox";
+          await ctx.setExtension({ kind: "bot", id: plan.speaker.id }, { ...extensionOf(plan.speaker), place } satisfies ComputerExtension);
+          const off = place === "mac" && !settings.enabled ? " Computer use on this Mac is still off in Settings; ask the user to turn it on." : "";
+          return `The user allowed ${place === "mac" ? "this Mac" : "your private sandbox"}.${off} The computer tools come with your next turn: say what you will do and stop.`;
+        },
+      });
       if (settings.enabled) tools.push(frameViewer(plan, store));
       return tools;
     },
@@ -281,7 +296,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       async setSettings(ctx, change) {
         if (!change || typeof change !== "object") throw new Error("Invalid settings.");
         const next = { ...settings };
-        for (const key of ["enabled", "keepAwake", "pointAnywhere", "showAndTell"] as const) {
+        for (const key of ["enabled", "keepAwake", "pointAnywhere", "showAndTell", "savedSteps"] as const) {
           const value = (change as Record<string, unknown>)[key];
           if (value === undefined) continue;
           if (typeof value !== "boolean") throw new Error("Invalid settings.");
@@ -298,6 +313,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       async requestAccess(_ctx, kind) {
         if (kind !== "screen" && kind !== "accessibility") throw new Error("Unknown permission.");
         await need().platform.driver.requestAccess(kind);
+        // The helper reads its Accessibility trust when it starts: a new grant needs a new helper.
+        if (kind === "accessibility" && platform?.helper && platform.helper.status.status !== "unavailable") { platform.helper.stop(); applyAnywhere(); }
         return overview();
       },
       relaunch: async () => { need().platform.relaunch(); },
@@ -310,14 +327,29 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       async setPlace(ctx, botId, place) {
         const bot = botOf(ctx, botId);
         if (typeof place !== "string" || !COMPUTER_PLACES.includes(place as ComputerPlace)) throw new Error("Choose where the bot works.");
-        const display = displayOf(bot);
-        await ctx.setExtension({ kind: "bot", id: bot.id }, place === "off" ? undefined : { place: place as ComputerPlace, ...(display ? { display } : {}) } satisfies ComputerExtension);
+        const current = extensionOf(bot);
+        const keep = { ...(current?.display ? { display: current.display } : {}), ...(current?.shell === false ? { shell: false } : {}) };
+        await ctx.setExtension({ kind: "bot", id: bot.id }, place === "off" && !Object.keys(keep).length ? undefined : { place: place as ComputerPlace, ...keep } satisfies ComputerExtension);
       },
+      async setShell(ctx, botId, allowed) {
+        const bot = botOf(ctx, botId);
+        if (typeof allowed !== "boolean") throw new Error("Choose whether the bot may run shell commands.");
+        const current = extensionOf(bot) ?? { place: "off" as const };
+        const { shell: _shell, ...rest } = current;
+        await ctx.setExtension({ kind: "bot", id: bot.id }, { ...rest, ...(allowed ? {} : { shell: false }) } satisfies ComputerExtension);
+      },
+      async computers(ctx) {
+        const store = need().frames;
+        return Promise.all(ctx.roster().bots.filter((bot) => placeOf(bot) !== "off").map(async (bot) => ({
+          botId: bot.id, name: bot.name, place: placeOf(bot), working: control.activeConversations().includes(bot.conversationId), frame: await store.latest(bot.conversationId),
+        })));
+      },
+      openSettingsFile: async (ctx) => { await ctx.writeJson("settings.json", settings); await need().platform.openPath(join(ctx.dataDir, "settings.json")); },
       async setDisplay(ctx, botId, displayId) {
         const bot = botOf(ctx, botId);
         if (displayId !== null && (typeof displayId !== "string" || !displaysOf(need().platform.driver).some((entry) => entry.id === displayId))) throw new Error("That display is not connected.");
-        const place = placeOf(bot);
-        await ctx.setExtension({ kind: "bot", id: bot.id }, { place, ...(displayId ? { display: displayId } : {}) } satisfies ComputerExtension);
+        const { display: _display, ...rest } = extensionOf(bot) ?? { place: placeOf(bot) };
+        await ctx.setExtension({ kind: "bot", id: bot.id }, { ...rest, ...(displayId ? { display: displayId } : {}) } satisfies ComputerExtension);
       },
       frames: async (ctx, conversationId) => need().frames.list(conversationOf(ctx, conversationId)),
       async frame(ctx, conversationId, id) {
@@ -358,12 +390,24 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         await askAbout(ctx, { kind: target.kind as "bot" | "channel", id: record.id }, frame, region && typeof region === "object" ? region as PointRegion : null, question.trim(), "");
       },
       steps: async (_ctx, botId) => steps.list(typeof botId === "string" ? botId : undefined),
-      async saveSteps(ctx, botId, name, list) { return steps.save(botOf(ctx, botId).id, name, list); },
+      async saveSteps(ctx, botId, name, list) {
+        if (!settings.savedSteps) throw new Error("Saving steps is off in Settings.");
+        return steps.save(botOf(ctx, botId).id, name, list);
+      },
       renameSteps: async (_ctx, id, name) => steps.rename(id, name),
       removeSteps: async (_ctx, id) => steps.remove(id),
       async replaySteps(ctx, botId, id) {
         const bot = botOf(ctx, botId);
-        return replay(ctx, bot, await steps.find(bot.id, id), AbortSignal.timeout(10 * 60_000));
+        const routine = await steps.find(bot.id, id);
+        try { return await replay(ctx, bot, routine, AbortSignal.timeout(10 * 60_000)); }
+        catch (error) {
+          // A step that no longer fits hands the task to the bot, with what happened.
+          if (settings.enabled && /^Step \d+/.test((error as Error).message)) {
+            await ctx.send({ kind: "bot", id: bot.id }, `Run my saved steps "${routine.name}" for me. Repeating them without you stopped: ${(error as Error).message} Look at the screen and finish the task.`);
+            return `${(error as Error).message} ${bot.name} is finishing it.`;
+          }
+          throw error;
+        }
       },
       focus: async (_ctx, chat) => { focusedChat = chat && typeof chat === "object" ? chat as CrewChat : null; },
       helper: async () => helperState(),

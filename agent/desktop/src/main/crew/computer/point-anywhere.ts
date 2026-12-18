@@ -21,7 +21,7 @@ export interface FocusedChat { chat: CrewChat; conversationId: string; name: str
 export type AskNearPointer = (options: { at: Point; title: string; placeholder: string; note?: string }) => Promise<string | null>;
 
 export interface PointAnywhereDeps {
-  helper: Pick<NativeHelper, "onFlags" | "start" | "pointer" | "element">;
+  helper: Pick<NativeHelper, "onFlags" | "start" | "pointer" | "element" | "permissions">;
   driver(): ComputerDriver;
   focused(): FocusedChat | null;
   askNearPointer: AskNearPointer;
@@ -72,6 +72,13 @@ export class PointAnywhere {
   private async down(): Promise<void> {
     try {
       const at = await this.deps.helper.pointer();
+      // Without the two permissions a capture is empty and the element unknown: say so beside the pointer.
+      const allowed = await this.deps.helper.permissions().catch(() => ({ accessibility: false, screen: false }));
+      if (!allowed.screen || !allowed.accessibility) {
+        this.trail = [];
+        void this.deps.askNearPointer({ at, title: "exp-code needs your permission", placeholder: "", note: `Allow ${[!allowed.screen ? "Screen Recording" : "", !allowed.accessibility ? "Accessibility" : ""].filter(Boolean).join(" and ")} in System Settings.` });
+        return;
+      }
       this.trail = [at];
       const driver = this.deps.driver();
       const display = displayAt(displaysOf(driver), at);

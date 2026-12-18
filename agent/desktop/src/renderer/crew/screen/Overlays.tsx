@@ -49,10 +49,14 @@ function Thumb({ conversationId, frame, current, pick }: { conversationId: strin
 function Watch({ displayId }: { displayId: string | null }) {
   const ref = useModal();
   const live = useLivePreview(true, displayId);
+  const { overview } = useComputer();
+  const taken = overview?.control.taken === true;
   return <dialog ref={ref} className="screen-dialog screen-viewer" aria-label="Watching this Mac" onClose={() => screenOverlay.close()}>
     <header>
-      <strong className="flex-1">Watching this Mac</strong>
+      <strong className="flex-1">{taken ? "You have the screen" : "Watching this Mac"}</strong>
       {live.frame && <span className="text-xs text-muted">Live · {clock(live.frame.at)}</span>}
+      {taken ? <button type="button" className="button" onClick={() => void computerApi.handBack()}><Hand size={13} aria-hidden />Hand back</button>
+        : <button type="button" className="button" onClick={() => void computerApi.take()}><Hand size={13} aria-hidden />Take control</button>}
       <button type="button" className="icon-button" aria-label="Close" onClick={() => ref.current?.close()}><X size={16} /></button>
     </header>
     <div className="screen-viewer-body">{live.frame ? <img src={live.frame.dataUrl} alt="Live picture of this Mac's screen" /> : <span className="text-xs text-muted">{live.problem || "Starting..."}</span>}</div>
@@ -116,6 +120,8 @@ export function ScreenOverlayHost() {
   }
 }
 
+const handOffTitles = { sign_in: "Sign-in needed.", check: "A human check is needed.", payment: "Payment details needed.", approval: "Your approval is needed.", other: "Over to you." } as const;
+
 /** While the user has the screen: a bar that says so, with Hand back. And any bot's request to take over. */
 export function ControlBar() {
   const { overview } = useComputer();
@@ -124,7 +130,7 @@ export function ControlBar() {
   const request = control.handOffs[0];
   return <div className="screen-control-bar" role="status" aria-label="Screen control">
     <Hand size={14} aria-hidden />
-    {request ? <span className="min-w-0 flex-1 truncate"><strong>{request.botName} needs you:</strong> {request.reason}</span>
+    {request ? <span className="min-w-0 flex-1 truncate"><strong>{handOffTitles[request.kind ?? "other"]}</strong> {request.botName}: {request.reason}</span>
       : <span className="min-w-0 flex-1 truncate">You have the screen. Bots wait until you hand it back.</span>}
     {request && !control.taken && <>
       <button type="button" className="button" onClick={() => void computerApi.declineHandOff(request.id)}>Not now</button>

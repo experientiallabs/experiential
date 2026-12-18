@@ -10,7 +10,13 @@ import type { ComputerPermissions, ComputerPlace, DisplayInfo } from "./types.js
 export type { ActivityEntry, ComputerControlState, ComputerPermissions, ComputerPlace, DisplayInfo, FrameRecord, SandboxStatus };
 
 /** A bot's computer setting, saved as `extensions.computer` on the bot. */
-export interface ComputerExtension { place: ComputerPlace; /** The display the bot looks at first (its id); the main one when absent. */ display?: string }
+export interface ComputerExtension {
+  place: ComputerPlace;
+  /** The display the bot looks at first (its id); the main one when absent. */
+  display?: string;
+  /** False: the bot may not run shell commands (bash) on this computer. */
+  shell?: boolean;
+}
 
 /** Settings that apply to every bot. Computer use starts off: the user turns it on. */
 export interface ComputerSettings {
@@ -19,6 +25,8 @@ export interface ComputerSettings {
   pointAnywhere: boolean;
   /** Triple-tap ⌃ in any app to record what you do for the open bot. */
   showAndTell: boolean;
+  /** Save a turn's computer steps and run them again without the model. */
+  savedSteps: boolean;
 }
 
 export interface ComputerOverview {
@@ -30,6 +38,7 @@ export interface ComputerOverview {
   /** "stub" in tests: the screen is simulated. */
   driver: "mac" | "stub";
   displays: DisplayInfo[];
+  platform: "darwin" | "linux" | "other";
 }
 
 export interface PreviewFrame { dataUrl: string; width: number; height: number; at: number }
@@ -44,6 +53,12 @@ export interface ComputerApi {
   relaunch(): Promise<void>;
   setPlace(botId: string, place: ComputerPlace): Promise<void>;
   setDisplay(botId: string, displayId: string | null): Promise<void>;
+  /** Whether the bot may run shell commands on this computer. */
+  setShell(botId: string, allowed: boolean): Promise<void>;
+  /** Every bot's computer, its state and its latest picture, for Settings. */
+  computers(): Promise<{ botId: string; name: string; place: ComputerPlace; working: boolean; frame: FrameRecord | null }[]>;
+  /** Opens the computer settings file in the default editor. */
+  openSettingsFile(): Promise<void>;
   /** This chat's pin: where it works regardless of the bot's setting (null: follow the bot). */
   pin(conversationId: string): Promise<Pin | null>;
   setPin(conversationId: string, place: Pin["place"] | null): Promise<void>;

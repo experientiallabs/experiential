@@ -4,6 +4,7 @@ import { COMPUTER_TOOLS, FrameStrip } from "../screen/FrameStrip.js";
 import { ControlBar, ScreenOverlayHost } from "../screen/Overlays.js";
 import { ScreenHeader } from "../screen/ScreenHeader.js";
 import { PlaceChip } from "../screen/PlaceChip.js";
+import { ScreenBoundary } from "../screen/ScreenBoundary.js";
 import { placeOf, ScreenTab } from "../screen/ScreenTab.js";
 import { useEffect } from "react";
 import { COMPUTER, computerApi, screenOverlay, useComputer } from "../screen/state.js";
@@ -18,7 +19,7 @@ import { settingsSections } from "../slots/settings.js";
 import type { CrewView } from "../slots/types.js";
 
 // Local computer use: this Mac's screen and a private sandbox per bot.
-profileTabs.register({ id: "screen", label: "Screen", appliesTo: ["bot"], order: 40, render: ({ bot, view }) => bot ? <ScreenTab key={bot.id} bot={bot} report={view.report} /> : null });
+profileTabs.register({ id: "screen", label: "Screen", appliesTo: ["bot"], order: 40, render: ({ bot, view }) => bot ? <ScreenBoundary key={bot.id}><ScreenTab bot={bot} report={view.report} /></ScreenBoundary> : null });
 for (const tool of COMPUTER_TOOLS) {
   messageRenderers.register(toolRenderer({ id: `computer-${tool.replaceAll("_", "-")}`, tool,
     render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} botId={view.channel ? undefined : view.bot?.id} /> }));

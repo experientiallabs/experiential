@@ -149,7 +149,7 @@ export class NativeHelper {
   }
 
   /** Sends one command and waits for its answer. */
-  async request(cmd: "ping" | "permissions" | "pointer" | "element" | "input", extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  async request(cmd: "ping" | "permissions" | "pointer" | "element" | "press" | "input", extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     if (!this.process?.stdin) await this.start();
     const stdin = this.process?.stdin;
     if (!stdin) throw new Error("The native helper is not running.");
@@ -170,6 +170,8 @@ export class NativeHelper {
     return { x: Number(answer.x), y: Number(answer.y) };
   }
   async input(action: Record<string, unknown>): Promise<void> { await this.request("input", { action }); }
+  /** Presses the button, link, checkbox or menu item under a point through accessibility, without moving the pointer. */
+  async press(x: number, y: number): Promise<boolean> { return (await this.request("press", { x, y })).pressed === true; }
   /** The accessibility element under a screen point (needs Accessibility): its app, role, name and value. */
   async element(x: number, y: number): Promise<ElementInfo> {
     const answer = await this.request("element", { x, y });

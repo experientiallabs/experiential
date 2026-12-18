@@ -65,7 +65,7 @@ it("sends input as Quartz events through osascript, and types by pasting with th
 it("sends input through the native helper when the build has one, typing without the clipboard", async () => {
   const mac = apis();
   const sent: Record<string, unknown>[] = [];
-  const helper = { status: { status: "running", restarts: 0, problem: null }, input: vi.fn(async (action: Record<string, unknown>) => { sent.push(action); }) };
+  const helper = { status: { status: "running", restarts: 0, problem: null }, press: vi.fn(async () => false), input: vi.fn(async (action: Record<string, unknown>) => { sent.push(action); }) };
   const script = vi.fn(async () => "ok");
   const driver = new MacComputerDriver(mac.value, script, async () => {}, helper as never);
   await driver.type("héllo", new AbortController().signal);
@@ -85,4 +85,14 @@ it("lists every display and captures the one asked for", async () => {
   const frame = await driver.capture(1280, "png", new AbortController().signal, "2");
   expect(frame.display).toMatchObject({ id: "2", y: -200 });
   expect(value.desktopCapturer.getSources).toHaveBeenLastCalledWith({ types: ["screen"], thumbnailSize: { width: 1280, height: 720 } });
+});
+
+it("presses a control through accessibility first, so the pointer stays put", async () => {
+  const helper = { status: { status: "running", restarts: 0, problem: null }, press: vi.fn(async () => true), input: vi.fn(async () => {}) };
+  const driver = new MacComputerDriver(apis().value, vi.fn(async () => "ok"), async () => {}, helper as never);
+  await driver.click({ x: 3, y: 4 }, "left", 1, new AbortController().signal);
+  expect(helper.press).toHaveBeenCalledWith(3, 4);
+  expect(helper.input).not.toHaveBeenCalled();
+  await driver.click({ x: 3, y: 4 }, "left", 2, new AbortController().signal);
+  expect(helper.input).toHaveBeenCalledTimes(1);
 });

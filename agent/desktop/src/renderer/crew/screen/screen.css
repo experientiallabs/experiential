@@ -89,3 +89,10 @@ button.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); }
 .screen-chip select { appearance: none; max-width: 220px; border: 0; border-radius: 6px; background: transparent; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--color-muted); cursor: pointer; }
 .screen-chip select:hover { background: var(--color-hover); color: var(--color-ink); }
 .screen-chip select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-place [data-tone="warn"] { color: light-dark(#a35d00, #ffd28a); }
+.screen-place [data-tone="ok"] { color: var(--color-accent); }
+.screen-switch-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.screen-label { font-size: 11px; font-weight: 600; color: var(--color-muted); }
+.screen-computers { display: flex; flex-direction: column; padding: 8px 0; }
+.screen-computer { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 12px; }
+.screen-computer + .screen-computer { border-top: 1px solid var(--color-line); }

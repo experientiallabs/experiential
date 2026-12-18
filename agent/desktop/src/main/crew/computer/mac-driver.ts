@@ -143,7 +143,15 @@ export class MacComputerDriver implements ComputerDriver {
     if (this.helper && this.native) { await this.helper.input(action); signal.throwIfAborted(); return "ok"; }
     return this.script(["-l", "JavaScript", "-e", INPUT_SCRIPT, JSON.stringify(action)], signal);
   }
-  async click(at: Point, button: MouseButton, count: number, signal: AbortSignal) { await this.input({ kind: "click", x: at.x, y: at.y, button, count }, signal); }
+  async click(at: Point, button: MouseButton, count: number, signal: AbortSignal) {
+    // A plain click on a control goes through accessibility first: the user's pointer stays where it is.
+    if (this.helper && this.native && button === "left" && count === 1) {
+      const pressed = await this.helper.press(at.x, at.y).catch(() => false);
+      signal.throwIfAborted();
+      if (pressed) return;
+    }
+    await this.input({ kind: "click", x: at.x, y: at.y, button, count }, signal);
+  }
   async move(to: Point, signal: AbortSignal) { await this.input({ kind: "move", x: to.x, y: to.y }, signal); }
   async drag(from: Point, to: Point, signal: AbortSignal) { await this.input({ kind: "drag", x: from.x, y: from.y, x2: to.x, y2: to.y }, signal); }
   async scroll(at: Point, dx: number, dy: number, signal: AbortSignal) { await this.input({ kind: "scroll", x: at.x, y: at.y, dx: Math.round(dx), dy: Math.round(dy) }, signal); }

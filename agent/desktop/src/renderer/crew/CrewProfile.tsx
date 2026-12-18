@@ -14,11 +14,24 @@ const responderText = { lead: "The lead answers every message", mentioned: "A me
 function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; label: string; about: ReactNode }) {
   const view = useCrewView();
   const tabs = profileTabs.entries().filter((tab) => tab.appliesTo.includes(chat.kind));
-  const [open, setOpen] = useState("about");
+  // The last tab opened for this bot or channel comes back with it.
+  const remembered = `crew-tab:${chat.kind}:${chat.id}`;
+  const [open, setOpenState] = useState(() => { try { return localStorage.getItem(remembered) ?? "about"; } catch { return "about"; } });
+  const setOpen = (id: string) => { setOpenState(id); try { localStorage.setItem(remembered, id); } catch { /* Not remembered. */ } };
   const current = tabs.find((tab) => tab.id === open);
+  const all = [{ id: "about", label: "About" }, ...tabs];
+  function move(event: React.KeyboardEvent) {
+    const index = all.findIndex((tab) => tab.id === (current?.id ?? "about"));
+    const next = event.key === "ArrowRight" ? (index + 1) % all.length : event.key === "ArrowLeft" ? (index - 1 + all.length) % all.length
+      : event.key === "Home" ? 0 : event.key === "End" ? all.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    setOpen(all[next]!.id);
+    document.getElementById(`crew-tab-${all[next]!.id}`)?.focus();
+  }
   return <div className="workspace-pane crew-profile" aria-label={label}>
-    {tabs.length > 0 && <div className="crew-tabs" role="tablist" aria-label="Profile sections">
-      {[{ id: "about", label: "About" }, ...tabs].map((tab) => <button key={tab.id} role="tab" id={`crew-tab-${tab.id}`} aria-selected={(current?.id ?? "about") === tab.id}
+    {tabs.length > 0 && <div className="crew-tabs" role="tablist" aria-label="Profile sections" onKeyDown={move}>
+      {all.map((tab) => <button key={tab.id} role="tab" id={`crew-tab-${tab.id}`} aria-selected={(current?.id ?? "about") === tab.id} tabIndex={(current?.id ?? "about") === tab.id ? 0 : -1}
         aria-controls="crew-profile-panel" onClick={() => setOpen(tab.id)}>{tab.label}</button>)}
     </div>}
     <div id="crew-profile-panel" role={tabs.length ? "tabpanel" : undefined} aria-labelledby={tabs.length ? `crew-tab-${current?.id ?? "about"}` : undefined} className="crew-profile">

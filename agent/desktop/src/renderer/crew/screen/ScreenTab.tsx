@@ -45,13 +45,23 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   }
   if (!current) return <p className="text-xs text-muted">{problem || "Loading..."}</p>;
   const macReady = current.permissions.supported && current.permissions.screen === "granted" && current.permissions.accessibility;
+  // One short state line under each choice, from what this computer reports.
+  const status = (id: ComputerPlace): { text: string; tone: "ok" | "warn" } | null => {
+    if (id !== "mac" && id !== "auto") return null;
+    if (!current.permissions.supported) return { text: id === "mac" ? "Not available on this computer" : "Only its private sandbox here", tone: "warn" };
+    if (!current.settings.enabled) return { text: "Computer use is off in Settings", tone: "warn" };
+    if (!macReady) return { text: "Needs your permission", tone: "warn" };
+    return id === "mac" ? { text: "Ready", tone: "ok" } : null;
+  };
+  const shellOn = extensionOf<ComputerExtension>(bot, COMPUTER)?.shell !== false;
   return <>
     <section aria-label={`Where ${bot.name} works`}>
       <h3>Where {bot.name} works</h3>
       <div className="screen-places" role="radiogroup" aria-label={`Where ${bot.name} works`}>
         {places.map((entry) => <label key={entry.id} className="screen-place" data-checked={place === entry.id || undefined}>
           <input type="radio" name={`place-${bot.id}`} value={entry.id} checked={place === entry.id} onChange={() => void choose(entry.id)} />
-          <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{entry.title}</span><span className="block text-[11px] leading-4 text-muted">{entry.line}</span></span>
+          <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{entry.title}</span><span className="block text-[11px] leading-4 text-muted">{entry.line}</span>
+            {status(entry.id) && <span className="block text-[11px] leading-4" data-tone={status(entry.id)!.tone}>{status(entry.id)!.text}</span>}</span>
         </label>)}
       </div>
     </section>
@@ -69,7 +79,15 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
     {(place === "sandbox" || place === "auto") && <SandboxPanel botId={bot.id} botName={bot.name} />}
     {(place === "mac" || place === "auto" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
       chat={{ kind: "bot", id: bot.id }} canPoint={current.settings.enabled} displayId={extensionOf<ComputerExtension>(bot, COMPUTER)?.display ?? null} report={report} />}
-    {place === "mac" && <SavedStepsList botId={bot.id} report={report} />}
+    <section aria-label="Access">
+      <h3>Access</h3>
+      <label className="screen-switch-row">
+        <span className="min-w-0 flex-1"><span className="block text-[12px] font-medium">Shell commands</span><span className="block text-[11px] text-muted">Run commands in its folder on this computer</span></span>
+        <input type="checkbox" role="switch" className="browser-access-switch" checked={shellOn} aria-label={`Let ${bot.name} run shell commands`}
+          onChange={(event) => void computerApi.setShell(bot.id, event.target.checked).catch((error: Error) => report(error.message))} />
+      </label>
+    </section>
+    {(place === "mac" || place === "auto") && current.settings.savedSteps && <SavedStepsList botId={bot.id} report={report} />}
     {activity.length > 0 && <section aria-label="Recent computer actions">
       <h3>Recent actions</h3>
       <ol className="screen-activity">{activity.map((entry) => <li key={entry.id}>
