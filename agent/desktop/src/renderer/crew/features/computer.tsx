@@ -1,5 +1,4 @@
 import { Crosshair } from "lucide-react";
-import { BrowserTab } from "../browser/BrowserTab.js";
 import { ComputerSettings } from "../screen/ComputerSettings.js";
 import { COMPUTER_TOOLS, FrameStrip } from "../screen/FrameStrip.js";
 import { ControlBar, ScreenOverlayHost } from "../screen/Overlays.js";
@@ -15,9 +14,8 @@ import { profileTabs } from "../slots/profile-tabs.js";
 import { settingsSections } from "../slots/settings.js";
 import type { CrewView } from "../slots/types.js";
 
-// Local computer use: this Mac's screen, a private sandbox per bot, and the bot's browser.
+// Local computer use: this Mac's screen and a private sandbox per bot.
 profileTabs.register({ id: "screen", label: "Screen", appliesTo: ["bot"], order: 40, render: ({ bot, view }) => bot ? <ScreenTab key={bot.id} bot={bot} report={view.report} /> : null });
-profileTabs.register({ id: "browser", label: "Browser", appliesTo: ["bot"], order: 41, render: ({ bot, view }) => bot ? <BrowserTab key={bot.id} bot={bot} view={view} /> : null });
 for (const tool of COMPUTER_TOOLS) {
   messageRenderers.register(toolRenderer({ id: `computer-${tool.replaceAll("_", "-")}`, tool,
     render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} /> }));

@@ -401,15 +401,18 @@ export class DesktopService {
     }
     const run = this.active.get(conversationId);
     if (!run || run.stopTimer) return;
-    run.toolsAbort.abort();
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
     }, 8000);
     try {
       await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
+      // The runner reads the stop now, before the cancelled tools answer on the same pipe.
+      if (run.child.connected) run.child.send({ kind: "inbox-nudge" }, () => {});
     } catch {
       this.kill(run, "SIGTERM");
+    } finally {
+      run.toolsAbort.abort();
     }
   }
   async close(): Promise<void> {

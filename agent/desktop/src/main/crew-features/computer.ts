@@ -69,9 +69,11 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   }
   async function stopAll(): Promise<number> {
     const { context: ctx } = need();
-    const chats = control.stopAll();
-    if (control.isTaken) control.handBack();
+    // Stop the runs first: the runner takes the stop before the cancelled actions answer, so no bot acts on them.
+    const chats = control.activeConversations();
     await Promise.all(chats.map((id) => ctx.stop(id).catch(() => {})));
+    control.stopAll();
+    if (control.isTaken) control.handBack();
     return chats.length;
   }
   async function overview(): Promise<ComputerOverview> {

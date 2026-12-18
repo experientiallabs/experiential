@@ -1,5 +1,5 @@
 import type { CrewRunPlan, CrewTool, CrewToolResult } from "../crew-features/types.js";
-import { STOPPED, type ComputerControl, type ComputerActionMeta } from "./computer/control.js";
+import { type ComputerControl, type ComputerActionMeta } from "./computer/control.js";
 import type { FrameRecord, FrameStore } from "./computer/frames.js";
 import type { LocalSandboxes } from "./computer/sandbox.js";
 import { parseKeys, permissionsReady, type ComputerDriver, type MouseButton, type Point } from "./computer/types.js";
@@ -38,18 +38,6 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   const stop = () => { clearTimeout(timer); reject(signal.reason); };
   signal.addEventListener("abort", stop, { once: true });
 });
-
-/**
- * After the stop switch, the run's own stop reaches the runner within its inbox poll. Holding the
- * tool's failure that long means the bot never sees it and never acts on it in another turn.
- */
-export const STOP_GRACE_MS = 1200;
-async function quietStop<T>(work: Promise<T>): Promise<T> {
-  try { return await work; } catch (error) {
-    if ((error as Error).message === STOPPED) await new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS));
-    throw error;
-  }
-}
 
 const PAUSED = "The user took control of the screen while this waited, then handed it back. Nothing was done. Take a new screenshot before acting.";
 const target = { type: "string", description: "What you act on, in a few words a person recognizes, such as \"Send button in Mail\". Shown on the approval." };
@@ -92,7 +80,7 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       name, description, parameters: { type: "object", properties, required, additionalProperties: false },
       async run(args, { signal }) {
         const driver = await ready();
-        const done = await quietStop(deps.control.run(meta(label, targetOf(args)), signal, async (active) => {
+        const done = await (deps.control.run(meta(label, targetOf(args)), signal, async (active) => {
           const summary = await perform(driver, args, active);
           await pause(settle, active);
           const after = await picture(driver, `${label}${targetOf(args) ? ` · ${targetOf(args)}` : ""}`, active);
@@ -126,7 +114,7 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       parameters: { type: "object", properties: {}, additionalProperties: false },
       async run(_args, { signal }) {
         const driver = await ready();
-        const done = await quietStop(deps.control.run(meta("Screenshot"), signal, (active) => picture(driver, "Screenshot", active), true));
+        const done = await (deps.control.run(meta("Screenshot"), signal, (active) => picture(driver, "Screenshot", active), true));
         if ("paused" in done) return PAUSED;
         const { record, unchanged, image } = done.ok;
         return { text: `Screenshot ${record.id} (${record.width}×${record.height} pixels).${unchanged ? " Nothing changed since the last one." : ""}`, images: image };
@@ -186,7 +174,7 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       async run(args, { signal }) {
         const seconds = Math.min(30, Math.max(0.5, typeof args.seconds === "number" ? args.seconds : 2));
         const driver = await ready();
-        const done = await quietStop(deps.control.run(meta("Wait"), signal, async (active) => { await pause(seconds * 1000, active); return picture(driver, "After waiting", active); }, true));
+        const done = await (deps.control.run(meta("Wait"), signal, async (active) => { await pause(seconds * 1000, active); return picture(driver, "After waiting", active); }, true));
         if ("paused" in done) return PAUSED;
         return { text: `Waited ${seconds} seconds. Screenshot ${done.ok.record.id}.`, images: done.ok.image };
       },
@@ -197,7 +185,7 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
       parameters: { type: "object", properties: { reason: { type: "string", description: "What the user should do, in one sentence" } }, required: ["reason"], additionalProperties: false },
       async run(args, { signal }) {
         const reason = text(args.reason, "a reason", 300);
-        const done = await quietStop(deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason }, signal));
+        const done = await (deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason }, signal));
         return done ? "The user did it and handed the screen back. Take a new screenshot before continuing." : "The user declined to take over. Continue another way or ask them in your reply.";
       },
     },

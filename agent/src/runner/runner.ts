@@ -551,6 +551,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }, HEARTBEAT_MS);
   const inbox = setInterval(pollInbox, INBOX_POLL_MS);
+  // The desktop host nudges after writing a command, so a stop lands before any tool answer it sends next.
+  const onNudge = (message: unknown) => {
+    if (message && typeof message === "object" && (message as { kind?: unknown }).kind === "inbox-nudge") pollInbox();
+  };
+  process.on("message", onNudge);
   const deadline = deadlineAt === undefined ? undefined : setTimeout(() => stop("limit"), Math.max(1_000, deadlineAt - now()));
   const onSignal = () => stop("interrupted");
   process.once("SIGTERM", onSignal);
@@ -582,6 +587,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } finally {
     clearInterval(heartbeat);
     clearInterval(inbox);
+    process.removeListener("message", onNudge);
     clearTimeout(deadline);
     process.removeListener("SIGTERM", onSignal);
     process.removeListener("SIGINT", onSignal);
