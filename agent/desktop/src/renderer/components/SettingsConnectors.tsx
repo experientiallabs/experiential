@@ -5,6 +5,8 @@ import type { ConnectorStatus } from "../../shared.js";
 import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "./ConnectorAccounts.js";
 import { ConnectorServers } from "./ConnectorServers.js";
 import { ConnectorMark } from "./Connectors.js";
+import { Menu, useMenu } from "../ui/index.js";
+import { fill, useSheetText } from "./settings-text.js";
 
 const message = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -15,6 +17,7 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
   const [working, setWorking] = useState(false);
   const fieldId = useId();
   const grants = useToolGrants({ provider: row.id });
+  const menu = useMenu();
   async function act(action: () => Promise<unknown>) {
     setWorking(true); setProblem("");
     try { await action(); setSetup(false); }
@@ -41,14 +44,17 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
       </div>
       <div className="connector-actions">
         {row.pending ? <button type="button" className="button" onClick={() => void window.desktop.cancelConnect(row.id).catch((e: Error) => setProblem(message(e)))}>Cancel</button> :
-          connected || row.problem ? <details className="connector-manage"><summary className="button" aria-label={"Manage " + row.name}>Manage</summary>
-            <div className="connector-manage-menu">
-              <button type="button" disabled={working || !signedIn || signedOut} onClick={() => void act(() => window.desktop.testConnector(row.id))}>Test</button>
-              <button type="button" disabled={working || !signedIn} onClick={connect}>Reconnect</button>
-              {row.kind === "remote" && connected && <label className="manage-check"><input type="checkbox" checked={row.showAppsInChat === true}
-                onChange={event => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: event.target.checked }))} />Show its apps in chat</label>}
-              <button type="button" disabled={working} onClick={() => void act(() => window.desktop.disconnect(row.id))}>Disconnect</button>
-            </div></details> :
+          connected || row.problem ? <>
+            <button type="button" className="button" aria-label={"Manage " + row.name} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={event => menu.toggle(event.currentTarget)}>Manage</button>
+            {menu.anchor && <Menu label={"Manage " + row.name} anchor={menu.anchor} close={menu.close} align="end" entries={[
+              { id: "test", label: "Test", disabled: working || !signedIn || signedOut, run: () => void act(() => window.desktop.testConnector(row.id)) },
+              { id: "reconnect", label: "Reconnect", disabled: working || !signedIn, run: connect },
+              ...(row.kind === "remote" && connected ? [{ id: "apps", label: "Show its apps in chat", checked: row.showAppsInChat === true,
+                run: () => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: row.showAppsInChat !== true })) }] : []),
+              { kind: "separator" as const, id: "separator" },
+              { id: "disconnect", label: "Disconnect", danger: true, disabled: working, run: () => void act(() => window.desktop.disconnect(row.id)) },
+            ]} />}
+          </> :
           <button className="button" type="button" disabled={!signedIn || working || setup} aria-label={"Connect " + row.name} onClick={connect}>Connect</button>}
       </div>
     </div>
@@ -69,6 +75,7 @@ const categoryOf = (row: ConnectorStatus): ConnectorCategory =>
   row.kind === "github" ? "development" : row.kind === "slack" ? "productivity" : (row.category as ConnectorCategory | undefined) ?? "productivity";
 
 export function ConnectorSettings({ rows, signedIn, problem }: { rows: ConnectorStatus[]; signedIn: boolean; problem: string }) {
+  const text = useSheetText();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "all">("all");
   const needle = query.trim().toLowerCase();
@@ -77,26 +84,26 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
   const active = directory.filter(row => row.label || row.accounts?.length || row.pending || row.problem);
   const available = directory.filter(row => !active.includes(row) && matches(row) && (category === "all" || categoryOf(row) === category));
   return <section className="connector-panel" aria-label="Available connectors">
-    <p className="settings-lede">{signedIn ? "New chats can use connected apps. Each chat asks before a tool's first use." : "Sign in to exp-code to connect your accounts."}</p>
+    <p className="settings-lede">{signedIn ? text.connectorsLede : text.connectorsSignIn}</p>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {active.length > 0 && <section className="connector-group" aria-labelledby="connectors-connected">
-      <h4 id="connectors-connected">Connected</h4>
+      <h4 id="connectors-connected">{text.connectorsConnected}</h4>
       <ul className="connector-list" aria-label="Connected connectors">{active.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} connected />)}</ul>
     </section>}
     <ConnectorServers rows={rows} signedIn={signedIn} />
     <section className="connector-group" aria-labelledby="connectors-browse">
       <div className="connector-browse-heading">
-        <h4 id="connectors-browse">Browse connectors</h4>
+        <h4 id="connectors-browse">{text.browseConnectors}</h4>
       </div>
       <div className="connector-filters">
-        <label className="connector-search"><Search size={14} aria-hidden /><input type="search" aria-label="Search connectors" placeholder="Search connectors" value={query} onChange={event => setQuery(event.target.value)} /></label>
-        <div className="connector-categories" role="group" aria-label="Filter by category">
+        <label className="connector-search"><Search size={14} aria-hidden /><input type="search" aria-label={text.searchConnectors} placeholder={text.searchConnectors} value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <div className="connector-categories" role="group" aria-label={text.filterCategory}>
           {(["all", ...Object.keys(connectorCategories)] as const).map(key => <button key={key} type="button" aria-pressed={category === key}
-            onClick={() => setCategory(key as ConnectorCategory | "all")}>{key === "all" ? "All" : connectorCategories[key as ConnectorCategory]}</button>)}
+            onClick={() => setCategory(key as ConnectorCategory | "all")}>{key === "all" ? text.allCategories : connectorCategories[key as ConnectorCategory]}</button>)}
         </div>
       </div>
       {available.length ? <ul className="connector-grid" aria-label="Connectors">{available.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} />)}</ul>
-        : <p className="settings-empty" role="status">{needle ? `No connectors match “${query.trim()}”. You can add any MCP server under Your MCP servers.` : "Every connector in this category is connected."}</p>}
+        : <p className="settings-empty" role="status">{needle ? fill(text.noConnectorMatch, { query: query.trim() }) : text.allConnected}</p>}
     </section>
   </section>;
 }

@@ -5,9 +5,18 @@ import type { ToolApproval, ToolDecision, ConnectorStatus } from "../../shared.j
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
 import { connectorLogos } from "../assets/connectors/index.js";
+import { useToast } from "../ui/index.js";
 import { BrandMark } from "./BrandMark.js";
 
 const marks: Record<string, string> = { ...connectorLogos, github: githubMark, slack: slackMark };
+
+/** Whether a connector ships its own logo; rows without one show no tile at all. */
+export function hasConnectorMark(id: string): boolean { return id in marks; }
+
+/** The toast queue when the window has one (Crew does; the classic window does not). */
+export function useOptionalToast(): ReturnType<typeof useToast> | null {
+  try { return useToast(); } catch { return null; }
+}
 
 /** A connector's bundled logo. Custom connectors, which have none, get a neutral monogram tile. */
 export function ConnectorMark({ id, name, className = "" }: { id: string; name: string; className?: string }) {

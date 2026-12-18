@@ -108,11 +108,11 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     await fix.getByLabel("X-Api-Key").fill("right-key-1");
     await fix.getByRole("button", { name: "Save and test" }).click();
     await expect(keyedRow).toContainText("On · 61 tools");
-    await expect(keyedRow).toContainText("its tools are found through tool search");
+    await expect(keyedRow).toContainText("On · 61 tools · found through tool search");
 
     // Switch off and on again.
     await keyedRow.getByRole("switch", { name: "Turn catalog off" }).click();
-    await expect(keyedRow).toContainText("catalog is now off");
+    await expect(page.getByText("catalog is now off. New chats use this change.")).toBeVisible();
     await expect(keyedRow.getByText("Off", { exact: true })).toBeVisible();
     await keyedRow.getByRole("switch", { name: "Turn catalog on" }).click();
     await expect(keyedRow).toContainText("On · 61 tools");
