@@ -71,4 +71,13 @@ describe("headless startup and the computer's keychain", () => {
     const shell = processes.execSync as (command: string) => unknown;
     expect(() => shell("security find-generic-password -s x")).toThrow(/test or headless run/);
   });
+
+  it("marks every Electron it starts with the mock-keychain switch, and nothing else", async () => {
+    const { withMockKeychain } = await import("./desktop-headless.js");
+    const flag = "--use-mock-keychain";
+    expect(withMockKeychain("spawn", [process.execPath, ["runner.mjs", "run-1"], { env: {} }])).toEqual([process.execPath, ["runner.mjs", "run-1", flag], { env: {} }]);
+    expect(withMockKeychain("execFile", [process.execPath, ["-e", "1", flag]])).toEqual([process.execPath, ["-e", "1", flag]]);
+    expect(withMockKeychain("fork", ["module.js", { silent: true }])).toEqual(["module.js", [flag], { silent: true }]);
+    expect(withMockKeychain("spawn", ["/bin/bash", ["-c", "ls"]])).toEqual(["/bin/bash", ["-c", "ls"]]);
+  });
 });

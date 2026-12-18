@@ -32,11 +32,11 @@ if (headless) {
     const words = [String(file), ...(Array.isArray(args) ? args.map(String) : [])].join(" ");
     return /(^|[\s/])security(\s|$)/.test(String(file)) || /^\s*(\/usr\/bin\/)?security\s/.test(words);
   };
-  for (const name of ["execFile", "execFileSync", "spawn", "spawnSync", "exec", "execSync"]) {
+  for (const name of ["execFile", "execFileSync", "spawn", "spawnSync", "exec", "execSync", "fork"]) {
     const original = processes[name] as (...args: unknown[]) => unknown;
     processes[name] = function (this: unknown, ...args: unknown[]) {
-      if (keychainTool(args[0], args[1])) throw new OsSecretsRefused(`run ${String(args[0])}`);
-      return original.apply(this, args);
+      if (name !== "fork" && keychainTool(args[0], args[1])) throw new OsSecretsRefused(`run ${String(args[0])}`);
+      return original.apply(this, withMockKeychain(name, args));
     };
   }
   // Before any window exists: an accessory app has no Dock icon and is never brought to the front.
@@ -103,4 +103,22 @@ export function installMemoryCipher(storage: Record<string, unknown>): void {
     encryptStringAsync: async (value: string) => encrypt(value),
     decryptStringAsync: async (value: Buffer) => ({ result: decrypt(value), shouldReEncrypt: false }),
   });
+}
+
+/**
+ * Every Electron this headless app starts (its runners and installers run the same binary in Node
+ * mode, and fork() too) carries Chromium's mock-keychain switch after its script, like the app
+ * itself: whatever that process loads, it never reaches the computer's keychain. The runner entry
+ * drops the switch from its arguments.
+ */
+export function withMockKeychain(name: string, args: unknown[]): unknown[] {
+  const ours = name === "fork" || args[0] === process.execPath;
+  if (!ours || name === "exec" || name === "execSync") return args;
+  const position = 1;
+  const given = Array.isArray(args[position]) ? (args[position] as unknown[]).map(String) : null;
+  if (given?.includes("--use-mock-keychain")) return args;
+  const next = [...args];
+  if (given) next[position] = [...given, "--use-mock-keychain"];
+  else next.splice(position, 0, ["--use-mock-keychain"]);
+  return next;
 }
