@@ -4,6 +4,7 @@ import type { CrewChat, Turn } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
 import { SavedAppsGrid, UndoToast } from "./SavedApps.js";
 import { api, messageOf, openLocalApps, reloadApps, useSavedApps } from "./store.js";
+import { useT } from "../../locales/use-locale.js";
 
 /** HTML files of the chat's folder, from the newest file list a run reported. */
 export function htmlFilesOf(turns: Turn[]): string[] {
@@ -17,6 +18,7 @@ export function PagesTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
   const { list } = useSavedApps();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
+  const t = useT();
   const conversationId = view.conversationId;
   const saved = list.filter((app) => app.conversationId === conversationId);
   async function save(path: string) {
@@ -26,17 +28,17 @@ export function PagesTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
     finally { setBusy(null); }
   }
   return <>
-    <section aria-label="Pages">
-      <h3>Pages</h3>
+    <section aria-label={t("voice.apps.pages")}>
+      <h3>{t("voice.apps.pages")}</h3>
       {pages.length ? pages.map((path) => <div key={path} className="localapp-page">
-        <button type="button" className="file-item min-w-0 flex-1" title={`Preview ${path}`} onClick={() => openLocalApps({ kind: "preview", chat, path })}>
+        <button type="button" className="file-item min-w-0 flex-1" title={t("voice.apps.previewPath", { path })} onClick={() => openLocalApps({ kind: "preview", chat, path })}>
           <FileCode2 size={14} className="shrink-0 text-muted" /><span className="truncate">{path}</span>
         </button>
-        <button type="button" className="button" disabled={busy !== null} aria-label={`Save ${path} as app`} onClick={() => void save(path)}>{busy === path ? "Saving..." : "Save as app"}</button>
-      </div>) : <p className="text-xs leading-5 text-muted">Pages the bot builds appear here.</p>}
+        <button type="button" className="button" disabled={busy !== null} aria-label={t("voice.apps.savePath", { path })} onClick={() => void save(path)}>{busy === path ? t("voice.apps.saving") : t("voice.common.saveAsApp")}</button>
+      </div>) : <p className="text-xs leading-5 text-muted">{t("voice.apps.pagesEmpty")}</p>}
       {problem && <p role="alert" className="mt-2 text-xs text-danger">{problem}</p>}
     </section>
-    {saved.length > 0 && <section aria-label="Saved from this chat"><h3>Saved apps</h3><SavedAppsGrid view={view} apps={saved} /></section>}
+    {saved.length > 0 && <section aria-label={t("voice.apps.savedHere")}><h3>{t("voice.apps.saved")}</h3><SavedAppsGrid view={view} apps={saved} /></section>}
     <UndoToast />
   </>;
 }

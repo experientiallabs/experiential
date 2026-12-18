@@ -5,6 +5,7 @@ import { problemText, voiceApi } from "./api.js";
 import { callActive } from "./call-store.js";
 import { mark } from "./probe.js";
 import { microphoneProblem, Recorder } from "./recorder.js";
+import { t, useT } from "../../locales/use-locale.js";
 
 type DictationState = "idle" | "starting" | "recording" | "transcribing";
 
@@ -59,7 +60,7 @@ class Dictation {
       mark("dictation-text", text);
       if (session === this.session && text) this.insert?.(text);
     } catch (error) {
-      if (session === this.session) this.report?.(`Dictation stopped: ${problemText(error)}`);
+      if (session === this.session) this.report?.(t("voice.dictation.stopped", { problem: problemText(error) }));
     } finally {
       if (session === this.session) this.set("idle");
     }
@@ -73,6 +74,7 @@ export const dictation = new Dictation();
 /** The microphone beside the model name: starts and stops dictation. */
 export function DictationButton({ view }: { view: CrewView }) {
   useSyncExternalStore(dictation.subscribe, dictation.snapshot);
+  const t = useT();
   dictation.bind(view);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -88,8 +90,8 @@ export function DictationButton({ view }: { view: CrewView }) {
   const recording = state === "recording";
   const shortcut = navigator.platform.startsWith("Mac") ? "⌘D" : "Ctrl+D";
   return <button type="button" className="crew-mic" data-state={state} aria-pressed={recording}
-    aria-label={recording ? "Stop dictation" : state === "transcribing" ? "Transcribing" : "Start dictation"}
-    title={recording ? `Stop dictation (Esc or ${shortcut})` : `Dictate (${shortcut})`} disabled={state === "transcribing" || state === "starting"} onClick={() => dictation.toggle()}>
+    aria-label={recording ? t("voice.dictation.stop") : state === "transcribing" ? t("voice.dictation.transcribing") : t("voice.dictation.start")}
+    title={recording ? t("voice.dictation.stopTitle", { shortcut }) : t("voice.dictation.startTitle", { shortcut })} disabled={state === "transcribing" || state === "starting"} onClick={() => dictation.toggle()}>
     {state === "transcribing" || state === "starting" ? <LoaderCircle size={15} className="animate-spin" />
       : recording ? <><Square size={11} className="fill-current" /><span className="crew-mic-level" style={{ transform: `scaleY(${0.25 + dictation.level * 0.75})` }} /></>
         : <Mic size={15} />}

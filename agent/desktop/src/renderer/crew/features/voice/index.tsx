@@ -5,6 +5,7 @@ import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
 import { sidebarSections } from "../../slots/sidebar.js";
+import { t } from "../../locales/use-locale.js";
 import { AttachButton, AttachmentStrip } from "./Attachments.js";
 import { AutoRead } from "./AutoRead.js";
 import { BotVoiceTab } from "./BotVoiceTab.js";
@@ -45,9 +46,9 @@ composerBanners.register({ id: "voice-call", order: 10, render: ({ view }) => <C
 composerBanners.register({ id: "voice-attachments", order: 20, render: ({ view }) => <AttachmentStrip view={view} /> });
 headerActions.register({ id: "voice-call", order: 20, render: (view) => <CallButton view={view} /> });
 
-profileTabs.register({ id: "voice", label: "Voice", appliesTo: ["bot"], render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
-settingsSections.register({ id: "voice", label: "Voice", render: () => <VoiceSettings /> });
-settingsSections.register({ id: "media", label: "Images and video", render: () => <MediaGenerationSettings /> });
+profileTabs.register({ id: "voice", get label() { return t("voice.tab"); }, appliesTo: ["bot"], render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
+settingsSections.register({ id: "voice", get label() { return t("voice.tab"); }, render: () => <VoiceSettings /> });
+settingsSections.register({ id: "media", get label() { return t("voice.mediaSection"); }, render: () => <MediaGenerationSettings /> });
 
 overlays.register({ id: "voice-viewer", render: (view) => <MediaViewer view={view} /> });
 overlays.register({ id: "voice-auto-read", render: (view) => <AutoRead view={view} /> });

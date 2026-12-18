@@ -7,6 +7,7 @@ import { botVoiceOf, currentSettings, loadSettings, problemText, voiceApi } from
 import { microphoneProblem, Recorder } from "./recorder.js";
 import { mark } from "./probe.js";
 import { speaker } from "./speaker.js";
+import { t } from "../../locales/use-locale.js";
 
 export type CallPhase = "connecting" | "listening" | "hearing" | "transcribing" | "working" | "speaking" | "approval";
 
@@ -23,6 +24,8 @@ export interface CallSnapshot {
   startedAt: number;
   level: number;
   problem: string | null;
+  /** The problem is that the microphone did not start (the bar offers to try it again). */
+  micFailed?: boolean;
   /** Who is speaking or working in a channel call. */
   speakerName: string | null;
 }
@@ -97,7 +100,7 @@ class Call {
     if (chat.kind === "channel") {
       const channel = view.roster.channels.find((entry) => entry.id === chat.id)!;
       const silent = view.roster.bots.filter((bot) => [channel.leadId, ...channel.memberIds].includes(bot.id) && !(botVoiceOf(bot).voice ?? settings.defaultVoice));
-      if (silent.length) { view.report("Give every channel member a voice before starting a channel call."); return; }
+      if (silent.length) { view.report(t("voice.call.silentMembers")); return; }
     }
     this.view = view;
     this.generation += 1;
@@ -119,7 +122,7 @@ class Call {
     catch (error) {
       recorder.stop();
       this.recorder = null;
-      this.patch({ problem: await microphoneProblem(error), phase: "listening", muted: true });
+      this.patch({ problem: await microphoneProblem(error), micFailed: true, phase: "listening", muted: true });
       return;
     }
     this.stopEvents = window.desktop.onEvent((event) => this.event(event));

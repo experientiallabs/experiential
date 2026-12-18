@@ -4,6 +4,7 @@ import type { Assignment, AssignmentsApi } from "../../../../main/crew-features/
 import { delegations } from "../../crew-events.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<AssignmentsApi>("assignments");
 type Status = Assignment["status"];
@@ -61,6 +62,7 @@ export function handOffItems(turn: Turn, toolId: string, records: readonly Assig
 export function Question({ item, view, busy }: { item: HandOffItem; view: CrewView; busy: boolean }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const t = useT();
   const record = item.record!;
   const canAnswer = item.status === "waiting" && !busy;
   const send = async (answer: string) => {
@@ -71,12 +73,12 @@ export function Question({ item, view, busy }: { item: HandOffItem; view: CrewVi
     finally { setSending(false); }
   };
   const submit = (event: FormEvent) => { event.preventDefault(); void send(text); };
-  return <div className="assignment-question" role="group" aria-label={`${item.agent} asks`}>
+  return <div className="assignment-question" role="group" aria-label={t("voice.assign.asks", { name: item.agent })}>
     <p className="text-[13px]">{item.question}</p>
     {canAnswer ? <form className="assignment-reply" onSubmit={submit}>
-      {item.defaultAnswer && <button type="button" className="button" title="Use the suggested answer" disabled={sending} onClick={() => void send(item.defaultAnswer!)}>{item.defaultAnswer}</button>}
-      <input aria-label={`Answer ${item.agent}`} placeholder="Type an answer" value={text} disabled={sending} onChange={(event) => setText(event.target.value)} />
-      <button type="submit" className="button" disabled={sending || !text.trim()}>Send</button>
-    </form> : <p className="text-xs text-muted">{busy ? "Answer when the lead is done." : item.status === "needs_input" ? "The lead is deciding or asking you." : null}</p>}
+      {item.defaultAnswer && <button type="button" className="button" title={t("voice.assign.useSuggested")} disabled={sending} onClick={() => void send(item.defaultAnswer!)}>{item.defaultAnswer}</button>}
+      <input aria-label={t("voice.assign.answer", { name: item.agent })} placeholder={t("voice.assign.typeAnswer")} value={text} disabled={sending} onChange={(event) => setText(event.target.value)} />
+      <button type="submit" className="button" disabled={sending || !text.trim()}>{t("voice.assign.send")}</button>
+    </form> : <p className="text-xs text-muted">{busy ? t("voice.assign.leadBusy") : item.status === "needs_input" ? t("voice.assign.leadDeciding") : null}</p>}
   </div>;
 }

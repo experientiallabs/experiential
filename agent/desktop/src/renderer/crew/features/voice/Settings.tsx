@@ -27,9 +27,10 @@ function useSave(): [(patch: Partial<MediaSettings>) => void, string | null] {
 
 function ModelChoice({ label, value, models, automatic, onChange }: { label: string; value: string | null; models: string[] | undefined; automatic: string; onChange: (value: string | null) => void }) {
   const modelName = useModelName();
+  const t = useT();
   const listed = models ?? [];
   const options = [{ value: "", label: automatic }, ...listed.map((id) => ({ value: id, label: modelName(id) })),
-    ...(value && !listed.includes(value) ? [{ value, label: `${modelName(value)} (not available)` }] : [])];
+    ...(value && !listed.includes(value) ? [{ value, label: t("voice.common.notAvailable", { model: modelName(value) }) }] : [])];
   return <Choice label={label} value={value ?? ""} options={options} onChange={(next) => onChange(next === "" ? null : next)} />;
 }
 
@@ -39,40 +40,42 @@ export function VoiceSettings() {
   const { catalog, problem } = useMediaCatalog();
   const [save, saveProblem] = useSave();
   const modelName = useModelName();
+  const t = useT();
   const speech = settings.speechModel ?? catalog?.speech[0];
-  const status = !catalog ? problem ?? "Checking the voice models..." : !catalog.speech.length ? "No voice model is available to this key."
-    : `Ready · voices by ${speech ? modelName(speech) : "the gateway"}${settings.defaultVoice ? `, default ${voiceLabel(settings.defaultVoice)}` : ""}`;
+  const by = speech ? modelName(speech) : t("voice.settings.gateway");
+  const status = !catalog ? problem ?? t("voice.settings.checking") : !catalog.speech.length ? t("voice.settings.noModel")
+    : settings.defaultVoice ? t("voice.settings.readyDefault", { model: by, voice: voiceLabel(settings.defaultVoice) }) : t("voice.settings.ready", { model: by });
   return <div className="space-y-6">
     <p className="text-xs text-muted" role="status">{status}</p>
-    <SettingsGroup title="Speaking">
-      <SettingsRow title="Voice model" description="Read aloud, voice notes and calls use it.">
-        <ModelChoice label="Voice model" value={settings.speechModel} models={catalog?.speech} automatic="Automatic" onChange={(speechModel) => save({ speechModel })} />
+    <SettingsGroup title={t("voice.bot.speaking")}>
+      <SettingsRow title={t("voice.settings.voiceModel")} description={t("voice.settings.voiceModelHint")}>
+        <ModelChoice label={t("voice.settings.voiceModel")} value={settings.speechModel} models={catalog?.speech} automatic={t("voice.common.automatic")} onChange={(speechModel) => save({ speechModel })} />
       </SettingsRow>
-      <SettingsRow title="Default voice" description="Bots without their own voice speak in it." />
+      <SettingsRow title={t("voice.picker.default")} description={t("voice.settings.defaultVoiceHint")} />
       <div className="pb-3"><VoicePicker value={settings.defaultVoice} onChange={(defaultVoice) => save({ defaultVoice })} /></div>
-      <SettingsRow title="Playback speed">
-        <Choice label="Playback speed" value={settings.playbackRate} options={PLAYBACK_RATES.map((rate) => ({ value: rate, label: rateLabel(rate) }))} onChange={(playbackRate) => save({ playbackRate })} />
+      <SettingsRow title={t("voice.bot.speed")}>
+        <Choice label={t("voice.bot.speed")} value={settings.playbackRate} options={PLAYBACK_RATES.map((rate) => ({ value: rate, label: rateLabel(rate) }))} onChange={(playbackRate) => save({ playbackRate })} />
       </SettingsRow>
-      <SettingsRow title="Voice note with every reply" description="Each bot also sends its reply as a short voice note. A bot can override it.">
-        <Switch label="Voice note with every reply" checked={settings.everyReplyNote} onChange={(everyReplyNote) => save({ everyReplyNote })} />
+      <SettingsRow title={t("voice.bot.everyReply")} description={t("voice.settings.everyReplyHint")}>
+        <Switch label={t("voice.bot.everyReply")} checked={settings.everyReplyNote} onChange={(everyReplyNote) => save({ everyReplyNote })} />
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="Hearing">
-      <SettingsRow title="Speech recognition model" description="Dictation and calls use it.">
-        <ModelChoice label="Speech recognition model" value={settings.transcriptionModel} models={catalog?.transcription} automatic="Automatic" onChange={(transcriptionModel) => save({ transcriptionModel })} />
+    <SettingsGroup title={t("voice.settings.hearing")}>
+      <SettingsRow title={t("voice.settings.recognition")} description={t("voice.settings.recognitionHint")}>
+        <ModelChoice label={t("voice.settings.recognition")} value={settings.transcriptionModel} models={catalog?.transcription} automatic={t("voice.common.automatic")} onChange={(transcriptionModel) => save({ transcriptionModel })} />
       </SettingsRow>
-      <SettingsRow title="Language you speak">
-        <Choice label="Language you speak" value={settings.language ?? ""} options={[{ value: "", label: "Model default (English)" }, ...Object.entries(VOICE_LANGUAGES).map(([value, label]) => ({ value, label }))]}
+      <SettingsRow title={t("voice.settings.language")}>
+        <Choice label={t("voice.settings.language")} value={settings.language ?? ""} options={[{ value: "", label: t("voice.settings.languageDefault") }, ...Object.entries(VOICE_LANGUAGES).map(([value, label]) => ({ value, label }))]}
           onChange={(language) => save({ language: (language || null) as VoiceLanguage | null })} />
       </SettingsRow>
-      <SettingsRow title="Wait after you stop talking" description="The quiet that ends your turn in a call.">
-        <Choice label="Wait after you stop talking" value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: `${pause} s` }))} onChange={(turnPause) => save({ turnPause })} />
+      <SettingsRow title={t("voice.settings.pause")} description={t("voice.settings.pauseHint")}>
+        <Choice label={t("voice.settings.pause")} value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: t("voice.common.seconds", { seconds: pause }) }))} onChange={(turnPause) => save({ turnPause })} />
       </SettingsRow>
-      <SettingsRow title="Check voice" description="Speaks a short line and hears it back through the gateway.">
+      <SettingsRow title={t("voice.settings.check")} description={t("voice.settings.checkHint")}>
         <TestButton run={() => voiceApi.testVoice()} />
       </SettingsRow>
-      <SettingsRow title="Microphone" description="Dictation (⌘D) and calls record here and send the clip to the gateway to be transcribed.">
-        <button type="button" className="button" onClick={() => void voiceApi.openMicrophoneSettings()}>Open System Settings</button>
+      <SettingsRow title={t("voice.settings.microphone")} description={t("voice.settings.microphoneHint")}>
+        <button type="button" className="button" onClick={() => void voiceApi.openMicrophoneSettings()}>{t("voice.settings.openSystem")}</button>
       </SettingsRow>
       <TalkAnywhereRow on={settings.talkAnywhere} save={save} />
     </SettingsGroup>
@@ -94,9 +97,10 @@ function TalkAnywhereRow({ on, save }: { on: boolean; save: (patch: Partial<Medi
 function TestButton({ run }: { run: () => Promise<string> }) {
   const [result, setResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const t = useT();
   return <span className="flex items-center gap-2">
     {result && <span role="status" className="text-xs text-muted">{result}</span>}
-    <button type="button" className="button" disabled={testing} onClick={() => { setTesting(true); void run().then(setResult, (error) => setResult(problemText(error))).finally(() => setTesting(false)); }}>{testing ? "Testing..." : "Test"}</button>
+    <button type="button" className="button" disabled={testing} onClick={() => { setTesting(true); void run().then(setResult, (error) => setResult(problemText(error))).finally(() => setTesting(false)); }}>{testing ? t("voice.settings.testing") : t("voice.settings.test")}</button>
   </span>;
 }
 
@@ -106,43 +110,44 @@ export function MediaGenerationSettings() {
   const { catalog, problem } = useMediaCatalog();
   const [save, saveProblem] = useSave();
   const modelName = useModelName();
-  const line = (models: string[] | undefined, chosen: string | null, what: string): ReactNode => !catalog ? problem ?? "Checking..."
-    : catalog.problem ? `Could not read the model list: ${catalog.problem}` : !models?.length ? `Not set up: no ${what} model is available to this key.`
-      : chosen ? `Ready · ${what}s are made with ${modelName(chosen)}` : "Ready · each request uses the best listed model";
+  const t = useT();
+  const line = (models: string[] | undefined, chosen: string | null, what: "image" | "clip"): ReactNode => !catalog ? problem ?? t("voice.mediaSettings.checking")
+    : catalog.problem ? t("voice.mediaSettings.listFailed", { problem: catalog.problem }) : !models?.length ? t(what === "image" ? "voice.mediaSettings.noImage" : "voice.mediaSettings.noClip")
+      : chosen ? t(what === "image" ? "voice.mediaSettings.imagesWith" : "voice.mediaSettings.clipsWith", { model: modelName(chosen) }) : t("voice.mediaSettings.best");
   const [spent, setSpent] = useState<number | null>(null);
   useEffect(() => { void voiceApi.clipSpend().then((spend) => setSpent(Math.round(spend.usd * 100)), () => {}); }, []);
   const count = (max: number) => Array.from({ length: max }, (_, index) => ({ value: index + 1, label: String(index + 1) }));
   return <div className="space-y-6">
-    <SettingsGroup title="Images">
+    <SettingsGroup title={t("voice.mediaSettings.images")}>
       <p className="pt-2 text-xs text-muted" role="status">{line(catalog?.image, settings.imageModel, "image")}</p>
-      <SettingsRow title="Image model" description="Bots and bot avatars use it.">
-        <ModelChoice label="Image model" value={settings.imageModel} models={catalog?.image} automatic="Automatic" onChange={(imageModel) => save({ imageModel })} />
+      <SettingsRow title={t("voice.bot.imageModel")} description={t("voice.mediaSettings.imageModelHint")}>
+        <ModelChoice label={t("voice.bot.imageModel")} value={settings.imageModel} models={catalog?.image} automatic={t("voice.common.automatic")} onChange={(imageModel) => save({ imageModel })} />
       </SettingsRow>
-      <SettingsRow title="Detail" description="For models that take a quality; higher costs more.">
-        <Choice label="Image detail" value={settings.imageQuality} onChange={(imageQuality) => save({ imageQuality })}
-          options={[{ value: "auto", label: "Automatic" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }]} />
+      <SettingsRow title={t("voice.mediaSettings.detail")} description={t("voice.mediaSettings.detailHint")}>
+        <Choice label={t("voice.mediaSettings.imageDetail")} value={settings.imageQuality} onChange={(imageQuality) => save({ imageQuality })}
+          options={[{ value: "auto", label: t("voice.common.automatic") }, { value: "low", label: t("voice.mediaSettings.low") }, { value: "medium", label: t("voice.mediaSettings.medium") }, { value: "high", label: t("voice.mediaSettings.high") }]} />
       </SettingsRow>
-      <SettingsRow title="Images per reply">
-        <Choice label="Images per reply" value={settings.imagesPerReply} options={count(10)} onChange={(imagesPerReply) => save({ imagesPerReply })} />
+      <SettingsRow title={t("voice.mediaSettings.imagesPerReply")}>
+        <Choice label={t("voice.mediaSettings.imagesPerReply")} value={settings.imagesPerReply} options={count(10)} onChange={(imagesPerReply) => save({ imagesPerReply })} />
       </SettingsRow>
-      <SettingsRow title="Messages with pictures" description="Go to this model when a bot's own model cannot see pictures.">
-        <ModelChoice label="Model for messages with pictures" value={settings.pictureModel} models={catalog?.seeing} automatic="Automatic" onChange={(pictureModel) => save({ pictureModel })} />
+      <SettingsRow title={t("voice.mediaSettings.pictures")} description={t("voice.mediaSettings.picturesHint")}>
+        <ModelChoice label={t("voice.mediaSettings.picturesModel")} value={settings.pictureModel} models={catalog?.seeing} automatic={t("voice.common.automatic")} onChange={(pictureModel) => save({ pictureModel })} />
       </SettingsRow>
-      <SettingsRow title="Check the image model" description="Makes one small test picture."><TestButton run={() => voiceApi.testImages()} /></SettingsRow>
+      <SettingsRow title={t("voice.mediaSettings.checkImage")} description={t("voice.mediaSettings.checkImageHint")}><TestButton run={() => voiceApi.testImages()} /></SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="Video clips">
+    <SettingsGroup title={t("voice.mediaSettings.clips")}>
       <p className="pt-2 text-xs text-muted" role="status">{line(catalog?.video, settings.videoModel, "clip")}</p>
-      <SettingsRow title="Video model" description="Clips cost credits; a bot never remakes a failed clip without asking.">
-        <ModelChoice label="Video model" value={settings.videoModel} models={catalog?.video} automatic="Automatic" onChange={(videoModel) => save({ videoModel })} />
+      <SettingsRow title={t("voice.bot.videoModel")} description={t("voice.mediaSettings.videoModelHint")}>
+        <ModelChoice label={t("voice.bot.videoModel")} value={settings.videoModel} models={catalog?.video} automatic={t("voice.common.automatic")} onChange={(videoModel) => save({ videoModel })} />
       </SettingsRow>
-      <SettingsRow title="Clips per reply">
-        <Choice label="Clips per reply" value={settings.clipsPerReply} options={count(30)} onChange={(clipsPerReply) => save({ clipsPerReply })} />
+      <SettingsRow title={t("voice.mediaSettings.clipsPerReply")}>
+        <Choice label={t("voice.mediaSettings.clipsPerReply")} value={settings.clipsPerReply} options={count(30)} onChange={(clipsPerReply) => save({ clipsPerReply })} />
       </SettingsRow>
-      <SettingsRow title="Daily limit" description={spent === null ? "Credits bots may spend on clips each day." : `Credits bots may spend on clips each day. Spent today: ${spent} credits.`}>
-        <Choice label="Daily clip limit" value={settings.videoDailyCredits} onChange={(videoDailyCredits) => save({ videoDailyCredits })}
-          options={[...new Set([100, 500, 1_000, 2_000, 5_000, 10_000, settings.videoDailyCredits])].sort((a, b) => a - b).map((value) => ({ value, label: `${value.toLocaleString()} credits` }))} />
+      <SettingsRow title={t("voice.mediaSettings.dailyLimit")} description={spent === null ? t("voice.mediaSettings.dailyLimitHint") : t("voice.mediaSettings.dailyLimitSpent", { count: spent })}>
+        <Choice label={t("voice.mediaSettings.dailyClipLimit")} value={settings.videoDailyCredits} onChange={(videoDailyCredits) => save({ videoDailyCredits })}
+          options={[...new Set([100, 500, 1_000, 2_000, 5_000, 10_000, settings.videoDailyCredits])].sort((a, b) => a - b).map((value) => ({ value, label: t("voice.common.credits", { count: value }) }))} />
       </SettingsRow>
-      <SettingsRow title="Check the video model" description="Asks the clips service; no clip is made."><TestButton run={() => voiceApi.testVideo()} /></SettingsRow>
+      <SettingsRow title={t("voice.mediaSettings.checkVideo")} description={t("voice.mediaSettings.checkVideoHint")}><TestButton run={() => voiceApi.testVideo()} /></SettingsRow>
     </SettingsGroup>
     {saveProblem && <p role="alert" className="text-xs text-danger">{saveProblem}</p>}
   </div>;

@@ -14,4 +14,5 @@ import { knowledgePanesEn } from "./knowledge-panes.js";
 /** Every area's English text. Merged into `en`; each translated pack has its own copy of these keys. */
 import { knowledgeEn } from "./knowledge.js";
 import { browserEn } from "./browser.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn } as const;
+import { voiceEn } from "./voice.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn } as const;

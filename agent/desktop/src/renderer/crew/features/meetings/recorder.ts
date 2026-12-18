@@ -1,5 +1,6 @@
 import type { EndReason } from "../../../../main/crew-features/meetings-store.js";
 import { meetingsApi, meetingsPage, message } from "./state.js";
+import { t } from "../../locales/use-locale.js";
 
 /**
  * Records this Mac's microphone for a meeting. The audio is cut into standalone pieces at natural
@@ -43,13 +44,12 @@ export function nextStep(at: { pieceMs: number; quietMs: number; totalMs: number
   return "continue";
 }
 
-/** What each way of ending says. */
+/** The locale key of what each way of ending says. */
 export const END_TEXT: Record<StopReason, string> = {
-  stopped: "Recording stopped.",
-  silence: "Recording stopped after 15 minutes of silence.",
-  "max-length": "Recording stopped at the 4 hour limit.",
+  stopped: "voice.meetings.ended.stopped",
+  silence: "voice.meetings.ended.silence",
+  "max-length": "voice.meetings.ended.maxLength",
 };
-export const MIC_DENIED = "Crew can't use the microphone yet. Import a recording instead.";
 
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
 const IDLE: RecorderSnapshot = { phase: "idle", startedAt: null, elapsedMs: 0, level: 0, problem: null, canRetry: false, ended: null };
@@ -95,7 +95,7 @@ class MeetingRecorder {
       }, MIC_WAIT_MS); });
       try { this.stream = await Promise.race([asking, timeout]); } finally { settled = true; clearTimeout(timer); }
     } catch {
-      this.set({ ...IDLE, problem: MIC_DENIED });
+      this.set({ ...IDLE, problem: t("voice.meetings.micDenied") });
       return;
     }
     this.mimeType = MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
@@ -182,7 +182,7 @@ class MeetingRecorder {
 
   private async save(pieces: Piece[], reason: StopReason, startedAt: number) {
     if (!pieces.length) {
-      this.set({ ...IDLE, problem: "Nothing was recorded." });
+      this.set({ ...IDLE, problem: t("voice.meetings.nothingRecorded") });
       return;
     }
     try {

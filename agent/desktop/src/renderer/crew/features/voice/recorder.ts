@@ -1,5 +1,6 @@
 import { MAX_RECORDING_BYTES } from "../../../../crew-media.js";
 import { problemText, voiceApi } from "./api.js";
+import { t } from "../../locales/use-locale.js";
 
 /** The sample rate recordings are sent at: plenty for speech, a quarter of the bytes of 44.1 kHz. */
 const RATE = 16_000;
@@ -25,11 +26,11 @@ export async function microphoneProblem(error: unknown): Promise<string> {
   if (name === "NotAllowedError" || name === "SecurityError") {
     const status = await voiceApi.microphone().catch(() => "unknown");
     return status === "denied" || status === "restricted"
-      ? "exp-code needs Microphone access. Turn it on in System Settings > Privacy & Security > Microphone."
-      : "The microphone couldn't start. Allow microphone access and try again.";
+      ? t("voice.mic.needsAccess")
+      : t("voice.mic.allow");
   }
-  if (name === "NotFoundError") return "No microphone was found. Connect one and try again.";
-  return `The microphone couldn't start: ${problemText(error)}`;
+  if (name === "NotFoundError") return t("voice.mic.none");
+  return t("voice.mic.failed", { problem: problemText(error) });
 }
 
 /**

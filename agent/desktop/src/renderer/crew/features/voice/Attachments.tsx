@@ -5,6 +5,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { problemText, voiceApi } from "./api.js";
 import { mediaUrl, openViewer } from "./media-store.js";
+import { t, useT } from "../../locales/use-locale.js";
 
 /** Pictures waiting to go with the next message of the open chat, shared by the button and the strip. */
 let pending: { conversationId: string | null; paths: string[]; uploading: number } = { conversationId: null, paths: [], uploading: 0 };
@@ -57,7 +58,7 @@ async function attach(view: CrewView, files: File[]) {
   for (const file of files) {
     const video = isClip(file);
     if (!file.type.startsWith("image/") && !video) continue;
-    if (file.size > (video ? MAX_ATTACHED_VIDEO_BYTES : MAX_ATTACHED_IMAGE_BYTES)) { view.report(`${file.name || "The file"} is larger than ${video ? 100 : 10} MB.`); continue; }
+    if (file.size > (video ? MAX_ATTACHED_VIDEO_BYTES : MAX_ATTACHED_IMAGE_BYTES)) { view.report(file.name ? t("voice.attach.tooLarge", { name: file.name, size: video ? 100 : 10 }) : t("voice.attach.fileTooLarge", { size: video ? 100 : 10 })); continue; }
     publish({ ...pending, conversationId, uploading: pending.uploading + 1 });
     try {
       const path = await voiceApi.attachImage(conversationId, file.name || "pasted", new Uint8Array(await file.arrayBuffer()));
@@ -75,6 +76,7 @@ async function attach(view: CrewView, files: File[]) {
 /** The picture button beside the model name, and paste or drop of pictures into the message box. */
 export function AttachButton({ view }: { view: CrewView }) {
   const input = useRef<HTMLInputElement>(null);
+  const t = useT();
   const onPaste = useCallback((event: ClipboardEvent) => {
     const target = event.target as HTMLElement | null;
     if (target?.getAttribute("aria-label") !== "Message") return;
@@ -99,33 +101,35 @@ export function AttachButton({ view }: { view: CrewView }) {
     return () => { document.removeEventListener("paste", onPaste); document.removeEventListener("drop", onDrop); document.removeEventListener("dragover", over); };
   }, [onPaste, onDrop]);
   return <>
-    <button type="button" className="icon-button" aria-label="Attach pictures or clips" title="Attach pictures or clips" disabled={!view.conversationId} onClick={() => input.current?.click()}><ImagePlus size={15} /></button>
-    <input ref={input} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" aria-label="Choose pictures or clips"
+    <button type="button" className="icon-button" aria-label={t("voice.attach.button")} title={t("voice.attach.button")} disabled={!view.conversationId} onClick={() => input.current?.click()}><ImagePlus size={15} /></button>
+    <input ref={input} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" aria-label={t("voice.attach.choose")}
       onChange={(event) => { const files = [...event.target.files ?? []]; event.target.value = ""; void attach(view, files); }} />
   </>;
 }
 
 function Thumb({ conversationId, path, remove }: { conversationId: string; path: string; remove: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
+  const t = useT();
   const clip = isClipPath(path);
   // A clip plays on request: nothing is read until its preview opens.
   useEffect(() => { if (clip) return; let current = true; void mediaUrl(conversationId, path).then(({ url: next }) => { if (current) setUrl(next); }, () => {}); return () => { current = false; }; }, [conversationId, path, clip]);
   const name = path.split("/").at(-1) ?? path;
   return <span className="crew-attachment" title={name}>
-    {clip ? <button type="button" className="crew-attachment-clip" aria-label={`Preview ${name}`} onClick={() => openViewer(conversationId, [{ kind: "video", path, mimeType: "", bytes: 0, model: "" }], path)}><Play size={14} /></button>
+    {clip ? <button type="button" className="crew-attachment-clip" aria-label={t("voice.attach.preview", { name })} onClick={() => openViewer(conversationId, [{ kind: "video", path, mimeType: "", bytes: 0, model: "" }], path)}><Play size={14} /></button>
       : url ? <img src={url} alt={name} /> : <span className="crew-attachment-empty" />}
-    <button type="button" aria-label={`Remove ${name}`} onClick={remove}><X size={11} /></button>
+    <button type="button" aria-label={t("voice.attach.remove", { name })} onClick={remove}><X size={11} /></button>
   </span>;
 }
 
 /** The pictures that go with the next message, above the message box. */
 export function AttachmentStrip({ view }: { view: CrewView }) {
   const state = usePending(view.conversationId);
+  const t = useT();
   const conversationId = view.conversationId;
   if (!conversationId || (!state.paths.length && !state.uploading)) return null;
-  return <div className="crew-attachments" aria-label="Attached pictures and clips">
+  return <div className="crew-attachments" aria-label={t("voice.attach.strip")}>
     {state.paths.map((path) => <Thumb key={path} conversationId={conversationId} path={path}
       remove={() => { publish({ ...pending, paths: pending.paths.filter((entry) => entry !== path) }); void voiceApi.detachImage(conversationId, path).catch((error) => view.report(problemText(error))); }} />)}
-    {state.uploading > 0 && <span className="crew-attachment" role="status" aria-label="Uploading"><LoaderCircle size={14} className="animate-spin text-muted" /></span>}
+    {state.uploading > 0 && <span className="crew-attachment" role="status" aria-label={t("voice.attach.uploading")}><LoaderCircle size={14} className="animate-spin text-muted" /></span>}
   </div>;
 }

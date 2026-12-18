@@ -3,6 +3,7 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
+import { voicePacks } from "./areas/voice-packs.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -14,6 +15,7 @@ export const vi: Messages = {
   ...queuePacks["vi"],
   ...p6MediaPacks["vi"],
   ...browserPacks["vi"],
+  ...voicePacks["vi"],
   ...chatSlotsPacks["vi"],
   ...dedupePacks["vi"],
   ...knowledgePanesPacks["vi"],

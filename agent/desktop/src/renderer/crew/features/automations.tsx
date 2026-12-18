@@ -10,6 +10,7 @@ import { GoalsButton } from "../automations/GoalsPanel.js";
 import { AutomationNote, RunPrompt } from "../automations/TaskBubble.js";
 import { HeaderButton, Overlay, ProfileTab, SidebarEntry } from "../automations/Surfaces.js";
 import { act, api, openPage } from "../automations/store.js";
+import { t } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerGoals } from "../slots/composer.js";
 import { headerActions } from "../slots/header.js";
@@ -22,9 +23,9 @@ import { turnDecorations } from "../slots/turns.js";
 
 sidebarSections.register({ id: "automations", order: 110, render: () => <SidebarEntry key="automations" /> });
 overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
-chatMenuItems.register({ id: "automations", label: "Automations", appliesTo: ["bot", "channel"],
+chatMenuItems.register({ id: "automations", get label() { return t("voice.features.automations"); }, appliesTo: ["bot", "channel"],
   run: (record) => openPage({ filter: { kind: "leadId" in record ? "channel" : "bot", id: record.id }, panel: null, view: "list" }) });
-profileTabs.register({ id: "automations", label: "Automations", appliesTo: ["bot", "channel"], render: ({ chat, view }) => <ProfileTab chat={chat} view={view} /> });
+profileTabs.register({ id: "automations", get label() { return t("voice.features.automations"); }, appliesTo: ["bot", "channel"], render: ({ chat, view }) => <ProfileTab chat={chat} view={view} /> });
 headerActions.register({ id: "automations", render: (view) => <HeaderButton key="automations" view={view} /> });
 messageRenderers.register(toolRenderer({ id: "automations-trigger", tool: AUTOMATION_TOOLS.trigger,
   render: ({ tool, toolId, turn, view }) => <TriggerCard tool={tool} toolId={toolId} turn={turn} view={view} /> }));

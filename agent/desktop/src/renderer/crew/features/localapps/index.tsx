@@ -11,25 +11,27 @@ import { AppView } from "./AppView.js";
 import { PagesTab } from "./PagesTab.js";
 import { PreviewPanel } from "./PreviewPanel.js";
 import { api, messageOf, openLocalApps, reloadApps, useLocalAppsScreen } from "./store.js";
+import { t, useT } from "../../locales/use-locale.js";
 
-profileTabs.register({ id: "localapps", order: 40, label: "Pages", appliesTo: ["bot", "channel"], render: ({ chat, view }) => <PagesTab chat={chat} view={view} /> });
+profileTabs.register({ id: "localapps", order: 40, get label() { return t("voice.apps.pages"); }, appliesTo: ["bot", "channel"], render: ({ chat, view }) => <PagesTab chat={chat} view={view} /> });
 
 /** A page a bot showed with `crew_show_page`, as it was when shown. */
 function ShownPage({ output, view }: { output: string; view: CrewView }) {
   const marker = SHOWN_PAGE.exec(output);
   const [note, setNote] = useState("");
+  const t = useT();
   if (!marker) return null;
   const hash = marker[1]!, path = marker[2]!;
   const src = `crew-app://page-${hash}/${path.split("/").map(encodeURIComponent).join("/")}`;
   async function save() {
     if (!view.selected) return;
-    try { const app = await api.save(view.selected, path); await reloadApps(); setNote(`Saved as ${app.name}.`); } catch (error) { setNote(messageOf(error)); }
+    try { const app = await api.save(view.selected, path); await reloadApps(); setNote(t("voice.apps.savedAs", { name: app.name })); } catch (error) { setNote(messageOf(error)); }
   }
-  return <section className="localapp-inline" aria-label={`Page ${path}`}>
+  return <section className="localapp-inline" aria-label={t("voice.apps.page", { path })}>
     <header><span className="min-w-0 flex-1 truncate">{path}</span>
       {note && <span role="status" className="text-muted">{note}</span>}
-      {view.selected && <button type="button" className="button" onClick={() => openLocalApps({ kind: "preview", chat: view.selected!, path })}>Preview</button>}
-      {view.selected && <button type="button" className="button" onClick={() => void save()}>Save as app</button>}
+      {view.selected && <button type="button" className="button" onClick={() => openLocalApps({ kind: "preview", chat: view.selected!, path })}>{t("voice.apps.preview")}</button>}
+      {view.selected && <button type="button" className="button" onClick={() => void save()}>{t("voice.common.saveAsApp")}</button>}
     </header>
     <AppFrame src={src} title={path} height={360} bridge={{ openLink: api.openLink, message: view.insert }} />
   </section>;
@@ -50,8 +52,8 @@ function ConnectorApp({ event, turn, view }: { event: Extract<RunEvent, { type: 
   if (!app) return null;
   const start = turn.events.find((entry) => entry.type === "tool_start" && entry.id === event.id);
   const args = start?.type === "tool_start" ? start.args : {};
-  return <section className="localapp-inline" aria-label="Connector app">
-    <AppFrame src={app.url} title="Connector app" height={360} bridge={{
+  return <section className="localapp-inline" aria-label={t("voice.apps.connector")}>
+    <AppFrame src={app.url} title={t("voice.apps.connector")} height={360} bridge={{
       tool: { args, output: event.output, isError: event.isError }, openLink: api.openLink, message: view.insert,
       callTool: (name, values) => api.chatAppCall(app.host, name, values),
     }} />
