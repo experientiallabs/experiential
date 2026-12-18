@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { Download, ExternalLink, FolderOpen, MessageSquarePlus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { ExternalLink, FolderOpen, MessageSquarePlus, MoreHorizontal, X } from "lucide-react";
 import type { CrewChat } from "../../../../shared.js";
-import type { FilesApi, FilesEntry, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
+import type { FilesApi, FilesChanges, FilesEntry, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
+import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import { crewFeature } from "../../view.js";
 import { Comments, type CommentTarget } from "./Comments.js";
-import { baseName, changedLine, formatSize } from "./format.js";
-import { Viewer, ViewerBoundary } from "./viewers.js";
+import { actorName, baseName, changedLine, formatSize, formatWhen } from "./format.js";
+import { ChangesViewer, Viewer, ViewerBoundary } from "./viewers.js";
 
 const api = crewFeature<FilesApi>("files");
+type BoardCardSummary = { id: string; title: string; status: string };
 
 /** The line a selection inside the line-numbered viewer starts on. */
 function selectedLine(container: HTMLElement | null): number | null {
@@ -17,7 +19,7 @@ function selectedLine(container: HTMLElement | null): number | null {
   return row ? Number(row.getAttribute("data-line")) : null;
 }
 
-/** A file beside the list: its viewer, actions and comments. */
+/** A file beside the list: its viewer, its latest changes, actions and comments. */
 export function PreviewPane({ root, path, entry, target, chatKey, close, report }: {
   root: FilesRootKey; path: string; entry: FilesEntry | undefined; target: CommentTarget | null;
   chatKey: (chat: CrewChat) => string; close: () => void; report: (problem: string) => void;
@@ -26,22 +28,52 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
   const [problem, setProblem] = useState<string | null>(null);
   const [wrap, setWrap] = useState(false);
   const [formatted, setFormatted] = useState(true);
+  const [sheet, setSheet] = useState(0);
+  const [showChanges, setShowChanges] = useState(false);
+  const [changes, setChanges] = useState<FilesChanges | null | undefined>(undefined);
   const [composer, setComposer] = useState<{ line: number | null } | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; cards?: BoardCardSummary[] } | null>(null);
   const body = useRef<HTMLDivElement>(null);
+  const menuAt = useRef({ x: 0, y: 0 });
   const shortcut = /Mac/.test(navigator.platform) ? "⌘⇧C" : "Ctrl+Shift+C";
   const stamp = entry ? `${entry.modified}:${entry.size}` : "";
+  const hasChanges = entry?.last?.changes === true;
   useEffect(() => {
     let current = true;
     setProblem(null);
-    void api.preview(root, path).then((read) => { if (current) setPreview(read); }, (error: Error) => { if (current) { setPreview(null); setProblem(error.message); } });
+    void api.preview(root, path, sheet).then((read) => { if (current) setPreview(read); }, (error: Error) => { if (current) { setPreview(null); setProblem(error.message); } });
     return () => { current = false; };
-  }, [root, path, stamp]);
-  useEffect(() => { setComposer(null); setPreview(null); }, [root, path]);
+  }, [root, path, stamp, sheet]);
+  useEffect(() => {
+    if (!showChanges) return;
+    let current = true;
+    setChanges(undefined);
+    void api.changes(root, path).then((read) => { if (current) setChanges(read); }, (error: Error) => { if (current) { setChanges(null); report(error.message); } });
+    return () => { current = false; };
+  }, [root, path, stamp, showChanges]);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   const act = (action: () => Promise<unknown>) => void action().catch((error: Error) => report(error.message));
-  const comment = (line: number | null) => setComposer({ line });
-  const textual = preview && (preview.kind === "code" || preview.kind === "text" || preview.kind === "html" || (preview.kind === "markdown" && !formatted));
+  const comment = (line: number | null) => { setShowChanges(false); setComposer({ line }); };
+  const textual = !showChanges && preview && (preview.kind === "code" || preview.kind === "text" || preview.kind === "html" || (preview.kind === "markdown" && !formatted));
+  const at = (event: MouseEvent<HTMLButtonElement>) => { const box = event.currentTarget.getBoundingClientRect(); return { x: box.right - 200, y: box.bottom + 4 }; };
+  const more: MenuAction[] = [
+    { id: "copy", label: "Copy path", run: () => act(async () => { await window.desktop.copyText(await api.fullPath(root, path)); setNotice("Path copied"); }) },
+    { id: "save", label: "Save a copy", run: () => act(async () => { const saved = await api.download(root, path); if (saved) setNotice(`Saved to ${saved}`); }) },
+    ...(root === "team" ? [{ id: "attach", label: "Attach to a board card...", separated: true, run: () => act(async () => {
+      const board = await window.desktop.crew.invoke("board", "list") as { cards: BoardCardSummary[] };
+      const cards = board.cards.filter((card) => card.status !== "done");
+      if (!cards.length) { setNotice("No open board cards to attach to."); return; }
+      setMenu({ at: menuAt.current, cards });
+    }) }] : []),
+  ];
+  const attach = (card: BoardCardSummary) => act(async () => {
+    const version = entry ? ` (version of ${new Date(entry.modified).toLocaleString()})` : "";
+    await window.desktop.crew.invoke("board", "comment", card.id, `Team file: ${path}${version}`);
+    setNotice(`Attached to ${card.title}`);
+  });
+
   return <section className="files-preview" aria-label={`Preview of ${baseName(path)}`}
     onKeyDown={(event) => {
       if (event.key.toLowerCase() === "c" && event.shiftKey && (event.metaKey || event.ctrlKey)) { event.preventDefault(); comment(selectedLine(body.current)); }
@@ -54,23 +86,29 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
       <button type="button" className="icon-button" aria-label="Comment" title={`Comment (${shortcut})`} onClick={() => comment(null)}><MessageSquarePlus size={16} /></button>
       <button type="button" className="icon-button" aria-label="Show in folder" title="Show in folder" onClick={() => act(() => api.reveal(root, path))}><FolderOpen size={16} /></button>
       <button type="button" className="icon-button" aria-label="Open" title="Open in its app" onClick={() => act(() => api.open(root, path))}><ExternalLink size={16} /></button>
-      <button type="button" className="icon-button" aria-label="Save a copy" title="Save a copy" onClick={() => act(async () => {
-        const saved = await api.download(root, path);
-        if (saved) setSaved(`Saved to ${saved}`);
-      })}><Download size={16} /></button>
+      <button type="button" className="icon-button" aria-label="More file actions" aria-haspopup="menu" title="More" onClick={(event) => { menuAt.current = at(event); setMenu({ at: menuAt.current }); }}><MoreHorizontal size={16} /></button>
       <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={close}><X size={16} /></button>
     </header>
-    {saved && <p role="status" className="files-status">{saved}</p>}
-    {(preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
-      {preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{formatted ? "View source" : "View formatted"}</button>}
+    {menu && <ChatMenu label={menu.cards ? "Board cards" : "File actions"} at={menu.at} close={closeMenu}
+      actions={menu.cards ? menu.cards.map((card) => ({ id: card.id, label: card.title, run: () => attach(card) })) : more} />}
+    {notice && <p role="status" className="files-status">{notice}</p>}
+    {(hasChanges || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
+      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => setShowChanges(!showChanges)}>{showChanges ? "View file" : "View changes"}</button>}
+      {!showChanges && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{formatted ? "View source" : "View formatted"}</button>}
       {textual && preview.kind !== "text" && <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "No wrap" : "Wrap lines"}</button>}
       {textual && <span className="files-meta">Click a line number to comment on it</span>}
     </div>}
     <div ref={body} className="files-preview-body">
-      {problem ? <p role="alert" className="files-note">{problem}</p>
+      {showChanges ? (changes === undefined ? <p className="files-note">Loading changes...</p>
+        : changes === null ? <p className="files-note">The earlier copy of this file is no longer kept.</p>
+        : <section aria-label={`What changed in ${baseName(path)}`}>
+          <h4 className="files-changes-title">{`What ${actorName(changes.by)} changed · ${formatWhen(changes.at)}`}</h4>
+          <ChangesViewer before={changes.before} after={changes.after} />
+        </section>)
+        : problem ? <p role="alert" className="files-note">{problem}</p>
         : !preview ? <p className="files-note">Loading preview...</p>
-        : <ViewerBoundary resetKey={`${root}/${path}`}><Viewer preview={preview} wrap={wrap} formatted={formatted} commentLine={(line) => comment(line)} /></ViewerBoundary>}
-      {preview?.kind === "none" && <div className="files-actions files-actions-start">
+        : <ViewerBoundary resetKey={`${root}/${path}`}><Viewer preview={preview} wrap={wrap} formatted={formatted} commentLine={(line) => comment(line)} selectSheet={setSheet} /></ViewerBoundary>}
+      {!showChanges && preview?.kind === "none" && <div className="files-actions files-actions-start">
         <button type="button" className="button" onClick={() => act(() => api.open(root, path))}>Open</button>
         <button type="button" className="button" onClick={() => act(() => api.reveal(root, path))}>Show in folder</button>
       </div>}

@@ -3,7 +3,8 @@ import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import type { FilesApi, FilesBotExtension, FilesEntry, FilesLibraryGroup, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, extensionOf, useCrewFeatureEvent } from "../../view.js";
-import { baseName, changedLine } from "./format.js";
+import { baseName, NOT_SHARED_HINT, rowMeta } from "./format.js";
+import { WorkingFolder } from "./WorkingFolder.js";
 import { filesPage } from "./state.js";
 
 const api = crewFeature<FilesApi>("files");
@@ -16,7 +17,7 @@ function Group({ group, single }: { group: FilesLibraryGroup; single: boolean })
     {(all ? group.files : group.files.slice(0, SHOWN)).map((file: FilesEntry) => <button key={file.path} type="button" className="files-lib-row" title={file.path}
       onClick={() => filesPage.open(group.root, file.path, group.root === "team" && file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "")}>
       <span className="truncate">{baseName(file.path)}</span>
-      <span className="files-meta truncate">{changedLine(file)}</span>
+      <span className="files-meta truncate" title={file.shared === false ? NOT_SHARED_HINT : undefined}>{rowMeta(file)}</span>
     </button>)}
     {!all && group.files.length > SHOWN && <button type="button" className="files-more" onClick={() => setAll(true)}>Show all {group.files.length}</button>}
   </section>;
@@ -41,6 +42,7 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
   const canEdit = extensionOf<FilesBotExtension>(bot, "files")?.canEditTeamFiles === true;
   const shown = groups?.filter((group) => group.files.length) ?? [];
   return <div className="files-library">
+    {root && <WorkingFolder chat={bot ? { kind: "bot", id: bot.id } : { kind: "channel", id: channel!.id }} view={view} working={working} />}
     {bot && <label className="files-switch">
       <span><strong>Can edit team files</strong><span className="files-meta">{canEdit ? "Adds and changes files in Team files" : "Reads Team files only"}</span></span>
       <input type="checkbox" role="switch" className="browser-access-switch" checked={canEdit} onChange={(event) => void api.setCanEditTeam(bot.id, event.target.checked)

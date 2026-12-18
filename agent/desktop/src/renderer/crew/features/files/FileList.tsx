@@ -3,7 +3,7 @@ import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Upload } from "lucide
 import type { FilesApi, FilesEntry, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import { crewFeature } from "../../view.js";
-import { baseName, changedLine, formatSize } from "./format.js";
+import { baseName, formatSize, NOT_SHARED_HINT, rowMeta } from "./format.js";
 
 const api = crewFeature<FilesApi>("files");
 const UPLOAD_LIMIT = 100 * 1024 * 1024;
@@ -15,7 +15,7 @@ function Row({ file, label, selected, open, menu }: { file: FilesEntry; label: s
   return <div className="files-row-wrap" onContextMenu={menu}>
     <button type="button" className="files-row" aria-current={selected ? "true" : undefined} title={file.path} onClick={open}>
       <span className="files-row-name">{label}</span>
-      <span className="files-row-meta">{changedLine(file)}</span>
+      <span className="files-row-meta" title={file.shared === false ? NOT_SHARED_HINT : undefined}>{rowMeta(file)}</span>
       <span className="files-row-size">{formatSize(file.size)}</span>
     </button>
     {menu && <button type="button" className="icon-button files-row-more" aria-label={`${label} actions`} aria-haspopup="menu" onClick={menu}><MoreHorizontal size={14} /></button>}

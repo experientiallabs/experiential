@@ -1,5 +1,7 @@
 import { copyFile, lstat, mkdir, rename as move, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
+import { chatRecord, folderChoice, folderInfo, namedIn, rememberFolder, replyText } from "./files-folders.js";
+import { captureTexts, keepCopy, readCopy, readSmallText } from "./files-history.js";
 import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, walk } from "./files-paths.js";
 import { previewFile } from "./files-preview.js";
 import { FilesStore } from "./files-store.js";
@@ -22,7 +24,7 @@ const ROOT = /^(team|bot:[0-9a-f-]{36}|channel:[0-9a-f-]{36})$/;
 const RUNNABLE = /\.(sh|bash|zsh|command|tool|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|exe|msi|scr|com|app|jar|py|pyw|rb|pl|php|scpt|applescript|desktop|lnk|reg)$/i;
 
 interface Speaker { id: string; name: string }
-interface RunWatch { speaker: Speaker; conversationId: string; folders: { root: FilesRootKey; dir: string; before: Map<string, string> }[]; recorded: Set<string> }
+interface RunWatch { speaker: Speaker; conversationId: string; folders: { root: FilesRootKey; dir: string; before: Map<string, string>; texts: Map<string, string> }[]; recorded: Set<string> }
 
 const stores = new WeakMap<object, FilesStore>();
 /** The bot answering each conversation's next run (from `tools(plan)`), and the runs being watched. */
@@ -58,13 +60,24 @@ function rootOfChat(chat: { kind: "bot" | "channel"; id: string }): FilesRootKey
   return `${chat.kind}:${chat.id}`;
 }
 
+const lastOf = (last: FilesActivity) => ({ action: last.action, by: last.by, at: last.at, ...(last.previous ? { changes: true } : {}) });
+
+/** The conversation whose replies decide "shared" for a folder (bots' and channels' folders only). */
+function conversationOf(ctx: CrewFeatureContext, root: FilesRootKey): string | null {
+  if (root === "team") return null;
+  const [kind, id] = root.split(":");
+  const roster = ctx.roster();
+  return (kind === "bot" ? roster.bots.find((bot) => bot.id === id) : roster.channels.find((channel) => channel.id === id))?.conversationId ?? null;
+}
+
 async function entries(ctx: CrewFeatureContext, root: FilesRootKey, dir: string): Promise<{ files: FilesEntry[]; folders: string[]; truncated: boolean }> {
-  const [listing, latest] = await Promise.all([walk(dir), storeOf(ctx).latest(root)]);
+  const conversation = conversationOf(ctx, root);
+  const [listing, latest, replies] = await Promise.all([walk(dir), storeOf(ctx).latest(root), conversation ? replyText(ctx, conversation) : null]);
   return {
     folders: listing.folders, truncated: listing.truncated,
     files: listing.files.map((file) => {
       const last = latest.get(file.path);
-      return { ...file, ...(last ? { last: { action: last.action, by: last.by, at: last.at } } : {}) };
+      return { ...file, ...(last ? { last: lastOf(last) } : {}), ...(replies === null ? {} : { shared: namedIn(replies, file.path) }) };
     }),
   };
 }
@@ -118,9 +131,11 @@ async function library(ctx: CrewFeatureContext, botId: unknown): Promise<FilesLi
     const folder = await folderOf(ctx, root).catch(() => null);
     if (!folder) continue;
     const files: FilesEntry[] = [];
+    const conversation = conversationOf(ctx, root);
+    const replies = conversation ? await replyText(ctx, conversation) : null;
     for (const [path, last] of paths) {
       const info = await confined(folder.dir, path).then((absolute) => stat(absolute)).catch(() => null);
-      if (info?.isFile()) files.push({ path, size: info.size, modified: info.mtimeMs, last: { action: last.action, by: last.by, at: last.at } });
+      if (info?.isFile()) files.push({ path, size: info.size, modified: info.mtimeMs, last: lastOf(last), ...(replies === null ? {} : { shared: namedIn(replies, path) }) });
     }
     files.sort((a, b) => b.modified - a.modified);
     if (files.length) groups.push({ root, label: root === "team" ? "In Team files" : `In ${folder.label}`, files });
@@ -138,9 +153,32 @@ export const files = defineCrewFeature<FilesApi>({
       return { root: key, label: folder.label, ...(await entries(ctx, key, folder.dir)) };
     },
     library: (ctx, botId) => library(ctx, botId),
-    preview: async (ctx, root, path) => {
+    preview: async (ctx, root, path, sheet) => {
       const file = await fileIn(ctx, rootKey(root), path);
-      return previewFile(file.absolute, file.path);
+      return previewFile(file.absolute, file.path, typeof sheet === "number" ? sheet : 0);
+    },
+    fullPath: async (ctx, root, path) => (await fileIn(ctx, rootKey(root), path)).absolute,
+    changes: async (ctx, root, path) => {
+      const key = rootKey(root);
+      const file = await fileIn(ctx, key, path);
+      const last = (await storeOf(ctx).latest(key)).get(file.path);
+      const before = last?.previous ? await readCopy(ctx.dataDir, last.previous) : null;
+      const after = await readSmallText(file.absolute);
+      return last && before !== null && after !== null ? { before, after, at: last.at, by: last.by } : null;
+    },
+    folderInfo: (ctx, chat) => folderInfo(ctx, chat),
+    pickFolder: async (ctx) => (await ctx.app.pickFiles({ title: "Choose a working folder", folders: true }))[0] ?? null,
+    confirmFolder: async (ctx, chat, folder) => {
+      const { record } = chatRecord(ctx, chat);
+      const choice = folderChoice(folder);
+      return ctx.app.confirm(choice.kind === "private" ? `Move ${record.name} to a private folder?` : `Move ${record.name} to ${basename(choice.path)}?`,
+        `${record.name} works there from its next message. Files it already made stay where they are.`, "Move");
+    },
+    folderChanged: async (ctx, chat, folder) => {
+      const { chat: which } = chatRecord(ctx, chat);
+      const choice = folderChoice(folder);
+      if (choice.kind === "project") await rememberFolder(ctx, (await folderInfo(ctx, which)).path);
+      ctx.emit("changed", { roots: [rootOfChat(which)] });
     },
     reveal: async (ctx, root, path) => {
       const key = rootKey(root);
@@ -247,9 +285,10 @@ export const files = defineCrewFeature<FilesApi>({
   },
   tools: (plan, ctx) => {
     speakers.set(plan.conversationId, { id: plan.speaker.id, name: plan.speaker.name });
-    return teamTools(ctx, canEditTeam(plan.speaker.extensions), async (path, action) => {
+    return teamTools(ctx, canEditTeam(plan.speaker.extensions), async (path, action, before) => {
       watches.get(plan.conversationId)?.recorded.add(path);
-      await storeOf(ctx).record([{ root: "team", path, action, by: { kind: "bot", id: plan.speaker.id, name: plan.speaker.name }, conversationId: plan.conversationId }]);
+      const previous = before !== null ? await keepCopy(ctx.dataDir, before) : undefined;
+      await storeOf(ctx).record([{ root: "team", path, action, by: { kind: "bot", id: plan.speaker.id, name: plan.speaker.name }, conversationId: plan.conversationId, ...(previous ? { previous } : {}) }]);
       ctx.emit("changed", { root: "team" });
     });
   },
@@ -261,7 +300,8 @@ export const files = defineCrewFeature<FilesApi>({
     const roots: FilesRootKey[] = [rootOfChat(run.chat), "team"];
     const folders = await Promise.all(roots.map(async (root) => {
       const { dir } = await folderOf(ctx, root);
-      return { root, dir, before: await snapshot(dir) };
+      const before = await snapshot(dir);
+      return { root, dir, before, texts: await captureTexts(dir, [...before.keys()]) };
     }));
     watches.set(run.conversationId, { speaker, conversationId: run.conversationId, folders, recorded: new Set() });
   },
@@ -275,7 +315,12 @@ export const files = defineCrewFeature<FilesApi>({
       const diff = diffSnapshots(folder.before, await snapshot(folder.dir));
       const skip = (path: string) => folder.root === "team" && watch.recorded.has(path);
       for (const [action, paths] of [["created", diff.created], ["changed", diff.changed], ["deleted", diff.deleted]] as const) {
-        for (const path of paths) if (!skip(path)) changes.push({ root: folder.root, path, action, by, conversationId: watch.conversationId });
+        for (const path of paths) {
+          if (skip(path)) continue;
+          const earlier = action === "changed" ? folder.texts.get(path) : undefined;
+          const previous = earlier !== undefined ? await keepCopy(ctx.dataDir, earlier) : undefined;
+          changes.push({ root: folder.root, path, action, by, conversationId: watch.conversationId, ...(previous ? { previous } : {}) });
+        }
       }
     }
     await storeOf(ctx).record(changes);

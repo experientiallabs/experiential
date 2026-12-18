@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
@@ -83,6 +83,22 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("About hello.md, line 3: Make this friendlier");
     await page.getByRole("textbox", { name: "Message" }).fill("");
 
+    // A run that edits a text file keeps the earlier copy, and the preview shows what changed.
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "hello.md", content: "# Hello\n\nA friendlier draft.\n\nThanks!\n" } }] }, { text: "I made it friendlier." }]);
+    await page.getByRole("textbox", { name: "Message" }).fill("Make hello.md friendlier");
+    await page.getByRole("textbox", { name: "Message" }).press("Enter");
+    await expect(page.getByText("I made it friendlier.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    await sidebar.getByRole("button", { name: "Recent changes" }).click();
+    await files.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: lead, exact: true }).click();
+    await files.getByRole("button", { name: /^hello\.md / }).click();
+    await files.getByRole("button", { name: "View changes" }).click();
+    const changed = files.getByRole("region", { name: "What changed in hello.md" });
+    await expect(changed).toContainText(`What ${lead} changed`);
+    await expect(changed.getByRole("row").filter({ hasText: "Removed:" })).toContainText("First draft.");
+    await expect(changed.getByRole("row").filter({ hasText: "Added: Thanks!" })).toHaveCount(1);
+    await page.keyboard.press("Escape");
+
     // Team files: upload a PDF and a CSV through the picker, and a note as dropped bytes.
     await writeFile(join(root, "report.pdf"), makePdf([["Quarterly report", "Revenue grew"], ["Second page"]]));
     await writeFile(join(root, "budget.csv"), "Item,Cost\nLaptop,1200\nDesk,300\n");
@@ -132,6 +148,31 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     await expect(page.getByRole("region", { name: "In Launch team" })).toContainText("plan.md");
     await page.getByRole("switch", { name: /Can edit team files/ }).click();
     await expect(page.getByRole("switch", { name: /Can edit team files/ })).toBeChecked();
+
+    // Moving the bot to a project folder: its next run writes there and the Files page lists it.
+    const project = join(root, "site");
+    await mkdir(project);
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+    }, project);
+    const folderRow = page.getByRole("region", { name: "Working folder" });
+    await expect(folderRow).toContainText("Its own private folder");
+    await folderRow.getByRole("button", { name: "Change..." }).click();
+    await page.getByRole("menuitem", { name: "Choose a folder..." }).click();
+    await expect(folderRow).toContainText("site");
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "index.html", content: "<h1>Site</h1>\n" } }] }, { text: "The page is ready." }]);
+    await input.fill("Make the home page");
+    await input.press("Enter");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await expect(review.or(page.getByText("The page is ready."))).toBeVisible({ timeout: 30_000 });
+    if (await review.isVisible()) await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("The page is ready.")).toBeVisible({ timeout: 30_000 });
+    expect(await readFile(join(project, "index.html"), "utf8")).toBe("<h1>Site</h1>\n");
+    await sidebar.getByRole("button", { name: "Recent changes" }).click();
+    await files.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: lead, exact: true }).click();
+    await expect(files.getByRole("region", { name: "Its folder" }).getByRole("button", { name: /^index\.html / })).toContainText(`Made by ${lead} · just now · Not shared`);
+    await expect(files.getByRole("region", { name: "Its folder" }).getByRole("button", { name: /^hello\.md / })).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await app?.close();

@@ -23,6 +23,8 @@ export interface FilesActivity {
   from?: string;
   /** The conversation the change happened in, for a bot's change. */
   conversationId?: string;
+  /** The id of the copy kept from before this change (text files a run changed), for the changes view. */
+  previous?: string;
 }
 
 /** A file in a folder listing, newest change first. */
@@ -30,8 +32,10 @@ export interface FilesEntry {
   path: string;
   size: number;
   modified: number;
-  /** The latest recorded change, when the Files feature saw it. */
-  last?: Pick<FilesActivity, "action" | "by" | "at">;
+  /** The latest recorded change, when the Files feature saw it; `changes` when its earlier copy is kept. */
+  last?: Pick<FilesActivity, "action" | "by" | "at"> & { changes?: boolean };
+  /** For a bot's or channel's folder: whether a reply in that chat named this file. */
+  shared?: boolean;
 }
 
 export interface FilesListing {
@@ -54,10 +58,16 @@ export type FilesDocBlock = { text: string; heading?: number };
 export type FilesPreview =
   | { kind: "text" | "markdown" | "code" | "html"; path: string; size: number; text: string; language: string }
   | { kind: "image"; path: string; size: number; dataUrl: string }
-  | { kind: "table"; path: string; size: number; table: FilesTable; sheet?: string; sheets?: string[] }
+  | { kind: "table"; path: string; size: number; table: FilesTable; sheet?: string; sheets?: string[]; sheetIndex?: number }
   | { kind: "pdf"; path: string; size: number; pages: number; text: string }
   | { kind: "docx"; path: string; size: number; blocks: FilesDocBlock[] }
   | { kind: "none"; path: string; size: number; reason: string };
+
+/** Where a bot or channel works: its private folder, or a folder of the user's. */
+export interface FilesFolderInfo { kind: "private" | "project"; path: string; recent: string[] }
+
+/** A file before and after its latest kept change. */
+export interface FilesChanges { before: string; after: string; at: number; by: FilesActor }
 
 /** A comment on a file, or on one line of it. */
 export interface FilesComment {
@@ -75,7 +85,20 @@ export interface FilesComment {
 export interface FilesApi {
   list(root: FilesRootKey): Promise<FilesListing>;
   library(botId: string): Promise<FilesLibraryGroup[]>;
-  preview(root: FilesRootKey, path: string): Promise<FilesPreview>;
+  /** `sheet`: which sheet of a workbook (0 is the first). */
+  preview(root: FilesRootKey, path: string, sheet?: number): Promise<FilesPreview>;
+  /** The file's full path on this computer, for Copy path. */
+  fullPath(root: FilesRootKey, path: string): Promise<string>;
+  /** The file before and after its latest kept change, or null when no copy is kept. */
+  changes(root: FilesRootKey, path: string): Promise<FilesChanges | null>;
+  /** A bot's or channel's working folder and the folders chosen recently. */
+  folderInfo(chat: { kind: "bot" | "channel"; id: string }): Promise<FilesFolderInfo>;
+  /** A folder picker; null when cancelled. */
+  pickFolder(): Promise<string | null>;
+  /** Asks before moving a bot or channel to another folder. */
+  confirmFolder(chat: { kind: "bot" | "channel"; id: string }, folder: { kind: "private" } | { kind: "project"; path: string }): Promise<boolean>;
+  /** Records a folder change (recent folders, the activity log). */
+  folderChanged(chat: { kind: "bot" | "channel"; id: string }, folder: { kind: "private" } | { kind: "project"; path: string }): Promise<void>;
   reveal(root: FilesRootKey, path: string | null): Promise<void>;
   open(root: FilesRootKey, path: string): Promise<void>;
   activity(root: FilesRootKey | null): Promise<FilesActivity[]>;

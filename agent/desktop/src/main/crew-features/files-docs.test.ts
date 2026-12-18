@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { expect, it } from "vitest";
-import { docxBlocks, parseDelimited, pdfText, readZip, sniffDelimiter, xlsxFirstSheet, xmlText, TABLE_ROWS } from "./files-docs.js";
+import { docxBlocks, parseDelimited, pdfText, readZip, sniffDelimiter, xlsxSheet, xmlText, TABLE_ROWS } from "./files-docs.js";
 import { makeDocx, makePdf, makeXlsx, makeZip } from "./files.fixture.js";
 
 it("parses CSV with quotes, doubled quotes, newlines in cells and CRLF", () => {
@@ -34,10 +34,11 @@ it("reads a Word document's headings and paragraphs, and decodes entities", () =
 });
 
 it("reads a workbook's first sheet with shared strings and numbers", () => {
-  const sheet = xlsxFirstSheet(makeXlsx("Budget", [["Item", "Cost"], ["Laptop", 1200], ["Desk", 300]]));
+  const sheet = xlsxSheet(makeXlsx("Budget", [["Item", "Cost"], ["Laptop", 1200], ["Desk", 300]]));
   expect(sheet.sheets).toEqual(["Budget", "Notes"]);
   expect(sheet.sheet).toBe("Budget");
   expect(sheet.table.rows).toEqual([["Item", "Cost"], ["Laptop", "1200"], ["Desk", "300"]]);
+  expect(xlsxSheet(makeXlsx("Budget", [["a"]]), 1)).toMatchObject({ sheet: "Notes", index: 1, table: { rows: [] } });
 });
 
 it("counts a PDF's pages and reads its text from compressed content streams", () => {
