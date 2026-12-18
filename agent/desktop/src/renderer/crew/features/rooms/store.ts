@@ -12,6 +12,8 @@ export const roomsApi = crewFeature<RoomsApi>(ROOMS_FEATURE);
 const states = new Map<string, RoomState | null>();
 const threadLists = new Map<string, ThreadSummary[] | "failed" | null>();
 const loading = new Set<string>();
+/** Reads asked for while the same read was in flight: they run again when it ends, so no change is missed. */
+const again = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
 let listening = false;
@@ -27,18 +29,18 @@ export function openThread(view: Pick<CrewView, "selected" | "channel">): string
 /** Reads a thread's state again. A host without the rooms feature leaves it null. */
 export function reload(channelId: string, conversationId?: string): void {
   const id = key(channelId, conversationId);
-  if (loading.has(id)) return;
+  if (loading.has(id)) { again.add(id); return; }
   loading.add(id);
   void roomsApi.state(channelId, conversationId).then((state) => { states.set(id, state); }, () => { states.set(id, null); })
-    .finally(() => { loading.delete(id); notify(); });
+    .finally(() => { loading.delete(id); notify(); if (again.delete(id)) reload(channelId, conversationId); });
 }
 /** Reads a channel's threads again. */
 export function reloadThreads(channelId: string): void {
   const id = `threads:${channelId}`;
-  if (loading.has(id)) return;
+  if (loading.has(id)) { again.add(id); return; }
   loading.add(id);
   void roomsApi.threads(channelId).then((list) => { threadLists.set(channelId, list); }, () => { threadLists.set(channelId, "failed"); })
-    .finally(() => { loading.delete(id); notify(); });
+    .finally(() => { loading.delete(id); notify(); if (again.delete(id)) reloadThreads(channelId); });
 }
 /** Every thread state and thread list of a channel, read again. */
 export function reloadChannel(channelId: string): void {
@@ -90,5 +92,5 @@ export function useThreads(channelId: string | undefined): ThreadSummary[] | "fa
   return channelId ? threadLists.get(channelId) ?? null : null;
 }
 /** For tests. */
-export function resetRoomStore(): void { states.clear(); threadLists.clear(); loading.clear(); notify(); }
+export function resetRoomStore(): void { states.clear(); threadLists.clear(); loading.clear(); again.clear(); notify(); }
 export function setRoomState(state: RoomState): void { states.set(key(state.channelId, state.conversationId), state); notify(); }

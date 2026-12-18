@@ -81,7 +81,7 @@ export function RoomHeader({ view }: { view: CrewView }) {
     <Faces members={members} channel={channel} view={view} />
     {dm ? <span className="truncate text-xs text-muted">{members.map((bot) => bot.name).join(" and ")} are talking</span> : <>
       {!feed && <ThreadPicker view={view} channel={channel} />}
-      <button type="button" className="crew-room-select crew-room-picker" aria-pressed={feed} onClick={() => setFeed(channel.id, !feed)}
+      <button type="button" className="crew-room-select crew-room-picker" aria-pressed={feed} onClick={() => { setFeed(channel.id, !feed); void view.refresh().catch(() => {}); }}
         title={feed ? "Back to the conversation" : "Show the channel's threads"}>
         {feed ? <MessageSquare size={13} /> : <ListTree size={13} />}<span>{feed ? "Conversation" : "Threads"}</span>
       </button>
