@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
@@ -8,7 +8,7 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunAgent, RunEndStatus, RunEvent } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
@@ -34,13 +34,27 @@ const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chr
  * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
  * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
  */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[] }
+export interface RunAdditions {
+  instructions?: string;
+  agents?: RunAgent[];
+  tools?: ConnectorSession[];
+  /** Files the user attached, relative to the conversation's working folder. */
+  attachments?: string[];
+}
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;
   ended?(run: ActiveRunRef & { status: RunEndStatus }): void;
   deleted?(conversationId: string): void;
+  /**
+   * A local tool request (write, edit, bash, ...) before its approval check and before it runs,
+   * including requests the chat already allowed. Awaited for at most `BEFORE_TOOL_MS`; a failure is
+   * reported and never blocks the tool.
+   */
+  beforeTool?(conversationId: string, runId: string, request: ToolRequest): void | Promise<void>;
 }
+/** How long a `beforeTool` listener may hold a local tool request. */
+export const BEFORE_TOOL_MS = 10_000;
 /** How many conversations run at once unless `EXP_CODE_DESKTOP_MAX_RUNS` (1 to 32) says otherwise. */
 export const DEFAULT_RUN_LIMIT = 6;
 export function runLimit(env: NodeJS.ProcessEnv): number {
@@ -78,7 +92,7 @@ export class DesktopService {
   private recoveryProblem: string | null = null;
   private readonly credits = new AccountCredits();
   private readonly catalog: DesktopModelCache;
-  readonly approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }));
+  readonly approvals: ToolApprovals;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -92,6 +106,8 @@ export class DesktopService {
     this.skills = new DesktopSkills(store, join(dirname(runner), "skills"));
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
     this.limit = runLimit(env);
+    // Per-chat approval levels and allowlists are kept beside the conversations.
+    this.approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }), { file: join(dirname(store.root), "tool-approvals.json") });
   }
   listen(listener: RunListener): void { this.listeners.push(listener); }
   private notify(action: (listener: RunListener) => void): void {
@@ -279,7 +295,7 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
+      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
       };
@@ -310,7 +326,10 @@ export class DesktopService {
       }
       let done!: () => void;
       const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
-      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
+      serveDesktopTools(child, sessions, workspace, async (request, signal) => {
+        if (request.provider === "local") await this.beforeTool(id, runId, request);
+        return this.approvals.confirm(conversation, request, signal);
+      }, toolsAbort.signal);
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
@@ -335,6 +354,18 @@ export class DesktopService {
       if (!launched) this.pump();
       this.emitSlots();
     }
+  }
+  /** Lets listeners see a local tool request first (a file snapshot); bounded in time, never blocking. */
+  private async beforeTool(conversationId: string, runId: string, request: ToolRequest): Promise<void> {
+    await Promise.all(this.listeners.map(async (listener) => {
+      if (!listener.beforeTool) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // A listener that fails, even after the time limit, is reported; the tool goes ahead either way.
+      const seen = Promise.resolve().then(() => listener.beforeTool!(conversationId, runId, { ...request, arguments: { ...request.arguments } }))
+        .catch((error: Error) => this.emit({ type: "error", message: error.message }));
+      await Promise.race([seen, new Promise<void>((resolve) => { timer = setTimeout(resolve, BEFORE_TOOL_MS); })]);
+      clearTimeout(timer);
+    }));
   }
   private browserRequest(run: ActiveRun, value: unknown): void {
     if (!this.browser || this.active.get(run.conversationId) !== run || !value || typeof value !== "object"
@@ -374,9 +405,17 @@ export class DesktopService {
     try {
       await this.poll(run);
       if (!run.tail.ended) {
-        const event: RunEvent = { seq: run.tail.lastSeq + 1, ts: Date.now(), type: "run_end", status: "interrupted", turns: 0, costUsd: 0, durationMs: 0 };
-        await appendFile(join(run.directory, "events.jsonl"), `\n${JSON.stringify(event)}\n`, { mode: 0o600 });
-        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events: [event] });
+        // A run the user stopped before its runner could answer the stop was stopped, not interrupted.
+        run.status = run.stopTimer ? "aborted" : "interrupted";
+        const events: RunEvent[] = [];
+        // A runner that never started still shows the message the user sent.
+        if (run.tail.lastSeq === 0) {
+          const spec = await readFile(join(run.directory, "run.json"), "utf8").then((text) => JSON.parse(text) as RunInput, () => null);
+          if (spec) events.push({ seq: 1, ts: Date.now(), type: "run_start", runId: run.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: false });
+        }
+        events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
+        await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => JSON.stringify(event)).join("\n")}\n`, { mode: 0o600 });
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
       }
     } finally {
       if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
@@ -386,6 +425,19 @@ export class DesktopService {
       this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted" }));
     }
   }
+  /**
+   * Sends a message into a conversation's running turn (the runner reads it from the run's inbox and
+   * hands it to the model mid-turn). False when the conversation has no run to steer.
+   */
+  async steer(conversationId: string, text: string): Promise<boolean> {
+    checkedText(text, 100_000, "Message");
+    const run = this.active.get(conversationId);
+    if (!run || run.stopTimer || run.status) return false;
+    await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "steer", text, requestId: randomUUID() })}\n`, { mode: 0o600 });
+    return true;
+  }
+  /** The signed-in gateway, for host modules that call it directly (a summary, a transcription). */
+  gatewayConnection() { return this.gateway(); }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
   async stop(conversationId?: string): Promise<void> {
     if (conversationId === undefined) {

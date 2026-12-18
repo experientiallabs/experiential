@@ -490,7 +490,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         const details = (event.result as { details?: AskUserDetails } | undefined)?.details;
         if (event.toolName === "ask_user" && !event.isError && details !== undefined && details.answer === undefined) {
           questionAsked = true;
-          emit({ type: "question", id: event.toolCallId, question: details.question, options: details.options });
+          emit({ type: "question", id: event.toolCallId, question: details.question, options: details.options, ...(details.questions ? { questions: details.questions } : {}) });
         }
         break;
       }

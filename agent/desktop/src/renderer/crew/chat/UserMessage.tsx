@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, FileText, Pin } from "lucide-react";
+import { MessageActions, Reactions } from "./MessageActions.js";
+import { Menu, type MenuEntry } from "./Menu.js";
+import { attachmentName, isLong, quoteOf, timeLabel } from "./message-model.js";
+
+/** "Previous version" / "Next version" with the index, under a message that has several versions. */
+export function BranchNav({ index, count, go, busy }: { index: number; count: number; go(index: number): void; busy: boolean }) {
+  if (count < 2) return null;
+  return <span className="crew-branch-nav" role="group" aria-label="Versions">
+    <button type="button" aria-label="Previous version" disabled={busy || index === 0} onClick={() => go(index - 1)}><ChevronLeft size={14} /></button>
+    <span aria-live="polite">{index + 1}/{count}</span>
+    <button type="button" aria-label="Next version" disabled={busy || index === count - 1} onClick={() => go(index + 1)}><ChevronRight size={14} /></button>
+  </span>;
+}
+
+/** Edits a sent message in place: the send key resubmits, Escape cancels. */
+function BubbleEditor({ initial, save, cancel }: { initial: string; save(text: string): void; cancel(): void }) {
+  const [text, setText] = useState(initial);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+    element.style.height = `${Math.min(element.scrollHeight, 320)}px`;
+  }, []);
+  return <div className="crew-bubble-editor">
+    <textarea ref={field} aria-label="Edit message" value={text} onChange={(event) => { setText(event.target.value); event.target.style.height = `${Math.min(event.target.scrollHeight, 320)}px`; }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") { event.preventDefault(); cancel(); }
+        else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (text.trim()) save(text); }
+      }} />
+    <div className="mt-2 flex justify-end gap-2">
+      <button type="button" className="button" onClick={cancel}>Cancel</button>
+      <button type="button" className="crew-primary" disabled={!text.trim() || text === initial} onClick={() => save(text)}>Send</button>
+    </div>
+  </div>;
+}
+
+/** The user's message of one run: bubble, attachments, versions, reactions and actions. */
+export function UserMessage({ runId, text, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote, openQuote }: {
+  runId: string;
+  text: string;
+  attachments: string[];
+  ts: number | null;
+  pinned: boolean;
+  reactions: string[];
+  versions: { index: number; count: number; go(index: number): void; busy: boolean } | null;
+  editing: boolean;
+  setEditing(editing: boolean): void;
+  edit(text: string): void;
+  copy(): Promise<void>;
+  menu: MenuEntry[];
+  react(reaction: string): void;
+  openFile(path: string): void;
+  steeredNote?: string;
+  /** Jumps to where a quoted passage came from. */
+  openQuote?(quote: string): void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const { quote, body } = quoteOf(text);
+  const long = isLong(body);
+  return <div className="crew-msg crew-msg-user crew-msg-in" data-message={`${runId}:user`} aria-label="Your message"
+    onContextMenu={(event) => {
+      if (editing || window.getSelection()?.toString() || (event.target as HTMLElement).closest("a, button, textarea")) return;
+      event.preventDefault();
+      setMenuAt({ x: event.clientX, y: event.clientY });
+    }}>
+    {attachments.length > 0 && <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-2" aria-label={`${attachments.length} ${attachments.length === 1 ? "attachment" : "attachments"}`}>
+      {attachments.map((path) => <button key={path} type="button" className="crew-file-chip" title={path} onClick={() => openFile(path)}>
+        <FileText size={14} aria-hidden="true" /><span className="truncate">{attachmentName(path)}</span>
+      </button>)}
+    </div>}
+    {editing ? <BubbleEditor initial={text} cancel={() => setEditing(false)} save={(next) => { setEditing(false); edit(next); }} />
+      : text && <div className="crew-bubble" data-clipped={long && !expanded ? "" : undefined}>
+        {quote && (openQuote ? <button type="button" className="crew-quote" title="Go to source" onClick={() => openQuote(quote)}>{quote}</button>
+          : <span className="crew-quote" title={quote}>{quote}</span>)}
+        {body}
+      </div>}
+    {!editing && long && <button type="button" className="mt-1 text-[12px] text-muted hover:text-ink" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show full message"}</button>}
+    {steeredNote && <p className="crew-bubble-note">{steeredNote}</p>}
+    <Reactions reactions={reactions} toggle={react} />
+    {!editing && <div className="crew-msg-meta">
+      {pinned && <Pin size={12} className="crew-pin-mark" aria-label="Pinned" />}
+      {versions && <BranchNav {...versions} />}
+      <MessageActions copy={copy} react={react} menu={menu} />
+      {ts !== null && <span>{timeLabel(ts)}</span>}
+    </div>}
+    {menuAt && <MenuAtPointer at={menuAt} entries={menu} close={() => setMenuAt(null)} />}
+  </div>;
+}
+
+export function MenuAtPointer({ at, entries, close }: { at: { x: number; y: number }; entries: MenuEntry[]; close(): void }) {
+  return <Menu label="Message actions" anchor={at} entries={entries} close={close} />;
+}

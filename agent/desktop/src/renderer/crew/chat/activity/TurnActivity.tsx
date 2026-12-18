@@ -1,0 +1,61 @@
+import { ChevronRight } from "lucide-react";
+import { crewAgentName, type CrewBot, type Turn } from "../../../../shared.js";
+import { turnView } from "../../../events.js";
+import { delegations } from "../../crew-events.js";
+import { handoffQuestions, handoffUsage, teammatesBadge } from "./handoffs.js";
+import { Handoff, Narration, PlanCard, StepList } from "./parts.js";
+import { planView } from "./plan.js";
+import { count, filesChanged, formatElapsed, narration, turnElapsed, turnSteps } from "./steps.js";
+
+const NO_HIDDEN: ReadonlySet<string> = new Set();
+
+/**
+ * What a bot's turn did, above its reply: the plan, the tool steps (live while running, folded
+ * under "Worked for" when done), hand-offs to teammates and its progress messages. The reply text
+ * itself is the message row's (see `narration().reply`).
+ */
+export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queuedCount, hiddenTools = NO_HIDDEN }: {
+  turn: Turn; running: boolean; speaker: CrewBot | undefined; bots: CrewBot[]; queuedCount: number; hiddenTools?: ReadonlySet<string>;
+}) {
+  const view = turnView(turn.events);
+  const name = speaker?.name ?? "Bot";
+  const steps = turnSteps(turn.events, running, hiddenTools);
+  const handoffs = delegations(turn.events);
+  const usage = handoffUsage(turn.events);
+  const questions = handoffQuestions(turn.events);
+  const { progress } = narration(turn.events);
+  const plan = view.todos.length > 0 ? planView(view.todos, running, view.status) : null;
+  const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
+  const files = filesChanged(steps);
+  const badge = teammatesBadge(handoffs.map((item) => item.status));
+  const failed = steps.filter((step) => step.status === "failed").length;
+  // Index each hand-off within its own call, so its usage section lines up with it.
+  const seen = new Map<string, number>();
+  if (!plan && steps.length === 0 && handoffs.length === 0 && progress.length === 0) return null;
+  return <div className="crew-turn-activity">
+    {plan && <PlanCard plan={plan} name={name} />}
+    {steps.length > 0 && (running
+      ? <section className="crew-act-card" aria-label={`${name} is working`}>
+        <header className="crew-act-head"><strong>Working</strong><span>{count(steps.length, "step")}</span></header>
+        <StepList steps={steps} running />
+      </section>
+      : <details className="crew-act-card crew-worked">
+        <summary className="crew-act-head">
+          <ChevronRight size={13} className="crew-step-chevron" aria-hidden="true" />
+          <strong>Worked for {formatElapsed(turnElapsed(turn.events))}</strong>
+          <span>· {count(steps.length, "step")}</span>
+          {files.length > 0 && <span title={files.join("\n")}>· {count(files.length, "file")} changed</span>}
+          {failed > 0 && <span className="crew-act-meta" data-tone="danger">{failed} failed</span>}
+        </summary>
+        <StepList steps={steps} running={false} />
+      </details>)}
+    {badge && <p className="crew-act-badge">{badge}</p>}
+    {handoffs.map((item, index) => {
+      const position = seen.get(item.callId) ?? 0;
+      seen.set(item.callId, position + 1);
+      return <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} usage={usage.get(item.callId)?.[position]}
+        question={questions.get(item.callId)?.[position]} lead={name} />;
+    })}
+    <Narration progress={progress} />
+  </div>;
+}

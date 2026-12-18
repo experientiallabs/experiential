@@ -45,6 +45,10 @@ export async function writeNotices(metafiles, destination, extraInputs = []) {
       if (start < 0) throw new Error(`Missing README license in ${name}`);
       texts.push(readme.slice(start));
     }
+    // remark-math's package names its MIT license in the readme without the text.
+    if (name === "remark-math@6.0.0") {
+      texts.push(await readFile(join(dirname(fileURLToPath(import.meta.url)), "remark-math-license.txt"), "utf8"));
+    }
     if (name === "standardwebhooks@1.1.1") {
       texts.push(await readFile(join(dirname(fileURLToPath(import.meta.url)), "standardwebhooks-license.txt"), "utf8"));
     }

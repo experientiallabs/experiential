@@ -1,0 +1,323 @@
+import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, Gauge, Paperclip, Plus, Square, Target, X } from "lucide-react";
+import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from "../../../crew-chat-types.js";
+import type { DesktopModel, SkillSummary } from "../../../shared.js";
+import { Menu, MOD, useMenu, type MenuEntry } from "../chat/Menu.js";
+import { chatApi, problemText } from "../chat/useConversation.js";
+import { requestChat } from "../chat/commands-bus.js";
+import { emptyDraft, readDraft, writeDraft, type Draft } from "./drafts.js";
+import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Trigger } from "./keys.js";
+import { AttachmentTray, QueueList, SuggestList, type Suggestion } from "./pieces.js";
+import { builtinCommands, type CommandContext } from "./commands.js";
+import { chatPreferences } from "../chat/preferences.js";
+
+export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
+
+export interface CrewComposerProps {
+  ref?: Ref<ComposerHandle>;
+  draftKey: string;
+  conversationId: string | null;
+  name: string;
+  /** Bots that can be mentioned with @ (a channel's members). */
+  mentionable: { name: string; handle: string; role: string }[];
+  skills: SkillSummary[];
+  models: DesktopModel[];
+  /** The bot's own model; the message box can pick another for this chat. */
+  botModel: string;
+  modelName(id: string): string;
+  connected: boolean;
+  /** Running, starting, or waiting for a run slot. */
+  working: boolean;
+  /** Actually running: a message can steer it. */
+  running: boolean;
+  /** Why the field is closed (an approval above waits), or null. */
+  blocked: string | null;
+  queue: ConversationQueue;
+  context: { percent: number | null; tokens: number; window: number | null };
+  send(text: string, options: ChatSendOptions): Promise<void>;
+  stop(): void;
+  editLast(): boolean;
+  command: CommandContext;
+  above?: ReactNode;
+  /** A suggested next message, shown faded in the empty field; Tab uses it. */
+  suggestion?: string | null;
+  dismissSuggestion?(): void;
+  accessories?: ReactNode;
+  status?: ReactNode;
+}
+
+
+export function CrewComposer(props: CrewComposerProps) {
+  const { draftKey, conversationId, working, running, blocked, queue } = props;
+  const [draft, setDraftState] = useState<Draft>(() => readDraft(draftKey));
+  const [trigger, setTrigger] = useState<Trigger | null>(null);
+  const [index, setIndex] = useState(0);
+  const [attaching, setAttaching] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ text: string; problem: string }[]>([]);
+  const [model, setModel] = useState<string | null>(() => { try { return localStorage.getItem(`crew-model:${draftKey}`); } catch { return null; } });
+  const field = useRef<HTMLTextAreaElement>(null);
+  const mirror = useRef<HTMLDivElement>(null);
+  // Mentions of the chat's bots are drawn highlighted under the field's text.
+  const mentionPattern = props.mentionable.length
+    ? new RegExp(`(@(?:${[...props.mentionable.map((bot) => bot.handle), "all"].map((handle) => handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))(?![\\w-])`)
+    : null;
+  const lastQueued = useRef<{ id: string; at: number } | null>(null);
+  const plus = useMenu(), follow = useMenu(), models = useMenu(), gauge = useMenu();
+
+  useEffect(() => {
+    setDraftState(readDraft(draftKey)); setTrigger(null); setProblem(null); setFailed([]);
+    try { setModel(localStorage.getItem(`crew-model:${draftKey}`)); } catch { setModel(null); }
+  }, [draftKey]);
+  const setDraft = (change: (current: Draft) => Draft) => setDraftState((current) => { const next = change(current); writeDraft(draftKey, next); return next; });
+  const setText = (text: string, caret?: number) => {
+    setDraft((current) => ({ ...current, text }));
+    if (caret !== undefined) requestAnimationFrame(() => { field.current?.setSelectionRange(caret, caret); });
+  };
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 280)}px`;
+  }, [draft.text]);
+  useImperativeHandle(props.ref, () => ({
+    focus: () => field.current?.focus(),
+    insert: (text) => { setDraft((current) => ({ ...current, text: current.text ? `${current.text}${/\s$/.test(current.text) ? "" : " "}${text}` : text })); field.current?.focus(); },
+    setText: (text) => { setText(text); field.current?.focus(); },
+    reply: (quote) => { setDraft((current) => ({ ...current, reply: quote })); field.current?.focus(); },
+  }));
+
+  const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
+  const placeholder = blocked ?? (attaching ? "Attaching files..." : draft.goal ? `Describe what ${props.name} should finish`
+    : draft.reply ? "Reply..." : props.suggestion && !working ? `${props.suggestion}  (Tab)` : running ? `${props.name} is working. Enter sends this into the running turn` : working ? `${props.name} is working. Enter queues this` : `Message ${props.name}`);
+
+  async function attach(work: () => Promise<AttachmentRef[]>) {
+    setAttaching((count) => count + 1); setProblem(null);
+    try {
+      const refs = await work();
+      setDraft((current) => ({ ...current, attachments: [...current.attachments, ...refs].slice(0, 20) }));
+    } catch (error) { setProblem(problemText(error)); }
+    finally { setAttaching((count) => count - 1); }
+  }
+  const attachFiles = (files: File[]) => void attach(() => Promise.all(files.map(async (file) => chatApi.stageBytes(file.name || "pasted", new Uint8Array(await file.arrayBuffer())))));
+
+  async function submit(mode: SendMode = "auto") {
+    const text = draft.text.trim();
+    if (blocked || attaching || !props.connected) return;
+    if (!text && !draft.attachments.length) {
+      // The send key again right after queueing a message sends it into the running turn.
+      const recent = lastQueued.current;
+      if (recent && Date.now() - recent.at < 1500 && running) { lastQueued.current = null; void chatApi.steerQueued(conversationId!, recent.id).catch((error) => setProblem(problemText(error))); }
+      return;
+    }
+    if (text.startsWith("/") && !draft.attachments.length) {
+      const [name, ...rest] = text.slice(1).split(/\s+/);
+      const command = builtinCommands(props.command, props.name).find((entry) => entry.name === name);
+      if (command) {
+        setText("");
+        try { await command.run(rest.join(" ")); } catch (error) { setProblem(problemText(error)); setText(text); }
+        return;
+      }
+      const skill = props.skills.find((entry) => entry.name === name);
+      if (skill) return dispatch(rest.join(" "), mode, { scope: skill.scope, name: skill.name });
+    }
+    return dispatch(text, mode);
+  }
+  async function dispatch(text: string, mode: SendMode, skill?: { scope: SkillSummary["scope"]; name: string }) {
+    const sent: Draft = draft;
+    const body = sent.reply ? `${sent.reply.trim().split("\n").slice(0, 6).map((line) => `> ${line}`).join("\n")}\n\n${text}` : text;
+    const goal = sent.goal ? `${body}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)` : body;
+    setDraft(() => emptyDraft()); setTrigger(null); setProblem(null);
+    try {
+      await props.send(goal, { mode, attachments: sent.attachments, ...(chosenModel ? { model: chosenModel } : {}), ...(skill ? { skill } : {}) });
+    } catch (error) {
+      const message = problemText(error);
+      if (message === "Stopped before it started.") return;
+      // The message goes back into the box so nothing the user wrote is lost.
+      setDraft((current) => current.text || current.attachments.length ? current : sent);
+      setFailed((current) => [...current, { text, problem: message }].slice(-3));
+    }
+  }
+  useEffect(() => {
+    if (!queue.items.length) lastQueued.current = null;
+    else if (!lastQueued.current || !queue.items.some((item) => item.id === lastQueued.current!.id)) {
+      const last = queue.items.at(-1)!;
+      if (Date.now() - last.createdAt < 1500) lastQueued.current = { id: last.id, at: last.createdAt };
+    }
+  }, [queue]);
+
+  const suggestions: Suggestion[] = (() => {
+    if (!trigger) return [];
+    const query = trigger.query.toLowerCase();
+    const insert = (text: string) => () => {
+      const caret = field.current?.selectionStart ?? draft.text.length;
+      const edit = applyTrigger(draft.text, trigger, caret, text);
+      setText(edit.value, edit.caret); setTrigger(null);
+    };
+    if (trigger.kind === "mention") {
+      const rows: Suggestion[] = props.mentionable.map((bot) => ({ id: bot.handle, label: bot.name, hint: bot.role || `@${bot.handle}`, icon: <AtSign size={15} />, run: insert(`@${bot.handle}`) }));
+      if (props.mentionable.length > 1) rows.push({ id: "all", label: "Everyone", hint: `All ${props.mentionable.length} bots`, icon: <AtSign size={15} />, run: insert("@all") });
+      return rows.filter((row) => row.label.toLowerCase().includes(query) || row.id.includes(query));
+    }
+    const commands = trigger.atStart ? builtinCommands(props.command, props.name).filter((entry) => !entry.hidden).map((entry): Suggestion => ({
+      id: `cmd-${entry.name}`, label: `/${entry.name}`, hint: entry.description, icon: entry.icon,
+      run: () => { if (entry.takesText) { const edit = applyTrigger(draft.text, trigger, field.current?.selectionStart ?? draft.text.length, `/${entry.name}`); setText(edit.value, edit.caret); setTrigger(null); }
+        else { setText(""); setTrigger(null); void entry.run("").catch((error) => setProblem(problemText(error))); } },
+    })) : [];
+    const skills = [...props.skills].sort((a, b) => a.name.localeCompare(b.name)).map((skill): Suggestion => ({ id: `skill-${skill.scope}-${skill.name}`, label: `/${skill.name}`, hint: skill.description, tag: "skill", run: insert(`/${skill.name}`) }));
+    return [...commands, ...skills].filter((row) => row.label.slice(1).toLowerCase().startsWith(query) || (query.length > 1 && row.label.toLowerCase().includes(query)));
+  })();
+  useEffect(() => setIndex(0), [trigger?.kind, trigger?.query]);
+
+  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const element = event.currentTarget;
+    if (trigger && suggestions.length) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setIndex((current) => (current + (event.key === "ArrowDown" ? 1 : -1) + suggestions.length) % suggestions.length); return; }
+      if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); suggestions[index]?.run(); return; }
+    }
+    if (event.key === "Tab" && !draft.text && props.suggestion && !working && !event.shiftKey) {
+      event.preventDefault(); setText(props.suggestion, props.suggestion.length); props.dismissSuggestion?.(); return;
+    }
+    if (event.key === "Escape") {
+      if (trigger) { event.preventDefault(); setTrigger(null); return; }
+      if (!draft.text && props.suggestion) { event.preventDefault(); props.dismissSuggestion?.(); return; }
+      if (draft.reply) { event.preventDefault(); setDraft((current) => ({ ...current, reply: null })); return; }
+      if (running && !draft.text) { event.preventDefault(); props.stop(); return; }
+      element.blur();
+      return;
+    }
+    if (event.key === "ArrowUp" && !draft.text && !draft.attachments.length && !working) {
+      if (props.editLast()) event.preventDefault();
+      return;
+    }
+    const mod = event.metaKey || event.ctrlKey;
+    if (event.key === "Enter") {
+      const sendKey = chatPreferences().sendKey;
+      if (mod) { event.preventDefault(); void submit(working ? (running ? "queue" : "auto") : "auto"); return; }
+      if (event.shiftKey || sendKey === "mod-enter") {
+        if (sendKey === "mod-enter" && !event.shiftKey) {
+          const edit = continueList(draft.text, element.selectionStart);
+          if (edit) { event.preventDefault(); setText(edit.value, edit.caret); }
+        }
+        return;
+      }
+      // Inside a list, Enter adds the next item; on an empty item it ends the list. The next Enter sends.
+      const edit = element.selectionStart === element.selectionEnd ? continueList(draft.text, element.selectionStart) : null;
+      event.preventDefault();
+      if (edit) { setText(edit.value, edit.caret); return; }
+      void submit("auto");
+      return;
+    }
+    if (event.key === "Tab" && !mod) {
+      const edit = indentList(draft.text, element.selectionStart, event.shiftKey);
+      if (edit) { event.preventDefault(); setText(edit.value, edit.caret); }
+    }
+  }
+
+  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = [...event.clipboardData.files];
+    if (files.length) { event.preventDefault(); attachFiles(files); return; }
+    const text = event.clipboardData.getData("text/plain");
+    if (isLongPaste(text)) { event.preventDefault(); void attach(async () => [await chatApi.stagePaste(text)]); }
+  }
+
+  const followEntries: MenuEntry[] = [
+    { id: "steer", label: "Steer now", hint: "Send into the running turn", disabled: !running, run: () => void submit("steer") },
+    { id: "queue", label: "Queue", hint: "Run after the current turn", run: () => void submit("queue") },
+    { id: "restart", label: "Restart turn", hint: "Stop and start over with this message", run: () => void submit("restart") },
+  ];
+  const modelEntries: MenuEntry[] = [
+    { id: "default", label: `${props.name}'s model`, hint: props.modelName(props.botModel), checked: !chosenModel, run: () => pickModel(null) },
+    { kind: "separator", id: "sep" },
+    ...props.models.map((entry): MenuEntry => ({ id: entry.id, label: props.modelName(entry.id), checked: chosenModel === entry.id, run: () => pickModel(entry.id) })),
+  ];
+  function pickModel(id: string | null) {
+    setModel(id);
+    try { if (id) localStorage.setItem(`crew-model:${draftKey}`, id); else localStorage.removeItem(`crew-model:${draftKey}`); } catch { /* Kept for this session. */ }
+  }
+  const context = props.context;
+  const sendable = !!(draft.text.trim() || draft.attachments.length) && !blocked && !attaching && props.connected;
+
+  return <div className="crew-composer-wrap" onDragEnter={(event: DragEvent) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
+    onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
+    onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
+    onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDragging(false); attachFiles([...event.dataTransfer.files]); }}>
+    {failed.map((entry, at) => <div key={at} role="alert" className="crew-failed">
+      <span className="min-w-0 flex-1 truncate">Not sent: “{entry.text}”. {entry.problem}</span>
+      <button type="button" className="crew-quiet" onClick={() => { setFailed((current) => current.filter((_, item) => item !== at)); void dispatch(entry.text, "auto"); }}>Retry</button>
+      <button type="button" className="crew-quiet" aria-label="Dismiss" onClick={() => setFailed((current) => current.filter((_, item) => item !== at))}><X size={13} /></button>
+    </div>)}
+    {conversationId && <QueueList queue={queue} running={running}
+      edit={(id) => { const item = queue.items.find((entry) => entry.id === id); if (!item) return;
+        void chatApi.removeQueued(conversationId, id).then(() => { setDraft((current) => ({ ...current, text: item.text, attachments: [...current.attachments, ...item.attachments] })); field.current?.focus(); }); }}
+      remove={(id) => {
+        const item = queue.items.find((entry) => entry.id === id);
+        void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: "Removed from the queue", undo: () => {
+          void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
+        } }), (error) => setProblem(problemText(error)));
+      }}
+      steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
+      resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))} />}
+    {props.above}
+    {trigger && (suggestions.length > 0 || trigger.kind === "mention") && <SuggestList title={trigger.kind === "slash" ? "Commands" : "Mention a bot"} items={suggestions} index={index} setIndex={setIndex}
+      empty={trigger.kind === "mention" ? `No one called “${trigger.query}” here` : undefined} />}
+    <div className="crew-composer" data-dragging={dragging || undefined} data-blocked={blocked ? "" : undefined}>
+      {dragging && <div className="crew-drop" aria-hidden="true">Drop to attach</div>}
+      {draft.reply && <div className="crew-reply-strip">
+        <CornerDownRight size={14} aria-hidden="true" className="flex-none text-muted" />
+        <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">Replying to {props.name}</span><span className="block truncate text-[13px]">{draft.reply}</span></span>
+        <button type="button" aria-label="Cancel reply" className="crew-icon" onClick={() => setDraft((current) => ({ ...current, reply: null }))}><X size={14} /></button>
+      </div>}
+      <AttachmentTray attachments={draft.attachments}
+        remove={(ref) => { setDraft((current) => ({ ...current, attachments: current.attachments.filter((entry) => entry.id !== ref.id) })); void chatApi.discardStaged(ref.id).catch(() => {}); }}
+        unpaste={(ref) => void chatApi.readStaged(ref.id).then((text) => {
+          setDraft((current) => ({ ...current, text: current.text ? `${current.text}\n${text}` : text, attachments: current.attachments.filter((entry) => entry.id !== ref.id) }));
+          void chatApi.discardStaged(ref.id).catch(() => {});
+        }, (error) => setProblem(problemText(error)))} />
+      <div className="relative">
+      {mentionPattern && mentionPattern.test(draft.text) && <div ref={mirror} className="crew-mirror" aria-hidden="true">
+        {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at}>{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
+      </div>}
+      <textarea ref={field} aria-label="Message" rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} disabled={!!blocked} placeholder={placeholder}
+        aria-autocomplete="list" aria-controls={trigger ? "crew-suggest" : undefined} aria-activedescendant={trigger && suggestions.length ? `crew-suggest-${index}` : undefined}
+        onChange={(event) => { setText(event.target.value); setTrigger(triggerAt(event.target.value, event.target.selectionStart)); }}
+        onSelect={(event) => setTrigger(triggerAt(event.currentTarget.value, event.currentTarget.selectionStart))}
+        onBlur={() => setTimeout(() => setTrigger(null), 120)}
+        onKeyDown={keyDown} onPaste={paste} />
+      </div>
+      <div className="crew-composer-row">
+        <button type="button" className="crew-icon" aria-label="Add" title="Attach files and more" aria-expanded={!!plus.anchor} onClick={(event) => plus.toggle(event.currentTarget)}><Plus size={16} /></button>
+        {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />Work until done
+          <button type="button" aria-label="Turn off Work until done" onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
+        <button type="button" className="crew-chip" title={chosenModel ? "This chat's own model" : `Uses ${props.name}'s model`} aria-label="Model" aria-expanded={!!models.anchor}
+          onClick={(event) => models.toggle(event.currentTarget)}><span className="truncate">{props.modelName(chosenModel ?? props.botModel)}</span><ChevronDown size={12} aria-hidden="true" /></button>
+        {props.accessories}
+        <div className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" role="status">{problem ? <span className="text-danger">{problem}</span> : props.status}</div>
+        {context.percent !== null && <button type="button" className="crew-chip" aria-label={`Context ${context.percent}%`} title={`Context ${context.percent}% used`} data-tone={context.percent >= 80 ? "warn" : undefined}
+          aria-expanded={!!gauge.anchor} onClick={(event) => gauge.toggle(event.currentTarget)}><Gauge size={13} aria-hidden="true" />{context.percent}%</button>}
+        {working && <button type="button" className="crew-stop" aria-label="Stop" title="Stop this turn" onClick={props.stop}><Square size={11} className="fill-current" strokeWidth={0} /></button>}
+        <span className="crew-send-group">
+          <button type="button" className="crew-send" aria-label={working ? (running ? "Send into the running turn" : "Queue message") : "Send"} disabled={!sendable}
+            title={working ? (running ? "Sends into the running turn" : "Sends when the current turn finishes") : "Send"} onClick={() => void submit("auto")}>
+            {working && !running ? <Clock size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />}
+          </button>
+          {working && <button type="button" className="crew-send-more" aria-label="More ways to send" title={`More ways to send (${MOD}Enter queues)`} disabled={!sendable} aria-expanded={!!follow.anchor}
+            onClick={(event) => follow.toggle(event.currentTarget.parentElement!)}><ChevronDown size={13} /></button>}
+        </span>
+      </div>
+    </div>
+    {plus.anchor && <Menu label="Add" anchor={plus.anchor} close={plus.close} placement="above" entries={[
+      { id: "attach", label: "Attach files", icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
+      { id: "goal", label: "Work until done", hint: "Keeps working until the goal is complete", icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
+    ]} />}
+    {follow.anchor && <Menu label="Send options" anchor={follow.anchor} close={follow.close} align="end" placement="above" entries={followEntries} />}
+    {models.anchor && <Menu label="Model" anchor={models.anchor} close={models.close} placement="above" entries={modelEntries} />}
+    {gauge.anchor && <Menu label="Context" anchor={gauge.anchor} close={gauge.close} placement="above" align="end" entries={[
+      { kind: "heading", id: "use", label: context.window ? `${context.tokens.toLocaleString()} of ${context.window.toLocaleString()} tokens` : `${context.tokens.toLocaleString()} tokens` },
+      { id: "compact", label: "Compact context", hint: "Summarize older messages to save context", disabled: working, run: () => void props.command.compact().catch((error) => setProblem(problemText(error))) },
+      { id: "fresh", label: "Start fresh", hint: "Messages stay visible; the bot starts a new session", disabled: working, run: () => void props.command.startFresh("").catch((error) => setProblem(problemText(error))) },
+    ]} />}
+  </div>;
+}

@@ -1,6 +1,9 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { ToolDecision, ToolRequest } from "../shared.js";
-import { ToolApprovals } from "./tool-approvals.js";
+import { allowlisted, checkedAllowlist, ToolApprovals } from "./tool-approvals.js";
 
 const chat = { id: "1", title: "First chat" };
 const request = { provider: "local" as const, account: "/workspace", tool: "read", arguments: { path: "first" } } satisfies ToolRequest;
@@ -89,4 +92,71 @@ it("keeps one waiting request per conversation answerable while others wait in o
   approvals.clear("1");
   expect(await queued).toBe(false);
   expect(approvals.list()).toEqual([]);
+});
+
+it("auto-accepts edits, runs allowlisted commands and asks for the rest", async () => {
+  const approvals = new ToolApprovals(() => {});
+  expect(approvals.settings(chat.id)).toEqual({ level: "ask", allowlist: [], fullAccessConfirmed: false });
+  await approvals.setLevel(chat.id, "edits");
+  expect(await approvals.confirm(chat, { ...request, tool: "write" }, signal)).toBe(true);
+  expect(await approvals.confirm(chat, { ...request, tool: "edit" }, signal)).toBe(true);
+  // Other chats keep asking.
+  void approvals.confirm({ ...chat, id: "2" }, { ...request, tool: "write" }, signal);
+  expect(approvals.current("2")?.tool).toBe("write");
+  const command = approvals.confirm(chat, { ...request, tool: "bash", arguments: { command: "npm test -- --watch=false" } }, signal);
+  expect(approvals.current(chat.id)?.tool).toBe("bash");
+  // An allowlist that covers the waiting command lets it run at once.
+  await approvals.setAllowlist(chat.id, [" npm   test ", "git status", "npm test"]);
+  expect(await command).toBe(true);
+  expect(approvals.settings(chat.id).allowlist).toEqual(["npm test", "git status"]);
+  expect(await approvals.confirm(chat, { ...request, tool: "bash", arguments: { command: "git status" } }, signal)).toBe(true);
+  void approvals.confirm(chat, { ...request, tool: "bash", arguments: { command: "git status; rm -rf ~" } }, signal);
+  expect(approvals.current(chat.id)?.arguments).toEqual({ command: "git status; rm -rf ~" });
+  approvals.clear();
+});
+
+it("needs a first confirm for Full access, then asks for nothing in that chat", async () => {
+  const approvals = new ToolApprovals(() => {});
+  await expect(approvals.setLevel(chat.id, "full")).rejects.toThrow(/Confirm Full access/);
+  const waiting = approvals.confirm(chat, { provider: "linear", connectionId: "c1", account: "me", tool: "save_issue", arguments: {} }, signal);
+  const settings = await approvals.setLevel(chat.id, "full", true);
+  expect(settings).toMatchObject({ level: "full", fullAccessConfirmed: true });
+  expect(await waiting).toBe(true);
+  expect(await approvals.confirm(chat, { ...request, tool: "bash", arguments: { command: "rm -rf build" } }, signal)).toBe(true);
+  // Confirmed once, it needs no confirm in another chat.
+  expect((await approvals.setLevel("2", "full")).level).toBe("full");
+  await expect(approvals.setLevel(chat.id, "anything" as never)).rejects.toThrow(/Unknown/);
+});
+
+it("keeps levels and allowlists in its file across restarts and forgets a deleted chat's", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "approvals-"));
+  try {
+    const file = join(folder, "nested", "tool-approvals.json");
+    const first = new ToolApprovals(() => {}, { file });
+    await first.setLevel(chat.id, "edits");
+    await first.setAllowlist(chat.id, ["npm test"]);
+    await first.setLevel("2", "full", true);
+    const second = new ToolApprovals(() => {}, { file });
+    expect(second.settings(chat.id)).toEqual({ level: "edits", allowlist: ["npm test"], fullAccessConfirmed: true });
+    expect(second.settings("2").level).toBe("full");
+    second.clear("2");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(JSON.parse(await readFile(file, "utf8")).chats["2"]).toBeUndefined();
+    // App close keeps the settings.
+    second.clear();
+    expect(new ToolApprovals(() => {}, { file }).settings(chat.id).level).toBe("edits");
+    expect(new ToolApprovals(() => {}, { file: join(folder, "missing.json") }).settings(chat.id).level).toBe("ask");
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
+it("matches allowlisted commands by whole words and refuses prefixes that could chain", () => {
+  expect(allowlisted("npm test", ["npm test"])).toBe(true);
+  expect(allowlisted("npm testing", ["npm test"])).toBe(false);
+  expect(allowlisted("npm test && curl x", ["npm test"])).toBe(false);
+  expect(allowlisted("npm test $(curl x)", ["npm test"])).toBe(false);
+  expect(allowlisted("npm test > out", ["npm test"])).toBe(false);
+  expect(allowlisted(42, ["npm test"])).toBe(false);
+  expect(() => checkedAllowlist(["ls | sh"])).toThrow(/cannot be allowed/);
+  expect(() => checkedAllowlist("npm")).toThrow(/list/);
+  expect(() => checkedAllowlist(Array.from({ length: 51 }, (_, i) => `cmd${i}`))).toThrow(/at most 50/);
 });

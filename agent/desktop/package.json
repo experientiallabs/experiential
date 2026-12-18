@@ -27,12 +27,16 @@
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
     "clsx": "2.1.1",
+    "highlight.js": "11.12.0",
+    "katex": "0.19.1",
     "lucide-react": "1.85.0",
+    "mermaid": "12.4.1",
     "playwright-core": "1.66.0-alpha-2026-12-06",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
     "yaml": "2.9.0"
   },
   "devDependencies": {

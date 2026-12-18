@@ -1,0 +1,254 @@
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { ArrowDown, Copy, X, Download, FileCode, GitFork, Hash, Pin, PinOff, RefreshCw, SquarePen } from "lucide-react";
+import { messageKey, siblings } from "../../../crew-chat-branches.js";
+import type { ConversationMeta } from "../../../crew-chat-types.js";
+import type { CrewBot, CrewChat, Turn } from "../../../shared.js";
+import { BotMessage } from "./BotMessage.js";
+import { MessageBoundary } from "./MessageBoundary.js";
+import type { MenuEntry } from "./Menu.js";
+import { narration } from "./activity/steps.js";
+import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
+import { UserMessage } from "./UserMessage.js";
+import { chatApi, problemText } from "./useConversation.js";
+import { requestChat } from "./commands-bus.js";
+
+/** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
+const WINDOW = 60;
+/** Within this many pixels of the end, the transcript follows new output. */
+const FOLLOW_SLACK = 24;
+
+export interface TranscriptHandle {
+  /** Opens the editor on the last message the user typed (↑ in an empty message box). */
+  editLast(): boolean;
+  scrollToEnd(): void;
+  /** Scrolls to a message and flashes it. */
+  reveal(key: string): void;
+}
+
+export interface TranscriptProps {
+  ref?: Ref<TranscriptHandle>;
+  chat: CrewChat;
+  conversationId: string;
+  turns: Turn[];
+  path: string[];
+  meta: ConversationMeta;
+  speakerOf(runId: string): CrewBot | undefined;
+  activeRunId: string | null;
+  /** The conversation is running, starting or waiting for a run slot. */
+  busy: boolean;
+  showAll: boolean;
+  /** A run the user has not seen yet starts after this one (captured when the chat opened). */
+  seenBefore: string | null;
+  reply(quote: string): void;
+  openFile(path: string): void;
+  openFork(fork: { conversationId: string; title: string }): void;
+  report(problem: string): void;
+  /** A reaction "yes" on a reply that waits for approval approves it. */
+  approveByReaction?(runId: string): boolean;
+  renderActivity(turn: Turn, running: boolean): ReactNode;
+  renderCards(turn: Turn, running: boolean): ReactNode;
+  renderEnding(turn: Turn, latest: boolean, laterMessages: boolean): ReactNode;
+  markdown(text: string, streaming: boolean): ReactNode;
+  empty: ReactNode;
+  after?: ReactNode;
+  /** A fork beside the chat: no edits, regenerations or forks (its runs are shared with the chat's). */
+  limited?: boolean;
+}
+
+/** The reply as drawn: progress messages fold into the activity unless the user steered mid-turn. */
+function segmentsOf(turn: Turn): ReplySegment[] {
+  if (turn.events.some((event) => event.type === "user_message")) return replySegments(turn.events);
+  const reply = narration(turn.events).reply;
+  return reply.trim() ? [{ kind: "text", text: reply }] : [];
+}
+
+export function Transcript(props: TranscriptProps) {
+  const { chat, conversationId, turns, path, meta, busy, report } = props;
+  const scroller = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [atEnd, setAtEnd] = useState(true);
+  const [limit, setLimit] = useState(WINDOW);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [raw, setRaw] = useState<ReadonlySet<string>>(new Set());
+  const runs = turns.map((turn) => turn.id);
+  const byId = new Map(turns.map((turn) => [turn.id, turn]));
+  const onScreen = path.flatMap((id) => byId.get(id) ?? []);
+  const shown = props.showAll ? onScreen : onScreen.slice(-limit);
+  const hiddenCount = onScreen.length - shown.length;
+
+  useEffect(() => { setLimit(WINDOW); setEditing(null); follow.current = true; setAtEnd(true); }, [conversationId]);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element && follow.current) element.scrollTop = element.scrollHeight;
+  });
+  const scrollToEnd = () => {
+    const element = scroller.current;
+    follow.current = true; setAtEnd(true);
+    element?.scrollTo({ top: element.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+  const lastUser = [...shown].reverse().find((turn) => promptOf(turn).text.trim());
+  useImperativeHandle(props.ref, () => ({
+    editLast: () => {
+      if (busy || props.limited || !lastUser || promptOf(lastUser).attachments.length) return false;
+      setEditing(lastUser.id);
+      return true;
+    },
+    scrollToEnd,
+    reveal: (key) => reveal(key),
+  }));
+  function reveal(key: string) {
+    const [runId] = key.split(":");
+    if (runId && !shown.some((turn) => turn.id === runId)) setLimit(Infinity);
+    requestAnimationFrame(() => {
+      const element = scroller.current?.querySelector<HTMLElement>(`[data-message="${CSS.escape(key)}"]`);
+      if (!element) return;
+      follow.current = false;
+      element.scrollIntoView({ block: "center" });
+      element.dataset.flash = "";
+      setTimeout(() => { delete element.dataset.flash; }, 1200);
+    });
+  }
+
+  // Reaching the top loads the next window of earlier messages, keeping the reader's place.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = top.current;
+    if (!element || !hiddenCount) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting || !scroller.current) return;
+      const before = scroller.current.scrollHeight - scroller.current.scrollTop;
+      setLimit((current) => current + WINDOW);
+      requestAnimationFrame(() => { if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight - before; });
+    }, { root: scroller.current });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hiddenCount]);
+
+  const act = (action: () => Promise<unknown>) => void action().catch((error) => report(problemText(error)));
+  const copy = (text: string) => window.desktop.copyText(text);
+
+  /**
+   * Versions of a message. Under the user's message: each different text it was edited to. Under the
+   * reply: each answer to this same text (regenerations and retries).
+   */
+  function versionsOf(runId: string, side: "user" | "bot") {
+    const all = siblings(runs, meta, runId);
+    const text = (id: string) => byId.get(id) ? promptOf(byId.get(id)!).text : "";
+    const mine = text(runId);
+    let list: string[];
+    let index: number;
+    if (side === "bot") {
+      list = all.filter((id) => text(id) === mine);
+      index = list.indexOf(runId);
+    } else {
+      const groups = [...new Set(all.map(text))];
+      // Each edit is one version; going to it shows its newest answer.
+      list = groups.map((group) => all.filter((id) => text(id) === group).at(-1)!);
+      index = groups.indexOf(mine);
+    }
+    if (list.length < 2 || index < 0) return null;
+    return { index, count: list.length, busy,
+      go: (next: number) => { const target = list[next]; if (target) act(() => chatApi.switchBranch(conversationId, target)); } };
+  }
+
+  const pinnedKey = meta.pinned ? messageKey(meta.pinned.runId, meta.pinned.side) : null;
+  const pinEntry = (key: string, runId: string, side: "user" | "bot"): MenuEntry => pinnedKey === key
+    ? { id: "unpin", label: "Unpin message", icon: <PinOff size={15} />, run: () => act(async () => {
+      const previous = meta.pinned;
+      await chatApi.pin(conversationId, null);
+      requestChat({ type: "toast", text: "Message unpinned", undo: () => act(() => chatApi.pin(conversationId, previous)) });
+    }) }
+    : { id: "pin", label: "Pin message", hint: "Pin this message to the top of the chat", icon: <Pin size={15} />, run: () => act(() => chatApi.pin(conversationId, { runId, side })) };
+  const react = (key: string, runId: string) => (reaction: string) => {
+    if (reaction === "yes" && props.approveByReaction?.(runId)) return;
+    act(() => chatApi.react(conversationId, key, reaction));
+  };
+
+  // Back in a chat with new replies: the message that started them, a click from its place.
+  const [contextClosed, setContextClosed] = useState(false);
+  useEffect(() => setContextClosed(false), [conversationId, props.seenBefore]);
+  const firstUnread = props.seenBefore ? shown[shown.findIndex((turn) => turn.id === props.seenBefore) + 1] : undefined;
+  const unreadPrompt = firstUnread && promptOf(firstUnread).text.trim() ? promptOf(firstUnread).text : null;
+  let previousTime: number | null = null;
+  return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
+    onScroll={(event) => {
+      const element = event.currentTarget;
+      const end = element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK;
+      follow.current = end;
+      if (end !== atEnd) setAtEnd(end);
+    }}>
+    {unreadPrompt && !contextClosed && <div className="crew-unread-card" role="note" aria-label="What the new replies answer">
+      <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">New replies to your message</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
+      <button type="button" className="crew-quiet" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>Go to source</button>
+      <button type="button" className="crew-icon" aria-label="Close" onClick={() => setContextClosed(true)}><X size={14} /></button>
+    </div>}
+    <div className="crew-transcript-column">
+      {hiddenCount > 0 && <div ref={top} className="crew-earlier"><button type="button" className="crew-quiet" onClick={() => setLimit((current) => current + WINDOW)}>Show earlier messages</button></div>}
+      {!onScreen.length && props.empty}
+      {shown.map((turn, position) => {
+        const runId = turn.id;
+        const running = props.activeRunId === runId;
+        const prompt = promptOf(turn);
+        const time = turnTime(turn);
+        const separator = time !== null && (previousTime === null || !sameDay(previousTime, time) || time - previousTime > 6 * 3_600_000);
+        if (time !== null) previousTime = time;
+        const link = meta.links[runId];
+        const latest = position === shown.length - 1;
+        const userKey = messageKey(runId, "user");
+        const botKey = messageKey(runId, "bot");
+        const reply = replyText(turn.events);
+        const fresh = link?.fresh && position > 0;
+        const unread = props.seenBefore !== null && shown[position - 1]?.id === props.seenBefore && !running;
+        const userMenu: MenuEntry[] = [
+          { id: "copy", label: "Copy message", icon: <Copy size={15} />, run: () => act(() => copy(prompt.text)) },
+          ...(!busy && !props.limited && prompt.text.trim() ? [{ id: "edit", label: "Edit message", hint: "Creates a new version", icon: <SquarePen size={15} />, run: () => setEditing(runId) }] : []),
+          pinEntry(userKey, runId, "user"),
+          { kind: "separator", id: "sep" },
+          { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(userKey)) },
+        ];
+        const botMenu: MenuEntry[] = [
+          { id: "raw", label: raw.has(runId) ? "Show rendered" : "Show Markdown source", icon: <FileCode size={15} />,
+            run: () => setRaw((current) => { const next = new Set(current); if (!next.delete(runId)) next.add(runId); return next; }) },
+          { id: "download", label: "Download as .md", icon: <Download size={15} />, run: () => act(() => chatApi.saveMarkdown(conversationId, runId)) },
+          ...(latest && !busy && !props.limited && prompt.text.trim() ? [{ id: "regenerate", label: "Regenerate response", icon: <RefreshCw size={15} />, run: () => act(() => chatApi.regenerate(chat, runId)) }] : []),
+          pinEntry(botKey, runId, "bot"),
+          ...(props.limited ? [] : [{ id: "fork", label: "Fork conversation from here", icon: <GitFork size={15} />, disabled: busy,
+            run: () => act(async () => props.openFork(await chatApi.fork(chat, runId))) }]),
+          { kind: "separator", id: "sep" },
+          { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(botKey)) },
+        ];
+        return <Fragment key={runId}>
+          {separator && <div className="crew-day" role="separator">{dayLabel(time!)}</div>}
+          {fresh && <div className="crew-fresh-divider" role="separator" title="Messages above this line aren't sent to the bot">
+            {meta.summaries[runId] ? "Earlier context summarized" : "Fresh start"}</div>}
+          {unread && <div className="crew-new-divider" role="separator">New</div>}
+          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={`Message ${position + 1}`}>
+            {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
+            {(prompt.text || prompt.attachments.length > 0) && <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
+              pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
+              editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
+              edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
+              react={react(userKey, runId)} openFile={props.openFile} openQuote={(quote) => {
+                const line = quote.split("\n")[0]!.slice(0, 80);
+                const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
+                if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
+                else report("Source unavailable or changed.");
+              }} />}
+            <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
+              model={prompt.model}
+              running={running} segments={segmentsOf(turn)} raw={raw.has(runId)}
+              activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
+              ending={props.renderEnding(turn, latest, position < shown.length - 1)} markdown={props.markdown}
+              cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
+              pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}
+              versions={versionsOf(runId, "bot")} copy={() => copy(reply)} reply={() => props.reply(reply)} react={react(botKey, runId)}
+              menu={botMenu} openFork={props.openFork} />
+          </article></MessageBoundary>
+        </Fragment>;
+      })}
+      {props.after}
+    </div>
+    </div>
+    {!atEnd && onScreen.length > 0 && <button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />Jump to latest</button>}
+  </div>;
+}

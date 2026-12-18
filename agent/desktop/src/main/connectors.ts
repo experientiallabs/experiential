@@ -102,6 +102,17 @@ export class DesktopConnectors {
         ...(saved?.clientId && !saved.connection ? { problem: slackReconnect } : {}), ...(pending ? { pending: { code: pending.code } } : {}) };
     }));
   }
+  /** The GitHub connector's access token (renewed when it is about to expire), or null when GitHub is not connected. */
+  async githubToken(): Promise<string | null> {
+    const account = await this.options.account();
+    if (!account || this.disconnecting.has("github")) return null;
+    const grant = (await this.read(account, "github").catch(() => null))?.connection;
+    if (!grant) return null;
+    if (!expiresSoon(grant)) return grant.accessToken;
+    const lifetime = this.lifetimes.get("github") ?? { session: new AbortController(), authorization: new AbortController() };
+    this.lifetimes.set("github", lifetime);
+    try { return (await this.refresh(account, "github", grant.connectionId, lifetime)).accessToken; } catch { return null; }
+  }
   async connectedAccounts(): Promise<ConnectorSelection[]> {
     return (await this.statuses()).flatMap(({ id, connectionId }) => connectionId ? [{ id, connectionId }] : []);
   }

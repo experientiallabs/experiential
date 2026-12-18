@@ -14,6 +14,8 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
+import { conversationActions } from "./crew/conversation-actions.js";
+import { HtmlPreviews } from "./crew/chat/web.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
 import { attachCrewAppearance, savedWindowBounds, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
@@ -39,6 +41,7 @@ let crewShell: CrewShellWiring | null = null;
 let crewAppearance: CrewAppearanceWiring | null = null;
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
+const htmlPreviews = new HtmlPreviews();
 let service: DesktopService;
 let connectors: DesktopConnectors;
 let loginController: AbortController | null = null;
@@ -68,15 +71,17 @@ async function openWindow(): Promise<void> {
   isolated.setPermissionCheckHandler(() => false);
   const assets: Record<string, [string, string]> = {
     "/index.html": ["index.html", "text/html"], "/app.js": [variant === "crew" ? "crew.js" : "app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
-    "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
+    "/diagrams.js": ["diagrams.js", "text/javascript"], "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
   };
   isolated.protocol.handle("exp-code", async (request) => {
     const url = new URL(request.url);
+    // Crew's HTML previews: pages the window handed over, served under their own no-script, no-network policy.
+    if (url.host === "preview") return htmlPreviews.response(request);
     const asset = url.host === "app" ? assets[url.pathname] : undefined;
     if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
       "content-type": asset[1],
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://preview",
       "X-Content-Type-Options": "nosniff",
     } });
   });
@@ -190,7 +195,47 @@ if (ownsLock) void app.whenReady().then(async () => {
     crewShell = attachCrewShell({ window: () => window, service, encryption, emit });
     crewAppearance = attachCrewAppearance({ window: () => window, showWindow: () => { if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
-    await new CrewFeatureHost(crewFeatures, {
+    // The chat surface's actions need the service itself (steer, branches), so they join the registry here.
+    const chat = conversationActions({ service, crew, root: join(app.getPath("userData"), "crew", "chat"),
+      openExternal: async (url) => {
+        if (!/^https:\/\//i.test(url)) throw new Error("Only https links open in your browser.");
+        await shell.openExternal(url);
+      },
+      openSettings: () => emit({ type: "open-settings" }),
+      workingDirectory: (id) => service.store.workingDirectory(id),
+      approvals: service.approvals,
+      previews: htmlPreviews,
+      githubToken: () => connectors.githubToken(),
+      updateBot: async (botId, patch) => {
+        const bot = crew.roster().bots.find((entry) => entry.id === botId);
+        if (!bot) throw new Error("This bot no longer exists.");
+        const before = { role: bot.role, personality: bot.personality };
+        const saved = await crew.saveBot(botId, { ...bot, ...patch });
+        return { before, after: { role: saved.role, personality: saved.personality } };
+      },
+      restoreBot: async (botId, before) => {
+        const bot = crew.roster().bots.find((entry) => entry.id === botId);
+        if (!bot) throw new Error("This bot no longer exists.");
+        await crew.saveBot(botId, { ...bot, ...before });
+      },
+      saveCopyPath: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
+        return result.canceled ? null : result.filePath ?? null;
+      },
+      saveFileAs: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window!, { title: "Save", defaultPath: join(app.getPath("downloads"), defaultName) });
+        return result.canceled ? null : result.filePath ?? null;
+      },
+      savePath: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window!, { title: "Save as Markdown", defaultPath: join(app.getPath("downloads"), defaultName), filters: [{ name: "Markdown", extensions: ["md"] }] });
+        return result.canceled ? null : result.filePath ?? null;
+      },
+      openPaths: async () => {
+        const result = await dialog.showOpenDialog(window!, { title: "Attach files", properties: ["openFile", "multiSelections"] });
+        return result.canceled ? [] : result.filePaths;
+      },
+    });
+    await new CrewFeatureHost([...crewFeatures, chat], {
       root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill) => {

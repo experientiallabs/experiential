@@ -37,6 +37,7 @@ import { GATEWAY_PROVIDER_ID, type GatewayConfig } from "../gateway/config.js";
 import type { GatewayWireApi, ListedModel } from "../gateway/models.js";
 import type { MediaFileOperations } from "../media/index.js";
 import { gatewayProviderConfig, gatewayProviderModels } from "../gateway/provider.js";
+import { ASK_LEAD_PROMPT, ASK_LEAD_TOOL, askLeadExtension, type LeadQuestion } from "./ask-lead.js";
 
 /** Tools a subagent never gets, whatever its definition says. */
 export const SUBAGENT_EXCLUDED_TOOLS: readonly string[] = ["subagent", "ask_user"];
@@ -89,6 +90,8 @@ export interface SubagentSpec {
   thinkingLevel?: ThinkingLevel;
   /** Whether project-scoped resources (context files) are trusted, as for the parent. */
   projectTrusted: boolean;
+  /** It may ask the agent that delegated to it (`ask_lead`); host agents (a desktop app's teammates) can. */
+  leadQuestions?: boolean;
 }
 
 export interface SubagentUsage {
@@ -111,6 +114,8 @@ export interface SubagentProgress {
   toolCalls: string[];
   usage: SubagentUsage;
   error?: string;
+  /** The question it asked its lead with `ask_lead`, which ended its run. */
+  question?: LeadQuestion;
 }
 
 export function emptyUsage(): SubagentUsage {
@@ -163,7 +168,7 @@ export async function runSubagent(
       noSkills: true,
       noPromptTemplates: true,
       noThemes: true,
-      appendSystemPrompt: [SUBAGENT_PROMPT, ...(spec.instructions ? [`## Your role\n\n${spec.instructions}`] : [])],
+      appendSystemPrompt: [SUBAGENT_PROMPT, ...(spec.leadQuestions ? [ASK_LEAD_PROMPT] : []), ...(spec.instructions ? [`## Your role\n\n${spec.instructions}`] : [])],
       extensionFactories: [
         {
           name: "exp-code",
@@ -178,6 +183,7 @@ export async function runSubagent(
           })
         },
         ...(host.childExtensions ?? []).map((factory, index) => ({ name: `exp-code-subagent-host-${index}`, factory })),
+        ...(spec.leadQuestions ? [{ name: "exp-code-ask-lead", factory: askLeadExtension }] : []),
         { name: "exp-code-identity", factory: createIdentityExtension() }
       ]
     });
@@ -195,7 +201,7 @@ export async function runSubagent(
       settingsManager,
       resourceLoader,
       ...(spec.thinkingLevel === undefined ? {} : { thinkingLevel: spec.thinkingLevel }),
-      tools: spec.tools.filter((name) => !SUBAGENT_EXCLUDED_TOOLS.includes(name)),
+      tools: [...spec.tools.filter((name) => !SUBAGENT_EXCLUDED_TOOLS.includes(name) && name !== ASK_LEAD_TOOL), ...(spec.leadQuestions ? [ASK_LEAD_TOOL] : [])],
       excludeTools: [...SUBAGENT_EXCLUDED_TOOLS]
     }));
     const running = session;
@@ -215,6 +221,14 @@ export async function runSubagent(
           progress.toolCalls.push(event.toolName);
           report();
           break;
+        case "tool_execution_end": {
+          const details = (event.result as { details?: Partial<LeadQuestion> } | undefined)?.details;
+          if (event.toolName === ASK_LEAD_TOOL && !event.isError && typeof details?.question === "string") {
+            progress.question = { question: details.question, options: Array.isArray(details.options) ? details.options : [] };
+            report();
+          }
+          break;
+        }
         case "message_end": {
           if (event.message.role !== "assistant") break;
           const assistant = event.message as AssistantMessage;

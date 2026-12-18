@@ -1,0 +1,66 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { ArrowUpRight, ClipboardList, File, FileText, Image, Pencil, Trash2, X } from "lucide-react";
+import type { AttachmentRef, ConversationQueue } from "../../../crew-chat-types.js";
+import { sizeLabel } from "./keys.js";
+
+/** Staged files above the message field: a chip each, with remove. A long paste can go back into the field. */
+export function AttachmentTray({ attachments, remove, unpaste }: { attachments: AttachmentRef[]; remove(ref: AttachmentRef): void; unpaste(ref: AttachmentRef): void }) {
+  if (!attachments.length) return null;
+  return <div className="crew-tray" aria-label={`${attachments.length} ${attachments.length === 1 ? "attachment" : "attachments"}`}>
+    {attachments.map((ref) => <div key={ref.id} className="crew-tray-chip" title={ref.name}>
+      {ref.thumbnail ? <img src={ref.thumbnail} alt="" /> : <span className="crew-tray-icon" aria-hidden="true">
+        {ref.lines !== undefined ? <ClipboardList size={15} /> : ref.mimeType.startsWith("image/") ? <Image size={15} /> : ref.mimeType.startsWith("text/") ? <FileText size={15} /> : <File size={15} />}</span>}
+      <span className="min-w-0">
+        <span className="block truncate text-[12px] font-medium">{ref.lines !== undefined ? "Pasted text" : ref.name}</span>
+        <span className="block text-[11px] text-muted">{ref.lines !== undefined ? `${ref.lines} lines, ${sizeLabel(ref.bytes)}` : sizeLabel(ref.bytes)}</span>
+      </span>
+      {ref.lines !== undefined && <button type="button" aria-label="Display in chat box" title="Display in chat box" onClick={() => unpaste(ref)}><Pencil size={13} /></button>}
+      <button type="button" aria-label={`Remove ${ref.lines !== undefined ? "pasted text" : ref.name}`} title="Remove" onClick={() => remove(ref)}><X size={13} /></button>
+    </div>)}
+  </div>;
+}
+
+/** Messages waiting for the bot's current turn, each one editable, removable or sent into the turn now. */
+export function QueueList({ queue, running, edit, remove, steer, resume }: {
+  queue: ConversationQueue; running: boolean;
+  edit(id: string): void; remove(id: string): void; steer(id: string): void; resume(): void;
+}) {
+  if (!queue.items.length) return null;
+  const count = queue.items.length;
+  return <section className="crew-queue" aria-label="Queued messages">
+    <div className="flex items-center gap-2 px-3 pt-2 text-[12px] text-muted">
+      <span>{count === 1 ? "1 queued message" : `${count} queued messages`}{queue.paused ? " · waiting for you" : ""}</span>
+      {queue.paused && !running && <button type="button" className="crew-quiet ml-auto" onClick={resume}>Send next</button>}
+    </div>
+    <ol>
+      {queue.items.map((item, index) => <li key={item.id}>
+        <span className="crew-queue-index" aria-hidden="true">{index + 1}</span>
+        <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text || `${item.attachments.length} files`}</span>
+        {running && <button type="button" title="Send into the running turn" aria-label="Steer" onClick={() => steer(item.id)}><ArrowUpRight size={14} /></button>}
+        <button type="button" title="Edit" aria-label="Edit queued message" onClick={() => edit(item.id)}><Pencil size={13} /></button>
+        <button type="button" title="Delete" aria-label="Delete queued message" onClick={() => remove(item.id)}><Trash2 size={13} /></button>
+      </li>)}
+    </ol>
+  </section>;
+}
+
+/** One suggestion row of the slash or mention list. */
+export interface Suggestion { id: string; label: string; hint?: string; icon?: ReactNode; tag?: string; run(): void }
+
+/** The slash-command or mention list above the field; the field keeps focus and drives it with the arrow keys. */
+export function SuggestList({ title, items, index, setIndex, empty }: { title: string; items: Suggestion[]; index: number; setIndex(index: number): void; empty?: string }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" }); }, [index]);
+  return <div ref={list} className="crew-suggest" role="listbox" aria-label={title} id="crew-suggest">
+    <p className="crew-chat-menu-heading">{title}</p>
+    {!items.length && empty && <p className="px-2 py-2 text-[13px] text-muted">{empty}</p>}
+    {items.map((item, at) => <div key={item.id} role="option" id={`crew-suggest-${at}`} data-index={at} aria-selected={at === index} className="crew-suggest-row"
+      onPointerMove={() => setIndex(at)} onPointerDown={(event) => { event.preventDefault(); item.run(); }}>
+      {item.icon && <span className="crew-chat-menu-icon" aria-hidden="true">{item.icon}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px]">{item.label}{item.tag && <span className="ml-2 text-[11px] text-muted">{item.tag}</span>}</span>
+        {item.hint && <span className="block truncate text-[12px] text-muted">{item.hint}</span>}
+      </span>
+    </div>)}
+  </div>;
+}
