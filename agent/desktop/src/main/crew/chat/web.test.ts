@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CrewFeatureContext } from "../../crew-features/types.js";
-import { GITHUB_MISS_MS, githubRefArgs, githubRefInfo, httpsUrl, IMAGE_BYTES, loadImageData, saveName, webPart } from "./web.js";
+import { GITHUB_MISS_MS, HtmlPreviews, PREVIEW_CHARS, PREVIEW_POLICY, githubRefArgs, githubRefInfo, httpsUrl, IMAGE_BYTES, loadImageData, saveName, webPart } from "./web.js";
 
 const ctx = {} as CrewFeatureContext;
 const png = (bytes: number, headers: Record<string, string> = {}) => new Response(new Uint8Array(bytes).fill(7), { status: 200, headers: { "content-type": "image/png", ...headers } });
@@ -125,4 +125,29 @@ it("retries a failed lookup only after a while", async () => {
   const failing = webPart({ openExternal: async () => {}, fetch: (async () => { throw new TypeError("net"); }) as unknown as typeof fetch, githubToken: async () => "t" });
   expect(await failing.handlers.githubRef!(ctx, "acme", "rocket", 8)).toBeNull();
   await expect(handlers.githubRef!(ctx, "acme/x", "rocket", 8)).rejects.toThrow();
+});
+
+it("serves previewed HTML on its own origin with a no-script, no-network policy", async () => {
+  let clock = 0;
+  const previews = new HtmlPreviews(() => clock);
+  const { handlers } = webPart({ openExternal: async () => {}, previews });
+  const url = await handlers.previewHtml!(ctx, '<meta http-equiv="refresh" content="0;url=https://x"><h1>Hi</h1>') as string;
+  expect(url).toMatch(/^exp-code:\/\/preview\/[0-9a-f]{32}$/);
+  const response = previews.response({ method: "GET", url });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-security-policy")).toBe(PREVIEW_POLICY);
+  expect(PREVIEW_POLICY).toMatch(/default-src 'none'/);
+  expect(PREVIEW_POLICY).toMatch(/; sandbox$/);
+  expect(PREVIEW_POLICY).not.toMatch(/script|unsafe-eval/);
+  expect(await response.text()).toBe("<h1>Hi</h1>");
+  expect(previews.response({ method: "POST", url }).status).toBe(404);
+  expect(previews.response({ method: "GET", url: "exp-code://preview/../app/index.html" }).status).toBe(404);
+  clock = 31 * 60_000;
+  expect(previews.response({ method: "GET", url }).status).toBe(404);
+  await expect(handlers.previewHtml!(ctx, "x".repeat(PREVIEW_CHARS + 1))).rejects.toThrow(/too large/);
+  await expect(handlers.previewHtml!(ctx, 3)).rejects.toThrow();
+  await expect(webPart({ openExternal: async () => {} }).handlers.previewHtml!(ctx, "<p>")).rejects.toThrow(/not available/);
+  const first = previews.put("a");
+  for (let index = 0; index < 20; index++) previews.put("b");
+  expect(previews.response({ method: "GET", url: first }).status).toBe(404);
 });

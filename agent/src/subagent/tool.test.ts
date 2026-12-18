@@ -95,6 +95,33 @@ describe("subagent", () => {
     expect(JSON.stringify(system.content)).toContain("You are Ada, a careful planner.");
   });
 
+  it("lets a host agent ask its lead, and gives it the question and the answer on the next delegation", async () => {
+    const hostAgents = [{ name: "ada", description: "Plans the work", systemPrompt: "You are Ada." }];
+    const extra = { hostAgents, userAgentsDir: undefined, projectAgents: false };
+    const execute = tool(extra).execute as unknown as (id: string, params: unknown, signal: AbortSignal | undefined, onUpdate: (update: unknown) => void, ctx: unknown) => Promise<Outcome>;
+    gateway.script([{ calls: [{ name: "ask_lead", arguments: { question: "Which tone?", options: ["Formal", "Casual"] } }] }]);
+    const asked = await execute("call", { tasks: [{ task: "Draft the post", agent: "ada" }] }, undefined, () => {}, context());
+    const first = gateway.completions()[0] as { tools?: { function: { name: string } }[]; messages: { content: unknown }[] };
+    expect((first.tools ?? []).map((entry) => entry.function.name).sort()).toEqual(["ask_lead", "bash", "read"]);
+    expect(JSON.stringify(first.messages[0]!.content)).toContain("Asking your lead");
+    expect(asked.details.results[0]).toMatchObject({ status: "done", question: { question: "Which tone?", options: ["Formal", "Casual"] } });
+    expect(text(asked)).toContain('## Subagent 1: ada (experiential-large, done)\nQuestion for you: Which tone?\nOptions: ["Formal","Casual"]\nUsage: ');
+    expect(text(asked)).toContain("(waiting for your answer)");
+    // Only one model call: the question ended the run.
+    expect(gateway.completions()).toHaveLength(1);
+
+    gateway.script([{ text: "Drafted, formal." }]);
+    const answered = await execute("call", { tasks: [{ task: "Draft the post", agent: "ada", answer: "Formal" }] }, undefined, () => {}, context());
+    expect(answered.details.results[0]).toMatchObject({ status: "done", output: "Drafted, formal.", task: "Draft the post" });
+    expect(answered.details.results[0]!.question).toBeUndefined();
+    const second = gateway.completions().at(-1) as { messages: { role: string; content: unknown }[] };
+    expect(JSON.stringify(second.messages.at(-1)!.content)).toContain("Earlier you asked your lead: Which tone?\\nYour lead answered: Formal");
+    // Agents that are not the host's get no ask_lead.
+    gateway.script([{ text: "ok" }]);
+    await execute("call", { tasks: [{ task: "x" }] }, undefined, () => {}, context());
+    expect(((gateway.completions().at(-1) as { tools?: { function: { name: string } }[] }).tools ?? []).map((entry) => entry.function.name).sort()).toEqual(["bash", "read"]);
+  });
+
   it("runs a subagent's tool calls in its working directory", async () => {
     writeFileSync(join(cwd, "notes.txt"), "the secret word is plum");
     gateway.script([{ calls: [{ name: "read", arguments: { path: "notes.txt" } }] }, { text: "plum" }]);

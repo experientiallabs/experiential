@@ -249,6 +249,16 @@ describe("runner", () => {
     expect(gateway.completions()).toHaveLength(1);
   });
 
+  it("carries several questions asked at once on the question event", async () => {
+    writeSpec();
+    const questions = [{ question: "Which quarter?", options: ["Q1", "Q2"] }, { question: "Which regions?", options: ["EU", "US"], multiple: true }];
+    await run([{ calls: [{ name: "ask_user", arguments: { questions } }] }]);
+    const asked = events().find((event) => event.type === "question");
+    expect(asked).toMatchObject({ question: "Which quarter?", options: ["Q1", "Q2"], questions });
+    const single = events().filter((event) => event.type === "question");
+    expect(single).toHaveLength(1);
+  });
+
   it("reports a gateway refusal with a code", async () => {
     writeSpec();
     const status = await run([{ status: 402, error: "Insufficient credits" }]);

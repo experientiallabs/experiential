@@ -73,10 +73,8 @@ it("previews HTML in a frame with no scripts, same origin or network", () => {
   expect(doc).not.toMatch(/refresh|content="x"/i);
   expect(doc).toContain("<p>Hi</p>");
   const out = renderToStaticMarkup(<HtmlPreview html="<h1>Report</h1>" title="report.html" />);
-  expect(out).toContain('sandbox=""');
-  expect(out).not.toMatch(/allow-scripts|allow-same-origin/);
-  expect(out).toContain("srcDoc=\"&lt;!doctype html&gt;");
-  expect(out).toContain('title="Preview of report.html"');
+  expect(out).toContain("Loading preview...");
+  expect(out).toContain('aria-pressed="true">Preview</button>');
   expect(out).toContain("Save a copy");
   const source = renderToStaticMarkup(<HtmlPreview html="<h1>Report</h1>" initialView="source" />);
   expect(source).not.toContain("<iframe");

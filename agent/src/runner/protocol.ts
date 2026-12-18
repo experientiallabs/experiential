@@ -120,6 +120,13 @@ export interface ToolProgress {
   percent: number;
 }
 
+/** One question of a multi-question ask. multiple: the user may pick several options. */
+export interface RunQuestion {
+  question: string;
+  options: string[];
+  multiple?: boolean;
+}
+
 export type RunEndStatus = "complete" | "aborted" | "limit" | "error" | "interrupted";
 
 /** One line of events.jsonl and one pushed event. */
@@ -141,8 +148,11 @@ export type RunEventBody =
   | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number; media?: ToolMedia[] }
   /** The agent's task list, replaced whole on every todo_write. */
   | { type: "todo"; items: TodoItem[] }
-  /** The agent asked the user something and ended its turn. */
-  | { type: "question"; id: string; question: string; options: string[] }
+  /**
+   * The agent asked the user something and ended its turn. questions: every question when it
+   * asked several at once (question and options then repeat the first); absent for one question.
+   */
+  | { type: "question"; id: string; question: string; options: string[]; questions?: RunQuestion[] }
   /**
    * One model response finished. costUsd is the credits the gateway charged when it reported
    * them. byok: the call ran on the user's own provider key (bring your own key), which that

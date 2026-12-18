@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { GithubRefInfo } from "../../../crew-chat-web-types.js";
@@ -13,6 +14,8 @@ export interface WebDeps {
    * pull request lookups answer null and make no request.
    */
   githubToken?(): Promise<string | null>;
+  /** Serves HTML previews on their own origin (`exp-code://preview/<token>`). Without it, previewHtml is refused. */
+  previews?: HtmlPreviews;
   /** For tests: the fetch used for remote images and GitHub lookups. */
   fetch?: typeof fetch;
   /** For tests: the clock used to expire cached GitHub misses. */
@@ -126,6 +129,55 @@ export async function fetchGithubRef(ref: { owner: string; repo: string; number:
   }
 }
 
+/** The origin HTML previews are served from; the window's `frame-src` allows exactly this. */
+export const PREVIEW_ORIGIN = "exp-code://preview";
+/** The policy of a served preview: no scripts, no network, inline styles and data: images only, sandboxed. */
+export const PREVIEW_POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors exp-code://app; sandbox";
+export const PREVIEW_CHARS = 2 * 1024 * 1024;
+const PREVIEW_COUNT = 20;
+const PREVIEW_TTL_MS = 30 * 60_000;
+
+/**
+ * HTML pages a reply previews, kept in memory and served on their own origin. A frame of the app's
+ * own document would inherit the window's policy, which blocks the page's inline styles; a page
+ * served here carries its own stricter policy instead. Tokens are random; the newest 20 are kept
+ * for 30 minutes.
+ */
+export class HtmlPreviews {
+  private pages = new Map<string, { html: string; at: number }>();
+  constructor(private now: () => number = Date.now) {}
+
+  /** Keeps `html` and returns the URL that serves it. */
+  put(html: unknown): string {
+    if (typeof html !== "string") throw new Error("There is nothing to preview.");
+    if (html.length > PREVIEW_CHARS) throw new Error("This page is too large to preview.");
+    this.prune();
+    const token = randomBytes(16).toString("hex");
+    this.pages.set(token, { html, at: this.now() });
+    while (this.pages.size > PREVIEW_COUNT) this.pages.delete(this.pages.keys().next().value!);
+    return `${PREVIEW_ORIGIN}/${token}`;
+  }
+
+  /** The protocol response for `exp-code://preview/<token>`: the page with its policy, or 404. */
+  response(request: { method: string; url: string }): Response {
+    const url = new URL(request.url);
+    const token = /^\/([0-9a-f]{32})$/.exec(url.pathname)?.[1];
+    this.prune();
+    const page = token && request.method === "GET" ? this.pages.get(token) : undefined;
+    if (!page) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+    const body = page.html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh\b[^>]*>/gi, "");
+    return new Response(body, { headers: {
+      "content-type": "text/html; charset=utf-8", "Content-Security-Policy": PREVIEW_POLICY,
+      "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+    } });
+  }
+
+  private prune() {
+    const oldest = this.now() - PREVIEW_TTL_MS;
+    for (const [token, page] of this.pages) if (page.at < oldest) this.pages.delete(token);
+  }
+}
+
 /** Links and remote images in replies (`WebApi` in crew-chat-web-types.ts). */
 export function webPart(deps: WebDeps): ChatPart {
   const refs = new Map<string, { info: GithubRefInfo | null; at: number }>();
@@ -142,6 +194,10 @@ export function webPart(deps: WebDeps): ChatPart {
         if (!path) return null;
         await writeFile(path, text, { mode: 0o600 });
         return path;
+      },
+      previewHtml: async (_ctx, html) => {
+        if (!deps.previews) throw new Error("Previews are not available here.");
+        return deps.previews.put(html);
       },
       githubRef: async (_ctx, owner, repo, number) => {
         const ref = githubRefArgs(owner, repo, number);

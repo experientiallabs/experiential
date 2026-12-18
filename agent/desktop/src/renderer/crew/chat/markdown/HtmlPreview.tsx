@@ -1,14 +1,19 @@
 import { Check, Copy, Download } from "lucide-react";
-import { useState } from "react";
-import { copyText, saveText, useFlash } from "./api.js";
+import { useEffect, useState } from "react";
+import { copyText, saveText, useFlash, webApi } from "./api.js";
 import { highlightCode } from "./highlight.js";
 
 /** The preview's own policy: no scripts, no network; inline styles and data: images only. */
 export const PREVIEW_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+/** The host's preview origin; any other URL from the host is ignored. */
+const PREVIEW_URL = /^exp-code:\/\/preview\/[0-9a-f]{32}$/;
 /** Pages larger than this show as source only. */
 export const PREVIEW_MAX_CHARS = 2 * 1024 * 1024;
 
 /**
+ * The srcdoc fallback, used only when the host cannot serve the page on its preview origin. A srcdoc
+ * frame inherits the window's policy, so the page's inline styles do not apply there.
+ *
  * The document a preview frame loads: the policy first (so the parser puts it in the head before
  * anything else), with refresh and policy tags of the page itself removed.
  */
@@ -34,8 +39,9 @@ export interface HtmlPreviewProps {
 }
 
 /**
- * An HTML page shown safely: a sandboxed frame (no scripts, no same origin, no forms or popups) whose
- * own policy blocks every network load, with a Preview / Source toggle, Copy and Save a copy.
+ * An HTML page shown safely: a sandboxed frame (no scripts, no same origin, no forms or popups) on the
+ * host's preview origin, whose policy blocks scripts and every network load. Preview / Source toggle,
+ * Copy and Save a copy.
  */
 export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPreviewProps) {
   const tooLarge = html.length > PREVIEW_MAX_CHARS;
@@ -44,6 +50,14 @@ export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPrevie
   const [saved, flashSave] = useFlash();
   const label = title?.trim() || "HTML";
   const highlighted = view === "source" ? highlightCode(html, "html") : null;
+  const [frame, setFrame] = useState<{ html: string; src: string | null } | null>(null);
+  useEffect(() => {
+    if (view !== "preview" || frame?.html === html) return;
+    let live = true;
+    webApi.previewHtml(html).then((src) => live && setFrame({ html, src: PREVIEW_URL.test(src) ? src : null }), () => live && setFrame({ html, src: null }));
+    return () => { live = false; };
+  }, [view, html, frame?.html]);
+  const ready = frame?.html === html ? frame : null;
   return <figure className="md-card md-html" data-view={view}>
     <div className="md-card-head">
       <span className="md-card-label" title={label}>{label}</span>
@@ -61,7 +75,9 @@ export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPrevie
       </div>
     </div>
     {view === "preview"
-      ? <iframe className="md-html-frame" sandbox="" srcDoc={previewDocument(html)} title={`Preview of ${label}`} referrerPolicy="no-referrer" loading="lazy" />
+      ? ready
+        ? <iframe className="md-html-frame" sandbox="" {...ready.src ? { src: ready.src } : { srcDoc: previewDocument(html) }} title={`Preview of ${label}`} referrerPolicy="no-referrer" />
+        : <div className="md-html-frame md-html-wait" role="status">Loading preview...</div>
       : <pre className="md-pre">{highlighted !== null ? <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} /> : <code>{html}</code>}</pre>}
     {tooLarge && <figcaption className="md-caption">Too large to preview, shown as source</figcaption>}
   </figure>;

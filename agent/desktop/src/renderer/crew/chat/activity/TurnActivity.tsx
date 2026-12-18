@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { crewAgentName, type CrewBot, type Turn } from "../../../../shared.js";
 import { turnView } from "../../../events.js";
 import { delegations } from "../../crew-events.js";
-import { handoffUsage, teammatesBadge } from "./handoffs.js";
+import { handoffQuestions, handoffUsage, teammatesBadge } from "./handoffs.js";
 import { Handoff, Narration, PlanCard, StepList } from "./parts.js";
 import { planView } from "./plan.js";
 import { count, filesChanged, formatElapsed, narration, turnElapsed, turnSteps } from "./steps.js";
@@ -22,6 +22,7 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
   const steps = turnSteps(turn.events, running, hiddenTools);
   const handoffs = delegations(turn.events);
   const usage = handoffUsage(turn.events);
+  const questions = handoffQuestions(turn.events);
   const { progress } = narration(turn.events);
   const plan = view.todos.length > 0 ? planView(view.todos, running, view.status) : null;
   const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
@@ -52,7 +53,8 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
     {handoffs.map((item, index) => {
       const position = seen.get(item.callId) ?? 0;
       seen.set(item.callId, position + 1);
-      return <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} usage={usage.get(item.callId)?.[position]} />;
+      return <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} usage={usage.get(item.callId)?.[position]}
+        question={questions.get(item.callId)?.[position]} lead={name} />;
     })}
     <Narration progress={progress} />
   </div>;

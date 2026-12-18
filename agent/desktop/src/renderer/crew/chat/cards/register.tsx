@@ -1,7 +1,7 @@
 import { eventRenderer, messageRenderers, toolRenderer } from "../../slots/messages.js";
 import type { CrewView } from "../../slots/types.js";
 import { useDismissed } from "./pending.js";
-import { ConnectorCard, NoticeCard, SecretCard, SignInCard } from "./ToolCards.js";
+import { ConnectorCard, NoticeCard, ProfileChangeCard, SecretCard, SignInCard } from "./ToolCards.js";
 import { TurnFiles } from "./TurnFiles.js";
 import type { ToolView } from "../../../events.js";
 
@@ -17,9 +17,11 @@ function Dismissable({ view, toolId, tool, kind, running }: { view: CrewView; to
 }
 
 messageRenderers.register(toolRenderer({ id: "card-secret", tool: "request_secret",
-  render: ({ tool, running, view }) => <SecretCard tool={tool} running={running} conversationId={view.conversationId} botName={botName(view)} /> }));
+  render: ({ tool, running, view }) => <SecretCard tool={tool} running={running} conversationId={view.conversationId} botName={botName(view)} insert={view.insert} /> }));
 messageRenderers.register(toolRenderer({ id: "card-sign-in", tool: "request_sign_in",
-  render: ({ tool, running, view }) => <SignInCard tool={tool} running={running} conversationId={view.conversationId} botName={botName(view)} /> }));
+  render: ({ tool, running, view }) => <SignInCard tool={tool} running={running} conversationId={view.conversationId} botName={botName(view)} insert={view.insert} /> }));
+messageRenderers.register(toolRenderer({ id: "card-profile-change", tool: "update_my_profile",
+  render: ({ tool, view }) => <ProfileChangeCard tool={tool} botName={botName(view)} nameOf={(id) => view.roster.bots.find((bot) => bot.id === id)?.name} /> }));
 messageRenderers.register(toolRenderer({ id: "card-connector", tool: "suggest_connector",
   render: ({ tool, toolId, running, view }) => <Dismissable view={view} toolId={toolId} tool={tool} kind="connector" running={running} /> }));
 messageRenderers.register(toolRenderer({ id: "card-notice", tool: "show_notice",

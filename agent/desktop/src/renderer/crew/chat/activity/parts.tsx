@@ -1,3 +1,5 @@
+import { TeammateQuestion } from "../cards/index.js";
+import type { TeammateQuestion as TeammateQuestionInfo } from "./handoffs.js";
 import { useState, type ReactNode } from "react";
 import { Check, ChevronRight, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
@@ -81,7 +83,9 @@ export function StepList({ steps, running }: { steps: Step[]; running: boolean }
 
 const HANDOFF_WORDS = { working: "Working", done: "Done", failed: "Failed" } as const;
 
-export function Handoff({ item, teammate, running, usage }: { item: Delegation; teammate: CrewBot | undefined; running: boolean; usage: HandoffUsage | undefined }) {
+export function Handoff({ item, teammate, running, usage, question, lead }: {
+  item: Delegation; teammate: CrewBot | undefined; running: boolean; usage: HandoffUsage | undefined; question?: TeammateQuestionInfo; lead: string;
+}) {
   const name = teammate?.name ?? item.agent;
   const status = item.status === "working" && !running ? "stopped" : item.status;
   const word = status === "stopped" ? "Stopped" : HANDOFF_WORDS[item.status];
@@ -101,6 +105,7 @@ export function Handoff({ item, teammate, running, usage }: { item: Delegation; 
       {usage && usage.tools.length > 0 && <Detail label="Activity"><p className="text-muted">{usage.tools.join(", ")}</p></Detail>}
     </details>}
     {item.answer && <div className="crew-handoff-report"><span className="crew-act-label">Final report</span><Markdown content={item.answer} /></div>}
+    {question && <TeammateQuestion question={question} teammate={name} handle={item.agent} lead={lead} running={running} />}
     {item.problem && <p role="alert" className="crew-handoff-problem">{item.problem}</p>}
   </section>;
 }

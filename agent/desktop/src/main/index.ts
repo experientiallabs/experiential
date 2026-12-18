@@ -184,6 +184,19 @@ if (ownsLock) void app.whenReady().then(async () => {
       },
       openSettings: () => emit({ type: "open-settings" }),
       workingDirectory: (id) => service.store.workingDirectory(id),
+      approvals: service.approvals,
+      updateBot: async (botId, patch) => {
+        const bot = crew.roster().bots.find((entry) => entry.id === botId);
+        if (!bot) throw new Error("This bot no longer exists.");
+        const before = { role: bot.role, personality: bot.personality };
+        const saved = await crew.saveBot(botId, { ...bot, ...patch });
+        return { before, after: { role: saved.role, personality: saved.personality } };
+      },
+      restoreBot: async (botId, before) => {
+        const bot = crew.roster().bots.find((entry) => entry.id === botId);
+        if (!bot) throw new Error("This bot no longer exists.");
+        await crew.saveBot(botId, { ...bot, ...before });
+      },
       saveCopyPath: async (defaultName) => {
         const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
         return result.canceled ? null : result.filePath ?? null;

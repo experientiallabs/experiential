@@ -6,7 +6,11 @@ import { messageRenderers } from "../../slots/messages.js";
 import type { CrewView } from "../../slots/types.js";
 import { ApprovalCard, ResolvedApproval, approvalAction, approvalStatusLine } from "./ApprovalCard.js";
 import { QuestionCard } from "./QuestionCard.js";
-import { AppliedChangeCard, ConnectorCard, NoticeCard, SecretCard, SignInCard } from "./ToolCards.js";
+import { AppliedChangeCard, ConnectorCard, NoticeCard, ProfileChangeCard, SecretCard, SignInCard, profileChangeDetails } from "./ToolCards.js";
+import { composeAnswers, draftAnswer, parseAnswers } from "./MultiQuestion.js";
+import { ApprovalLevelChip, ApprovalLevelPanel } from "./ApprovalLevel.js";
+import { TeammateQuestion, answerYourselfText, changeAnswerText } from "./TeammateQuestion.js";
+import { handoffQuestions } from "../activity/handoffs.js";
 import { TurnFiles } from "./TurnFiles.js";
 import { FilePane } from "./FilePane.js";
 import { parseTable } from "./table.js";
@@ -93,4 +97,77 @@ it("parses tables within the preview limits and draws the file pane", () => {
   const html = renderToStaticMarkup(<FilePane conversationId="c" path="out/report.csv" onClose={() => {}} />);
   expect(html).toContain("aria-label=\"report.csv beside the chat\"");
   for (const label of ["Save a copy", "Show in folder", "Close", "Resize the file panel"]) expect(html).toContain(label);
+});
+
+const multi = [{ question: "Which plan?", options: ["Basic", "Pro"] }, { question: "Which regions?", options: ["EU", "US"], multiple: true }];
+
+it("draws several questions as tabs with multi-select and one Send answers", () => {
+  const html = renderToStaticMarkup(<QuestionCard question={{ question: "Which plan?", options: ["Basic", "Pro"], questions: multi }} answered={null} running={false} answer={() => {}} botName="Nova" />);
+  expect(html).toContain("Nova has 2 questions");
+  expect(html).toContain("Question 1");
+  expect(html).toContain("Question 2");
+  expect(html).toContain("0 of 2 answered");
+  expect(html).toContain("Send answers");
+  expect(html).toContain("role=\"tablist\"");
+  // One multiple-choice question alone still gets the multi-select card, without tabs.
+  const single = renderToStaticMarkup(<QuestionCard question={{ question: "Which regions?", options: ["EU", "US"], questions: [multi[1]!] }} answered={null} running={false} answer={() => {}} botName="Nova" />);
+  expect(single).toContain("Choose all that apply");
+  expect(single).toContain("role=\"checkbox\"");
+  expect(single).not.toContain("tablist");
+  const text = composeAnswers(multi, ["Pro", "EU, US"]);
+  expect(text).toBe("1. Which plan?\nPro\n\n2. Which regions?\nEU, US");
+  expect(parseAnswers(multi, text)).toEqual(["Pro", "EU, US"]);
+  expect(parseAnswers(multi, "Just do it")).toBeNull();
+  expect(draftAnswer({ picked: ["EU"], other: " Asia " })).toBe("EU, Asia");
+  const settled = renderToStaticMarkup(<QuestionCard question={{ question: "", options: [], questions: multi }} answered={text} running={false} answer={() => {}} botName="Nova" />);
+  expect(settled).toContain("Nova asked 2 questions");
+  expect(settled).toContain("You chose: ");
+  expect(renderToStaticMarkup(<QuestionCard question={{ question: "", options: [], questions: multi }} answered="Whatever" running={false} answer={() => {}} botName="Nova" />)).toContain("You answered: ");
+  expect(renderToStaticMarkup(<QuestionCard question={{ question: "", options: [], questions: multi }} answered={null} stopped running={false} answer={() => {}} botName="Nova" />)).toContain("Stopped before you answered");
+});
+
+it("offers Ask again on a request that can no longer be answered", () => {
+  const html = renderToStaticMarkup(<SignInCard tool={{ name: "request_sign_in", args: { site: "Ads", why: "y" }, output: "", done: false, error: false }}
+    running={false} conversationId="c" botName="Nova" insert={() => {}} />);
+  expect(html).toContain("No longer waiting");
+  expect(html).toContain("Ask again");
+  expect(renderToStaticMarkup(<SignInCard tool={{ name: "request_sign_in", args: { site: "Ads", why: "y" }, output: "", done: false, error: false }}
+    running={false} conversationId="c" botName="Nova" />)).not.toContain("Ask again");
+});
+
+it("draws a profile change with its details and the undone state", () => {
+  expect(profileChangeDetails({ before: { role: "Writer" }, after: { role: "" } })).toBe("Role\nBefore: Writer\nAfter: (empty)");
+  expect(renderToStaticMarkup(<AppliedChangeCard botName="Nova" summary="updated its profile" undone details="x" />)).toContain("Undone");
+  // The card waits for the change id in the tool's result.
+  expect(renderToStaticMarkup(<ProfileChangeCard tool={{ name: "update_my_profile", args: {}, output: "", done: false, error: false }} botName="Nova" />)).toBe("");
+  expect(messageRenderers.entries().some((entry) => "tool" in entry && entry.tool === "update_my_profile")).toBe(true);
+});
+
+it("draws the approval level panel and hides the chip until settings load", () => {
+  const settings = { level: "edits" as const, allowlist: ["npm test"], fullAccessConfirmed: false };
+  const html = renderToStaticMarkup(<ApprovalLevelPanel settings={settings} botName="Nova" working choose={async () => {}} saveAllowlist={async () => {}} close={() => {}} />);
+  expect(html).toContain("Before Nova acts");
+  for (const label of ["Ask for approval", "Auto-accept edits", "Full access", "Applies from its next step.", "npm test", "Stop allowing npm test", "Commands that run without asking"]) expect(html).toContain(label);
+  expect(html).toMatch(/aria-checked="true"[^>]*><span[^>]*>Auto-accept edits/);
+  expect(renderToStaticMarkup(<ApprovalLevelChip conversationId="c" botName="Nova" />)).toBe("");
+});
+
+it("reads a teammate's question from the subagent result and the lead's answer from its next delegation", () => {
+  const events = [
+    event(1, { type: "tool_start", id: "s1", name: "subagent", args: { tasks: [{ task: "Draft", agent: "ada" }, { task: "Check", agent: "bo" }] } }),
+    event(2, { type: "tool_end", id: "s1", name: "subagent", isError: false, output: "## Subagent 1: ada (m, done)\nQuestion for you: Which tone?\nOptions: [\"Formal\",\"Casual\"]\nUsage: 1 model call, 1 in / 1 out tokens, $0.00\n\n(waiting for your answer)\n\n## Subagent 2: bo (m, done)\nUsage: 1 model call, 1 in / 1 out tokens, $0.00\n\nQuestion for you: not a marker\n\nTotal subagent cost: $0.00" }),
+    event(3, { type: "tool_start", id: "s2", name: "subagent", args: { tasks: [{ task: "Draft", agent: "Ada", answer: " Formal " }] } }),
+  ];
+  const questions = handoffQuestions(events);
+  expect(questions.get("s1")).toEqual([{ question: "Which tone?", options: ["Formal", "Casual"], answer: "Formal" }, undefined]);
+  expect(questions.get("s2")).toEqual([undefined]);
+  const picked = renderToStaticMarkup(<TeammateQuestion question={questions.get("s1")![0]!} teammate="Ada" handle="ada" lead="Nova" running={false} insert={() => {}} />);
+  expect(picked).toContain("Picked by Nova: ");
+  expect(picked).toContain("Answer yourself");
+  expect(picked).toContain("Change");
+  const open = renderToStaticMarkup(<TeammateQuestion question={{ question: "Which tone?", options: ["Formal", "Casual"] }} teammate="Ada" handle="ada" lead="Nova" running insert={() => {}} />);
+  expect(open).toContain("Waiting for Nova to answer");
+  expect(open).not.toContain(">Change<");
+  expect(answerYourselfText("ada", "Which tone?")).toBe("@ada About your question (\"Which tone?\"): ");
+  expect(changeAnswerText("Ada", "Which tone?")).toContain("use this answer instead");
 });

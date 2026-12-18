@@ -16,6 +16,7 @@ import { GATEWAY_PROVIDER_ID } from "../gateway/config.js";
 import { fetchGatewayModels, type ListedModel } from "../gateway/models.js";
 import { type AgentDefinition, describeAgents, discoverAgents, type HostAgent, hostAgentDefinitions } from "./agents.js";
 import { chooseModelName, type ModelSource, resolutionProblem, resolveModelName, SUBAGENT_MODEL_ENV } from "./models.js";
+import { answeredTask, questionLines } from "./ask-lead.js";
 import { emptyUsage, runSubagent, SUBAGENT_EXCLUDED_TOOLS, type SubagentHost, type SubagentProgress, type SubagentSpec } from "./run.js";
 import { readSubagentModelSetting } from "./settings.js";
 
@@ -53,14 +54,20 @@ const taskSchema = Type.Object({
     })
   ),
   agent: Type.Optional(Type.String({ description: "The name of an agent definition to run as (its instructions, tools and default model)." })),
-  name: Type.Optional(Type.String({ description: "A short label for this subagent in the progress display." }))
+  name: Type.Optional(Type.String({ description: "A short label for this subagent in the progress display." })),
+  answer: Type.Optional(
+    Type.String({
+      description:
+        'Your answer to the question this agent asked you in its last result ("Question for you"). Restate its task in "task"; it starts fresh and gets its question and your answer with the task.'
+    })
+  )
 });
 
 const subagentSchema = Type.Object({
   tasks: Type.Array(taskSchema, { minItems: 1, maxItems: MAX_SUBAGENT_TASKS, description: `One entry per subagent (1 to ${MAX_SUBAGENT_TASKS}); they all run at the same time.` })
 });
 
-type TaskInput = { task: string; model?: string; agent?: string; name?: string };
+type TaskInput = { task: string; model?: string; agent?: string; name?: string; answer?: string };
 
 /** One subagent's entry in the tool's details. */
 export interface SubagentResult extends SubagentProgress {
@@ -95,8 +102,9 @@ export function renderResults(results: readonly SubagentResult[], final: boolean
   const sections = results.map((result, index) => {
     const head = `## Subagent ${index + 1}: ${result.label} (${result.model}, ${result.status})`;
     const usage = `Usage: ${formatUsage(result.usage)}${result.toolCalls.length > 0 ? `; tools: ${result.toolCalls.join(", ")}` : ""}`;
-    const body = final ? clip(result.output) || "(no answer)" : result.output.slice(-400);
-    return [head, usage, ...(result.error ? [`Problem: ${result.error}`] : []), "", body].join("\n");
+    const body = final ? clip(result.output) || (result.question ? "(waiting for your answer)" : "(no answer)") : result.output.slice(-400);
+    // A question sits between the heading and the usage line, so readers of the answer below never take it for part of it.
+    return [head, ...(result.question ? questionLines(result.question) : []), usage, ...(result.error ? [`Problem: ${result.error}`] : []), "", body].join("\n");
   });
   const total = results.reduce((sum, result) => sum + result.usage.costUsd, 0);
   return [...sections, `Total subagent cost: ${formatUsd(total)}`].join("\n\n");
@@ -138,7 +146,7 @@ function planTask(
   const label = input.name?.trim() || agent?.name || `task ${index + 1}`;
   return {
     ok: true,
-    spec: { task: input.task, model, tools, instructions: agent?.systemPrompt || undefined },
+    spec: { task: input.task, model, tools, instructions: agent?.systemPrompt || undefined, ...(agent?.source === "host" ? { leadQuestions: true } : {}) },
     result: { label, model: model.id, modelSource: chosen.source, agent: agent?.name, task: input.task, status: "pending", output: "", toolCalls: [], usage: emptyUsage() }
   };
 }
@@ -156,7 +164,8 @@ async function approveProjectAgents(used: readonly AgentDefinition[], ctx: Exten
 /** The tool's description, with the agent definitions the session can run. */
 export function subagentDescription(agents: readonly AgentDefinition[]): string {
   return [
-    `Run 1 to ${MAX_SUBAGENT_TASKS} subagents at the same time. Each starts with an empty context, works on its own task with your tools (it cannot ask questions or spawn subagents), and returns only its final answer, with its model calls and cost.`,
+    `Run 1 to ${MAX_SUBAGENT_TASKS} subagents at the same time. Each starts with an empty context, works on its own task with your tools (it cannot spawn subagents or ask the user), and returns only its final answer, with its model calls and cost.`,
+    'A host agent may instead return a question for you ("Question for you"): answer it by running that agent again with "answer" and its task restated, or ask the user when only they can decide.',
     "Use it to split independent work (reviewing several files, researching several questions, trying alternatives) or to get answers from a particular model.",
     'Each task may set "model": when the user asks for subagents of a model, use that model for each of them, spelled as the user said it. "spawn 3 neon subagents to review X, Y and Z" is three tasks, one per item, each with model "neon". Without a model a task runs on the default subagent model (the user\'s /subagent-model setting, else your own model).',
     "Write every task self-contained: the subagent sees nothing of this conversation.",
@@ -173,6 +182,8 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
   const env = options.env ?? process.env;
   const listModels = options.listModels ?? (() => fetchGatewayModels(options.host.gateway, { fetch: options.host.fetch, cacheDir: options.cacheDir }));
   const hosted = hostAgentDefinitions(options.hostAgents ?? []);
+  /** The last question each agent of this session asked its lead, so an answer reaches it with the question. */
+  const asked = new Map<string, string>();
   const discover = (cwd: string) => {
     const found = options.projectAgents === false && options.userAgentsDir === undefined ? [] : discoverAgentsFor(cwd, options).agents;
     const names = new Set(hosted.map((agent) => agent.name));
@@ -194,6 +205,7 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
       if (tasks.length > MAX_SUBAGENT_TASKS) return failure(`Too many subagents (${tasks.length}); one call runs at most ${MAX_SUBAGENT_TASKS}. Split the work into several calls.`);
       const cwd = ctx?.cwd ?? options.host.cwd ?? process.cwd();
       const { agents } = discover(cwd);
+      const keyOf = (input: TaskInput) => (input.agent ?? input.name ?? "").trim().toLowerCase();
       let listed: ListedModel[];
       try {
         listed = await listModels();
@@ -209,6 +221,10 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
       const problems = plans.flatMap((plan) => (plan.ok ? [] : [plan.problem]));
       if (problems.length > 0) return failure(`No subagent was started.\n${problems.join("\n")}`);
       const ready = plans as Extract<Planned, { ok: true }>[];
+      for (const [index, plan] of ready.entries()) {
+        const answer = tasks[index]!.answer?.trim();
+        if (answer) plan.spec = { ...plan.spec, task: answeredTask(plan.spec.task, answer, asked.get(keyOf(tasks[index]!))) };
+      }
       const used = ready.flatMap((plan) => agents.filter((agent) => agent.name === plan.result.agent));
       const refusal = await approveProjectAgents(used, ctx);
       if (refusal !== undefined) return failure(refusal);
@@ -229,6 +245,12 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
           update();
         })
       );
+      for (const [index, result] of results.entries()) {
+        const key = keyOf(tasks[index]!);
+        if (!key) continue;
+        if (result.question) asked.set(key, result.question.question);
+        else asked.delete(key);
+      }
       const final = details();
       const failed = results.filter((result) => result.status !== "done").length;
       return {

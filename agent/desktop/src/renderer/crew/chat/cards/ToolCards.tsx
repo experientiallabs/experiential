@@ -1,12 +1,12 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Check, Clock, ExternalLink, KeyRound, LogIn, Plug, X } from "lucide-react";
-import { cardOutcome, type PendingCard } from "../../../../crew-chat-cards-types.js";
+import { cardOutcome, profileChangeId, type PendingCard, type ProfileChange } from "../../../../crew-chat-cards-types.js";
 import { connectorDirectory } from "../../../../connector-directory.js";
 import type { ToolView } from "../../../events.js";
 import { cardsApi, minutesLeft, pendingFor, usePendingCards } from "./pending.js";
 
-/** Props every tool card gets from its renderer. */
-export interface ToolCardProps { tool: ToolView; running: boolean; conversationId: string | null; botName: string }
+/** Props every tool card gets from its renderer. `insert` puts text in the message box (Ask again). */
+export interface ToolCardProps { tool: ToolView; running: boolean; conversationId: string | null; botName: string; insert?(text: string): void }
 
 const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const https = (value: unknown) => { const text = str(value); return /^https:\/\//i.test(text) ? text : ""; };
@@ -23,12 +23,21 @@ function settledLine(tool: ToolView, pending: PendingCard | undefined, running: 
       default: return { text: tool.output || "This request did not go through.", ok: false };
     }
   }
-  if (pending) return null;
-  return running ? { text: "Opening the request...", ok: true } : { text: "No longer waiting", ok: false };
+  if (pending && !pending.endedAt) return null;
+  return running && !pending ? { text: "Opening the request...", ok: true } : { text: NO_LONGER_WAITING, ok: false };
 }
 
-function Settled({ line }: { line: { text: string; ok: boolean } }) {
-  return <p className="crew-card-result">{line.ok ? <Check size={13} aria-hidden /> : <Clock size={13} aria-hidden />}{line.text}</p>;
+const NO_LONGER_WAITING = "No longer waiting";
+
+/** How a waiting card settled; a request that can no longer be answered offers Ask again, which puts a short message in the message box. */
+function Settled({ line, again, pending, insert }: { line: { text: string; ok: boolean }; again?: string; pending?: PendingCard; insert?(text: string): void }) {
+  return <div className="crew-card-actions">
+    <p className="crew-card-result">{line.ok ? <Check size={13} aria-hidden /> : <Clock size={13} aria-hidden />}{line.text}</p>
+    {line.text === NO_LONGER_WAITING && again && insert && <button type="button" className="crew-card-link" onClick={() => {
+      insert(again);
+      if (pending?.endedAt) void cardsApi.forgetCard(pending.id).catch(() => {});
+    }}>Ask again</button>}
+  </div>;
 }
 
 function useAction() {
@@ -43,7 +52,7 @@ function useAction() {
 }
 
 /** A bot asks for a key or password; the value goes to a private file, never into the chat. */
-export function SecretCard({ tool, running, conversationId, botName }: ToolCardProps) {
+export function SecretCard({ tool, running, conversationId, botName, insert }: ToolCardProps) {
   const pending = pendingFor(usePendingCards(conversationId), tool.name, tool.args);
   const [value, setValue] = useState("");
   const { busy, problem, run } = useAction();
@@ -54,7 +63,7 @@ export function SecretCard({ tool, running, conversationId, botName }: ToolCardP
   return <section className="crew-card" aria-label="Key request">
     <div className="crew-card-head"><KeyRound size={14} aria-hidden /><h2>{botName} needs {label}</h2></div>
     {str(tool.args.why) && <p className="crew-card-body">{str(tool.args.why)}</p>}
-    {settled ? <Settled line={settled} /> : <>
+    {settled ? <Settled line={settled} pending={pending} insert={insert} again={`Please ask me for ${label.toLowerCase()} again.`} /> : <>
       <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); if (value.trim() && pending) void run(async () => { await cardsApi.saveSecret(pending.id, value); setValue(""); }); }}>
         <label htmlFor={fieldId} className="sr-only">{label}</label>
         <input id={fieldId} type="password" autoComplete="off" spellCheck={false} value={value} disabled={busy}
@@ -95,14 +104,14 @@ function SignInActions({ card, compact = false }: { card: PendingCard; compact?:
 }
 
 /** A bot waits for the user to sign in to a site themselves. */
-export function SignInCard({ tool, running, conversationId, botName }: ToolCardProps) {
+export function SignInCard({ tool, running, conversationId, botName, insert }: ToolCardProps) {
   const pending = pendingFor(usePendingCards(conversationId), tool.name, tool.args);
   const site = str(tool.args.site) || "a site";
   const settled = settledLine(tool, pending, running, `Signed in to ${site}`);
   return <section className="crew-card" aria-label="Sign-in request">
     <div className="crew-card-head"><LogIn size={14} aria-hidden /><h2>Sign in needed</h2></div>
     <p className="crew-card-body">{botName} needs you to sign in to {site}.{str(tool.args.why) ? ` ${str(tool.args.why)}` : ""}</p>
-    {settled ? <Settled line={settled} /> : pending && <>
+    {settled ? <Settled line={settled} pending={pending} insert={insert} again={`Please ask me to sign in to ${site} again.`} /> : pending && <>
       <p className="crew-card-meta">You type the password into the page yourself. Press Done when you are signed in.</p>
       <SignInActions card={pending} />
     </>}
@@ -111,7 +120,7 @@ export function SignInCard({ tool, running, conversationId, botName }: ToolCardP
 
 /** Waiting sign-in requests of a conversation, pinned above the transcript. Renders nothing when none wait. */
 export function PendingCards({ conversationId, botName }: { conversationId: string | null; botName: string }) {
-  const cards = usePendingCards(conversationId).filter((card) => card.tool === "request_sign_in");
+  const cards = usePendingCards(conversationId).filter((card) => card.tool === "request_sign_in" && !card.endedAt);
   if (!cards.length) return null;
   return <div className="crew-card-pinned" role="region" aria-label="Waiting for you">
     {cards.map((card) => <section key={card.id} className="crew-card" aria-label={`Sign in to ${str(card.args.site)}`}>
@@ -156,9 +165,14 @@ export function NoticeCard({ title, body, dismissed, dismiss }: { title: string;
 }
 
 /** A bot changed its own setup (a skill, its profile, its model): what changed, with Undo when the change can be undone. */
-export function AppliedChangeCard({ botName, summary, details, undo }: { botName: string; summary: string; details?: string; undo?(): Promise<void> }) {
+export function AppliedChangeCard({ botName, summary, details, undo, undone: wasUndone = false }: {
+  botName: string; summary: string; details?: string; undo?(): Promise<void>;
+  /** The change was already undone (kept across restarts). */
+  undone?: boolean;
+}) {
   const { busy, problem, run } = useAction();
-  const [undone, setUndone] = useState(false);
+  const [undone, setUndone] = useState(wasUndone);
+  useEffect(() => { if (wasUndone) setUndone(true); }, [wasUndone]);
   return <section className="crew-card" aria-label="Change made">
     <p className="crew-card-body">{botName} {summary}</p>
     {details && <details className="crew-card-details"><summary>Details</summary><pre className="crew-card-args">{details}</pre></details>}
@@ -166,4 +180,32 @@ export function AppliedChangeCard({ botName, summary, details, undo }: { botName
       <button type="button" className="button" disabled={busy} onClick={() => void run(async () => { await undo(); setUndone(true); })}>Undo</button></div>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </section>;
+}
+
+const FIELD_LABELS: Record<string, string> = { role: "Role", personality: "Standing instructions" };
+
+/** The Details text of a profile change: each field before and after. */
+export function profileChangeDetails(change: Pick<ProfileChange, "before" | "after">): string {
+  return Object.keys(change.after).map((field) => {
+    const before = change.before[field as keyof ProfileChange["before"]] || "(empty)";
+    const after = change.after[field as keyof ProfileChange["after"]] || "(empty)";
+    return `${FIELD_LABELS[field] ?? field}\nBefore: ${before}\nAfter: ${after}`;
+  }).join("\n\n");
+}
+
+/** A bot changed its own role or standing instructions (`update_my_profile`): what changed, with Undo that survives a restart. */
+export function ProfileChangeCard({ tool, botName, nameOf }: { tool: ToolView; botName: string; /** The name of the bot that made the change. */ nameOf?(botId: string): string | undefined }) {
+  const id = tool.done && !tool.error ? profileChangeId(tool.output) : null;
+  const [change, setChange] = useState<ProfileChange | null>(null);
+  useEffect(() => {
+    setChange(null);
+    if (!id) return;
+    let current = true;
+    cardsApi.profileChange(id).then((value) => { if (current) setChange(value); }, () => {});
+    return () => { current = false; };
+  }, [id]);
+  if (!id) return null;
+  return <AppliedChangeCard botName={(change && nameOf?.(change.botId)) || botName} summary="updated its profile" undone={change?.undone ?? false}
+    details={change ? profileChangeDetails(change) : undefined}
+    undo={change ? async () => { setChange(await cardsApi.undoProfileChange(change.id)); } : undefined} />;
 }

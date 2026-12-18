@@ -92,7 +92,7 @@ export class DesktopService {
   private recoveryProblem: string | null = null;
   private readonly credits = new AccountCredits();
   private readonly catalog: DesktopModelCache;
-  readonly approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }));
+  readonly approvals: ToolApprovals;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -106,6 +106,8 @@ export class DesktopService {
     this.skills = new DesktopSkills(store, join(dirname(runner), "skills"));
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
     this.limit = runLimit(env);
+    // Per-chat approval levels and allowlists are kept beside the conversations.
+    this.approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }), { file: join(dirname(store.root), "tool-approvals.json") });
   }
   listen(listener: RunListener): void { this.listeners.push(listener); }
   private notify(action: (listener: RunListener) => void): void {

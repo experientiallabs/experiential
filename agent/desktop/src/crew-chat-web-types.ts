@@ -7,6 +7,11 @@ export interface WebApi {
   /** Asks where to save `text` (code, CSV) and writes it. Returns the saved path, or null when cancelled. */
   saveText(defaultName: string, text: string): Promise<string | null>;
   /**
+   * Keeps an HTML page for a preview frame and returns its URL (`exp-code://preview/<token>`), served
+   * with a policy that allows no scripts and no network.
+   */
+  previewHtml(html: string): Promise<string>;
+  /**
    * Whether `owner/repo#number` is an issue or a pull request, asked of GitHub with the user's GitHub
    * connector. Null when GitHub is not connected (no request is made) or GitHub cannot say.
    */

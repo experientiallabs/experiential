@@ -102,7 +102,7 @@ export function diagramConfig(palette: DiagramPalette): MermaidConfig {
     flowchart: { useMaxWidth: false, curve: "basis", padding: 12 },
     sequence: { useMaxWidth: false },
     themeVariables: {
-      darkMode: palette.dark, fontFamily: DIAGRAM_FONT, fontSize: "14px",
+      darkMode: palette.dark, fontFamily: DIAGRAM_FONT, fontSize: "14px", dropShadow: "none", useGradient: false,
       background: surface, mainBkg: surfaceSubtle, primaryColor: surfaceSubtle, primaryTextColor: ink, primaryBorderColor: lineStrong,
       secondaryColor: accentSoft, secondaryTextColor: ink, secondaryBorderColor: accent,
       tertiaryColor: surface, tertiaryTextColor: ink, tertiaryBorderColor: line,

@@ -14,7 +14,7 @@ import { closeActivityPanel, useActivityPanelOpen } from "./activity/panel-model
 import { PutBack } from "./ending/PutBack.js";
 import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
-import { ApprovalCard, APPROVAL_BLOCKED_PLACEHOLDER, FilePane, PendingCards, QuestionCard, closeFilePane, openFilePane, useFilePaneTarget } from "./cards/index.js";
+import { ApprovalCard, ApprovalLevelChip, APPROVAL_BLOCKED_PLACEHOLDER, FilePane, PendingCards, QuestionCard, closeFilePane, openFilePane, useFilePaneTarget } from "./cards/index.js";
 import { FindBar } from "./FindBar.js";
 import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
@@ -238,7 +238,8 @@ export function CrewChat(props: CrewChatProps) {
           above={review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
             decide={(decision) => window.desktop.decideTool(review.id, decision)} />}
-          accessories={composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
+          accessories={<><ApprovalLevelChip conversationId={conversationId} botName={name} />
+            {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}</>}
           suggestion={suggestion} dismissSuggestion={() => setSuggestion(null)}
           status={props.status} />
       </div>
