@@ -9,7 +9,7 @@ import { profileTabs } from "./slots/profile-tabs.js";
 import { useCrewView } from "./view.js";
 import { useT } from "./locales/use-locale.js";
 
-const responderText = { lead: "crew.profile.responder.lead", mentioned: "crew.profile.responder.mentioned", auto: "crew.profile.responder.auto" } as const;
+const responderText = { lead: "crew.profile.responder.lead", everyone: "crew.profile.responder.everyone", mentioned: "crew.profile.responder.mentioned", auto: "crew.profile.responder.auto" } as const;
 
 /** The profile panel: About, then the tabs Crew features add for this kind of chat. */
 function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; label: string; about: ReactNode }) {

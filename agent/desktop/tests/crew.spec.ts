@@ -20,7 +20,7 @@ async function launchCrew(root: string, gateway: FakeGateway, ready: (page: Page
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_NOTIFICATIONS: "record" },
+      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off", EXP_CODE_DESKTOP_NOTIFICATIONS: "record" },
   });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
@@ -91,7 +91,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     const handoff = page.getByRole("region", { name: "Handed to Orin" });
     await expect(handoff).toContainText("Find three facts about the launch market.", { timeout: 30_000 });
     await expect(handoff).toContainText("Orin's findings: the market is growing.", { timeout: 30_000 });
-    await expect(handoff).toContainText("Done");
+    await expect(handoff).toContainText(/done/i);
     await expect(page.getByText("I'll draft the plan next.", { exact: false })).toBeVisible({ timeout: 30_000 });
     const [lead, teammate] = gateway.completions().slice(before);
     expect(lead!.model).toBe("experiential-large");

@@ -11,6 +11,7 @@ import type { CrewFeatureContext } from "../crew-features/types.js";
 import type { RunListener } from "../service.js";
 import { conversationActions, type ChatActionsDeps } from "./conversation-actions.js";
 import { BRANCH_MARKER, sessionLeaf, sessionPath } from "./chat/session-file.js";
+import { unusedContext } from "../crew-features/context.fixture.js";
 
 let root: string;
 let conversations: Map<string, Conversation>;
@@ -105,6 +106,7 @@ beforeEach(async () => {
     openExternal: async () => {}, openSettings: () => {}, workingDirectory: async () => join(root, "ws"), saveCopyPath: async () => null,
   } as unknown as ChatActionsDeps);
   ctx = {
+    ...unusedContext(),
     id: "chat", dataDir: join(root, "chat"), readJson: async (_f, fallback) => fallback, writeJson: async () => {},
     roster: crew.roster as CrewFeatureContext["roster"], chatFor: crew.chatFor as CrewFeatureContext["chatFor"],
     setExtension: async () => {}, emit: vi.fn(), send: vi.fn(),

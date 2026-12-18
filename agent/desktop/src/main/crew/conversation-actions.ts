@@ -61,6 +61,11 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     const roster = crew.roster();
     const record = chat?.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : chat?.kind === "channel" ? roster.channels.find((channel) => channel.id === chat.id) : undefined;
     if (!record) throw new Error("This bot or channel no longer exists.");
+    // A channel's thread is its own conversation, kept by the rooms feature.
+    if (chat.kind === "channel" && typeof chat.thread === "string" && chat.thread !== record.conversationId) {
+      if (crew.chatFor(chat.thread)?.id !== record.id) throw new Error("This thread no longer exists.");
+      return chat.thread;
+    }
     return record.conversationId;
   };
   const running = (id: string) => service.activeState().some((run) => run.conversationId === id);
@@ -171,8 +176,9 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       const text = prompt.trim() || (attachments.length ? "See the attached files." : "");
       if (text) checkedText(text, 100_000, "Message");
       const id = options.conversationId ? checkedId(options.conversationId) : conversationOf(chat);
-      if (!service.isWorking(id)) return start(chat, text, options);
       const mode = options.mode ?? "auto";
+      // A working channel takes a plain message into its rounds (the rooms feature queues it there); steer and queue stay explicit.
+      if (!service.isWorking(id) || (chat.kind === "channel" && mode === "auto" && !options.conversationId)) return start(chat, text, options);
       if (mode === "restart") {
         await service.stop(id);
         await waitForEnd(id);

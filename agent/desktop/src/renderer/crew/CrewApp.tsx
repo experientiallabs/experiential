@@ -20,9 +20,11 @@ import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
+import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";
 import { composerAccessories } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
+import { mainViews } from "./slots/main-views.js";
 import { settingsSections } from "./slots/settings.js";
 import { settingsWords } from "./settings-words.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
@@ -37,6 +39,17 @@ const message = (error: unknown) => (error as Error).message.replace(/^Error inv
 const recordOf = (roster: CrewRoster, chat: CrewChat | null): CrewBot | CrewChannel | undefined =>
   !chat ? undefined : chat.kind === "bot" ? roster.bots.find((entry) => entry.id === chat.id) : roster.channels.find((entry) => entry.id === chat.id);
 
+/** What an empty channel says about who answers, by its responder rule. */
+function channelHint(channel: CrewChannel | undefined, lead: CrewBot | undefined, t: ReturnType<typeof useT>): string {
+  if ((channel?.extensions.rooms as { dm?: boolean } | undefined)?.dm) return t("crew.app.channelHint.dm");
+  switch (channel?.responder) {
+    case "everyone": return t("crew.app.channelHint.everyone");
+    case "mentioned": return t("crew.app.channelHint.mentioned");
+    case "auto": return t("crew.app.channelHint.auto");
+    default: return t("crew.app.channelHint.lead", { lead: lead?.name ?? t("crew.app.theLead") });
+  }
+}
+
 export function CrewApp() {
   const t = useT();
   const [state, setState] = useState<DesktopState>(emptyState);
@@ -46,6 +59,7 @@ export function CrewApp() {
   const [speakers, setSpeakers] = useState<Record<string, Record<string, string>>>({});
   const [editing, setEditing] = useState<{ kind: "bot"; bot: CrewBot | null } | { kind: "channel"; channel: CrewChannel | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ request: ConfirmRequest; answer: (confirmed: boolean) => void } | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [signingIn, setSigningIn] = useState(false);
@@ -64,7 +78,8 @@ export function CrewApp() {
   const startingHere = !!selected && sending.has(chatKey(selected));
   const review = connectors.reviewFor(conversationId);
   const files = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files")?.files ?? [];
-  const canSend = state.connected && !running && !queued && !startingHere && !signingIn && !!lead;
+  // A channel takes messages while it works: its rounds queue them (the rooms feature).
+  const canSend = state.connected && (!!channel || (!running && !queued)) && !startingHere && !signingIn && !!lead;
   const defaultModel = state.models.find((model) => model.id === "experiential-large")?.id ?? state.models[0]?.id ?? "";
   const preview = useFilePreview(conversationId);
   const channelSpeakers = conversationId ? speakers[conversationId] ?? {} : {};
@@ -154,6 +169,9 @@ export function CrewApp() {
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
     refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text),
+    openSettings: (chat: CrewChat) => chat.kind === "bot" ? setEditing({ kind: "bot", bot: roster.bots.find((entry) => entry.id === chat.id) ?? null })
+      : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
+    confirm: (request: ConfirmRequest) => new Promise<boolean>((resolve) => setAsking({ request, answer: (confirmed) => { setAsking(null); resolve(confirmed); } })),
   }), [roster, state, selected, bot, channel, conversationId, turns, connectors.reviews, activity, select, report, refresh]);
 
   // The first other chat that waits for the user, so its request is one click away.
@@ -200,6 +218,7 @@ export function CrewApp() {
       edit={() => setEditing({ kind: "channel", channel })} remove={() => void remove(() => window.desktop.crew.removeChannel(channel.id))} />
     : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">{t("crew.app.chooseChat")}</p></div>;
   const signedOut = !state.connected && roster.bots.length === 0;
+  const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const status = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
     : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })
     : startingHere ? t("crew.app.starting") : running ? t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") }) : "";
@@ -209,6 +228,7 @@ export function CrewApp() {
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
+          : mainView ? mainView.render(view)
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
             starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={status} openFile={preview.open} composerRef={composer}
             notice={<>
@@ -219,7 +239,7 @@ export function CrewApp() {
             empty={<div className="mx-auto max-w-[560px] pt-[10vh] text-center">
               <div className="mb-5 flex justify-center">{bot ? <BotAvatar bot={bot} size={64} /> : <ChannelAvatar size={64} />}</div>
               <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{bot ? t("crew.app.sayHi", { name: bot.name }) : t("crew.app.channelReady", { name: channel?.name ?? t("crew.app.channel") })}</h1>
-              <p className="mt-3 text-[13px] leading-5 text-muted">{bot ? t("crew.app.botIntro", { name: bot.name, model: modelNamer(state.models)(bot.model) }) : t("crew.app.channelIntro", { lead: lead?.name ?? t("crew.app.theLead") })}</p>
+              <p className="mt-3 text-[13px] leading-5 text-muted">{bot ? t("crew.app.botIntro", { name: bot.name, model: modelNamer(state.models)(bot.model) }) : channelHint(channel, lead, t)}</p>
             </div>} />}
       </DesktopLayout>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
@@ -228,6 +248,7 @@ export function CrewApp() {
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}
       {preview.dialog}
+      {asking && <ConfirmDialog request={asking.request} answer={asking.answer} />}
       {overlays.entries().map((overlay) => <Fragment key={overlay.id}>{overlay.render(view)}</Fragment>)}
     </CrewViewContext.Provider>
   </ModelNames.Provider>;

@@ -52,20 +52,20 @@
 :root { --crew-chat-width: 760px; }
 :root[data-crew-width="narrow"] { --crew-chat-width: 620px; }
 :root[data-crew-width="wide"] { --crew-chat-width: 1040px; }
-main [class~="max-w-[760px]"]:has(> [data-testid="turn"]) { max-width: var(--crew-chat-width); }
-main [class~="max-w-[816px]"]:has(textarea) { max-width: calc(var(--crew-chat-width) + 56px); }
+main .crew-transcript-column { max-width: var(--crew-chat-width); }
+main .crew-chat-column > .crew-dock { max-width: calc(var(--crew-chat-width) + 56px); }
 
 /* Chat text size: the person's messages and the bots' replies. */
 :root[data-crew-text="small"] { --crew-chat-text: 13px; --crew-bubble-text: 13px; }
 :root[data-crew-text="large"] { --crew-chat-text: 17px; --crew-bubble-text: 16px; }
-:root:is([data-crew-text="small"], [data-crew-text="large"]) .crew-message-body { font-size: var(--crew-chat-text); }
-:root:is([data-crew-text="small"], [data-crew-text="large"]) .crew-user-bubble { font-size: var(--crew-bubble-text); }
+:root:is([data-crew-text="small"], [data-crew-text="large"]) :is(.crew-msg-bot-body, .crew-msg-bot-body .md-root) { font-size: var(--crew-chat-text); }
+:root:is([data-crew-text="small"], [data-crew-text="large"]) .crew-msg .crew-bubble { font-size: var(--crew-bubble-text); }
 
 /* Tool steps folded under each reply. */
-:root[data-crew-hide-steps] details.crew-activity { display: none; }
+:root[data-crew-hide-steps] .crew-act-card { display: none; }
 
 /* The person's own messages in a bot's chat, in that bot's color. */
-:root[data-crew-bot-bubbles][data-crew-chat-color] .crew-user-bubble { background: var(--crew-bubble); }
+:root[data-crew-bot-bubbles][data-crew-chat-color] .crew-msg .crew-bubble { background: var(--crew-bubble); }
 :root[data-crew-chat-color="green"] { --crew-bubble: light-dark(#e4f6ea, rgb(182 247 200 / .16)); }
 :root[data-crew-chat-color="blue"] { --crew-bubble: light-dark(#e5eefb, rgb(169 200 255 / .16)); }
 :root[data-crew-chat-color="violet"] { --crew-bubble: light-dark(#eee9fa, rgb(203 184 255 / .16)); }
@@ -73,16 +73,6 @@ main [class~="max-w-[816px]"]:has(textarea) { max-width: calc(var(--crew-chat-wi
 :root[data-crew-chat-color="rose"] { --crew-bubble: light-dark(#f9e6eb, rgb(255 179 196 / .16)); }
 :root[data-crew-chat-color="slate"] { --crew-bubble: light-dark(#eceef1, rgb(207 213 221 / .16)); }
 
-/* Find in conversation. */
-.crew-find {
-  position: fixed; z-index: 40; top: 64px; right: 24px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px;
-  border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14);
-}
-.crew-find input { width: 168px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--color-ink); outline: none; }
-.crew-find input::-webkit-search-cancel-button { display: none; }
-.crew-find-count { min-width: 64px; padding-right: 4px; font-size: 11px; color: var(--color-muted); text-align: right; font-variant-numeric: tabular-nums; }
-::highlight(crew-find) { background-color: light-dark(#fde68a, rgb(253 230 138 / .32)); color: inherit; }
-::highlight(crew-find-current) { background-color: light-dark(#f59e0b, #d97706); color: light-dark(#000000, #ffffff); }
 
 /* Settings. */
 .crew-appearance-keys { display: flex; align-items: center; gap: 8px; }

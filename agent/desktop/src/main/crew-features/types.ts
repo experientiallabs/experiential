@@ -1,8 +1,10 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, SkillRef } from "../../shared.js";
-import type { CrewRunPlan } from "../crew.js";
+import type { Conversation, CrewBot, CrewBotDraft, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
+import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
 
-export type { CrewRunPlan };
+export type { CrewRunPlan, CrewTurnRequest };
+/** The signed-in gateway: its OpenAI-compatible root and the user's key. */
+export interface CrewGateway { baseUrl: string; apiKey: string }
 
 /** What a feature's host module can reach. One context per feature, made by the feature host. */
 export interface CrewFeatureContext {
@@ -23,6 +25,27 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+  /** Starts one member's turn in a channel with its own instructions (a feature that runs rounds). */
+  runTurn(request: CrewTurnRequest): Promise<{ conversationId: string; runId: string }>;
+  /** A conversation's turns, as the transcript shows them. */
+  history(conversationId: string): Promise<Turn[]>;
+  /** Stops a conversation's run, or withdraws it while it waits for a run slot. */
+  stop(conversationId: string): Promise<void>;
+  /** Whether a conversation is running, starting or waiting for a run slot. */
+  working(conversationId: string): boolean;
+  /** The signed-in gateway, or null before sign-in. Models are reached only through it. */
+  gateway(): Promise<CrewGateway | null>;
+  /** A new conversation (in a project folder, or a private one), for a feature that keeps threads. */
+  newConversation(project?: string): Promise<Conversation>;
+  /** A copy of a conversation with its turns so far. */
+  forkConversation(conversationId: string): Promise<Conversation>;
+  deleteConversation(conversationId: string): Promise<void>;
+  /** Creates (id null) or changes a channel, with the roster's own checks. */
+  saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
+  /** Creates (id null) or changes a bot, with the roster's own checks. */
+  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
+  /** Removes a bot after the user confirms in the app's dialog; false when they decline. */
+  removeBot(id: string): Promise<boolean>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -81,6 +104,14 @@ export interface CrewFeature {
   onRunEnd?(run: CrewRunEvent & { status: RunEndStatus }, ctx: CrewFeatureContext): void | Promise<void>;
   /** A bot or channel was removed; its conversation is already gone. */
   onRemoved?(kind: CrewChatKind, record: CrewBot | CrewChannel, ctx: CrewFeatureContext): void | Promise<void>;
+  /**
+   * Takes a message sent to a channel instead of the roster's single run of its responder (the
+   * rounds feature): resolve true once the message is taken (its first run launched, or queued).
+   * False leaves it to the roster. The first feature that takes it wins.
+   */
+  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef; thread?: string }, ctx: CrewFeatureContext): Promise<boolean> | boolean;
+  /** The channel (and thread) a conversation the feature keeps belongs to, so its runs reach hooks and unread marks. */
+  owner?(conversationId: string, ctx: CrewFeatureContext): CrewChat | null;
   /** Any conversation was deleted, Crew's or not. */
   onConversationDeleted?(conversationId: string, ctx: CrewFeatureContext): void | Promise<void>;
 }

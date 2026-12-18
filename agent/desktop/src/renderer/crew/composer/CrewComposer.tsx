@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, Gauge, Paperclip, Plus, Square, Target, X } from "lucide-react";
 import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from "../../../crew-chat-types.js";
 import type { DesktopModel, SkillSummary } from "../../../shared.js";
@@ -39,6 +39,12 @@ export interface CrewComposerProps {
   editLast(): boolean;
   command: CommandContext;
   above?: ReactNode;
+  /** Feature controls over the box (a channel's @ menu, "Finish together"): they read and change the text. */
+  addons?(field: { input: RefObject<HTMLTextAreaElement | null>; value: string; setValue(value: string): void }): ReactNode;
+  /** The idle placeholder a feature gives this chat ("Mention a bot with @..."), instead of "Message <name>". */
+  idlePlaceholder?: string;
+  /** False when a feature draws its own @ menu: mentions stay highlighted, the built-in list stays closed. */
+  mentionMenu?: boolean;
   /** A suggested next message, shown faded in the empty field; Tab uses it. */
   suggestion?: string | null;
   dismissSuggestion?(): void;
@@ -90,7 +96,7 @@ export function CrewComposer(props: CrewComposerProps) {
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
   const placeholder = blocked ?? (attaching ? "Attaching files..." : draft.goal ? `Describe what ${props.name} should finish`
-    : draft.reply ? "Reply..." : props.suggestion && !working ? `${props.suggestion}  (Tab)` : running ? `${props.name} is working. Enter sends this into the running turn` : working ? `${props.name} is working. Enter queues this` : `Message ${props.name}`);
+    : draft.reply ? "Reply..." : props.suggestion && !working ? `${props.suggestion}  (Tab)` : running ? `${props.name} is working. Enter sends this into the running turn` : working ? `${props.name} is working. Enter queues this` : props.idlePlaceholder ?? `Message ${props.name}`);
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
     setAttaching((count) => count + 1); setProblem(null);
@@ -156,6 +162,7 @@ export function CrewComposer(props: CrewComposerProps) {
       setText(edit.value, edit.caret); setTrigger(null);
     };
     if (trigger.kind === "mention") {
+      if (props.mentionMenu === false) return [];
       const rows: Suggestion[] = props.mentionable.map((bot) => ({ id: bot.handle, label: bot.name, hint: bot.role || `@${bot.handle}`, icon: <AtSign size={15} />, run: insert(`@${bot.handle}`) }));
       if (props.mentionable.length > 1) rows.push({ id: "all", label: "Everyone", hint: `All ${props.mentionable.length} bots`, icon: <AtSign size={15} />, run: insert("@all") });
       return rows.filter((row) => row.label.toLowerCase().includes(query) || row.id.includes(query));
@@ -261,7 +268,8 @@ export function CrewComposer(props: CrewComposerProps) {
       steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
       resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))} />}
     {props.above}
-    {trigger && (suggestions.length > 0 || trigger.kind === "mention") && <SuggestList title={trigger.kind === "slash" ? "Commands" : "Mention a bot"} items={suggestions} index={index} setIndex={setIndex}
+    {props.addons?.({ input: field, value: draft.text, setValue: (text) => setText(text) })}
+    {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? "Commands" : "Mention a bot"} items={suggestions} index={index} setIndex={setIndex}
       empty={trigger.kind === "mention" ? `No one called “${trigger.query}” here` : undefined} />}
     <div className="crew-composer" data-dragging={dragging || undefined} data-blocked={blocked ? "" : undefined}>
       {dragging && <div className="crew-drop" aria-hidden="true">Drop to attach</div>}

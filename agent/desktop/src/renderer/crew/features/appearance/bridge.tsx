@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { t } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { load } from "./api.js";
-import { FindBar } from "./find.js";
+import { requestChat } from "../../chat/commands-bus.js";
 
 /** The sidebar's bot and channel rows in the order shown, hidden bots left out. */
 function rows(): HTMLButtonElement[] {
@@ -23,18 +23,15 @@ function press(label: string): void {
 
 /**
  * Keeps the window in step with the host: reads the settings once, marks the open bot's color for
- * the message bubbles, runs the app menu's commands and shows the find bar.
+ * the message bubbles, and runs the app menu's commands.
  */
 export function AppearanceBridge({ view }: { view: CrewView }) {
-  const [finding, setFinding] = useState(false);
   useEffect(() => { void load(); }, []);
   const color = view.selected?.kind === "bot" ? view.bot?.color : undefined;
   useEffect(() => {
     const root = document.documentElement;
     if (color) root.dataset.crewChatColor = color; else delete root.dataset.crewChatColor;
   }, [color]);
-  // A new chat closes the find bar; its results belonged to the old one.
-  useEffect(() => setFinding(false), [view.conversationId]);
   useCrewFeatureEvent("appearance", "command", (payload) => {
     const { name, index } = payload as { name: string; index?: number };
     switch (name) {
@@ -44,7 +41,8 @@ export function AppearanceBridge({ view }: { view: CrewView }) {
       case "next-chat": step(1); break;
       case "open-chat": if (typeof index === "number") rows()[index]?.click(); break;
       case "toggle-sidebar": document.getElementById("conversation-sidebar-toggle")?.click(); break;
-      case "find": if (view.conversationId) setFinding(true); break;
+      // The chat's own find bar (Cmd/Ctrl+F in the chat does the same).
+      case "find": if (view.conversationId) requestChat({ type: "find" }); break;
     }
   });
   // Ctrl+Tab and Ctrl+Shift+Tab move between chats too, as in a browser.
@@ -57,5 +55,5 @@ export function AppearanceBridge({ view }: { view: CrewView }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return finding ? <FindBar close={() => setFinding(false)} /> : null;
+  return null;
 }

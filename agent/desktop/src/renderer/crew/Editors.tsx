@@ -71,6 +71,7 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
 
 const responders = [
   { value: "lead", label: "crew.editor.responder.lead", hint: "crew.editor.responder.leadHint" },
+  { value: "everyone", label: "crew.editor.responder.everyone", hint: "crew.editor.responder.everyoneHint" },
   { value: "mentioned", label: "crew.editor.responder.mentioned", hint: "crew.editor.responder.mentionedHint" },
   { value: "auto", label: "crew.editor.responder.auto", hint: "crew.editor.responder.autoHint" },
 ] as const;

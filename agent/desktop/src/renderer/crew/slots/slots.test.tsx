@@ -15,7 +15,7 @@ const invoke = vi.fn(async (..._args: unknown[]) => 3 as unknown);
 const bot: CrewBot = { id: "b", name: "Nova", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
   unread: false, conversationId: "c", createdAt: 0, extensions: { hello: { waves: 2 } } };
 const view = { roster: { bots: [bot], channels: [] }, state: {} as DesktopState, selected: { kind: "bot", id: "b" }, bot, conversationId: "c", turns: [], reviews: [],
-  activity: () => ({ working: false, queued: false, awaitingApproval: false, unread: false }), select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn() } satisfies CrewView;
+  activity: () => ({ working: false, queued: false, awaitingApproval: false, unread: false }), select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn(), openSettings: vi.fn(), confirm: vi.fn(async () => true) } satisfies CrewView;
 let unregister: () => void;
 beforeEach(() => {
   vi.stubGlobal("window", { desktop: { crew: { invoke }, onEvent: () => () => {} } });

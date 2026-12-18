@@ -12,7 +12,7 @@ import { t, useT } from "./locales/use-locale.js";
 export function chatConversation(roster: CrewRoster, chat: CrewChat | null): string | null {
   if (!chat) return null;
   const owner = chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : roster.channels.find((channel) => channel.id === chat.id);
-  return owner?.conversationId ?? null;
+  return owner ? chat.thread ?? owner.conversationId : null;
 }
 
 /** Pinned first, then in the order they were made. */

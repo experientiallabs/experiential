@@ -20,7 +20,8 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
   const view = turnView(turn.events);
   const name = speaker?.name ?? "Bot";
   const steps = turnSteps(turn.events, running, hiddenTools);
-  const handoffs = delegations(turn.events);
+  // A feature that draws the subagent tool as its own cards (the rooms hand-off cards) replaces these.
+  const handoffs = hiddenTools.has("subagent") ? [] : delegations(turn.events);
   const usage = handoffUsage(turn.events);
   const questions = handoffQuestions(turn.events);
   const { progress } = narration(turn.events);

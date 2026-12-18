@@ -11,6 +11,8 @@ import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type R
 import { UserMessage } from "./UserMessage.js";
 import { chatApi, problemText } from "./useConversation.js";
 import { requestChat } from "./commands-bus.js";
+import { timelineSources, turnDecorations } from "../slots/turns.js";
+import { useCrewView } from "../view.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
 const WINDOW = 60;
@@ -64,6 +66,7 @@ function segmentsOf(turn: Turn): ReplySegment[] {
 
 export function Transcript(props: TranscriptProps) {
   const { chat, conversationId, turns, path, meta, busy, report } = props;
+  const crew = useCrewView();
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
@@ -170,6 +173,11 @@ export function Transcript(props: TranscriptProps) {
   const firstUnread = props.seenBefore ? shown[shown.findIndex((turn) => turn.id === props.seenBefore) + 1] : undefined;
   const unreadPrompt = firstUnread && promptOf(firstUnread).text.trim() ? promptOf(firstUnread).text : null;
   let previousTime: number | null = null;
+  // Features' rows that belong to no turn (a skipped member, a queued room message), placed by time among the shown turns.
+  const featureRows = timelineSources.entries().flatMap((source) => source.rows(crew)).slice().sort((a, b) => a.at - b.at);
+  let nextRow = 0;
+  const rowsUntil = (at: number) => { const rows: ReactNode[] = []; while (nextRow < featureRows.length && featureRows[nextRow]!.at <= at) { const row = featureRows[nextRow++]!; rows.push(<Fragment key={`row-${row.key}`}>{row.node}</Fragment>); } return rows; };
+  const marks = turnDecorations.entries();
   return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
     onScroll={(event) => {
       const element = event.currentTarget;
@@ -217,14 +225,19 @@ export function Transcript(props: TranscriptProps) {
           { kind: "separator", id: "sep" },
           { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(botKey)) },
         ];
+        const markProps = { turn, running, view: crew };
+        const hidePrompt = marks.some((mark) => mark.hidePrompt?.(markProps));
+        const segments = segmentsOf(turn).map((segment) => segment.kind === "text" ? { ...segment, text: marks.reduce((text, mark) => mark.text ? mark.text(text, markProps) : text, segment.text) } : segment);
         return <Fragment key={runId}>
+          {rowsUntil(turn.events[0]?.ts ?? Number.POSITIVE_INFINITY)}
           {separator && <div className="crew-day" role="separator">{dayLabel(time!)}</div>}
           {fresh && <div className="crew-fresh-divider" role="separator" title="Messages above this line aren't sent to the bot">
             {meta.summaries[runId] ? "Earlier context summarized" : "Fresh start"}</div>}
           {unread && <div className="crew-new-divider" role="separator">New</div>}
           <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={`Message ${position + 1}`}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
-            {(prompt.text || prompt.attachments.length > 0) && <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
+            {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
+            {!hidePrompt && (prompt.text || prompt.attachments.length > 0) && <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
@@ -236,16 +249,18 @@ export function Transcript(props: TranscriptProps) {
               }} />}
             <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               model={prompt.model}
-              running={running} segments={segmentsOf(turn)} raw={raw.has(runId)}
+              running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               ending={props.renderEnding(turn, latest, position < shown.length - 1)} markdown={props.markdown}
               cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
               pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}
               versions={versionsOf(runId, "bot")} copy={() => copy(reply)} reply={() => props.reply(reply)} react={react(botKey, runId)}
               menu={botMenu} openFork={props.openFork} />
+            {marks.map((mark) => mark.below ? <Fragment key={`below-${mark.id}`}>{mark.below(markProps)}</Fragment> : null)}
           </article></MessageBoundary>
         </Fragment>;
       })}
+      {rowsUntil(Number.POSITIVE_INFINITY)}
       {props.after}
     </div>
     </div>

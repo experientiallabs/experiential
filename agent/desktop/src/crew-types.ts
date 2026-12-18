@@ -33,11 +33,11 @@ export interface CrewBot {
   extensions: CrewExtensions;
 }
 /**
- * Who answers a message in a channel. `lead`: the lead, who delegates to the others. `mentioned`:
- * the first member named with @, else the lead. `auto`: the member named with @, else the member
- * who answered last, else the lead.
+ * Who answers a message in a channel. `lead`: the lead, who delegates to the others. `everyone`:
+ * every member in turn. `mentioned`: only the members named with @ (nobody otherwise). `auto`: the
+ * members named with @, else the member a small routing model picks, else the lead.
  */
-export const crewResponders = ["lead", "mentioned", "auto"] as const;
+export const crewResponders = ["lead", "everyone", "mentioned", "auto"] as const;
 export type CrewResponder = typeof crewResponders[number];
 /** Where a channel's bots work: a project folder of the user's, or a private folder of the app's. */
 export type CrewFolder = { kind: "private" } | { kind: "project"; path: string };
@@ -62,7 +62,8 @@ export interface CrewRoster { bots: CrewBot[]; channels: CrewChannel[] }
 export type CrewBotDraft = Pick<CrewBot, "name" | "role" | "personality" | "model" | "color"> & { avatar?: CrewAvatar };
 export type CrewChannelDraft = Pick<CrewChannel, "name" | "leadId" | "memberIds"> & Partial<Pick<CrewChannel, "instructions" | "folder" | "responder">>;
 export type CrewChatKind = "bot" | "channel";
-export type CrewChat = { kind: CrewChatKind; id: string };
+/** A bot or channel; `thread` names one of its other conversations (its main one when absent). */
+export type CrewChat = { kind: CrewChatKind; id: string; thread?: string };
 /** Sidebar flags the user sets on a bot or a channel. `hidden` applies to bots. */
 export interface CrewFlags { pinned?: boolean; hidden?: boolean }
 /** The name a bot goes by when its lead delegates to it or a message mentions it: lowercase words joined by hyphens. */

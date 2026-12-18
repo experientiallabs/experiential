@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CrewBot, CrewChannel, CrewRoster } from "../../shared.js";
+import type { CrewFeatureContext, CrewRunPlan } from "../crew-features/types.js";
+import type { RoomEngine } from "./rooms.js";
+import { teamTools } from "./team-tools.js";
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const bot = (n: number, name: string): CrewBot => ({ id: id(n), name, role: "Role", personality: "", model: "m", color: "green", avatar: { kind: "initial" },
+  pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, extensions: {} });
+
+function setup() {
+  const ada = bot(1, "Ada"), ben = bot(2, "Ben"), cy = bot(3, "Cy");
+  const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" }, responder: "lead",
+    pinned: false, unread: false, conversationId: id(20), createdAt: 0, extensions: {} };
+  const roster: CrewRoster = { bots: [ada, ben, cy], channels: [channel] };
+  const engine = { wake: vi.fn(async () => {}), pending: vi.fn(() => [{ botId: cy.id, fromId: ada.id, task: "check" }]),
+    runs: vi.fn(async () => ({ r: { origin: "post", botId: ben.id, fromId: ada.id, brief: "draft", ended: "complete" } })) } as unknown as RoomEngine;
+  const ctx = { roster: () => roster, saveBot: vi.fn(async (_id: string | null, draft: Partial<CrewBot>) => ({ ...ada, ...draft, id: id(9) })) } as unknown as CrewFeatureContext;
+  const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt: "", speaker: ada, channel, teammates: [ben, cy] };
+  const tools = new Map(teamTools(plan, ctx, engine).map((tool) => [tool.name, tool]));
+  const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args, { plan, signal: new AbortController().signal });
+  return { tools, run, engine, ctx, ben, cy };
+}
+
+describe("team tools", () => {
+  it("hands work to members one at a time and reports it", async () => {
+    const team = setup();
+    expect(await team.run("coordinate_bots", { assignments: [{ bot: "Ben", task: "draft" }, { bot: "@cy", task: "check" }] }))
+      .toBe("These run one at a time in this channel, not in parallel: Ben (1 of 2, next), Cy (2 of 2).");
+    expect(team.engine.wake).toHaveBeenCalledWith(id(10), [id(2), id(3)], id(1), "draft\ncheck", id(20), { [id(2)]: "draft", [id(3)]: "check" });
+    await expect(team.run("coordinate_bots", { assignments: [{ bot: "Zed", task: "x" }] })).rejects.toThrow(/^Couldn't reach Zed/);
+    expect(await team.run("assignment_status", {})).toBe("- Ben: done, task: draft\n- Cy: waiting its turn, task: check");
+  });
+  it("gives a lead create_bot and manage_room, and applies a reviewed model proposal", async () => {
+    const team = setup();
+    expect([...team.tools.keys()]).toEqual(expect.arrayContaining(["create_bot", "manage_room", "start_thread", "list_threads", "post_to_thread", "retry_thread"]));
+    expect(await team.run("propose_model", { model_selection: "experiential-small", reason: "cheaper", for_bot_id: "Ben" })).toBe("Ben now runs on experiential-small.");
+    expect(team.ctx.saveBot).toHaveBeenCalledWith(id(2), expect.objectContaining({ model: "experiential-small", name: "Ben" }));
+  });
+});

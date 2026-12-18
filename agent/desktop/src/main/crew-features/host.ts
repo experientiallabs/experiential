@@ -1,12 +1,12 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
-import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef } from "../../shared.js";
+import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef, type Turn } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
-import type { CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
+import type { CrewFeature, CrewFeatureContext, CrewGateway, CrewTool } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -25,6 +25,13 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+  history?(conversationId: string): Promise<Turn[]>;
+  stop?(conversationId: string): Promise<void>;
+  working?(conversationId: string): boolean;
+  gateway?(): Promise<CrewGateway | null>;
+  newConversation?(project?: string): Promise<Conversation>;
+  forkConversation?(conversationId: string): Promise<Conversation>;
+  deleteConversation?(conversationId: string): Promise<void>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -77,6 +84,20 @@ export class CrewFeatureHost implements CrewHooks {
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt, skill) => this.app.send(chat, prompt, skill),
+      runTurn: async (request) => {
+        const { conversation, runId } = await this.app.roster.runTurn(request);
+        return { conversationId: conversation.id, runId };
+      },
+      history: async (id) => this.app.history ? this.app.history(id) : [],
+      stop: async (id) => { await this.app.stop?.(id); },
+      working: (id) => this.app.working?.(id) ?? false,
+      gateway: async () => this.app.gateway ? this.app.gateway() : null,
+      newConversation: (project) => { if (!this.app.newConversation) throw new Error("Conversations are unavailable."); return this.app.newConversation(project); },
+      forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
+      deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
+      saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
+      saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
+      removeBot: (id) => this.app.roster.removeBot(id),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -131,6 +152,20 @@ export class CrewFeatureHost implements CrewHooks {
       if (await feature.holdSend?.(plan, this.context(feature))) return true;
     }
     return false;
+  }
+  /** Hands a channel message to the first feature that takes it. */
+  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean> {
+    for (const feature of this.features) {
+      if (feature.dispatch && await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}), ...(thread ? { thread } : {}) }, this.context(feature))) return true;
+    }
+    return false;
+  }
+  owner(conversationId: string): CrewChat | null {
+    for (const feature of this.features) {
+      const chat = feature.owner?.(conversationId, this.context(feature));
+      if (chat) return chat;
+    }
+    return null;
   }
 
   /** The instructions and tools every feature adds to this run. */

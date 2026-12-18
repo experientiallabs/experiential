@@ -11,7 +11,7 @@ function environment(root: string, gateway: FakeGateway): Record<string, string>
   return { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
     ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
     EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", EXP_CODE_DESKTOP_ONBOARDING: "off" };
+    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" };
 }
 async function launch(root: string, gateway: FakeGateway): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
@@ -61,16 +61,16 @@ test("Crew appearance: themes, chat width and text size, a refused theme, menu s
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.crewTheme)).toBe("paper");
 
     // Chat width and text size reach the transcript.
-    const transcript = "main [class~=\"max-w-[760px]\"]";
+    const transcript = "main .crew-transcript-column";
     await dialog.getByRole("radiogroup", { name: "Chat width" }).getByRole("radio", { name: "Wide" }).check();
     await expect.poll(() => style(page, transcript, "max-width")).toBe("1040px");
     await dialog.getByRole("radiogroup", { name: "Chat text size" }).getByRole("radio", { name: "Large" }).check();
-    await expect.poll(() => style(page, ".crew-message-body", "font-size")).toBe("17px");
+    await expect.poll(() => style(page, ".crew-msg-bot-body", "font-size")).toBe("17px");
 
     // The bot's color on the person's own messages.
-    const bubble = await style(page, ".crew-user-bubble", "background-color");
+    const bubble = await style(page, ".crew-msg-user .crew-bubble", "background-color");
     await dialog.getByRole("switch", { name: "Use the bot's color for my messages" }).check();
-    await expect.poll(() => style(page, ".crew-user-bubble", "background-color")).not.toBe(bubble);
+    await expect.poll(() => style(page, ".crew-msg-user .crew-bubble", "background-color")).not.toBe(bubble);
 
     // A theme file with url() is refused and changes nothing.
     const file = join(root, "bad-theme.json");
@@ -102,13 +102,13 @@ test("Crew appearance: themes, chat width and text size, a refused theme, menu s
     // Find in the conversation.
     await expect(page.getByText("The quick brown fox jumps.")).toBeVisible();
     await menu(app, "CmdOrCtrl+F");
-    const find = page.getByRole("search", { name: "Find in conversation" });
-    await find.getByRole("searchbox").fill("quick");
+    const find = page.getByRole("search", { name: "Find in this conversation" });
+    await find.getByRole("textbox").fill("quick");
     await expect(find.getByRole("status")).toHaveText("1 of 1");
     expect(await page.evaluate(() => CSS.highlights.get("crew-find")?.size)).toBe(1);
-    await find.getByRole("searchbox").fill("nothing like this");
+    await find.getByRole("textbox").fill("nothing like this");
     await expect(find.getByRole("status")).toHaveText("No results");
-    await find.getByRole("searchbox").press("Escape");
+    await find.getByRole("textbox").press("Escape");
     await expect(find).toHaveCount(0);
 
     // New bot opens the bot editor.

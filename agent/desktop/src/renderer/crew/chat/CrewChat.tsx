@@ -3,7 +3,7 @@ import { crewAgentName, type CrewBot, type CrewChat as CrewChatRef, type SkillSu
 import type { ChatSendOptions } from "../../../crew-chat-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { messageRenderers } from "../slots/messages.js";
-import { composerAccessories } from "../slots/composer.js";
+import { composerAccessories, composerAddons } from "../slots/composer.js";
 import { useCrewView } from "../view.js";
 import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
@@ -151,6 +151,8 @@ export function CrewChat(props: CrewChatProps) {
     openContext: () => document.querySelector<HTMLButtonElement>("[aria-label^='Context ']")?.click(),
     goal: async (text) => {
       if (!text.trim()) throw new Error("Describe the goal after /goal.");
+      // A channel's members finish a goal together: its rounds read the /goal message themselves.
+      if (chat.kind === "channel") { await send(`/goal ${text}`, {}); return; }
       await send(`${text}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)`, {});
     },
     prompt: async (kind, text) => { await send(preparedPrompt(kind, text, name), {}); },
@@ -242,6 +244,9 @@ export function CrewChat(props: CrewChatProps) {
             decide={(decision) => window.desktop.decideTool(review.id, decision)} />}
           accessories={<><ApprovalLevelChip conversationId={conversationId} botName={name} />
             {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}</>}
+          addons={(field) => composerAddons.entries().map((addon) => addon.render ? <Fragment key={addon.id}>{addon.render({ chat, view, ...field })}</Fragment> : null)}
+          idlePlaceholder={composerAddons.entries().reduce<string | undefined>((found, addon) => found ?? addon.placeholder?.({ chat, view }), undefined)}
+          mentionMenu={!(chat.kind === "channel" && composerAddons.entries().some((addon) => addon.mentions))}
           suggestion={suggestion} dismissSuggestion={() => setSuggestion(null)}
           status={props.status} />
       </div>

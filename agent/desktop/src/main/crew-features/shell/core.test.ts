@@ -6,6 +6,7 @@ import type { CrewBot, CrewChat, CrewRoster, DesktopEvent } from "../../../share
 import type { CrewFeatureContext, CrewRunPlan } from "../types.js";
 import { CrewShell } from "./core.js";
 import type { ShellPlatform } from "./platform.js";
+import { unusedContext } from "../context.fixture.js";
 
 const BOT = "11111111-1111-4111-8111-111111111111";
 const CONVERSATION = "33333333-3333-4333-8333-333333333333";
@@ -23,6 +24,7 @@ async function setup() {
   const stopped: string[] = [];
   const store = new Map<string, unknown>();
   const ctx: CrewFeatureContext = {
+    ...unusedContext(),
     id: "shell", dataDir: root,
     readJson: async (file, fallback) => (store.has(file) ? structuredClone(store.get(file)) : fallback) as never,
     writeJson: async (file, value) => { store.set(file, structuredClone(value)); },
