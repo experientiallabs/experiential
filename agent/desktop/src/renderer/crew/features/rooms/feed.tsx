@@ -28,7 +28,7 @@ function FeedRow({ view, channel, thread, open, opened, defaultMinutes }: {
     {renaming ? <TitleField initial={thread.title} done={() => setRenaming(false)} save={(title) => void change(view, channel, () => roomsApi.updateThread(channel.id, thread.conversationId, { title }))} />
       : <button type="button" className="crew-feed-open" aria-current={open ? "true" : undefined} onClick={() => opened(thread.conversationId)}
         aria-label={`${threadName(thread)}${mark === "waiting" ? ", waiting for you" : mark === "unread" ? ", unread" : ""}`}>
-        {thread.title && <span className="crew-feed-title">{thread.title}</span>}
+        {thread.title && thread.title !== thread.firstLine && <span className="crew-feed-title">{thread.title}</span>}
         <span className="crew-feed-first">{thread.main && !thread.firstLine ? "The channel's first thread" : thread.firstLine || "An attachment"}</span>
         <span className="crew-feed-meta">
           {thread.pinned && <Pin size={11} aria-label="Pinned" />}

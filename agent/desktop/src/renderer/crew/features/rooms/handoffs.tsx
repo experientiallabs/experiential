@@ -27,7 +27,7 @@ function HandoffCard({ item, view, running, conversationId, lead }: { item: Dele
       {teammate?.role && <span className="text-xs text-muted">{teammate.role}</span>}
       <span className="crew-chip ml-auto" data-state={state}>{icon(state)}{chipText(state, item.problem)}</span>
     </div>
-    <p className="crew-handoff-task" data-open={open ? "" : undefined} title={item.task}>{item.task}</p>
+    <p className="crew-handoff-task" data-open={open ? "" : undefined} title={item.task}>{item.task.replace(/^\s*done when:.*$/im, "").trim()}</p>
     {criteria && <p className="text-[11px] text-muted">Done when: {criteria}</p>}
     {item.answer && <div className={`text-sm ${open ? "" : "crew-handoff-clip"}`}><Markdown content={item.answer} /></div>}
     {files.length > 0 && <p className="text-[11px] text-muted">Files: {files.join(", ")}</p>}
