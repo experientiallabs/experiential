@@ -201,6 +201,8 @@ test("Computer use: missing permissions show as not granted, with a way to grant
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
+    // The catalog says Nova's model reads text only: the Screen tab warns.
+    gateway.setRead("/api/models", { models: [{ model: { slug: "experiential-large", input_modalities: ["text"] }, providers: [] }], total: 1 });
     const launched = await launch(root, gateway, "stub-denied");
     app = launched.app;
     const page = launched.page;
@@ -211,6 +213,7 @@ test("Computer use: missing permissions show as not granted, with a way to grant
     await expect(permissions.getByText("Not granted")).toHaveCount(2);
     await expect(permissions.getByRole("button", { name: "Open System Settings" })).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeDisabled();
+    await expect(page.getByRole("note")).toContainText("can't see pictures of the screen");
     await page.screenshot({ path: testInfo.outputPath("computer-permissions-light.png") });
 
     // Without the permissions the bot's tools refuse instead of acting.

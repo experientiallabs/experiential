@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ActivityEntry, ComputerExtension, ComputerPlace } from "../../../main/crew/computer/api.js";
 import type { CrewBot } from "../../../shared.js";
-import { extensionOf, useCrewFeatureEvent } from "../view.js";
+import { useModelName } from "../../components/ModelPicker.js";
+import { extensionOf, useCrewFeatureEvent, useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { SandboxPanel } from "./SandboxPanel.js";
 import { ScreenView } from "./ScreenView.js";
@@ -19,6 +20,9 @@ const outcomeWords: Record<ActivityEntry["outcome"], string> = { done: "", faile
 /** A bot's Screen tab: where it works, the screen and its controls, and its recent computer actions. */
 export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: string) => void }) {
   const { overview, reload, problem } = useComputer();
+  const view = useCrewView();
+  const modelName = useModelName();
+  const model = view.state.models.find((entry) => entry.id === bot.model);
   const [current, setCurrent] = useState(overview);
   useEffect(() => setCurrent(overview), [overview]);
   const frames = useFrames(bot.conversationId);
@@ -47,6 +51,9 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
         </label>)}
       </div>
     </section>
+    {place !== "off" && model?.vision === false && <p className="screen-callout text-xs" role="note">
+      {modelName(bot.model)} can't see pictures of the screen. Choose a model that can in Edit.
+    </p>}
     {place === "mac" && <section aria-label="Computer access">
       {!current.settings.enabled && <div className="screen-callout">
         <span className="min-w-0 flex-1 text-xs">Computer use is off for the app.</span>
