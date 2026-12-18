@@ -1,5 +1,7 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Turn } from "../../../../shared.js";
+import { ROOMS_FEATURE, type RoomsApi } from "../../../../crew-rooms.js";
+import { crewFeature } from "../../view.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
@@ -27,18 +29,49 @@ export function chatUsage(turns: readonly Turn[], now: number): { today: number;
   return { today, total, byModel: [...models].map(([model, entry]) => ({ model, ...entry })).sort((a, b) => b.credits - a.credits) };
 }
 
-/** Header chip: the open chat's credits today and in total; the split by model on hover or focus. */
+const rooms = crewFeature<RoomsApi>(ROOMS_FEATURE);
+
+/**
+ * A channel's turns across all its threads (every member's runs), read again when a run starts or
+ * ends. The open thread's turns come live from the view. Null outside a channel.
+ */
+export function useChannelTurns(view: CrewView): Turn[] | null {
+  const channel = view.channel;
+  const [read, setRead] = useState<{ channelId: string; byConversation: Map<string, Turn[]> } | null>(null);
+  const runs = view.state.active.map((run) => run.runId).join(",");
+  useEffect(() => {
+    if (!channel) { setRead(null); return; }
+    let current = true;
+    void (async () => {
+      const threads = await rooms.threads(channel.id).catch(() => []);
+      const ids = [...new Set([channel.conversationId, ...threads.map((thread) => thread.conversationId)])];
+      const histories = await Promise.all(ids.map(async (id) => [id, await window.desktop.history(id).catch(() => [] as Turn[])] as const));
+      if (current) setRead({ channelId: channel.id, byConversation: new Map(histories) });
+    })();
+    return () => { current = false; };
+  }, [channel?.id, runs]);
+  return useMemo(() => {
+    if (!channel || read?.channelId !== channel.id) return channel ? view.turns : null;
+    const byConversation = new Map(read.byConversation);
+    if (view.conversationId) byConversation.set(view.conversationId, view.turns);
+    return [...byConversation.values()].flat();
+  }, [channel?.id, read, view.conversationId, view.turns]);
+}
+
+/** Header chip: the open chat's credits today and in total; the split by model on hover or focus. In a channel, all of its threads. */
 export function ChatUsageChip({ view }: { view: CrewView }) {
   const t = useT();
   const modelName = useModelName();
   const id = useId();
   const [open, setOpen] = useState(false);
   const leave = useRef<number | undefined>(undefined);
-  const usage = useMemo(() => chatUsage(view.turns, Date.now()), [view.turns]);
+  const channelTurns = useChannelTurns(view);
+  const turns = channelTurns ?? view.turns;
+  const usage = useMemo(() => chatUsage(turns, Date.now()), [turns]);
   if (!view.conversationId || usage.total <= 0) return null;
   const show = () => { window.clearTimeout(leave.current); setOpen(true); };
   const hide = () => { window.clearTimeout(leave.current); leave.current = window.setTimeout(() => setOpen(false), 120); };
-  const label = t("insights.chip.label", { today: formatCredits(usage.today), total: formatCredits(usage.total) });
+  const label = t(channelTurns ? "insights.chip.channelLabel" : "insights.chip.label", { today: formatCredits(usage.today), total: formatCredits(usage.total) });
   return <span className="insights-chip-wrap" onMouseEnter={show} onMouseLeave={hide}>
     <button type="button" className="insights-chip" aria-label={label} aria-describedby={open ? id : undefined} aria-expanded={open}
       onFocus={show} onBlur={hide} onClick={() => setOpen((value) => !value)} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}>
@@ -52,6 +85,7 @@ export function ChatUsageChip({ view }: { view: CrewView }) {
         <span title={row.model}>{row.model ? modelName(row.model) : t("insights.unknownModel")}</span>
         <strong>{formatCredits(row.credits)}<small>{t("insights.tokensAmount", { amount: formatTokens(row.tokens) })}</small></strong>
       </div>)}
+      {channelTurns && <p className="insights-popover-unit">{t("insights.chip.channelScope")}</p>}
       <p className="insights-popover-unit">{t("insights.chip.unit")}</p>
     </div>}
   </span>;

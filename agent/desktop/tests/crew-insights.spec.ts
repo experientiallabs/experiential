@@ -65,8 +65,8 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     await expect(page.getByText("I'll draft the plan.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 
-    // The header chip: this chat's credits today and in total, split by model on focus.
-    const chip = page.getByRole("button", { name: /^Credits in this chat:/ });
+    // The header chip: the channel's credits (all its threads) today and in total, split by model on focus.
+    const chip = page.getByRole("button", { name: /^Credits in this channel and its threads:/ });
     await expect(chip).toBeVisible();
     await chip.focus();
     await expect(page.getByRole("tooltip")).toContainText("experiential-small");
