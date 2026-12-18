@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { SecretInfo } from "../../../../main/crew-features/shell/index.js";
 import type { ManagerStatus, SecretSource } from "../../../../main/crew-features/shell/password-managers.js";
-import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
+import { Button, Checkbox, EmptyState, RadioGroup, Segmented, SettingsRow, SettingsSection as SettingsGroup } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { formatTime, problemOf, shell } from "./api.js";
@@ -28,7 +28,7 @@ function ManagerRow({ status, reload }: { status: ManagerStatus; reload: () => v
   const [problem, setProblem] = useState("");
   const op = status.id === "op";
   const vars = { version: status.version ?? "", time: status.unlockedUntil ? formatTime(status.unlockedUntil) : "" };
-  const description = status.state === "missing" ? t(op ? "pm.missingOp" : "pm.missingBw")
+  const description = status.state === "missing" ? t("shellui.pm.notInstalled")
     : status.state === "signedOut" ? t(op ? "pm.signedOutOp" : "pm.signedOutBw", vars)
     : status.state === "locked" ? t("pm.lockedBw", vars)
     : t(op ? "pm.readyOp" : "pm.readyBw", vars);
@@ -40,15 +40,15 @@ function ManagerRow({ status, reload }: { status: ManagerStatus; reload: () => v
   }
   return <SettingsRow title={t(op ? "pm.onePassword" : "pm.bitwarden")} description={<>
     <span data-state={status.state}>{description}</span>
-    {problem && <span role="alert" className="block mt-1 text-[var(--color-danger)]">{problem}</span>}
+    {status.state === "missing" && <> <a className="crew-shell-inline-link" href={op ? "https://developer.1password.com/docs/cli" : "https://bitwarden.com/help/cli"} target="_blank" rel="noreferrer">{t(op ? "shellui.pm.installOp" : "shellui.pm.installBw")}</a></>}
+    {problem && <span role="alert" className="crew-shell-row-problem">{problem}</span>}
   </>}>
-    {status.state === "locked" && <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (password) void act(() => shell.unlockBitwarden(password)); }}>
-      <input type="password" autoComplete="off" aria-label={t("pm.masterPassword")} placeholder={t("pm.masterPasswordShort")} value={password} onChange={(event) => setPassword(event.target.value)}
-        className="w-44 rounded-[6px] border border-[var(--color-line-strong)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[12px] text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]" />
-      <button type="submit" className="button" disabled={busy || !password}>{t("pm.unlock")}</button>
+    {status.state === "locked" && <form className="crew-shell-name" onSubmit={(event) => { event.preventDefault(); if (password) void act(() => shell.unlockBitwarden(password)); }}>
+      <input type="password" autoComplete="off" className="crew-shell-input" aria-label={t("pm.masterPassword")} placeholder={t("pm.masterPasswordShort")} value={password} onChange={(event) => setPassword(event.target.value)} />
+      <Button type="submit" disabled={busy || !password}>{t("pm.unlock")}</Button>
     </form>}
-    {status.state === "ready" && !op && <button type="button" className="button" disabled={busy} onClick={() => void act(() => shell.lockBitwarden())}>{t("pm.lock")}</button>}
-    {(status.state === "missing" || status.state === "signedOut") && <button type="button" className="button" disabled={busy} onClick={() => void act(async () => {})}>{t("pm.check")}</button>}
+    {status.state === "ready" && !op && <Button disabled={busy} onClick={() => void act(() => shell.lockBitwarden())}>{t("pm.lock")}</Button>}
+    {(status.state === "missing" || status.state === "signedOut") && <Button disabled={busy} onClick={() => void act(async () => {})}>{t("pm.check")}</Button>}
   </SettingsRow>;
 }
 
@@ -59,14 +59,11 @@ function SourcePicker({ value, onChange, managers }: { value: SourceKind; onChan
   const options: Array<{ kind: SourceKind; label: string }> = [{ kind: "stored", label: t("pm.stored") }, { kind: "1password", label: t("pm.onePassword") }, { kind: "bitwarden", label: t("pm.bitwarden") }];
   const off = options.filter((option) => missing(option.kind)).map((option) => option.kind);
   const reason = off.length === 2 ? t("pm.bothUnavailable") : off[0] === "1password" ? t("pm.opUnavailable") : off[0] === "bitwarden" ? t("pm.bwUnavailable") : "";
-  return <fieldset className="crew-field"><legend className="mb-1.5">{t("pm.source")}</legend>
-    <div role="radiogroup" aria-label={t("pm.source")} className="inline-flex w-fit gap-0.5 rounded-[6px] bg-[var(--color-surface-subtle)] p-0.5">
-      {options.map((option) => <label key={option.kind} className="cursor-pointer rounded-[6px] px-3 py-1 text-[12px] font-medium text-[var(--color-muted)] has-[:checked]:bg-[var(--color-surface)] has-[:checked]:text-[var(--color-ink)] has-[:checked]:shadow-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--color-accent)]">
-        <input type="radio" name="secret-source" className="sr-only" checked={value === option.kind} disabled={missing(option.kind)} onChange={() => onChange(option.kind)} />{option.label}
-      </label>)}
-    </div>
+  return <div className="crew-shell-field"><span>{t("pm.source")}</span>
+    <Segmented label={t("pm.source")} value={value} onChange={onChange} className="crew-shell-segmented"
+      options={options.map((option) => ({ value: option.kind, label: option.label, disabled: missing(option.kind) }))} />
     {reason && <span className="crew-field-hint">{reason}</span>}
-  </fieldset>;
+  </div>;
 }
 
 /** Add or change one secret. Its value is write-only: the form never shows a saved value. */
@@ -97,7 +94,7 @@ function SecretForm({ view, editing, managers, done }: { view: CrewView; editing
   }
   return <form className="crew-shell-form" aria-label={editing ? t("secrets.editTitle", { name: editing.name }) : t("secrets.addTitle")} onSubmit={(event) => void submit(event)}>
     <label className="crew-field">{t("secrets.name")}
-      <input value={name} readOnly={!!editing} autoFocus={!editing} spellCheck={false} placeholder="GITHUB_TOKEN" maxLength={64} onChange={(event) => setName(event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
+      <input value={name} data-mono="" readOnly={!!editing} autoFocus={!editing} spellCheck={false} placeholder="GITHUB_TOKEN" maxLength={64} onChange={(event) => setName(event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
     </label>
     <SourcePicker value={kind} onChange={setKind} managers={managers} />
     {kind === "stored" && <label className="crew-field">{t("secrets.value")}
@@ -121,17 +118,16 @@ function SecretForm({ view, editing, managers, done }: { view: CrewView; editing
     <label className="crew-field">{t("secrets.description")}
       <input value={description} maxLength={200} placeholder={t("secrets.descriptionHint")} onChange={(event) => setDescription(event.target.value)} />
     </label>
-    <fieldset className="crew-field"><legend className="mb-1.5">{t("secrets.who")}</legend>
-      <label className="crew-shell-check"><input type="radio" name="secret-bots" checked={bots === "all"} onChange={() => setBots("all")} />{t("secrets.everyBot")}</label>
-      <label className="crew-shell-check"><input type="radio" name="secret-bots" checked={bots !== "all"} onChange={() => setBots([])} />{t("secrets.someBots")}</label>
-      {bots !== "all" && <div className="crew-shell-bot-picks">{view.roster.bots.map((bot) => <label key={bot.id} className="crew-shell-check">
-        <input type="checkbox" checked={bots.includes(bot.id)} onChange={(event) => setBots(event.target.checked ? [...bots, bot.id] : bots.filter((id) => id !== bot.id))} />{bot.name}
-      </label>)}</div>}
-    </fieldset>
+    <div className="crew-shell-field"><span>{t("secrets.who")}</span>
+      <RadioGroup label={t("secrets.who")} value={bots === "all" ? "all" : "some"} onChange={(choice) => setBots(choice === "all" ? "all" : [])}
+        options={[{ value: "all", label: t("secrets.everyBot") }, { value: "some", label: t("secrets.someBots") }]} />
+      {bots !== "all" && <div className="crew-shell-bot-picks">{view.roster.bots.map((bot) => <Checkbox key={bot.id} label={bot.name}
+        checked={bots.includes(bot.id)} onChange={(event) => setBots(event.target.checked ? [...bots, bot.id] : bots.filter((id) => id !== bot.id))} />)}</div>}
+    </div>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
-    <div className="flex gap-2">
-      <button type="submit" className="button primary" disabled={saving}>{t("secrets.save")}</button>
-      <button type="button" className="button" onClick={done}>{t("common.cancel")}</button>
+    <div className="crew-shell-form-actions">
+      <Button type="submit" variant="primary" disabled={saving}>{t("secrets.save")}</Button>
+      <Button onClick={done}>{t("common.cancel")}</Button>
     </div>
   </form>;
 }
@@ -151,22 +147,22 @@ export function SecretsSettings({ view }: { view: CrewView }) {
   return <>
     <SettingsGroup>
       <SettingsRow title={t("secrets.title")} description={t("secrets.hint")}>
-        <button type="button" className="button" onClick={() => void shell.importEnv().then((count) => { if (count !== null) { setNote(t("secrets.imported", { count })); load(); } }, (error) => setProblem(problemOf(error)))}>{t("secrets.import")}</button>
-        <button type="button" className="button" onClick={() => { setEditing("new"); setNote(""); }}>{t("secrets.add")}</button>
+        <Button onClick={() => void shell.importEnv().then((count) => { if (count !== null) { setNote(t("secrets.imported", { count })); load(); } }, (error) => setProblem(problemOf(error)))}>{t("secrets.import")}</Button>
+        <Button onClick={() => { setEditing("new"); setNote(""); }}>{t("secrets.add")}</Button>
       </SettingsRow>
     </SettingsGroup>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {note && <p role="status" className="settings-lede">{note}</p>}
     {editing && <SecretForm view={view} managers={managers} editing={editing === "new" ? null : editing} done={() => { setEditing(null); load(); }} />}
-    {secrets && (secrets.length === 0 ? !editing && <p className="settings-empty">{t("secrets.none")}</p>
+    {secrets && !(secrets.length === 0 && editing) && <SettingsGroup title={t("shellui.secrets.saved")}>{secrets.length === 0 ? <EmptyState>{t("secrets.none")}</EmptyState>
       : <ul className="crew-shell-list" aria-label={t("secrets.title")}>{secrets.map((secret) => <li key={secret.name} className="crew-shell-secret">
         <div className="min-w-0 flex-1">
           <strong>{secret.name}</strong>
           <p>{[secret.description, sourceOf(secret), who(secret), secret.usedAt ? t("secrets.lastUsed", { when: formatTime(secret.usedAt) }) : t("secrets.unused")].filter(Boolean).join(" · ")}</p>
         </div>
-        <button type="button" className="crew-shell-link" onClick={() => setEditing(secret)}>{t("common.edit")}</button>
-        <button type="button" className="crew-shell-link settings-delete" onClick={() => void shell.removeSecret(secret.name).then(load, (error) => setProblem(problemOf(error)))}>{t("common.remove")}</button>
-      </li>)}</ul>)}
+        <Button onClick={() => setEditing(secret)}>{t("common.edit")}</Button>
+        <Button className="settings-delete" onClick={() => void shell.removeSecret(secret.name).then(load, (error) => setProblem(problemOf(error)))}>{t("common.remove")}</Button>
+      </li>)}</ul>}</SettingsGroup>}
     <LoginsSettings />
     <SettingsGroup title={t("pm.title")}>
       {managers === null ? <SettingsRow title={t("pm.checking")} /> : managers.map((status) => <ManagerRow key={status.id} status={status} reload={reloadManagers} />)}

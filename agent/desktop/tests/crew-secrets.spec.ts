@@ -65,7 +65,8 @@ test("Crew secrets: password manager states, a 1Password secret, and a bot comma
     await secretsTab.click();
     const managers = page.getByRole("region", { name: "Password managers" });
     await expect(managers).toContainText("Ready, version 2.30.0.");
-    await expect(managers).toContainText("Not installed. Install the Bitwarden CLI (bw)");
+    await expect(managers).toContainText("Not installed.");
+    await expect(managers.getByRole("link", { name: "Install the Bitwarden CLI" })).toBeVisible();
 
     // Bitwarden appears once installed, locked; the master password unlocks it for this session only.
     await writeFile(join(bin, "bw"), BW); await chmod(join(bin, "bw"), 0o755);

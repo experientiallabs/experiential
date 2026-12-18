@@ -57,7 +57,8 @@ test("Crew board waits with automatic starts while the account has no credits; t
     await settings.getByRole("tab", { name: "Meeting calendar" }).click();
     const offer = settings.getByRole("switch", { name: "Offer notes when a meeting starts" });
     await expect(offer).toBeDisabled();
-    await settings.getByLabel("Calendar of").selectOption({ label: "Nova" });
+    await settings.getByRole("button", { name: /^Calendar of:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Nova" }).click();
     await expect(settings.getByText("Nova has no calendar connected. Connect one in its connectors.")).toBeVisible({ timeout: 30_000 });
     await expect(offer).not.toBeChecked();
     expect(errors).toEqual([]);

@@ -259,7 +259,7 @@ export class CrewShell {
     if (!this.bot(botId)) throw new Error("This bot no longer exists.");
     const stopped = paused ? await this.stopBot(botId) : 0;
     await this.ctx.app.pause.bot(botId, paused);
-    this.log.add("info", "pause", `${paused ? "Paused" : "Resumed"} bot ${botId}.`);
+    this.log.add("info", "pause", `${paused ? "Paused" : "Resumed"} ${this.botName(botId)}.`);
     this.changed();
     return stopped;
   }
@@ -282,7 +282,7 @@ export class CrewShell {
     if (typeof botId !== "string") throw new Error("Choose a bot.");
     const checked = checkedCap(cap);
     await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (checked) next.cap = checked; else delete next.cap; return next; });
-    this.log.add("info", "cap", checked ? `Bot ${botId} cap set to ${checked.credits} credits a ${checked.period}.` : `Bot ${botId} cap removed.`);
+    this.log.add("info", "cap", checked ? `${this.botName(botId)}: cap set to ${checked.credits} credits a ${checked.period}.` : `${this.botName(botId)}: cap removed.`);
     this.release();
     this.changed();
   }
@@ -290,7 +290,7 @@ export class CrewShell {
     if (typeof channelId !== "string") throw new Error("Choose a channel.");
     const checked = checkedCap(cap);
     await this.setExtension({ kind: "channel", id: channelId }, (value) => { const next = { ...value }; if (checked) next.cap = checked; else delete next.cap; return next; });
-    this.log.add("info", "cap", checked ? `Channel ${channelId} cap set to ${checked.credits} credits a ${checked.period}.` : `Channel ${channelId} cap removed.`);
+    this.log.add("info", "cap", checked ? `${this.nameOf({ kind: "channel", id: channelId })}: cap set to ${checked.credits} credits a ${checked.period}.` : `${this.nameOf({ kind: "channel", id: channelId })}: cap removed.`);
     this.release();
     this.changed();
   }
@@ -333,12 +333,12 @@ export class CrewShell {
     const cap = this.extension({ kind: "bot", id: botId }).cap;
     if (cap) {
       const status = this.ledger.capStatus(botId, cap, now);
-      if (status.reached) announce(`bot:${botId}:${cap.period}:${status.resetsAt ?? 0}:${cap.credits}`, { kind: "spend", chat: { kind: "bot", id: botId }, title: this.t("notice.capTitle", { name: this.botName(botId) }), body: this.capLine(cap) }, `Bot ${botId} reached its cap.`);
+      if (status.reached) announce(`bot:${botId}:${cap.period}:${status.resetsAt ?? 0}:${cap.credits}`, { kind: "spend", chat: { kind: "bot", id: botId }, title: this.t("notice.capTitle", { name: this.botName(botId) }), body: this.capLine(cap) }, `${this.botName(botId)} reached its cap.`);
     }
     const channelCap = channelId ? this.extension({ kind: "channel", id: channelId }).cap : undefined;
     if (channelId && channelCap) {
       const status = this.ledger.channelCapStatus(channelId, channelCap, now);
-      if (status.reached) announce(`channel:${channelId}:${channelCap.period}:${status.resetsAt ?? 0}:${channelCap.credits}`, { kind: "spend", chat: { kind: "channel", id: channelId }, title: this.t("notice.capTitle", { name: this.nameOf({ kind: "channel", id: channelId }) }), body: this.capLine(channelCap) }, `Channel ${channelId} reached its cap.`);
+      if (status.reached) announce(`channel:${channelId}:${channelCap.period}:${status.resetsAt ?? 0}:${channelCap.credits}`, { kind: "spend", chat: { kind: "channel", id: channelId }, title: this.t("notice.capTitle", { name: this.nameOf({ kind: "channel", id: channelId }) }), body: this.capLine(channelCap) }, `${this.nameOf({ kind: "channel", id: channelId })} reached its cap.`);
     }
     const app = this.settings.appCap;
     if (app) {
@@ -412,7 +412,7 @@ export class CrewShell {
     const title = this.speakerName(chat, conversationId);
     if (status === "complete" && !asked) this.notifier.notify({ kind: "done", chat, title, body: summary });
     else if (status === "error" || status === "limit") this.notifier.notify({ kind: "failed", chat, title: this.t("notice.failedTitle", { name: title }), body: this.t(status === "limit" ? "notice.limitBody" : "notice.failedBody") });
-    if (status === "error") this.log.add("error", "run", `Run ${runId} of ${chat.kind} ${chat.id} ended with an error.`);
+    if (status === "error") this.log.add("error", "run", `A run of ${this.nameOf(chat)} ended with an error.`);
     if (record) this.checkCaps(record.botId, record.chat.kind === "channel" ? record.chat.id : undefined);
     this.updatePower();
     // A cap this run crossed or a reset may change what waits; the scheduler starts the rest itself.
