@@ -41,7 +41,7 @@ export function Comments({ root, path, composing, line, closeComposer, target, c
   function send(comment: FilesComment) {
     if (!target) return;
     const where = `${target.place}${comment.line ? `, line ${comment.line}` : ""}`;
-    filesPage.queue({ chatKey: chatKey(target.chat), text: `About ${where}: ${comment.text}`, commentId: comment.id });
+    filesPage.queue({ chatKey: chatKey(target.chat), text: `About ${where}: ${comment.text}`, commentId: comment.id, label: `${path.split("/").at(-1) ?? path}${comment.line ? `:${comment.line}` : ""}` });
   }
   const open = comments.filter((comment) => comment.state !== "resolved");
   const resolved = comments.filter((comment) => comment.state === "resolved");

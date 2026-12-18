@@ -7,6 +7,8 @@ import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { blobUrl, problemText, useMediaSettings, voiceApi } from "./api.js";
+import { useT } from "../../locales/use-locale.js";
+import { openMediaBeside } from "../knowledge-slots/panes.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
@@ -71,13 +73,21 @@ function ImageMedia({ view, item }: { view: CrewView; item: MediaItem }) {
 const creditsOf = (usd: number, estimated?: boolean) => `${estimated ? "about " : ""}${Math.max(1, Math.round(usd * 100))} credits`;
 
 function VideoMedia({ view, item, firstClip }: { view: CrewView; item: MediaItem; firstClip?: boolean }) {
-  const { url, problem } = useMediaUrl(view.conversationId, item.path);
+  const t = useT();
+  // A clip is read only when the person asks to play it (clips are large).
+  const [requested, setRequested] = useState(false);
+  const { url, problem } = useMediaUrl(requested ? view.conversationId : null, item.path);
   const modelName = useModelName();
   const settings = useMediaSettings();
   return <figure className="crew-media" aria-label={`Generated clip ${fileName(item.path)}`}>
     <div className="crew-media-frame" style={{ aspectRatio: "16 / 9" }}>
-      {url ? <video src={url} controls preload="metadata" aria-label={`Clip ${fileName(item.path)}`} />
-        : <span className="crew-media-note">{problem ? "This clip is unavailable here. Download it to play it." : `Loading ${fileName(item.path)}...`}</span>}
+      {!requested ? <span className="crew-media-note crew-media-request">
+          <button type="button" className="button" onClick={() => setRequested(true)}><Play size={14} aria-hidden="true" />{t("knowledge.media.loadVideo")}</button>
+          <span>{t("knowledge.media.onRequest")}</span>
+          {view.conversationId && <button type="button" className="crew-card-link" onClick={() => openMediaBeside(view.conversationId!, item)}>{t("knowledge.media.playBeside")}</button>}
+        </span>
+        : url ? <video src={url} controls autoPlay preload="metadata" aria-label={`Clip ${fileName(item.path)}`} />
+        : <span className="crew-media-note">{problem ? t("knowledge.media.unplayable") : `Loading ${fileName(item.path)}...`}</span>}
     </div>
     <figcaption>{item.model ? <span title={item.model}>{modelName(item.model)}</span> : <span className="truncate">{fileName(item.path)}</span>}{item.seconds !== undefined && <span>{item.seconds} s</span>}{item.size && <span>{item.size}</span>}
       {item.costUsd !== undefined && <span title={item.costEstimated ? "Estimated from the published price" : undefined}>{creditsOf(item.costUsd, item.costEstimated)}</span>}<Actions view={view} item={item} /></figcaption>

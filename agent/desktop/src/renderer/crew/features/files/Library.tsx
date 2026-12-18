@@ -6,16 +6,17 @@ import { crewFeature, extensionOf, useCrewFeatureEvent } from "../../view.js";
 import { baseName, NOT_SHARED_HINT, rowMeta } from "./format.js";
 import { WorkingFolder } from "./WorkingFolder.js";
 import { filesPage } from "./state.js";
+import { openFileBeside } from "../knowledge-slots/panes.js";
 
 const api = crewFeature<FilesApi>("files");
 const SHOWN = 20;
 
-function Group({ group, single }: { group: FilesLibraryGroup; single: boolean }) {
+function Group({ group, single, open }: { group: FilesLibraryGroup; single: boolean; open(path: string): void }) {
   const [all, setAll] = useState(false);
   return <section className="files-lib-group" aria-label={group.label}>
     {!single && <h4>{group.label}</h4>}
     {(all ? group.files : group.files.slice(0, SHOWN)).map((file: FilesEntry) => <button key={file.path} type="button" className="files-lib-row" title={file.path}
-      onClick={() => filesPage.open(group.root, file.path, group.root === "team" && file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "")}>
+      onClick={() => open(file.path)}>
       <span className="truncate">{baseName(file.path)}</span>
       <span className="files-meta truncate" title={file.shared === false ? NOT_SHARED_HINT : undefined}>{rowMeta(file)}</span>
     </button>)}
@@ -55,6 +56,11 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
     {problem ? <p role="alert" className="files-meta">{problem}</p>
       : !groups ? <p className="files-meta">Loading...</p>
       : !shown.length ? <p className="files-meta">{bot ? `Files ${bot.name} makes or changes show up here.` : "Files made in this channel show up here."}</p>
-      : shown.map((group) => <Group key={group.root} group={group} single={shown.length === 1 && group.root === root} />)}
+      : shown.map((group) => <Group key={group.root} group={group} single={shown.length === 1 && group.root === root}
+        open={(path) => {
+          // Beside the chat when one is open (the file stays next to the conversation); otherwise the Files page.
+          if (view.conversationId) openFileBeside(view.conversationId, { root: group.root, path });
+          else filesPage.open(group.root, path, group.root === "team" && path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+        }} />)}
   </div>;
 }

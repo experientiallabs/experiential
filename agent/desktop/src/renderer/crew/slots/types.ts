@@ -213,5 +213,8 @@ export interface SlashCommandItem {
    */
   run?(text: string): void | Promise<void>;
 }
-/** The commands a feature adds for the open chat. */
-export interface SlashCommandSource { id: string; order?: number; commands(props: { chat: CrewChat; view: CrewView }): readonly SlashCommandItem[] }
+/**
+ * The commands a feature adds for the open chat. `use` is a React hook (called on each render of the
+ * chat, in registration order), so the list can follow the feature's own store.
+ */
+export interface SlashCommandSource { id: string; order?: number; use(props: { chat: CrewChat; view: CrewView }): readonly SlashCommandItem[] }

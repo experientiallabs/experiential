@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronLeft, ChevronRight, Copy, Download, FolderOpen, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, FolderOpen, PanelRight, X } from "lucide-react";
+import { useT } from "../../locales/use-locale.js";
+import { openMediaBeside } from "../knowledge-slots/panes.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
 import { problemText, voiceApi } from "./api.js";
@@ -19,6 +21,7 @@ export function MediaViewer({ view }: { view: CrewView }) {
   const item = state ? state.items[state.index] : undefined;
   const { url, problem } = useMediaUrl(state?.conversationId ?? null, item?.path ?? "", retry);
   const modelName = useModelName();
+  const t = useT();
   useEffect(() => {
     if (state && !dialog.current?.open) dialog.current?.showModal();
     if (!state && dialog.current?.open) dialog.current.close();
@@ -57,6 +60,8 @@ export function MediaViewer({ view }: { view: CrewView }) {
         {item.kind === "image" && <button type="button" className="icon-button" aria-label="Copy image" onClick={() => void voiceApi.copyImage(conversationId, item.path).then(() => setNotice("Image copied"), () => setNotice("Couldn't copy the image"))}><Copy size={16} /></button>}
         <button type="button" className="icon-button" aria-label="Download" onClick={() => void voiceApi.saveMedia(conversationId, item.path).then((saved) => saved && setNotice("Downloaded"), report)}><Download size={16} /></button>
         <button type="button" className="icon-button" aria-label="Show in folder" onClick={() => void window.desktop.reveal(conversationId, item.path).catch(report)}><FolderOpen size={16} /></button>
+        <button type="button" className="icon-button" aria-label={t("knowledge.media.showBeside")} title={t("knowledge.media.showBeside")}
+          onClick={() => { closeViewer(); openMediaBeside(conversationId, item); }}><PanelRight size={16} /></button>
         <button type="button" className="icon-button" aria-label="Close viewer" onClick={closeViewer}><X size={18} /></button>
       </span>
     </header>

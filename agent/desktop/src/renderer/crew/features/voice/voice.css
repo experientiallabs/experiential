@@ -125,3 +125,4 @@ ul.crew-sheet-list { list-style: disc; }
 .crew-crop[data-shape="rounded"] { border-radius: 22%; }
 .crew-crop[data-shape="square"] { border-radius: 0; }
 .crew-crop > img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; }
+.crew-media-request { display: flex; flex-direction: column; align-items: center; gap: 8px; }
