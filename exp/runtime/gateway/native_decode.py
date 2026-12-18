@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.core.decoded_json import decoded_json_scope, trust_decoded_json
 from exp.runtime.anthropic_protocol.requests import decode_messages, decode_messages_count_tokens
 from exp.runtime.gateway.lone_surrogates import (
     LoneSurrogateRefusal,
@@ -82,20 +83,23 @@ def decode_native_body(
             shared protocol validation.
     """
     payload, repairs = _load_repaired_body(body)
+    # The payload is this function's own json.loads output, so its tool
+    # schemas need no node-by-node JsonValue walk (decoded_json, off by default).
     try:
-        if surface == "messages":
-            decoded = decode_messages(payload, anthropic_beta=anthropic_beta)
-        elif surface in {"generate_content", "stream_generate_content"}:
-            decoded = decode_generate_content(
-                payload, model=model or "", stream=surface == "stream_generate_content"
-            )
-        else:
-            decoder = decode_responses if surface == "responses" else decode_chat
-            decoded = decoder(
-                payload,
-                idempotency_key=idempotency_key,
-                client_request_id=client_request_id,
-            )
+        with decoded_json_scope(trust_decoded_json()):
+            if surface == "messages":
+                decoded = decode_messages(payload, anthropic_beta=anthropic_beta)
+            elif surface in {"generate_content", "stream_generate_content"}:
+                decoded = decode_generate_content(
+                    payload, model=model or "", stream=surface == "stream_generate_content"
+                )
+            else:
+                decoder = decode_responses if surface == "responses" else decode_chat
+                decoded = decoder(
+                    payload,
+                    idempotency_key=idempotency_key,
+                    client_request_id=client_request_id,
+                )
     except OpenAIProtocolError as exc:
         raise NativeDecodeError(exc) from exc
     return _disclosed(decoded, repairs)
