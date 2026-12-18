@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { autoChatPacks } from "./areas/auto-chat.js";
 
 export const vi: Messages = {
+  ...autoChatPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",

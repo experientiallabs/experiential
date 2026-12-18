@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { autoChatPacks } from "./areas/auto-chat.js";
 
 export const id: Messages = {
+  ...autoChatPacks["id"],
   "common.back": "Kembali",
   "common.cancel": "Batal",
   "common.continue": "Lanjutkan",

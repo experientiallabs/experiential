@@ -4,18 +4,21 @@
  * components live in `../automations/`.
  */
 import { AUTOMATION_TOOLS } from "../../../main/crew/automations/types.js";
-import { DeletedCard, RunHeader, RunPrompt, TriggerCard, WaitLine } from "../automations/ChatCards.js";
-import { GoalHeader, GoalStarter, GoalStrip } from "../automations/Goals.js";
+import { DeletedCard, RunHeader, TriggerCard, WaitLine } from "../automations/ChatCards.js";
+import { GoalHeader, GoalStrip } from "../automations/Goals.js";
+import { GoalsButton } from "../automations/GoalsPanel.js";
+import { AutomationNote, RunPrompt } from "../automations/TaskBubble.js";
 import { HeaderButton, Overlay, ProfileTab, SidebarEntry } from "../automations/Surfaces.js";
-import { openPage } from "../automations/store.js";
+import { act, api, openPage } from "../automations/store.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
-import { composerAccessories } from "../slots/composer.js";
+import { composerGoals } from "../slots/composer.js";
 import { headerActions } from "../slots/header.js";
 import { eventRenderer, messageRenderers, toolRenderer } from "../slots/messages.js";
 import { promptRenderers } from "../slots/prompts.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { sidebarSections } from "../slots/sidebar.js";
+import { turnDecorations } from "../slots/turns.js";
 
 sidebarSections.register({ id: "automations", order: 110, render: () => <SidebarEntry key="automations" /> });
 overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
@@ -35,4 +38,7 @@ promptRenderers.register({ id: "automations-request", render: ({ turn, prompt, b
 messageRenderers.register(eventRenderer({ id: "automations-run", event: "run_start", render: ({ event, turn }) => <RunHeader event={event} turn={turn} /> }));
 messageRenderers.register(eventRenderer({ id: "automations-goal", event: "run_start", render: ({ turn, view }) => <GoalStrip turn={turn} view={view} /> }));
 headerActions.register({ id: "automations-goal", order: 90, render: (view) => <GoalHeader key="automations-goal" view={view} /> });
-composerAccessories.register({ id: "automations-goal", render: ({ chat, view }) => <GoalStarter key="automations-goal" chat={chat} view={view} /> });
+headerActions.register({ id: "automations-goals", order: 91, render: (view) => <GoalsButton key="automations-goals" view={view} /> });
+// One goal concept: a bot's "Work until done" and /goal start a goal here; a channel keeps its own "Finish together".
+composerGoals.register({ id: "automations-goal", applies: ({ chat }) => chat.kind === "bot", start: async (text, { chat }) => { await act(() => api.startGoal(chat, text)); } });
+turnDecorations.register({ id: "automations-note", above: ({ turn }) => <AutomationNote turn={turn} /> });

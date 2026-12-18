@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { autoChatPacks } from "./areas/auto-chat.js";
 
 export const hi: Messages = {
+  ...autoChatPacks["hi"],
   "common.back": "वापस",
   "common.cancel": "रद्द करें",
   "common.continue": "जारी रखें",
