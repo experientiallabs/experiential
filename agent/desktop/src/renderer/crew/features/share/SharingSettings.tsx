@@ -13,7 +13,7 @@ function CopyBlock({ label, copyLabel, text }: { label: string; copyLabel: strin
   const t = useT();
   const [copied, setCopied] = useState(false);
   return <div className="share-code">
-    <pre aria-label={label}>{text}</pre>
+    <pre dir="ltr" aria-label={label}>{text}</pre>
     <button className="icon-button" aria-label={copyLabel} title={copied ? t("sharing.copied") : t("sharing.copy")}
       onClick={() => void window.desktop.copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}><Copy size={14} /></button>
   </div>;

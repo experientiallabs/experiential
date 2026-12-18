@@ -80,7 +80,7 @@ export function ApiTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
     {on && <>
       {minted ? <div className="flex flex-col gap-2">
         <div className="share-code">
-          <pre aria-label={t("sharing.botapi.command")} className="whitespace-pre-wrap break-all">{minted.curl}</pre>
+          <pre dir="ltr" aria-label={t("sharing.botapi.command")} className="whitespace-pre-wrap break-all">{minted.curl}</pre>
           <button className="icon-button" aria-label={t("sharing.botapi.copyCommand")} title={copied ? t("sharing.copied") : t("sharing.copy")} onClick={() => copy(minted.curl)}><Copy size={14} /></button>
         </div>
         <p className="text-xs font-medium text-[var(--color-danger)]">{t("sharing.botapi.copyNow")}</p>
