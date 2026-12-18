@@ -1,7 +1,7 @@
 import { skills } from "./skills.js";
 import { board } from "./board.js";
-import type { CrewFeature } from "./types.js";
 import { memory } from "./memory.js";
+import type { CrewFeature } from "./types.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
