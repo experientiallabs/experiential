@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Check, ChevronDown, LoaderCircle, Wrench, X } from "lucide-react";
 import { crewAgentName, type CrewBot, type Turn } from "../../shared.js";
 import { turnView } from "../events.js";
@@ -8,6 +8,7 @@ import { delegations, type Delegation } from "./crew-events.js";
 import { useModelName } from "../components/ModelPicker.js";
 import { creditsLabel } from "../components/TurnView.js";
 import { messageRenderers } from "./slots/messages.js";
+import { promptRenderers } from "./slots/prompts.js";
 import { useCrewView } from "./view.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -53,7 +54,8 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
   return <article className="space-y-5" data-testid="turn">
     {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
-    {view.prompt && <div className="crew-user-bubble">{view.prompt}</div>}
+    {view.prompt && promptRenderers.entries().reduce<ReactNode>((bubble, entry) => <Fragment key={entry.id}>{entry.render({ turn, prompt: view.prompt, bubble, view: crew })}</Fragment>,
+      <div className="crew-user-bubble">{view.prompt}</div>)}
     <div className="crew-message">
       {speaker ? <BotAvatar bot={speaker} size={34} state={running ? "working" : undefined} /> : <span className="w-[34px]" />}
       <div className="crew-message-body">

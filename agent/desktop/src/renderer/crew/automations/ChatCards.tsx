@@ -1,6 +1,6 @@
 /** Transcript cards: the trigger card, the deleted card, check-back and wait lines, and the routine run strip. */
-import { useState } from "react";
-import { Zap } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, Zap } from "lucide-react";
 import type { RunEvent, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
@@ -88,6 +88,17 @@ export function WaitLine({ tool, toolId, turn, kind }: { tool: ToolView; toolId:
     {wait && !done && <LinkButton onClick={() => void act(() => api.cancelWait(wait.id)).then(() => setDone("cancelled"), (error) => setProblem(problemText(error)))}>Cancel</LinkButton>}
     {problem && <span role="alert" className="text-danger">{problem}</span>}
   </p>;
+}
+
+/** A-1100: the request an automation sent reads as a quiet note, not as a message from the user. */
+export function RunPrompt({ turn, prompt, bubble }: { turn: Turn; prompt: string; bubble: ReactNode }) {
+  const { snapshot } = useAutomations();
+  const run = snapshot?.runs.find((entry) => entry.runId === turn.id);
+  if (!run) return bubble;
+  return <details className="group ml-auto max-w-[560px] text-xs text-muted" aria-label="Automation request">
+    <summary className="flex cursor-pointer list-none items-center justify-end gap-1.5 hover:text-ink-soft"><Zap size={12} aria-hidden="true" />Request from {run.name}<ChevronDown size={12} className="transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+    <p className="mt-2 whitespace-pre-wrap rounded-[6px] bg-surface-subtle px-3 py-2 text-left leading-5 text-ink-soft">{prompt}</p>
+  </details>;
 }
 
 /** C-220: above a run an automation started, which automation and why. */
