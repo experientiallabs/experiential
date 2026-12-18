@@ -3,18 +3,21 @@ import { Check, ChevronDown, Clock, X } from "lucide-react";
 import { toolDisplayName, toolRequestAction } from "../../../../connector-writes.js";
 import type { ToolApproval, ToolDecision } from "../../../../shared.js";
 import { requestTarget } from "../../../components/Connectors.js";
+import { t, useT } from "../../locales/use-locale.js";
 
+/** Locale keys of what a local tool does, as a phrase that finishes "{name} wants to ...". */
 const localVerbs: Readonly<Record<string, string>> = {
-  bash: "run a command", write: "write a file", edit: "edit a file", read: "read a file",
-  subagent: "hand tasks to teammates", web_fetch: "open a web page", web_search: "search the web",
-  generate_image: "make an image", edit_image: "change an image", generate_video: "make a clip", speak: "make speech", transcribe: "transcribe audio",
+  bash: "chatui.approval.verb.bash", write: "chatui.approval.verb.write", edit: "chatui.approval.verb.edit", read: "chatui.approval.verb.read",
+  subagent: "chatui.approval.verb.subagent", web_fetch: "chatui.approval.verb.webFetch", web_search: "chatui.approval.verb.webSearch",
+  generate_image: "chatui.approval.verb.generateImage", edit_image: "chatui.approval.verb.editImage", generate_video: "chatui.approval.verb.generateVideo",
+  speak: "chatui.approval.verb.speak", transcribe: "chatui.approval.verb.transcribe",
 };
 
 /** What the bot asks to do, in words that finish "{name} wants to ...". */
 export function approvalAction(review: Pick<ToolApproval, "provider" | "providerName" | "tool" | "arguments">): string {
-  if (review.provider === "local") return localVerbs[review.tool] ?? `use ${toolDisplayName(review.tool).toLowerCase()}`;
+  if (review.provider === "local") { const verb = localVerbs[review.tool]; return verb ? t(verb) : t("chatui.approval.verb.tool", { tool: toolDisplayName(review.tool).toLowerCase() }); }
   const action = toolRequestAction({ ...review, account: "" });
-  return `${action.charAt(0).toLowerCase()}${action.slice(1)} in ${review.providerName ?? review.provider}`;
+  return t("chatui.approval.verb.remote", { action: `${action.charAt(0).toLowerCase()}${action.slice(1)}`, provider: review.providerName ?? review.provider });
 }
 
 /** How an approval ended. */
@@ -23,17 +26,18 @@ export type ApprovalOutcome = ToolDecision | "expired" | "cancelled";
 /** The status line of a resolved approval. */
 export function approvalStatusLine(decision: ApprovalOutcome): string {
   switch (decision) {
-    case "allow-once": return "Approved once";
-    case "allow-chat": return "Approved for this chat";
-    case "allow-always": return "Always allowed";
-    case "deny": return "Declined";
-    case "expired": return "Expired. No answer in time, so it did not run.";
-    case "cancelled": return "Cancelled. The turn stopped before an answer.";
+    case "allow-once": return t("chatui.approval.status.once");
+    case "allow-chat": return t("chatui.approval.status.chat");
+    case "allow-always": return t("chatui.approval.status.always");
+    case "deny": return t("chatui.approval.status.deny");
+    case "expired": return t("chatui.approval.status.expired");
+    case "cancelled": return t("chatui.approval.status.cancelled");
   }
 }
 
 /** A one-line record of an approval that was answered, for the transcript. */
 export function ResolvedApproval({ title, decision }: { title: string; decision: ApprovalOutcome }) {
+  useT();
   const allowed = decision === "allow-once" || decision === "allow-chat" || decision === "allow-always";
   return <div className="crew-card-resolved" data-decision={decision}>
     {allowed ? <Check size={13} aria-hidden /> : decision === "deny" ? <X size={13} aria-hidden /> : <Clock size={13} aria-hidden />}
@@ -46,11 +50,12 @@ interface SwarmTask { agent?: unknown; name?: unknown; task?: unknown; model?: u
 
 /** The tasks of a `subagent` call, shown before the user approves it. */
 export function SwarmPreview({ args }: { args: Record<string, unknown> }) {
+  const t = useT();
   const tasks = Array.isArray(args.tasks) ? args.tasks as SwarmTask[] : [];
   if (!tasks.length) return null;
-  const label = (task: SwarmTask, index: number) => [task.agent, task.name].find((value): value is string => typeof value === "string" && value.trim() !== "") ?? `Task ${index + 1}`;
+  const label = (task: SwarmTask, index: number) => [task.agent, task.name].find((value): value is string => typeof value === "string" && value.trim() !== "") ?? t("chatui.approval.task", { n: index + 1 });
   return <div className="crew-card-swarm">
-    <p className="crew-card-meta">{tasks.length === 1 ? "1 task" : `${tasks.length} tasks`}, run at the same time</p>
+    <p className="crew-card-meta">{t("chatui.approval.tasks", { count: tasks.length })}</p>
     <ol>{tasks.map((task, index) => <li key={index}>
       <strong>{label(task, index)}</strong>
       {typeof task.model === "string" && <span className="crew-card-meta"> {task.model}</span>}
@@ -67,6 +72,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
   focusComposer(): void;
   decide(decision: ToolDecision): Promise<void>;
 }) {
+  const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
@@ -81,7 +87,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
     try { await decide(decision); }
     catch (error) { setProblem((error as Error).message); setDeciding(false); }
   }
-  return <section className="crew-card crew-approval" aria-label="Tool approval" aria-describedby={`${detailsId}-scope`}
+  return <section className="crew-card crew-approval" aria-label={t("chatui.approval.label")} aria-describedby={`${detailsId}-scope`}
     onKeyDown={(event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
@@ -90,25 +96,25 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
     }}>
     <div className="crew-card-head">
       <h2>{toolRequestAction(review)}</h2>
-      {position.count > 1 && <span className="crew-card-meta">{position.index} of {position.count}</span>}
+      {position.count > 1 && <span className="crew-card-meta">{t("chatui.find.count", { current: position.index, total: position.count })}</span>}
     </div>
-    <p id={`${detailsId}-scope`} className="crew-card-body">{botName} wants to {approvalAction(review)}.</p>
+    <p id={`${detailsId}-scope`} className="crew-card-body">{t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}</p>
     {target && <pre className="crew-card-command">{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</pre>}
     {review.tool === "subagent" && <SwarmPreview args={review.arguments} />}
     <div className="crew-card-actions">
       <button type="button" className="crew-card-link" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
-        Details <ChevronDown aria-hidden size={13} className={expanded ? "rotate-180" : ""} />
+        {t("chatui.handoff.details")} <ChevronDown aria-hidden size={13} className={expanded ? "rotate-180" : ""} />
       </button>
       <span className="flex-1" />
-      <button type="button" className="button" disabled={deciding} onClick={() => void choose("deny")}>Decline</button>
-      <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-once")}>Allow once</button>
-      <button type="button" className="button primary" disabled={deciding} onClick={() => void choose("allow-chat")}>Allow for this chat</button>
-      {review.alwaysAllow && <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-always")}>{review.alwaysAllow === "bot" ? "Always allow for this bot" : "Always allow in this conversation"}</button>}
+      <button type="button" className="button" disabled={deciding} onClick={() => void choose("deny")}>{t("chatui.approval.decline")}</button>
+      <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-once")}>{t("chatui.approval.once")}</button>
+      <button type="button" className="button primary" disabled={deciding} onClick={() => void choose("allow-chat")}>{t("chatui.approval.chat")}</button>
+      {review.alwaysAllow && <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-always")}>{review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat")}</button>}
     </div>
     <div id={detailsId} hidden={!expanded}>
       {expanded && <>
-        <p className="crew-card-meta">{review.provider === "local" ? "This computer" : review.providerName ?? review.provider} · {review.account} · <code>{review.tool}</code></p>
-        {review.provider === "local" && review.tool === "bash" && <p className="crew-card-meta">Commands run with your user permissions.</p>}
+        <p className="crew-card-meta">{review.provider === "local" ? t("chatui.approval.thisComputer") : review.providerName ?? review.provider} · {review.account} · <code>{review.tool}</code></p>
+        {review.provider === "local" && review.tool === "bash" && <p className="crew-card-meta">{t("chatui.approval.permissions")}</p>}
         <pre className="crew-card-args">{JSON.stringify(review.arguments, null, 2)}</pre>
       </>}
     </div>
@@ -116,5 +122,5 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
   </section>;
 }
 
-/** The message box placeholder while an approval waits. */
-export const APPROVAL_BLOCKED_PLACEHOLDER = "Answer the approval above to continue";
+/** The message box placeholder while an approval waits (a locale key; the composer translates it). */
+export const APPROVAL_BLOCKED_PLACEHOLDER = "chatui.approval.blocked";

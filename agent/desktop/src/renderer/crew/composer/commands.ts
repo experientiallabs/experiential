@@ -1,5 +1,6 @@
 import { createElement, type ReactNode } from "react";
 import { Eraser, Gauge, GitFork, Layers, MessageCircleQuestion, NotebookPen, Sparkles, SquarePlus, Target } from "lucide-react";
+import { t } from "../locales/use-locale.js";
 
 /** What the message box's built-in commands do; the chat supplies each action. */
 export interface CommandContext {
@@ -34,15 +35,15 @@ const icon = (component: typeof Target) => createElement(component, { size: 15 }
 /** Built-in commands, shown when "/" is the first character of the message. */
 export function builtinCommands(context: CommandContext, name: string): BuiltinCommand[] {
   return [
-    { name: "goal", description: `Keep ${name} working until the goal is complete`, icon: icon(Target), takesText: true, run: (text) => context.goal(text) },
-    { name: "fork", description: "Fork from the latest reply", icon: icon(GitFork), hidden: !context.hasReply || context.busy, run: () => context.fork() },
-    { name: "btw", description: "Ask a side question without adding it to this chat", icon: icon(MessageCircleQuestion), takesText: true, hidden: !context.hasReply, run: (text) => context.sideQuestion(text) },
-    { name: "new", description: "Start fresh: earlier messages stay visible but aren't sent", icon: icon(SquarePlus), takesText: true, hidden: context.busy, run: (text) => context.startFresh(text) },
-    { name: "compact", description: "Summarize older messages to save context", icon: icon(Eraser), hidden: context.busy || !context.hasReply, run: () => context.compact() },
-    { name: "context", description: "See how full the context is", icon: icon(Gauge), run: async () => context.openContext() },
-    { name: "setup", description: `Have ${name} interview you and set itself up`, icon: icon(NotebookPen), run: (text) => context.prompt("setup", text) },
-    { name: "refine", description: "Review this chat and improve the skills it used", icon: icon(Sparkles), hidden: !context.hasReply, run: (text) => context.prompt("refine", text) },
-    { name: "swarm", description: "Run many parts of a job at once, then merge the results", icon: icon(Layers), takesText: true, run: (text) => context.prompt("swarm", text) },
+    { name: "goal", description: t("chatui.command.goal", { name }), icon: icon(Target), takesText: true, run: (text) => context.goal(text) },
+    { name: "fork", description: t("chatui.command.fork"), icon: icon(GitFork), hidden: !context.hasReply || context.busy, run: () => context.fork() },
+    { name: "btw", description: t("chatui.command.btw"), icon: icon(MessageCircleQuestion), takesText: true, hidden: !context.hasReply, run: (text) => context.sideQuestion(text) },
+    { name: "new", description: t("chatui.command.new"), icon: icon(SquarePlus), takesText: true, hidden: context.busy, run: (text) => context.startFresh(text) },
+    { name: "compact", description: t("chatui.command.compact"), icon: icon(Eraser), hidden: context.busy || !context.hasReply, run: () => context.compact() },
+    { name: "context", description: t("chatui.command.context"), icon: icon(Gauge), run: async () => context.openContext() },
+    { name: "setup", description: t("chatui.command.setup", { name }), icon: icon(NotebookPen), run: (text) => context.prompt("setup", text) },
+    { name: "refine", description: t("chatui.command.refine"), icon: icon(Sparkles), hidden: !context.hasReply, run: (text) => context.prompt("refine", text) },
+    { name: "swarm", description: t("chatui.command.swarm"), icon: icon(Layers), takesText: true, run: (text) => context.prompt("swarm", text) },
   ];
 }
 
@@ -54,7 +55,7 @@ export function preparedPrompt(kind: "setup" | "refine" | "swarm", text: string,
     case "refine":
       return `Review this conversation and improve your skills: where a skill was missing, wrong or slow, write or update a skill file with what you learned. Tell me in one list what changed, or say "Nothing to change".${text ? `\n\nFocus on: ${text}` : ""}`;
     case "swarm":
-      if (!text.trim()) throw new Error(`Describe the job after /swarm, for example "/swarm summarize each file in docs/".`);
+      if (!text.trim()) throw new Error(t("chatui.command.swarmNeedsText"));
       return `Split this job into independent parts and run them at once with the subagent tool (one task per part, each self-contained), then merge the results into one answer for me:\n\n${text}`;
     default:
       return name;

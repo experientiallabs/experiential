@@ -5,6 +5,7 @@ import { useModelName } from "../../../components/ModelPicker.js";
 import { crewFeature } from "../../view.js";
 import { promptOf } from "../message-model.js";
 import { rescueLine } from "./rescue.js";
+import { useT } from "../../locales/use-locale.js";
 
 const chatApi = crewFeature<ChatApi>("chat");
 
@@ -15,6 +16,7 @@ const chatApi = crewFeature<ChatApi>("chat");
 export function FirstReplyRescue({ turn, chat, botName, models, keepWaiting, report }: {
   turn: Turn; chat: CrewChat; botName: string; models: DesktopModel[]; keepWaiting(): void; report?(problem: string): void;
 }) {
+  const t = useT();
   const modelName = useModelName();
   const [picking, setPicking] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -28,14 +30,14 @@ export function FirstReplyRescue({ turn, chat, botName, models, keepWaiting, rep
     }
   }
   return <div className="crew-rescue" role="status">
-    <p className="crew-rescue-line">{rescueLine(botName, prompt.model ? modelName(prompt.model) : "the model")}</p>
+    <p className="crew-rescue-line">{rescueLine(botName, prompt.model ? modelName(prompt.model) : t("chatui.rescue.theModel"))}</p>
     <div className="crew-end-actions">
-      <button type="button" className="crew-end-button" aria-expanded={picking} disabled={switching} onClick={() => setPicking(!picking)}>Switch model</button>
-      <button type="button" className="crew-end-button" disabled={switching} onClick={keepWaiting}>Keep waiting</button>
+      <button type="button" className="crew-end-button" aria-expanded={picking} disabled={switching} onClick={() => setPicking(!picking)}>{t("chatui.rescue.switch")}</button>
+      <button type="button" className="crew-end-button" disabled={switching} onClick={keepWaiting}>{t("chatui.rescue.keepWaiting")}</button>
     </div>
     {picking && (others.length === 0
-      ? <p className="crew-end-note">No other models are available.</p>
-      : <ul className="crew-end-models" aria-label="Models">
+      ? <p className="crew-end-note">{t("chatui.rescue.noModels")}</p>
+      : <ul className="crew-end-models" aria-label={t("chatui.rescue.models")}>
         {others.map((model) => <li key={model.id}><button type="button" disabled={switching} onClick={() => void choose(model.id)}>{modelName(model.id)}</button></li>)}
       </ul>)}
   </div>;

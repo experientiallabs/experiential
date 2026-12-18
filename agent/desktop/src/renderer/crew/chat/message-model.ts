@@ -1,4 +1,5 @@
 import type { RunEvent, Turn } from "../../../shared.js";
+import { t } from "../locales/use-locale.js";
 
 /** What a run shows as messages: the user's prompt, and the reply split at messages sent mid-turn. */
 export type ReplySegment = { kind: "text"; text: string } | { kind: "steer"; text: string; ts: number };
@@ -58,9 +59,11 @@ export function sameDay(a: number, b: number): boolean {
 }
 /** "Today 10:24 PM", "Yesterday 9:02 AM", "Mon, Dec 14 3:10 PM", or with the year when it is not this year. */
 export function dayLabel(ts: number, now = Date.now()): string {
-  const day = sameDay(ts, now) ? "Today" : sameDay(ts, now - 86_400_000) ? "Yesterday"
-    : new Date(ts).getFullYear() === new Date(now).getFullYear() ? dateFormat.format(ts) : yearFormat.format(ts);
-  return `${day} ${timeFormat.format(ts)}`;
+  const time = timeFormat.format(ts);
+  if (sameDay(ts, now)) return t("chatui.day.today", { time });
+  if (sameDay(ts, now - 86_400_000)) return t("chatui.day.yesterday", { time });
+  const date = new Date(ts).getFullYear() === new Date(now).getFullYear() ? dateFormat.format(ts) : yearFormat.format(ts);
+  return t("chatui.day.date", { date, time });
 }
 export function timeLabel(ts: number): string { return timeFormat.format(ts); }
 

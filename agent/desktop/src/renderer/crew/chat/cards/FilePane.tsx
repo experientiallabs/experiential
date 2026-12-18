@@ -16,7 +16,7 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 function Table({ text, path }: { text: string; path: string }) {
   const t = useT();
   const table = parseTable(text, /\.tsv$/i.test(path) ? "\t" : ",");
-  if ("tooLarge" in table) return <p className="text-sm text-muted">{table.tooLarge}</p>;
+  if ("tooLarge" in table) return <p className="text-sm text-muted">{t("chatui.table.tooLarge", { reason: table.tooLarge })}</p>;
   const [head, ...body] = table.rows;
   const shown = body.slice(0, ROWS_SHOWN);
   return <>

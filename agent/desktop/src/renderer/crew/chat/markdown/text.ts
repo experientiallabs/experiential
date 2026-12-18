@@ -1,3 +1,5 @@
+import { t } from "../../locales/use-locale.js";
+
 /** Pure helpers for rendering bot replies: table repair, streaming blocks, direction, links, inline tokens, CSV. */
 
 /** Stands in for a `<br>` inside a table cell until the inline pass turns it into a line break. */
@@ -148,11 +150,11 @@ export function summarizeLink(href: string): LinkSummary | null {
     const [owner, repo, kind, id] = path.split("/").filter(Boolean);
     if (owner && repo) {
       const place = `${owner}/${repo}`;
-      if (kind === "pull" && id && /^\d+$/.test(id)) return { title: `Pull request ${id}`, place, detail: "GitHub" };
+      if (kind === "pull" && id && /^\d+$/.test(id)) return { title: t("chatui.link.pull", { id }), place, detail: "GitHub" };
       // An issues URL can name a pull request too (GitHub redirects); `githubRef` asks GitHub which it is.
       if (kind === "issues" && id && /^\d+$/.test(id)) return { title: `#${id}`, place, detail: "GitHub" };
-      if (kind === "commit" && id && /^[0-9a-f]{7,40}$/i.test(id)) return { title: `Commit ${id.slice(0, 7)}`, place, detail: "GitHub" };
-      if (!kind) return { title: "Repository", place, detail: "GitHub" };
+      if (kind === "commit" && id && /^[0-9a-f]{7,40}$/i.test(id)) return { title: t("chatui.link.commit", { id: id.slice(0, 7) }), place, detail: "GitHub" };
+      if (!kind) return { title: t("chatui.link.repository"), place, detail: "GitHub" };
     }
   }
   return { title: url.hostname.replace(/^www\./, ""), place: url.hostname, detail: `${path || "/"}${url.search}` };

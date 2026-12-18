@@ -109,8 +109,8 @@ export function CrewComposer(props: CrewComposerProps) {
   }));
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
-  const placeholder = blocked ?? (attaching ? "Attaching files..." : draft.goal ? `Describe what ${props.name} should finish`
-    : draft.reply ? "Reply..." : props.suggestion && !working ? `${props.suggestion}  (Tab)` : running ? `${props.name} is working. Enter sends this into the running turn` : working ? `${props.name} is working. Enter queues this` : props.idlePlaceholder ?? `Message ${props.name}`);
+  const placeholder = blocked ?? (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
+    : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running ? t("chatui.composer.workingSteer", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
     setAttaching((count) => count + 1); setProblem(null);
@@ -199,7 +199,7 @@ export function CrewComposer(props: CrewComposerProps) {
     if (trigger.kind === "mention") {
       if (props.mentionMenu === false) return [];
       const rows: Suggestion[] = props.mentionable.map((bot) => ({ id: bot.handle, label: bot.name, hint: bot.role || `@${bot.handle}`, icon: <AtSign size={15} />, run: insert(`@${bot.handle}`) }));
-      if (props.mentionable.length > 1) rows.push({ id: "all", label: "Everyone", hint: `All ${props.mentionable.length} bots`, icon: <AtSign size={15} />, run: insert("@all") });
+      if (props.mentionable.length > 1) rows.push({ id: "all", label: t("chatui.composer.everyone"), hint: t("chatui.composer.allBots", { count: props.mentionable.length }), icon: <AtSign size={15} />, run: insert("@all") });
       return rows.filter((row) => row.label.toLowerCase().includes(query) || row.id.includes(query));
     }
     const commands = trigger.atStart ? builtinCommands(props.command, props.name).filter((entry) => !entry.hidden).map((entry): Suggestion => ({
@@ -212,7 +212,7 @@ export function CrewComposer(props: CrewComposerProps) {
       run: () => { if (entry.takesText || !entry.run) { const edit = applyTrigger(draft.text, trigger, field.current?.selectionStart ?? draft.text.length, `/${entry.name}`); setText(edit.value, edit.caret); setTrigger(null); }
         else { setText(""); setTrigger(null); void Promise.resolve(entry.run("")).catch((error) => setProblem(problemText(error))); } },
     })) : [];
-    const skills = [...props.skills].sort((a, b) => a.name.localeCompare(b.name)).map((skill): Suggestion => ({ id: `skill-${skill.scope}-${skill.name}`, label: `/${skill.name}`, hint: skill.description, tag: "skill", run: insert(`/${skill.name}`) }));
+    const skills = [...props.skills].sort((a, b) => a.name.localeCompare(b.name)).map((skill): Suggestion => ({ id: `skill-${skill.scope}-${skill.name}`, label: `/${skill.name}`, hint: skill.description, tag: t("chatui.composer.skillTag"), run: insert(`/${skill.name}`) }));
     return [...commands, ...extras, ...skills].filter((row) => row.label.slice(1).toLowerCase().startsWith(query) || (query.length > 1 && row.label.toLowerCase().includes(query)));
   })();
   useEffect(() => setIndex(0), [trigger?.kind, trigger?.query]);
@@ -271,12 +271,12 @@ export function CrewComposer(props: CrewComposerProps) {
   }
 
   const followEntries: MenuEntry[] = [
-    { id: "steer", label: "Steer now", hint: "Send into the running turn", disabled: !running, run: () => void submit("steer") },
-    { id: "queue", label: "Queue", hint: "Run after the current turn", run: () => void submit("queue") },
-    { id: "restart", label: "Restart turn", hint: "Stop and start over with this message", run: () => void submit("restart") },
+    { id: "steer", label: t("chatui.composer.steerNow"), hint: t("chatui.composer.steerHint"), disabled: !running, run: () => void submit("steer") },
+    { id: "queue", label: t("chatui.composer.queue"), hint: t("chatui.composer.queueHint"), run: () => void submit("queue") },
+    { id: "restart", label: t("chatui.composer.restart"), hint: t("chatui.composer.restartHint"), run: () => void submit("restart") },
   ];
   const modelEntries: MenuEntry[] = [
-    { id: "default", label: `${props.name}'s model`, hint: props.modelName(props.botModel), checked: !chosenModel, run: () => pickModel(null) },
+    { id: "default", label: t("chatui.composer.botModel", { name: props.name }), hint: props.modelName(props.botModel), checked: !chosenModel, run: () => pickModel(null) },
     { kind: "separator", id: "sep" },
     ...props.models.map((entry): MenuEntry => ({ id: entry.id, label: props.modelName(entry.id), checked: chosenModel === entry.id, run: () => pickModel(entry.id) })),
   ];
@@ -292,16 +292,16 @@ export function CrewComposer(props: CrewComposerProps) {
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
     onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDragging(false); attachFiles([...event.dataTransfer.files]); }}>
     {failed.map((entry, at) => <div key={at} role="alert" className="crew-failed">
-      <span className="min-w-0 flex-1 truncate">Not sent: “{entry.text}”. {entry.problem}</span>
-      <button type="button" className="crew-quiet" onClick={() => { setFailed((current) => current.filter((_, item) => item !== at)); void dispatch(entry.text, "auto"); }}>Retry</button>
-      <button type="button" className="crew-quiet" aria-label="Dismiss" onClick={() => setFailed((current) => current.filter((_, item) => item !== at))}><X size={13} /></button>
+      <span className="min-w-0 flex-1 truncate">{t("chatui.composer.notSent", { text: entry.text, problem: entry.problem })}</span>
+      <button type="button" className="crew-quiet" onClick={() => { setFailed((current) => current.filter((_, item) => item !== at)); void dispatch(entry.text, "auto"); }}>{t("queue.retry")}</button>
+      <button type="button" className="crew-quiet" aria-label={t("chatui.question.dismiss")} onClick={() => setFailed((current) => current.filter((_, item) => item !== at))}><X size={13} /></button>
     </div>)}
     {conversationId && <QueueList queue={queue} running={running}
       edit={(id) => { const item = queue.items.find((entry) => entry.id === id); if (!item) return;
         void chatApi.removeQueued(conversationId, id).then(() => { setDraft((current) => ({ ...current, text: item.text, attachments: [...current.attachments, ...item.attachments] })); field.current?.focus(); }); }}
       remove={(id) => {
         const item = queue.items.find((entry) => entry.id === id);
-        void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: "Removed from the queue", undo: () => {
+        void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: t("chatui.composer.removedQueue"), undo: () => {
           void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
         } }), (error) => setProblem(problemText(error)));
       }}
@@ -310,14 +310,14 @@ export function CrewComposer(props: CrewComposerProps) {
       reason={waitingReason} retry={(id) => void window.desktop.crew.retryQueued(id).catch((error) => setProblem(problemText(error)))} />}
     {props.above}
     {props.addons?.({ input: field, value: draft.text, setValue: (text) => setText(text) })}
-    {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? "Commands" : "Mention a bot"} items={suggestions} index={index} setIndex={setIndex}
-      empty={trigger.kind === "mention" ? `No one called “${trigger.query}” here` : undefined} />}
+    {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? t("chatui.composer.commands") : t("chatui.composer.mention")} items={suggestions} index={index} setIndex={setIndex}
+      empty={trigger.kind === "mention" ? t("chatui.composer.noOne", { query: trigger.query }) : undefined} />}
     <div className="crew-composer" data-dragging={dragging || undefined} data-blocked={blocked ? "" : undefined}>
-      {dragging && <div className="crew-drop" aria-hidden="true">Drop to attach</div>}
+      {dragging && <div className="crew-drop" aria-hidden="true">{t("chatui.composer.drop")}</div>}
       {draft.reply && <div className="crew-reply-strip">
         <CornerDownRight size={14} aria-hidden="true" className="flex-none text-muted" />
-        <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">Replying to {props.name}</span><span className="block truncate text-[13px]">{draft.reply}</span></span>
-        <button type="button" aria-label="Cancel reply" className="crew-icon" onClick={() => setDraft((current) => ({ ...current, reply: null }))}><X size={14} /></button>
+        <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.composer.replyingTo", { name: props.name })}</span><span className="block truncate text-[13px]">{draft.reply}</span></span>
+        <button type="button" aria-label={t("chatui.composer.cancelReply")} className="crew-icon" onClick={() => setDraft((current) => ({ ...current, reply: null }))}><X size={14} /></button>
       </div>}
       <AttachmentTray attachments={draft.attachments}
         remove={(ref) => { setDraft((current) => ({ ...current, attachments: current.attachments.filter((entry) => entry.id !== ref.id) })); void chatApi.discardStaged(ref.id).catch(() => {}); }}
@@ -329,7 +329,7 @@ export function CrewComposer(props: CrewComposerProps) {
       {mentionPattern && mentionPattern.test(draft.text) && <div ref={mirror} className="crew-mirror" aria-hidden="true">
         {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at}>{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
       </div>}
-      <textarea ref={field} aria-label="Message" rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} disabled={!!blocked} placeholder={placeholder}
+      <textarea ref={field} aria-label={t("chatui.composer.field")} rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} disabled={!!blocked} placeholder={placeholder}
         aria-autocomplete="list" aria-controls={trigger ? "crew-suggest" : undefined} aria-activedescendant={trigger && suggestions.length ? `crew-suggest-${index}` : undefined}
         onChange={(event) => { setText(event.target.value); setTrigger(triggerAt(event.target.value, event.target.selectionStart)); }}
         onSelect={(event) => setTrigger(triggerAt(event.currentTarget.value, event.currentTarget.selectionStart))}
@@ -337,38 +337,38 @@ export function CrewComposer(props: CrewComposerProps) {
         onKeyDown={keyDown} onPaste={paste} />
       </div>
       <div className="crew-composer-row">
-        <button type="button" className="crew-icon" aria-label="Add" title="Attach files and more" aria-expanded={!!plus.anchor} onClick={(event) => plus.toggle(event.currentTarget)}><Plus size={16} /></button>
-        {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />Work until done
-          <button type="button" aria-label="Turn off Work until done" onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
-        <button type="button" className="crew-chip" title={chosenModel ? "This chat's own model" : `Uses ${props.name}'s model`} aria-label="Model" aria-expanded={!!models.anchor}
+        <button type="button" className="crew-icon" aria-label={t("chatui.composer.add")} title={t("chatui.composer.addHint")} aria-expanded={!!plus.anchor} onClick={(event) => plus.toggle(event.currentTarget)}><Plus size={16} /></button>
+        {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />{t("chatui.composer.goal")}
+          <button type="button" aria-label={t("chatui.composer.goalOff")} onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
+        <button type="button" className="crew-chip" title={chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })} aria-label={t("chatui.composer.model")} aria-expanded={!!models.anchor}
           onClick={(event) => models.toggle(event.currentTarget)}><span className="truncate">{props.modelName(chosenModel ?? props.botModel)}</span><ChevronDown size={12} aria-hidden="true" /></button>
         {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>
           <button type="button" aria-label={t("slots.chip.remove", { label: chip.label })} onClick={chip.remove}><X size={12} /></button></span>)}
         {props.accessories}
         <div className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" role="status">{problem ? <span className="text-danger">{problem}</span> : props.status}</div>
-        {context.percent !== null && <button type="button" className="crew-chip" aria-label={`Context ${context.percent}%`} title={`Context ${context.percent}% used`} data-tone={context.percent >= 80 ? "warn" : undefined}
+        {context.percent !== null && <button type="button" className="crew-chip" data-context-button="" aria-label={t("chatui.composer.context", { percent: context.percent })} title={t("chatui.composer.contextUsed", { percent: context.percent })} data-tone={context.percent >= 80 ? "warn" : undefined}
           aria-expanded={!!gauge.anchor} onClick={(event) => gauge.toggle(event.currentTarget)}><Gauge size={13} aria-hidden="true" />{context.percent}%</button>}
-        {working && <button type="button" className="crew-stop" aria-label="Stop" title="Stop this turn" onClick={props.stop}><Square size={11} className="fill-current" strokeWidth={0} /></button>}
+        {working && <button type="button" className="crew-stop" aria-label={t("chatui.composer.stop")} title={t("chatui.composer.stopHint")} onClick={props.stop}><Square size={11} className="fill-current" strokeWidth={0} /></button>}
         <span className="crew-send-group">
-          <button type="button" className="crew-send" aria-label={working ? (running ? "Send into the running turn" : "Queue message") : "Send"} disabled={!sendable}
-            title={working ? (running ? "Sends into the running turn" : "Sends when the current turn finishes") : "Send"} onClick={() => void submit("auto")}>
+          <button type="button" className="crew-send" aria-label={working ? (running ? t("chatui.composer.steerHint") : t("chatui.composer.queueMessage")) : t("chatui.message.send")} disabled={!sendable}
+            title={working ? (running ? t("chatui.composer.sendsSteer") : t("chatui.composer.sendsQueue")) : t("chatui.message.send")} onClick={() => void submit("auto")}>
             {working && !running ? <Clock size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />}
           </button>
-          {working && <button type="button" className="crew-send-more" aria-label="More ways to send" title={`More ways to send (${MOD}Enter queues)`} disabled={!sendable} aria-expanded={!!follow.anchor}
+          {working && <button type="button" className="crew-send-more" aria-label={t("chatui.composer.moreWays")} title={t("chatui.composer.moreWaysHint", { mod: MOD })} disabled={!sendable} aria-expanded={!!follow.anchor}
             onClick={(event) => follow.toggle(event.currentTarget.parentElement!)}><ChevronDown size={13} /></button>}
         </span>
       </div>
     </div>
-    {plus.anchor && <Menu label="Add" anchor={plus.anchor} close={plus.close} placement="above" entries={[
-      { id: "attach", label: "Attach files", icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
-      { id: "goal", label: "Work until done", hint: "Keeps working until the goal is complete", icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
+    {plus.anchor && <Menu label={t("chatui.composer.add")} anchor={plus.anchor} close={plus.close} placement="above" entries={[
+      { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
+      { id: "goal", label: t("chatui.composer.goal"), hint: t("chatui.composer.goalHint"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
     ]} />}
-    {follow.anchor && <Menu label="Send options" anchor={follow.anchor} close={follow.close} align="end" placement="above" entries={followEntries} />}
-    {models.anchor && <Menu label="Model" anchor={models.anchor} close={models.close} placement="above" entries={modelEntries} />}
-    {gauge.anchor && <Menu label="Context" anchor={gauge.anchor} close={gauge.close} placement="above" align="end" entries={[
-      { kind: "heading", id: "use", label: context.window ? `${context.tokens.toLocaleString()} of ${context.window.toLocaleString()} tokens` : `${context.tokens.toLocaleString()} tokens` },
-      { id: "compact", label: "Compact context", hint: "Summarize older messages to save context", disabled: working, run: () => void props.command.compact().catch((error) => setProblem(problemText(error))) },
-      { id: "fresh", label: "Start fresh", hint: "Messages stay visible; the bot starts a new session", disabled: working, run: () => void props.command.startFresh("").catch((error) => setProblem(problemText(error))) },
+    {follow.anchor && <Menu label={t("chatui.composer.sendOptions")} anchor={follow.anchor} close={follow.close} align="end" placement="above" entries={followEntries} />}
+    {models.anchor && <Menu label={t("chatui.composer.model")} anchor={models.anchor} close={models.close} placement="above" entries={modelEntries} />}
+    {gauge.anchor && <Menu label={t("chatui.composer.contextMenu")} anchor={gauge.anchor} close={gauge.close} placement="above" align="end" entries={[
+      { kind: "heading", id: "use", label: context.window ? t("chatui.composer.tokensOf", { tokens: context.tokens, window: context.window }) : t("chatui.composer.tokens", { count: context.tokens }) },
+      { id: "compact", label: t("chatui.heading.compact"), hint: t("chatui.command.compact"), disabled: working, run: () => void props.command.compact().catch((error) => setProblem(problemText(error))) },
+      { id: "fresh", label: t("chatui.heading.fresh"), hint: t("chatui.heading.freshHint"), disabled: working, run: () => void props.command.startFresh("").catch((error) => setProblem(problemText(error))) },
     ]} />}
   </div>;
 }

@@ -1,4 +1,5 @@
 /** Pure text helpers of the Crew message box: list continuation, and what the caret is typing. */
+import { t } from "../locales/use-locale.js";
 
 export interface Edit { value: string; caret: number }
 
@@ -61,7 +62,7 @@ export function isLongPaste(text: string): boolean {
 }
 
 export function sizeLabel(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024) return t("chatui.size.b", { n: String(bytes) });
+  if (bytes < 1024 * 1024) return t("chatui.size.kb", { n: (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) });
+  return t("chatui.size.mb", { n: (bytes / 1024 / 1024).toFixed(1) });
 }

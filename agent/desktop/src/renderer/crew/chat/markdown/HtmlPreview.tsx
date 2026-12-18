@@ -1,6 +1,7 @@
 import { Check, Copy, Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { copyText, saveText, useFlash, webApi } from "./api.js";
+import { copyText, flashedDone, saveText, useFlash, webApi } from "./api.js";
+import { useT } from "../../locales/use-locale.js";
 import { highlightCode } from "./highlight.js";
 
 /** The preview's own policy: no scripts, no network; inline styles and data: images only. */
@@ -44,6 +45,7 @@ export interface HtmlPreviewProps {
  * Copy and Save a copy.
  */
 export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPreviewProps) {
+  const t = useT();
   const tooLarge = html.length > PREVIEW_MAX_CHARS;
   const [view, setView] = useState<"preview" | "source">(tooLarge ? "source" : initialView);
   const [copied, flashCopy] = useFlash();
@@ -62,23 +64,23 @@ export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPrevie
     <div className="md-card-head">
       <span className="md-card-label" title={label}>{label}</span>
       <div className="md-card-actions">
-        {!tooLarge && <div className="md-segmented" role="group" aria-label="View">
-          <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>Preview</button>
-          <button type="button" aria-pressed={view === "source"} onClick={() => setView("source")}>Source</button>
+        {!tooLarge && <div className="md-segmented" role="group" aria-label={t("chatui.html.view")}>
+          <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>{t("chatui.html.preview")}</button>
+          <button type="button" aria-pressed={view === "source"} onClick={() => setView("source")}>{t("chatui.html.source")}</button>
         </div>}
-        <button type="button" className="md-action" aria-label="Copy" onClick={() => { void copyText(html).then(flashCopy); }}>
-          {copied === "Copied" ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}<span>{copied ?? "Copy"}</span>
+        <button type="button" className="md-action" aria-label={t("chatui.code.copy")} onClick={() => { void copyText(html).then(flashCopy); }}>
+          {flashedDone(copied) ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}<span>{copied ?? t("chatui.code.copy")}</span>
         </button>
-        <button type="button" className="md-action" aria-label="Save a copy" onClick={() => { void saveText(htmlFileName(title), html).then((text) => text && flashSave(text)); }}>
-          {saved === "Saved" ? <Check size={13} aria-hidden /> : <Download size={13} aria-hidden />}<span>{saved ?? "Save a copy"}</span>
+        <button type="button" className="md-action" aria-label={t("chatui.filePane.save")} onClick={() => { void saveText(htmlFileName(title), html).then((text) => text && flashSave(text)); }}>
+          {flashedDone(saved) ? <Check size={13} aria-hidden /> : <Download size={13} aria-hidden />}<span>{saved ?? t("chatui.filePane.save")}</span>
         </button>
       </div>
     </div>
     {view === "preview"
       ? ready
-        ? <iframe className="md-html-frame" sandbox="" {...ready.src ? { src: ready.src } : { srcDoc: previewDocument(html) }} title={`Preview of ${label}`} referrerPolicy="no-referrer" />
-        : <div className="md-html-frame md-html-wait" role="status">Loading preview...</div>
+        ? <iframe className="md-html-frame" sandbox="" {...ready.src ? { src: ready.src } : { srcDoc: previewDocument(html) }} title={t("chatui.html.previewOf", { label })} referrerPolicy="no-referrer" />
+        : <div className="md-html-frame md-html-wait" role="status">{t("crew.preview.loading")}</div>
       : <pre className="md-pre">{highlighted !== null ? <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} /> : <code>{html}</code>}</pre>}
-    {tooLarge && <figcaption className="md-caption">Too large to preview, shown as source</figcaption>}
+    {tooLarge && <figcaption className="md-caption">{t("chatui.html.tooLarge")}</figcaption>}
   </figure>;
 }

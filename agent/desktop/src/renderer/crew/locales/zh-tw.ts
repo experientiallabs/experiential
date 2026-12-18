@@ -7,6 +7,7 @@ import { voicePacks } from "./areas/voice-packs.js";
 import { sharingPacks } from "./areas/sharing-packs.js";
 import { teamsPacks } from "./areas/teams-packs.js";
 import { rosterCrossPacks } from "./areas/roster-cross.js";
+import { chatuiPacks } from "./areas/chatui.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -23,6 +24,7 @@ export const zhTw: Messages = {
   ...sharingPacks["zh-tw"],
   ...teamsPacks["zh-tw"],
   ...rosterCrossPacks["zh-tw"],
+  ...chatuiPacks["zh-tw"],
   ...chatSlotsPacks["zh-tw"],
   ...dedupePacks["zh-tw"],
   ...knowledgePanesPacks["zh-tw"],

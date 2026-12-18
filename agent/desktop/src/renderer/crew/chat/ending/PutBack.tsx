@@ -4,10 +4,10 @@ import type { ChatApi } from "../../../../crew-chat-types.js";
 import type { CrewChat, Turn } from "../../../../shared.js";
 import { crewFeature } from "../../view.js";
 import { restorable, resultLine, turnWroteFiles } from "./put-back.js";
+import { useT } from "../../locales/use-locale.js";
 
 const activity = crewFeature<ActivityApi>("chat");
 const chatApi = crewFeature<ChatApi>("chat");
-const BUSY = "Wait for the chat to finish.";
 
 type Phase = { kind: "idle" } | { kind: "confirm"; redo: boolean } | { kind: "working"; words: string } | { kind: "done"; line: string };
 
@@ -18,6 +18,8 @@ type Phase = { kind: "idle" } | { kind: "confirm"; redo: boolean } | { kind: "wo
 export function PutBack({ chat, conversationId, turn, working, report }: {
   chat: CrewChat; conversationId: string; turn: Turn; working: boolean; report?(problem: string): void;
 }) {
+  const t = useT();
+  const BUSY = t("chatui.putback.busy");
   const [changes, setChanges] = useState<TurnChanges | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const wrote = turnWroteFiles(turn);
@@ -33,7 +35,7 @@ export function PutBack({ chat, conversationId, turn, working, report }: {
   if (!putBack && count === 0) return null;
 
   async function run(redo: boolean) {
-    setPhase({ kind: "working", words: "Putting files back…" });
+    setPhase({ kind: "working", words: t("chatui.putback.putting") });
     try {
       const result = await activity.putBack(conversationId, turn.id);
       setChanges(await activity.turnChanges(conversationId, turn.id));
@@ -47,7 +49,7 @@ export function PutBack({ chat, conversationId, turn, working, report }: {
     }
   }
   async function undo() {
-    setPhase({ kind: "working", words: "Bringing files back…" });
+    setPhase({ kind: "working", words: t("chatui.putback.bringing") });
     try {
       const result = await activity.redoChanges(conversationId, turn.id);
       setChanges(await activity.turnChanges(conversationId, turn.id));
@@ -58,25 +60,24 @@ export function PutBack({ chat, conversationId, turn, working, report }: {
     }
   }
 
-  const files = `${count} ${count === 1 ? "file" : "files"}`;
   return <div className="crew-putback">
     {phase.kind === "working" ? <p className="crew-end-note" role="status">{phase.words}</p>
-      : phase.kind === "confirm" ? <div className="crew-putback-ask" role="group" aria-label={phase.redo ? "Redo this step" : "Put files back"}>
-        <p>{phase.redo ? "Put the files this turn changed back as they were, then answer again?" : "Put the files this turn changed back as they were? Undo brings them back."}</p>
-        {changes.commands.length > 0 && <p className="crew-end-note">Commands it ran can't be undone.</p>}
+      : phase.kind === "confirm" ? <div className="crew-putback-ask" role="group" aria-label={phase.redo ? t("chatui.putback.redoStep") : t("chatui.putback.putFilesBack")}>
+        <p>{phase.redo ? t("chatui.putback.askRedo") : t("chatui.putback.ask")}</p>
+        {changes.commands.length > 0 && <p className="crew-end-note">{t("chatui.putback.commands")}</p>}
         <div className="crew-end-actions">
-          <button type="button" className="crew-end-button" disabled={working} onClick={() => void run(phase.redo)}>{phase.redo ? "Redo" : "Put back"}</button>
-          <button type="button" className="crew-quiet" onClick={() => setPhase({ kind: "idle" })}>Cancel</button>
+          <button type="button" className="crew-end-button" disabled={working} onClick={() => void run(phase.redo)}>{phase.redo ? t("chatui.putback.redo") : t("chatui.putback.putBack")}</button>
+          <button type="button" className="crew-quiet" onClick={() => setPhase({ kind: "idle" })}>{t("common.cancel")}</button>
         </div>
       </div>
       : putBack ? <div className="crew-end-actions">
-        <span className="crew-end-note" role="status">{phase.kind === "done" ? phase.line : "Files put back."}</span>
-        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>Undo</button>
+        <span className="crew-end-note" role="status">{phase.kind === "done" ? phase.line : t("chatui.putback.done")}</span>
+        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>{t("chatui.putback.undo")}</button>
       </div>
       : <div className="crew-end-actions">
         {phase.kind === "done" && <span className="crew-end-note" role="status">{phase.line}</span>}
-        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : `Changed ${files}`} onClick={() => setPhase({ kind: "confirm", redo: false })}>Put files back</button>
-        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : undefined} onClick={() => setPhase({ kind: "confirm", redo: true })}>Redo this step</button>
+        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })} onClick={() => setPhase({ kind: "confirm", redo: false })}>{t("chatui.putback.putFilesBack")}</button>
+        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : undefined} onClick={() => setPhase({ kind: "confirm", redo: true })}>{t("chatui.putback.redoStep")}</button>
       </div>}
   </div>;
 }

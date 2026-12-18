@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cardKey, type CardsApi, type PendingCard, type PendingCardsEvent } from "../../../../crew-chat-cards-types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import { t } from "../../locales/use-locale.js";
 
 /** The cards part's host actions (they join the `chat` feature). */
 export const cardsApi = crewFeature<CardsApi>("chat");
@@ -48,5 +49,5 @@ export function useDismissed(conversationId: string | null): [Set<string>, (tool
 /** "about 12 min" until a timestamp. */
 export function minutesLeft(until: number, now = Date.now()): string {
   const minutes = Math.max(0, Math.ceil((until - now) / 60_000));
-  return minutes <= 1 ? "under a minute left" : `${minutes} min left`;
+  return minutes <= 1 ? t("chatui.cards.underMinute") : t("chatui.cards.minutesLeft", { minutes });
 }

@@ -1,4 +1,5 @@
 import type { RunEvent } from "../../../../shared.js";
+import { t } from "../../locales/use-locale.js";
 
 /**
  * Pure helpers behind a turn's activity: friendly step names, the live phrase, elapsed time,
@@ -24,7 +25,8 @@ export interface Step {
   durationMs: number | null;
 }
 
-export const STATUS_WORDS: Record<StepStatus, string> = { running: "Running", completed: "Completed", failed: "Failed", no_result: "No result" };
+/** Locale keys of each step status. */
+export const STATUS_WORDS: Record<StepStatus, string> = { running: "chatui.status.running", completed: "chatui.status.completed", failed: "chatui.status.failed", no_result: "chatui.status.noResult" };
 
 function text(args: Record<string, unknown>, ...keys: string[]): string | null {
   for (const key of keys) {
@@ -62,25 +64,27 @@ function phrases(tool: string, args: Record<string, unknown>): Phrases {
   const path = text(args, "path", "file_path");
   const file = path ? shortPath(path) : null;
   const query = text(args, "query", "pattern");
+  // Locale keys "chatui.step.<name>.now" / ".past"; a "<name>File"/"<name>Query" key carries the target.
+  const pair = (name: string, vars?: Record<string, string>): Phrases => ({ now: t(`chatui.step.${name}.now`, vars), past: t(`chatui.step.${name}.past`, vars) });
   switch (tool) {
-    case "bash": return { now: "Running a command", past: "Ran a command" };
-    case "read": return file ? { now: `Reading ${file}`, past: `Read ${file}` } : { now: "Reading a file", past: "Read a file" };
-    case "write": return file ? { now: `Writing ${file}`, past: `Wrote ${file}` } : { now: "Writing a file", past: "Wrote a file" };
-    case "edit": return file ? { now: `Editing ${file}`, past: `Edited ${file}` } : { now: "Editing a file", past: "Edited a file" };
-    case "grep": return query ? { now: `Searching files for “${clip(query, 32)}”`, past: `Searched files for “${clip(query, 32)}”` } : { now: "Searching files", past: "Searched files" };
-    case "find": return query ? { now: `Looking for ${clip(query, 32)}`, past: `Looked for ${clip(query, 32)}` } : { now: "Looking for files", past: "Looked for files" };
-    case "ls": return file ? { now: `Listing ${file}`, past: `Listed ${file}` } : { now: "Listing files", past: "Listed files" };
-    case "web_search": return query ? { now: `Searching the web for “${clip(query, 40)}”`, past: `Searched the web for “${clip(query, 40)}”` } : { now: "Searching the web", past: "Searched the web" };
-    case "web_fetch": { const url = text(args, "url"); return url ? { now: `Opening ${host(url)}`, past: `Opened ${host(url)}` } : { now: "Opening a page", past: "Opened a page" }; }
-    case "generate_image": return { now: "Making an image", past: "Made an image" };
-    case "edit_image": return { now: "Editing an image", past: "Edited an image" };
-    case "generate_video": return { now: "Making a video", past: "Made a video" };
-    case "speak": return { now: "Recording speech", past: "Recorded speech" };
-    case "transcribe": return { now: "Transcribing audio", past: "Transcribed audio" };
-    case "host_browser": return { now: "Using the browser", past: "Used the browser" };
-    case "todo_write": return { now: "Updating the plan", past: "Updated the plan" };
-    case "subagent": return { now: "Handing work to a teammate", past: "Handed work to a teammate" };
-    default: return { now: `Using ${words(tool)}`, past: `Used ${words(tool)}` };
+    case "bash": return pair("bash");
+    case "read": return file ? pair("readFile", { file }) : pair("read");
+    case "write": return file ? pair("writeFile", { file }) : pair("write");
+    case "edit": return file ? pair("editFile", { file }) : pair("edit");
+    case "grep": return query ? pair("grepQuery", { query: clip(query, 32) }) : pair("grep");
+    case "find": return query ? pair("findQuery", { query: clip(query, 32) }) : pair("find");
+    case "ls": return file ? pair("lsFile", { file }) : pair("ls");
+    case "web_search": return query ? pair("webSearchQuery", { query: clip(query, 40) }) : pair("webSearch");
+    case "web_fetch": { const url = text(args, "url"); return url ? pair("webFetchHost", { host: host(url) }) : pair("webFetch"); }
+    case "generate_image": return pair("generateImage");
+    case "edit_image": return pair("editImage");
+    case "generate_video": return pair("generateVideo");
+    case "speak": return pair("speak");
+    case "transcribe": return pair("transcribe");
+    case "host_browser": return pair("browser");
+    case "todo_write": return pair("plan");
+    case "subagent": return pair("subagent");
+    default: return pair("tool", { tool: words(tool) });
   }
 }
 
@@ -92,7 +96,7 @@ export function stepLabel(tool: string, args: Record<string, unknown>): string {
 /** What the bot is doing right now, for the presence line: "Writing notes.md". */
 export function livePhrase(tool: { name: string; args: Record<string, unknown> } | undefined, writing = false): string {
   if (tool) return phrases(tool.name, tool.args).now;
-  return writing ? "Writing a reply" : "Thinking it through";
+  return writing ? t("chatui.step.writingReply") : t("chatui.step.thinking");
 }
 
 /** The target worth showing beside a step's name (a shell command). */
@@ -141,11 +145,11 @@ export function filesChanged(steps: readonly Step[]): string[] {
 /** Elapsed time in short plain words: "8s", "2m 5s", "1h 4m". */
 export function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return t("chatui.time.s", { s: seconds });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return seconds % 60 === 0 ? `${minutes}m` : `${minutes}m ${seconds % 60}s`;
+  if (minutes < 60) return seconds % 60 === 0 ? t("chatui.time.m", { m: minutes }) : t("chatui.time.ms", { m: minutes, s: seconds % 60 });
   const hours = Math.floor(minutes / 60);
-  return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
+  return minutes % 60 === 0 ? t("chatui.time.h", { h: hours }) : t("chatui.time.hm", { h: hours, m: minutes % 60 });
 }
 
 /** How long the turn worked: run start to run end (or to its latest event while running). */
@@ -153,11 +157,6 @@ export function turnElapsed(events: readonly RunEvent[]): number {
   const start = events.find((event) => event.type === "run_start") ?? events[0];
   const end = events.findLast((event) => event.type === "run_end") ?? events.at(-1);
   return start && end ? Math.max(0, end.ts - start.ts) : 0;
-}
-
-/** "1 step", "3 steps". */
-export function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { RunEvent } from "../../../../shared.js";
+import { t } from "../../locales/use-locale.js";
 
 /** Tokens one teammate used, read from the subagent tool's report ("1,200 in / 340 out tokens"). */
 export interface HandoffUsage { input: number; output: number; /** Tools the teammate called, in order. */ tools: string[] }
@@ -26,7 +27,7 @@ export function handoffUsage(events: readonly RunEvent[]): Map<string, (HandoffU
 /** "{done}/{total} teammates" when more than one teammate took part. */
 export function teammatesBadge(statuses: readonly string[]): string | null {
   if (statuses.length < 2) return null;
-  return `${statuses.filter((status) => status === "done").length}/${statuses.length} teammates`;
+  return t("chatui.activity.teammatesBadge", { done: statuses.filter((status) => status === "done").length, total: statuses.length });
 }
 
 /** A question a teammate asked its lead (the subagent tool's "Question for you" line), and the lead's answer when it gave one. */

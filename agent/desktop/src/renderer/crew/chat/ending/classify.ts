@@ -1,5 +1,6 @@
 import type { RunEvent, Turn } from "../../../../shared.js";
 import { narration } from "../activity/steps.js";
+import { t } from "../../locales/use-locale.js";
 
 /**
  * How a bot's turn ended, as one calm row: what happened in plain words, the raw message behind a
@@ -18,7 +19,7 @@ export interface EndingInfo {
   kind: EndingKind;
   /** Red only for real failures; a stop or a limit is quiet. */
   tone: "quiet" | "danger";
-  /** The short headline ("Stopped", "Failed", "Partly done"). */
+  /** The short headline (t("chatui.plan.stopped"), t("chatui.end.failed"), t("chatui.end.partlyDone")). */
   title: string;
   /** One or two plain sentences. `{name}` is replaced with the bot's name. */
   cause: string;
@@ -72,43 +73,43 @@ function classifyError(error: ErrorEvent, all: string, now: number): EndingInfo 
   const details = all;
   const status = httpStatus(message);
   switch (error.code) {
-    case "model_unavailable": return info("model_unavailable", "Failed", "This model is not available to your account. Pick another model and try again.", { details, fix: "switch_model", retryable: false });
+    case "model_unavailable": return info("model_unavailable", t("chatui.end.failed"), t("chatui.end.modelUnavailable"), { details, fix: "switch_model", retryable: false });
     case "insufficient_credits":
       return /spend limit|budget|limit for this key/i.test(message)
-        ? info("spend_limit", "Spend limit reached", "This key reached its spend limit. Ask the owner to raise it, or add credits.", { details, fix: "credits", retryable: false })
-        : info("out_of_credits", "Out of credits", "You're out of credits. Add credits, then try again.", { details, fix: "credits", retryable: false });
+        ? info("spend_limit", t("chatui.end.spendLimit"), t("chatui.end.spendLimitCause"), { details, fix: "credits", retryable: false })
+        : info("out_of_credits", t("chatui.end.outOfCredits"), t("chatui.end.outOfCreditsCause"), { details, fix: "credits", retryable: false });
     case "rate_limited": break;
-    case "run_limit": return info("run_limit", "Reached its limit", "{name} reached its step limit for one message. Send a message to continue.", { tone: "quiet", retryable: false });
-    case "restart_limit": return info("restart_limit", "Failed", "{name} stopped after restarting too many times.", { details });
-    case "interrupted": return info("stream_dropped", "Connection dropped", "The connection to the model kept dropping. Check what already ran, then send a follow-up to continue.", { details });
+    case "run_limit": return info("run_limit", t("chatui.end.limit"), t("chatui.end.stepLimitCause"), { tone: "quiet", retryable: false });
+    case "restart_limit": return info("restart_limit", t("chatui.end.failed"), t("chatui.end.restartLimitCause"), { details });
+    case "interrupted": return info("stream_dropped", t("chatui.end.dropped"), t("chatui.end.droppedRepeat"), { details });
     default: break;
   }
   if (/asked you to fill in|elicitation/i.test(message)) {
-    return info("form_declined", "Form declined", message, { tone: "quiet", retryable: false });
+    return info("form_declined", t("chatui.end.formDeclined"), message, { tone: "quiet", retryable: false });
   }
   if (error.code === "rate_limited" || status === 429 || /rate.?limit|asked to wait/i.test(message)) {
     const at = retryTime(message, now);
-    return info("rate_limited", "Rate limited", at ? "The model is busy for your account right now." : "The model is busy for your account right now. Wait a moment, then try again.",
+    return info("rate_limited", t("chatui.end.rateLimited"), at ? t("chatui.end.busy") : t("chatui.end.busyWait"),
       { details, fix: at ? "retry_at" : null, retryAt: at });
   }
   if (status === 402 || /insufficient|out of credits/i.test(message)) {
-    return info("out_of_credits", "Out of credits", "You're out of credits. Add credits, then try again.", { details, fix: "credits", retryable: false });
+    return info("out_of_credits", t("chatui.end.outOfCredits"), t("chatui.end.outOfCreditsCause"), { details, fix: "credits", retryable: false });
   }
   if (/context.?length|too large|maximum context|too many tokens|prompt is too long/i.test(message) || status === 413) {
-    return info("too_large", "Too large", "This message is too large for {model}. Start a new chat or pick a model that accepts more.", { details, fix: "switch_model", retryable: false });
+    return info("too_large", t("chatui.end.tooLarge"), t("chatui.end.tooLargeCause"), { details, fix: "switch_model", retryable: false });
   }
   if (/content.?filter|safety|refus|content policy|flagged/i.test(message)) {
-    return info("refused", "Stopped by a safety check", "The provider's safety check stopped this reply. Rephrase the request or pick another model.", { details, fix: "switch_model" });
+    return info("refused", t("chatui.end.refused"), t("chatui.end.refusedCause"), { details, fix: "switch_model" });
   }
   if (/interrupted after it started|\bstream (?:ended|closed|dropped|interrupted|error)|ECONNRESET|socket hang up|terminated|network|fetch failed/i.test(message)) {
-    return info("stream_dropped", "Connection dropped", "The reply was cut off partway. Check what already ran, then send a follow-up to continue.", { details });
+    return info("stream_dropped", t("chatui.end.dropped"), t("chatui.end.droppedCause"), { details });
   }
   if ((status === 403 || status === 404) && /model/i.test(message)) {
-    return info("model_unavailable", "Failed", "This model is not available to your account. Pick another model and try again.", { details, fix: "switch_model", retryable: false });
+    return info("model_unavailable", t("chatui.end.failed"), t("chatui.end.modelUnavailable"), { details, fix: "switch_model", retryable: false });
   }
-  if (status !== null && status >= 500) return info("failed", "Failed", `The model service had a problem and did not answer (error ${status}).`, { details });
-  if (status === 401) return info("failed", "Failed", "The gateway did not accept your sign in. Sign in again, then try again.", { details });
-  return info("failed", "Failed", "{name} could not finish this.", { details });
+  if (status !== null && status >= 500) return info("failed", t("chatui.end.failed"), t("chatui.end.serviceError", { status: String(status) }), { details });
+  if (status === 401) return info("failed", t("chatui.end.failed"), t("chatui.end.signIn"), { details });
+  return info("failed", t("chatui.end.failed"), t("chatui.end.couldNotFinish"), { details });
 }
 
 /** The model's stop reason on its last call ("stop", "length", "toolUse", "error", ...). */
@@ -126,33 +127,33 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
   const raw = errors.map((error) => error.message).join("\n\n") || null;
   const stopReason = lastStopReason(events);
   switch (end.status) {
-    case "aborted": return info("stopped", "Stopped", "You stopped this.", { tone: "quiet" });
+    case "aborted": return info("stopped", t("chatui.plan.stopped"), t("chatui.end.youStopped"), { tone: "quiet" });
     case "interrupted":
-      return info("interrupted", "Interrupted", "This turn was interrupted when the app restarted. Review its work before continuing.", { tone: "quiet", details: raw });
+      return info("interrupted", t("run.interrupted"), t("chatui.end.interruptedCause"), { tone: "quiet", details: raw });
     case "limit": {
       const ran = errors.find((error) => error.code === "run_limit" || error.code === "tool_call_limit");
       // The runner's own words name the limit it hit (steps, or a bot's tool-call limit); fall back to the step limit.
-      return ran || !raw ? info("run_limit", "Reached its limit", ran?.message.trim() || "{name} reached its step limit for one message. Send a message to continue.", { tone: "quiet", retryable: false })
-        : info("run_limit", "Reached its limit", "{name} ran out of time for this message. Send a message to continue.", { tone: "quiet", retryable: false, details: raw });
+      return ran || !raw ? info("run_limit", t("chatui.end.limit"), ran?.message.trim() || t("chatui.end.stepLimitCause"), { tone: "quiet", retryable: false })
+        : info("run_limit", t("chatui.end.limit"), t("chatui.end.outOfTime"), { tone: "quiet", retryable: false, details: raw });
     }
     case "error": {
       const primary = errors.findLast((error) => error.code !== undefined) ?? errors.at(-1);
-      if (!primary) return info("failed", "Failed", "{name} could not finish this.");
+      if (!primary) return info("failed", t("chatui.end.failed"), t("chatui.end.couldNotFinish"));
       return classifyError(primary, raw ?? primary.message, now);
     }
     case "complete": {
-      if (stopReason === "length") return info("max_length", "Cut short", "{name} reached its maximum length for one reply. Ask it to continue.", { tone: "quiet", retryable: false });
+      if (stopReason === "length") return info("max_length", t("chatui.end.cutShort"), t("chatui.end.maxLengthCause"), { tone: "quiet", retryable: false });
       if (stopReason === "content_filter" || stopReason === "refusal" || stopReason === "sensitive") {
-        return info("refused", "Stopped by a safety check", "The provider's safety check stopped this reply. Rephrase the request or pick another model.", { fix: "switch_model", details: raw });
+        return info("refused", t("chatui.end.refused"), t("chatui.end.refusedCause"), { fix: "switch_model", details: raw });
       }
       const failedTools = failedToolNames(events);
       const replied = events.some((event) => event.type === "text" && event.delta.trim() !== "");
       if (replied && failedTools.length > 0) {
-        return info("partly_done", "Partly done", "The reply came back, but a step didn't work.", { tone: "quiet", details: failedTools.join("\n") });
+        return info("partly_done", t("chatui.end.partlyDone"), t("chatui.end.partlyDoneCause"), { tone: "quiet", details: failedTools.join("\n") });
       }
       const elicitation = errors.find((error) => /asked you to fill in|elicitation/i.test(error.message));
-      if (elicitation) return info("form_declined", "Form declined", elicitation.message, { tone: "quiet", retryable: false });
-      if (raw) return info("notice", "Note", raw, { tone: "quiet", retryable: false });
+      if (elicitation) return info("form_declined", t("chatui.end.formDeclined"), elicitation.message, { tone: "quiet", retryable: false });
+      if (raw) return info("notice", t("chatui.end.note"), raw, { tone: "quiet", retryable: false });
       return NONE;
     }
   }
@@ -179,14 +180,14 @@ export function announcement(turn: Pick<Turn, "events">, speakerName: string): s
   const ending = turnEnding(turn);
   if (!turn.events.some((event) => event.type === "run_end")) return null;
   switch (ending.kind) {
-    case "stopped": return `${speakerName} stopped`;
-    case "partly_done": return `${speakerName} partly done`;
+    case "stopped": return t("chatui.announce.stopped", { name: speakerName });
+    case "partly_done": return t("chatui.announce.partlyDone", { name: speakerName });
     case "none": case "notice": case "max_length": case "run_limit": case "form_declined": {
       const segments = narration(turn.events).reply.replace(/\s+/g, " ").trim();
-      if (!segments) return `${speakerName} finished`;
+      if (!segments) return t("chatui.announce.finished", { name: speakerName });
       const clipped = segments.length > 140 ? `${segments.slice(0, 140)}…` : segments;
-      return `${speakerName} replied: ${clipped}`;
+      return t("chatui.announce.replied", { name: speakerName, reply: clipped });
     }
-    default: return `${speakerName} failed`;
+    default: return t("chatui.announce.failed", { name: speakerName });
   }
 }

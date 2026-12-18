@@ -2,12 +2,13 @@ import { useSyncExternalStore } from "react";
 import type { Turn } from "../../../../shared.js";
 import { promptOf } from "../message-model.js";
 import { stepDetail, stepLabel, type Step } from "./steps.js";
+import { t } from "../../locales/use-locale.js";
 
-/** The Activity panel's filters. */
+/** The Activity panel's filters; `label` is a locale key. */
 export type ActivityFilter = "all" | "commands" | "files" | "web" | "teammates" | "failed";
 export const ACTIVITY_FILTERS: { id: ActivityFilter; label: string }[] = [
-  { id: "all", label: "All" }, { id: "commands", label: "Commands" }, { id: "files", label: "Files" },
-  { id: "web", label: "Web" }, { id: "teammates", label: "Teammates" }, { id: "failed", label: "Failed" },
+  { id: "all", label: "chatui.activity.filter.all" }, { id: "commands", label: "chatui.activity.filter.commands" }, { id: "files", label: "chatui.activity.filter.files" },
+  { id: "web", label: "chatui.activity.filter.web" }, { id: "teammates", label: "chatui.activity.filter.teammates" }, { id: "failed", label: "chatui.activity.filter.failed" },
 ];
 const KIND: Record<string, Exclude<ActivityFilter, "all" | "failed">> = {
   bash: "commands", read: "files", write: "files", edit: "files", grep: "files", find: "files", ls: "files",
@@ -33,7 +34,7 @@ export function allSteps(turn: Turn): Step[] {
   const steps = new Map<string, Step>();
   for (const event of turn.events) {
     if (event.type === "tool_start") steps.set(event.id, { id: event.id, tool: event.name, args: event.args, output: "", status: "running",
-      label: event.name === "subagent" ? "Handed work to a teammate" : stepLabel(event.name, event.args), detail: stepDetail(event.name, event.args), startedAt: event.ts, durationMs: null });
+      label: event.name === "subagent" ? t("chatui.step.subagent.past") : stepLabel(event.name, event.args), detail: stepDetail(event.name, event.args), startedAt: event.ts, durationMs: null });
     else if (event.type === "tool_update") { const step = steps.get(event.id); if (step) step.output = event.output; }
     else if (event.type === "tool_end") {
       const step = steps.get(event.id);
@@ -55,7 +56,7 @@ export function activityGroups(turns: readonly Turn[], filter: ActivityFilter): 
     if (steps.length === 0) continue;
     const prompt = promptOf(turn);
     const title = prompt.text.replace(/\s+/g, " ").trim();
-    groups.push({ turnId: turn.id, title: title.length > 80 ? `${title.slice(0, 79)}…` : title || "Your message", at: prompt.ts,
+    groups.push({ turnId: turn.id, title: title.length > 80 ? `${title.slice(0, 79)}…` : title || t("chatui.message.yours"), at: prompt.ts,
       running: !turn.events.some((event) => event.type === "run_end"), steps });
   }
   return groups;

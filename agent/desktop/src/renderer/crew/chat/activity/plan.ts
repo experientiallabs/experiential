@@ -6,8 +6,9 @@ type TodoItem = Extract<RunEvent, { type: "todo" }>["items"][number];
 export type PlanState = "running" | "stopped" | "failed" | "done" | "not_finished";
 export type PlanStepState = "in_progress" | "done" | "failed" | "not_finished" | "todo";
 
-export const PLAN_STATE_WORDS: Record<PlanState, string> = { running: "Running", stopped: "Stopped", failed: "Failed", done: "Done", not_finished: "Not finished" };
-export const PLAN_STEP_WORDS: Record<PlanStepState, string> = { in_progress: "In progress", done: "Done", failed: "Failed", not_finished: "Not finished", todo: "To do" };
+/** Locale keys of the plan card's states and its steps' states. */
+export const PLAN_STATE_WORDS: Record<PlanState, string> = { running: "chatui.status.running", stopped: "chatui.plan.stopped", failed: "chatui.status.failed", done: "chatui.plan.done", not_finished: "chatui.plan.notFinished" };
+export const PLAN_STEP_WORDS: Record<PlanStepState, string> = { in_progress: "chatui.plan.inProgress", done: "chatui.plan.done", failed: "chatui.status.failed", not_finished: "chatui.plan.notFinished", todo: "chatui.plan.todo" };
 
 export interface PlanView { state: PlanState; done: number; total: number; steps: { content: string; state: PlanStepState }[] }
 

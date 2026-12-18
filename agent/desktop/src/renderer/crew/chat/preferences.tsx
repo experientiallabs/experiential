@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { sizeLabel } from "../composer/keys.js";
 import { chatApi, problemText } from "./useConversation.js";
 import { settingsSections } from "../slots/settings.js";
+import { t, useT } from "../locales/use-locale.js";
 
 /** Chat preferences kept on this device. */
 export interface ChatPreferences {
@@ -44,38 +45,40 @@ function Choice<T extends string>({ name, value, options, change }: { name: stri
 }
 
 function AttachmentStorage() {
+  const t = useT();
   const [use, setUse] = useState<{ bytes: number; files: number; max: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => { void chatApi.attachmentStorage().then(setUse, (error) => setProblem(problemText(error))); }, []);
   return <div className="settings-row">
     <div className="settings-row-copy">
-      <p className="settings-row-title">Attachments</p>
-      <p>{problem ?? (use ? `${sizeLabel(use.bytes)} of ${sizeLabel(use.max)} used by files in messages you have not sent` : "Reading...")}</p>
+      <p className="settings-row-title">{t("chatui.settings.attachments")}</p>
+      <p>{problem ?? (use ? t("chatui.settings.attachmentsUsed", { used: sizeLabel(use.bytes), max: sizeLabel(use.max) }) : t("chatui.settings.reading"))}</p>
     </div>
     <button type="button" className="button" disabled={!use?.files}
-      onClick={() => void chatApi.clearAttachments().then(setUse, (error) => setProblem(problemText(error)))}>Clear</button>
+      onClick={() => void chatApi.clearAttachments().then(setUse, (error) => setProblem(problemText(error)))}>{t("chatui.settings.clear")}</button>
   </div>;
 }
 
 function ChatSettings() {
+  const t = useT();
   const preferences = useChatPreferences();
   const mod = /Mac/.test(navigator.platform) ? "⌘" : "Ctrl";
   return <div>
     <div className="settings-row">
-      <div className="settings-row-copy"><p className="settings-row-title">Send messages with</p><p>The other key starts a new line.</p></div>
-      <Choice name="Send messages with" value={preferences.sendKey} change={(sendKey) => setChatPreferences({ sendKey })}
-        options={[{ value: "enter", label: "Enter" }, { value: "mod-enter", label: `${mod} Enter` }]} />
+      <div className="settings-row-copy"><p className="settings-row-title">{t("chatui.settings.sendWith")}</p><p>{t("chatui.settings.sendWithHint")}</p></div>
+      <Choice name={t("chatui.settings.sendWith")} value={preferences.sendKey} change={(sendKey) => setChatPreferences({ sendKey })}
+        options={[{ value: "enter", label: t("chatui.settings.enter") }, { value: "mod-enter", label: t("chatui.settings.modEnter", { mod }) }]} />
     </div>
     <label className="settings-row cursor-pointer">
-      <div className="settings-row-copy"><p className="settings-row-title">Suggested replies</p><p>After a reply, suggest your next message. Tab uses it.</p></div>
+      <div className="settings-row-copy"><p className="settings-row-title">{t("chatui.settings.suggest")}</p><p>{t("chatui.settings.suggestHint")}</p></div>
       <input type="checkbox" role="switch" className="browser-access-switch" checked={preferences.suggestReplies} onChange={(event) => setChatPreferences({ suggestReplies: event.target.checked })} />
     </label>
     <AttachmentStorage />
     <label className="settings-row cursor-pointer">
-      <div className="settings-row-copy"><p className="settings-row-title">Tool activity</p><p>Show each turn's steps and plan in the chat.</p></div>
+      <div className="settings-row-copy"><p className="settings-row-title">{t("chatui.settings.activity")}</p><p>{t("chatui.settings.activityHint")}</p></div>
       <input type="checkbox" role="switch" className="browser-access-switch" checked={preferences.toolActivity} onChange={(event) => setChatPreferences({ toolActivity: event.target.checked })} />
     </label>
   </div>;
 }
 
-settingsSections.register({ id: "chat", order: 10, label: "Chat", render: () => <ChatSettings /> });
+settingsSections.register({ id: "chat", order: 10, get label() { return t("chatui.settings.section"); }, rows: () => [t("chatui.settings.sendWith"), t("chatui.settings.suggest"), t("chatui.settings.attachments"), t("chatui.settings.activity")], render: () => <ChatSettings /> });
