@@ -77,3 +77,17 @@ export const goalStatusText: Record<GoalRun["status"], string> = {
 
 /** A bot's mention spellings: its name and its agent name. */
 export const aliases = (bot: CrewBot) => [crewAgentName(bot)];
+
+/** "12k" for a token count. */
+export const tokensLabel = (tokens: number) => tokens >= 1000 ? `${Math.round(tokens / 1000)}k` : String(tokens);
+
+/** A thread's name in menus: its title, else its first line, else "Main" for the channel's own. */
+export function threadName(thread: { title: string; firstLine?: string; main?: boolean }): string {
+  if (thread.title.trim()) return thread.title.trim();
+  if (thread.main) return "Main";
+  const line = (thread.firstLine ?? "").replace(/\s+/g, " ").trim();
+  return line ? (line.length > 48 ? `${line.slice(0, 47)}…` : line) : "New thread";
+}
+
+/** Whether a channel is a bot-to-bot conversation. */
+export const isDm = (channel: { extensions: Record<string, unknown> }) => (channel.extensions.rooms as { dm?: boolean } | undefined)?.dm === true;

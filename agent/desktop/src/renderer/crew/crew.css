@@ -230,3 +230,11 @@
 .crew-map-card { cursor: pointer; }
 .crew-map-model { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--color-muted); }
 .crew-map-model:hover, .crew-map-model:focus-visible { background: var(--color-hover); color: var(--color-ink); outline: none; }
+.crew-dept-member[data-paused] { opacity: .55; }
+.crew-map-status[data-tone="paused"] { color: var(--color-muted); }
+/* rooms: threads, feed, hand-offs */
+button.crew-room-face { cursor: pointer; }
+button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.crew-room-face-badge { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 999px; background: light-dark(#a35d00, #ffd28a); box-shadow: 0 0 0 2px var(--color-background); }
+.crew-room-picker { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.crew-room-picker[aria-pressed="true"] { background: var(--color-accent-soft); border-color: transparent; }
