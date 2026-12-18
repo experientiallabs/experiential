@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from "react";
 import { MessageSquare, Minus, MoreHorizontal, Network, Plus, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar, avatarState } from "../../Avatar.js";
+import { mapCardExtras } from "../../slots/map.js";
 import type { CrewView } from "../../slots/types.js";
 import { DepartmentMenu } from "./DepartmentsSection.js";
 import { MapComposer } from "./MapComposer.js";
@@ -43,6 +44,7 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
         <span className="block truncate text-[11px] text-muted">{chief ? `Chief of Staff${department ? ` · ${department.name}` : ""}` : bot.role || "Bot"}</span>
       </div>
     </div>
+    {mapCardExtras.entries().map((extra) => <Fragment key={extra.id}>{extra.render({ bot, view })}</Fragment>)}
     <div className="crew-map-card-foot">
       <button type="button" className="icon-button" aria-label={`Open chat with ${bot.name}`} title="Open chat"
         onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.select({ kind: "bot", id: bot.id }); setMap(false); }}><MessageSquare size={14} /></button>
