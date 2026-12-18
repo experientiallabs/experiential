@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react";
+import { useT } from "./locales/use-locale.js";
 
 /** A question the app asks before an action: its own dialog, never the browser's. */
 export interface ConfirmRequest { title: string; body?: string; action: string; danger?: boolean }
 
 /** The app's confirm dialog. Enter confirms, Escape and Cancel refuse. */
 export function ConfirmDialog({ request, answer }: { request: ConfirmRequest; answer: (confirmed: boolean) => void }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const answered = useRef(false);
   const reply = (confirmed: boolean) => {
@@ -20,7 +22,7 @@ export function ConfirmDialog({ request, answer }: { request: ConfirmRequest; an
         {request.body && <p className="text-[13px] leading-5 text-muted">{request.body}</p>}
       </div>
       <footer>
-        <button type="button" className="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
         <button type="submit" className={request.danger ? "button danger" : "button primary"} autoFocus>{request.action}</button>
       </footer>
     </form>

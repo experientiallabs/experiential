@@ -1,3 +1,4 @@
+import { t } from "./locales/use-locale.js";
 import type { CrewBot, CrewChat, CrewRoster, Turn } from "../../shared.js";
 
 /** Every conversation a chat covers: a bot's thread, or all of a bot's conversations, or a channel's. */
@@ -30,21 +31,21 @@ const pathOf = (args: Record<string, unknown>) => typeof args.path === "string" 
 /** A tool call in plain words: what the bot is doing. */
 export function describeTool(name: string, args: Record<string, unknown> = {}): string {
   switch (name) {
-    case "bash": return "Running a command";
-    case "read": return pathOf(args) ? `Reading ${pathOf(args)}` : "Reading files";
-    case "write": case "edit": return pathOf(args) ? `Editing ${pathOf(args)}` : "Editing files";
-    case "web_search": return "Searching the web";
-    case "web_fetch": return "Reading a web page";
-    case "subagent": return "Handing work to teammates";
-    case "todo_write": return "Planning";
-    case "ask_user": return "Asking you a question";
-    default: return `Using ${name.replace(/_/g, " ")}`;
+    case "bash": return t("shellui.status.bash");
+    case "read": return pathOf(args) ? t("shellui.status.readFile", { file: pathOf(args)! }) : t("shellui.status.read");
+    case "write": case "edit": return pathOf(args) ? t("shellui.status.editFile", { file: pathOf(args)! }) : t("shellui.status.edit");
+    case "web_search": return t("shellui.status.webSearch");
+    case "web_fetch": return t("shellui.status.webFetch");
+    case "subagent": return t("shellui.status.subagent");
+    case "todo_write": return t("shellui.status.planning");
+    case "ask_user": return t("shellui.status.askUser");
+    default: return t("shellui.status.using", { tool: name.replace(/_/g, " ") });
   }
 }
 
 /** What a running turn is doing now, from its latest events. */
 export function workingStep(turn: Turn | undefined): string {
-  if (!turn) return "Working";
+  if (!turn) return t("shellui.status.working");
   const open = new Map<string, { name: string; args: Record<string, unknown> }>();
   let last: "text" | "thinking" | null = null;
   for (const event of turn.events) {
@@ -55,7 +56,7 @@ export function workingStep(turn: Turn | undefined): string {
   }
   const tool = [...open.values()].at(-1);
   if (tool) return describeTool(tool.name, tool.args);
-  return last === "text" ? "Writing a reply" : last === "thinking" ? "Thinking" : "Working";
+  return last === "text" ? t("shellui.status.writing") : last === "thinking" ? t("shellui.status.thinking") : t("shellui.status.working");
 }
 
 /** The last turn ended with an error. */

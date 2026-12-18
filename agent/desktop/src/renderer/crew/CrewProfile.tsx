@@ -71,14 +71,14 @@ function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot
         return <button key={tab.id} role="tab" id={`crew-tab-${tab.id}`} aria-selected={selected} tabIndex={selected ? 0 : -1}
           aria-controls="crew-profile-panel" onClick={() => setOpen(tab.id)}>{tab.label}</button>;
       })}
-      {hiddenTabs.length > 0 && <button type="button" className="crew-tabs-more" aria-haspopup="menu" aria-expanded={more !== null} aria-label={`More sections: ${hiddenTabs.map((tab) => tab.label).join(", ")}`}
+      {hiddenTabs.length > 0 && <button type="button" className="crew-tabs-more" aria-haspopup="menu" aria-expanded={more !== null} aria-label={t("shellui.profile.moreSectionsList", { sections: hiddenTabs.map((tab) => tab.label).join(", ") })}
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMore(more ? null : { x: box.right - 180, y: box.bottom + 4 }); }}>
-        More<ChevronDown size={13} aria-hidden="true" /></button>}
+        {t("shellui.profile.more")}<ChevronDown size={13} aria-hidden="true" /></button>}
       <div ref={measure} className="crew-tabs-measure" aria-hidden="true">
-        {all.map((tab) => <span key={tab.id}>{tab.label}</span>)}<span>More<ChevronDown size={13} /></span>
+        {all.map((tab) => <span key={tab.id}>{tab.label}</span>)}<span>{t("shellui.profile.more")}<ChevronDown size={13} /></span>
       </div>
     </div>}
-    {more && <ChatMenu label="More sections" at={more} close={closeMore} actions={hiddenTabs.map((tab) => ({ id: tab.id, label: tab.label, run: () => choose(tab.id) }))} />}
+    {more && <ChatMenu label={t("shellui.profile.moreSections")} at={more} close={closeMore} actions={hiddenTabs.map((tab) => ({ id: tab.id, label: tab.label, run: () => choose(tab.id) }))} />}
     <div id="crew-profile-panel" role={tabs.length ? "tabpanel" : undefined} aria-labelledby={tabs.length ? `crew-tab-${current?.id ?? "about"}` : undefined} className="crew-profile">
       {current ? <Fragment key={current.id}>{current.render({ chat, bot, channel, view })}</Fragment> : about}
     </div>
@@ -125,11 +125,11 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
           <ConnectorMark id={row.id} name={row.name} />
           <span className="flex-1">{row.name}{one && <span className="block text-[11px] text-muted">{one.label}</span>}</span>
           {one ? <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={chosen.has(`${row.id}/${one.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${one.connectionId}`], event.target.checked)} aria-label={t("crew.profile.letUse", { bot: bot.name, connector: row.name })} />{t("crew.profile.use")}</label>
-            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? "Off in Settings" : row.accounts?.length ? "Signed out" : <button type="button" className="underline" onClick={() => openSettings("connectors")}>{t("crew.profile.connectInSettings")}</button>}</span>}
+            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? t("shellui.profile.offInSettings") : row.accounts?.length ? t("shellui.profile.signedOut") : <button type="button" className="underline" onClick={() => openSettings("connectors")}>{t("crew.profile.connectInSettings")}</button>}</span>}
         </div>
         {accounts.length > 1 && accounts.map((account) => <label key={account.connectionId} className="crew-connector-account">
           <span className="min-w-0 flex-1 truncate">{account.label}</span>
-          <input type="checkbox" checked={chosen.has(`${row.id}/${account.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${account.connectionId}`], event.target.checked)} aria-label={`Let ${bot.name} use ${row.name} (${account.label})`} />
+          <input type="checkbox" checked={chosen.has(`${row.id}/${account.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${account.connectionId}`], event.target.checked)} aria-label={t("shellui.profile.letUseAccount", { bot: bot.name, connector: row.name, account: account.label })} />
         </label>)}
       </Fragment>;
     })}

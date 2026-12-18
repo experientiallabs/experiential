@@ -39,8 +39,8 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
         <div className="flex flex-wrap gap-2">
           <button className="button primary" disabled={working || !models.length} onClick={() => void starterCrew()}><Users size={15} />{working ? t("crew.empty.creating") : t("crew.empty.createCrew")}</button>
           <button className="button" onClick={newBot}><Plus size={15} />{t("crew.sidebar.newBot")}</button>
-          <button className="button" onClick={() => openShare({ kind: "gallery" })}><LayoutGrid size={15} />Templates</button>
-          <button className="button" onClick={() => openShare({ kind: "import" })}><Download size={15} />Import…</button>
+          <button className="button" onClick={() => openShare({ kind: "gallery" })}><LayoutGrid size={15} />{t("shellui.empty.templates")}</button>
+          <button className="button" onClick={() => openShare({ kind: "import" })}><Download size={15} />{t("shellui.empty.import")}</button>
         </div>
         <p className="mt-4 text-xs leading-5 text-muted">{t("crew.empty.footnote")}</p>
       </>}
