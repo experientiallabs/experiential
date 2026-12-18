@@ -20,6 +20,7 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `handlers` | Renderer-callable actions, `(ctx, ...args) => result`. Arguments are `unknown`: check them. |
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
+| `holdSend(plan, ctx)` | Return true to keep a message instead of running it (the shell does this for paused or capped bots); send it later with `ctx.send`. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
 
@@ -36,6 +37,13 @@ the chat, the conversation, the answering bot (`speaker`), the channel and the t
 
 Runs are concurrent: up to `EXP_CODE_DESKTOP_MAX_RUNS` (default 6) conversations work at once, one
 run per conversation; later starts wait in a queue. Hooks for different chats can interleave.
+
+To tell the person something (a trigger fired, a meeting note is ready), call `notifyCrew({ kind, title,
+body, chat })` from `main/crew-features/shell/index.ts`: it applies the app's and the bot's notification
+rules, keeps one banner per bot, adds the notice to the feed and opens the chat on click.
+
+Text a person sees comes from `renderer/crew/locales/` (`useT()` in components, `t()` elsewhere; add
+keys to `en.ts` and every other pack). A unit test fails on hard-coded English under `renderer/crew/`.
 
 ## Renderer side
 

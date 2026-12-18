@@ -38,7 +38,9 @@ export interface SidebarSection { id: string; order?: number; render(view: CrewV
 /** A card in the transcript for a tool call (`tool`) or for each event of a kind (`event`). */
 export type MessageRenderer =
   | { id: string; order?: number; tool: string; render(props: { tool: ToolView; toolId: string; turn: Turn; running: boolean; view: CrewView }): ReactNode }
-  | { id: string; order?: number; event: RunEventType; render(props: { event: RunEvent; turn: Turn; running: boolean; view: CrewView }): ReactNode };
+  | { id: string; order?: number; event: RunEventType; render(props: { event: RunEvent; turn: Turn; running: boolean; view: CrewView }): ReactNode;
+      /** For "error" events: true when the card replaces the transcript's own error line. */
+      replaces?(event: RunEvent): boolean };
 /** A tab of the right-hand profile panel, beside About. */
 export interface ProfileTab {
   id: string;
@@ -52,7 +54,13 @@ export interface ComposerAccessory { id: string; order?: number; render(props: {
 /** A control in the window's header, right of the chat's name. */
 export interface HeaderAction { id: string; order?: number; render(view: CrewView): ReactNode }
 /** A section of Settings, after the app's own. */
-export interface SettingsSectionEntry { id: string; order?: number; label: string; render(view: CrewView): ReactNode }
+export interface SettingsSectionEntry {
+  id: string; order?: number; label: string; render(view: CrewView): ReactNode;
+  /** Row titles settings search finds in this section (translated). */
+  rows?(): string[];
+  /** Hidden while Advanced mode is off; search still finds it. */
+  advanced?: boolean;
+}
 /** An item of a bot's or channel's context menu. `appliesTo` defaults to bots. */
 export interface ChatMenuItem {
   id: string;

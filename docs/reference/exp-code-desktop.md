@@ -227,6 +227,72 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
+- **Notifications.** A bot that finishes, needs an approval or an answer, or fails raises a system
+  banner unless its chat is open in the focused window; one banner per bot, a newer one replaces the
+  older, and a click opens that chat. **Settings → Notifications** turns each kind on or off, sets each
+  bot's or channel's rule (everything, only when it needs you, or off) and keeps a feed of recent
+  notices. The dock badge counts chats with an unread reply. Other Crew features notify through
+  `notifyCrew` in `main/crew-features/shell/index.ts`.
+- **Spending, caps and pausing.** Crew counts the credits each run used (the gateway's charge on every
+  model response; 1 credit = 1 cent) per bot, shown in **Settings → Spending** and a bot's **Usage**
+  tab, with a CSV export. Work a lead hands to a teammate is charged to the teammate (the runner reports
+  each delegated task's cost by agent on the `subagent` tool's end event). A cap in credits per day, per
+  month or in total, for one bot, for a channel (every member's work in it, set in the channel's **Usage**
+  tab) or for every bot together, is checked before new work starts (a run that crosses it finishes); a
+  lead is told not to hand work to a paused or capped teammate. A bot at its cap, or
+  paused from its menu (**Pause bot**, **Pause every bot**, or the menu bar item), keeps new messages,
+  triggers included, under the message box until it is resumed or the cap is raised (a message sent with a
+  skill keeps it); pausing also stops what it is doing. Bots read their own usage with the `usage_read` tool.
+- **Approvals.** A bot's **Usage** tab sets how it asks before using tools: ask (each tool once per chat),
+  edit files without asking, or use every local tool without asking; tools of connected accounts always
+  ask. Its command allowlist lets exact shell commands run without asking. A lead's level covers the
+  teammates it hands work to, since their work runs inside its run.
+- **Password managers.** A secret can come from 1Password (`op://vault/item/field`) or Bitwarden (an
+  item and field) through their own command-line tools, `op` and `bw`, found only in fixed folders and
+  used only when they answer `--version`. The value is read when a bot's command needs it and is never
+  saved; Bitwarden is unlocked from Settings for 30 minutes at a time and the session stays in memory.
+- **Updates.** **Settings → Updates** checks the app's GitHub releases (`exp-code-desktop-v*` tags of
+  experientiallabs/experiential) and nothing else, downloads the installer for this computer, checks it
+  against the release's `.sha256` file (a mismatch deletes it), then installs: an AppImage is replaced
+  and restarted, a `.deb` opens in the system installer, a `.dmg` opens for you to drag the app. It can
+  check automatically and install an AppImage when the computer is idle and no bot works. What's new
+  shows the release notes once after an update.
+- **Activity.** **Settings → Insights** shows credits per day, by bot and by model over 30 days; a run in
+  Spending opens its trace, a timeline of model responses, tools and each teammate's work. A credit or
+  plan limit shows as a card in the chat; the header shows the chat's credits and the message box a ring
+  for the day's plan usage. A notice appears when the disk holding Crew's data is nearly full.
+- **Inbox, tour and shortcuts.** The bell in the header (or Cmd/Ctrl+Shift+Y) opens recent notifications;
+  a chat opened with replies you have not seen shows a **New** line above the first. A short tour shows
+  Crew's parts once (Settings → Help replays it; Cmd/Ctrl+/ lists the shortcuts). The Crew menu has New
+  bot (Cmd/Ctrl+N), New channel, Go to chat 1 to 9, previous and next chat, and Find in conversation
+  (Cmd/Ctrl+F); a global shortcut (Control+Option+C, or Ctrl+Alt+C on Linux) brings Crew forward.
+- **Appearance.** **Settings → Appearance** has color themes, an imported theme file (color tokens only,
+  checked strictly), the bot's color for your messages, showing tool steps, chat width, interface font,
+  text size and spell checking. The window reopens where it was; right-click offers spelling fixes.
+- **Settings search and Advanced mode.** The search box above the sections finds sections and the rows in
+  them and scrolls to the row. Turning **Advanced mode** off (per computer) hides technical sections such as
+  Diagnostics; search still finds them, marked Advanced.
+- **Secrets.** **Settings → Secrets** keeps keys and tokens in the system keychain (Electron
+  safeStorage), with a `.env` import and a choice of which bots may use each. Values never reach the
+  window or a model: a bot lists the names with `secrets_list` and runs a command with some of them in
+  its environment through `secrets_run` (asks once per chat), whose output shows `[NAME]` in place of
+  any value.
+- **Startup and power.** **Settings → Startup and power**: open at login (installed builds; starts
+  hidden in the menu bar), the menu bar item (who works, who waits, pause every bot), keep running when
+  the window closes, and keep the computer awake while bots work (not on battery unless allowed).
+  `--hidden` starts Crew without its window; a second `--hidden` launch leaves it hidden.
+- **Links.** `exp-crew://bot/<id>`, `exp-crew://channel/<id>`, `exp-crew://thread/<conversation>?owner=<id>`
+  and `exp-crew://settings/<section>` bring the window forward and open that chat or page. They never
+  send, stop or create anything; a link that arrives while Crew starts opens once its bots are loaded.
+  **Copy link** is in every bot's and channel's menu. Installed builds register the scheme.
+- **Language.** **Settings → Language** follows the system or picks one of 19 languages; Persian turns
+  the window right to left. Crew's text lives in `renderer/crew/locales/`, English first; a unit test
+  fails on hard-coded English under `renderer/crew/` and on a pack missing a key or a placeholder.
+- **First run and diagnostics.** On an empty profile Crew asks your name (bots use it), helps make a
+  first bot or the ready crew, and sets notifications and keep-awake, then opens the chat
+  (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it). **Settings → Diagnostics** copies or saves a bug-report
+  file (versions, settings, recent runs and the log; no messages, files, names or secrets) and opens
+  Crew's data folder. `EXP_CODE_DESKTOP_NOTIFICATIONS=record` keeps banners in the app for tests.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

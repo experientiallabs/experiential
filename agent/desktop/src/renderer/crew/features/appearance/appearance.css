@@ -1,0 +1,91 @@
+/* Crew appearance: themes, chat width, fonts and text size, read from data attributes on <html>. */
+
+/* Themes redefine only the color tokens of renderer/style.css; Light and Dark still pick the arm. */
+:root[data-crew-theme="graphite"] {
+  --color-background: light-dark(#f3f4f6, #121417);
+  --color-surface: light-dark(#fbfbfc, #1b1e22);
+  --color-surface-subtle: light-dark(#eceef1, #252930);
+  --color-hover: light-dark(#e6e8ec, rgb(255 255 255 / .07));
+  --color-line: light-dark(#e1e4e8, rgb(255 255 255 / .12));
+  --color-line-strong: light-dark(#d2d6dc, rgb(255 255 255 / .22));
+  --color-muted: light-dark(#5f6670, #a4abb5);
+  --color-accent: light-dark(#3d5a80, #b4c8e6);
+  --color-on-accent: light-dark(#ffffff, #0f1216);
+  --color-accent-soft: light-dark(#e6edf6, rgb(180 200 230 / .16));
+}
+:root[data-crew-theme="paper"] {
+  --color-background: light-dark(#f6f2ea, #17150f);
+  --color-surface: light-dark(#fffdf8, #201d16);
+  --color-surface-subtle: light-dark(#efe9dd, #2a261d);
+  --color-hover: light-dark(#ebe4d6, rgb(255 248 230 / .07));
+  --color-line: light-dark(#e6dfd0, rgb(255 248 230 / .13));
+  --color-line-strong: light-dark(#d9cfbb, rgb(255 248 230 / .23));
+  --color-ink: light-dark(#2a2418, #efe8da);
+  --color-muted: light-dark(#776c58, #b8ad98);
+  --color-accent: light-dark(#9a5b13, #f0c27a);
+  --color-on-accent: light-dark(#ffffff, #17150f);
+  --color-accent-soft: light-dark(#f6ead6, rgb(240 194 122 / .16));
+}
+:root[data-crew-theme="contrast"] {
+  --color-background: light-dark(#ffffff, #000000);
+  --color-surface: light-dark(#ffffff, #000000);
+  --color-surface-subtle: light-dark(#f0f0f0, #141414);
+  --color-hover: light-dark(#e4e4e4, #262626);
+  --color-ink: light-dark(#000000, #ffffff);
+  --color-ink-soft: light-dark(#1a1a1a, #e8e8e8);
+  --color-muted: light-dark(#3d3d3d, #d0d0d0);
+  --color-muted-2: light-dark(#4d4d4d, #c4c4c4);
+  --color-line: light-dark(#8a8a8a, #8a8a8a);
+  --color-line-strong: light-dark(#4d4d4d, #c4c4c4);
+  --color-line-focus: light-dark(#000000, #ffffff);
+  --color-accent: light-dark(#005c2a, #7dffa4);
+  --color-on-accent: light-dark(#ffffff, #000000);
+  --color-accent-soft: light-dark(#d4f2df, #0f3a1e);
+  --color-danger: light-dark(#b00000, #ff8080);
+}
+
+/* Interface font. */
+:root[data-crew-font="system"] { --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif; }
+:root[data-crew-font="mono"] { --font-sans: "Geist Mono", ui-monospace, monospace; }
+
+/* Chat width: the transcript column and the message box under it. */
+:root { --crew-chat-width: 760px; }
+:root[data-crew-width="narrow"] { --crew-chat-width: 620px; }
+:root[data-crew-width="wide"] { --crew-chat-width: 1040px; }
+main [class~="max-w-[760px]"]:has(> [data-testid="turn"]) { max-width: var(--crew-chat-width); }
+main [class~="max-w-[816px]"]:has(textarea) { max-width: calc(var(--crew-chat-width) + 56px); }
+
+/* Chat text size: the person's messages and the bots' replies. */
+:root[data-crew-text="small"] { --crew-chat-text: 13px; --crew-bubble-text: 13px; }
+:root[data-crew-text="large"] { --crew-chat-text: 17px; --crew-bubble-text: 16px; }
+:root:is([data-crew-text="small"], [data-crew-text="large"]) .crew-message-body { font-size: var(--crew-chat-text); }
+:root:is([data-crew-text="small"], [data-crew-text="large"]) .crew-user-bubble { font-size: var(--crew-bubble-text); }
+
+/* Tool steps folded under each reply. */
+:root[data-crew-hide-steps] details.crew-activity { display: none; }
+
+/* The person's own messages in a bot's chat, in that bot's color. */
+:root[data-crew-bot-bubbles][data-crew-chat-color] .crew-user-bubble { background: var(--crew-bubble); }
+:root[data-crew-chat-color="green"] { --crew-bubble: light-dark(#e4f6ea, rgb(182 247 200 / .16)); }
+:root[data-crew-chat-color="blue"] { --crew-bubble: light-dark(#e5eefb, rgb(169 200 255 / .16)); }
+:root[data-crew-chat-color="violet"] { --crew-bubble: light-dark(#eee9fa, rgb(203 184 255 / .16)); }
+:root[data-crew-chat-color="amber"] { --crew-bubble: light-dark(#f8eedd, rgb(255 210 138 / .16)); }
+:root[data-crew-chat-color="rose"] { --crew-bubble: light-dark(#f9e6eb, rgb(255 179 196 / .16)); }
+:root[data-crew-chat-color="slate"] { --crew-bubble: light-dark(#eceef1, rgb(207 213 221 / .16)); }
+
+/* Find in conversation. */
+.crew-find {
+  position: fixed; z-index: 40; top: 64px; right: 24px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px;
+  border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14);
+}
+.crew-find input { width: 168px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--color-ink); outline: none; }
+.crew-find input::-webkit-search-cancel-button { display: none; }
+.crew-find-count { min-width: 64px; padding-right: 4px; font-size: 11px; color: var(--color-muted); text-align: right; font-variant-numeric: tabular-nums; }
+::highlight(crew-find) { background-color: light-dark(#fde68a, rgb(253 230 138 / .32)); color: inherit; }
+::highlight(crew-find-current) { background-color: light-dark(#f59e0b, #d97706); color: light-dark(#000000, #ffffff); }
+
+/* Settings. */
+.crew-appearance-keys { display: flex; align-items: center; gap: 8px; }
+.crew-appearance-keys kbd, .crew-appearance-kbd { padding: 4px 8px; border-radius: 6px; background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: 12px; color: var(--color-ink-soft); }
+.crew-appearance-recording { min-width: 120px; outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-appearance-segment { min-width: 220px; }

@@ -38,6 +38,8 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
     // All runtime imports are bundled. Returning false also disables dependency collection.
     beforeBuild: async () => false,
     publish: null,
+    // Crew's links (exp-crew://bot/<id>) open the app; they never send or change anything.
+    protocols: [{ name: "exp-code Crew link", schemes: ["exp-crew"] }],
     forceCodeSigning: release && platform === "darwin",
     mac: {
       target: installers ? [{ target: "dmg", arch: ["arm64"] }, { target: "zip", arch: ["arm64"] }] : ["dir"],

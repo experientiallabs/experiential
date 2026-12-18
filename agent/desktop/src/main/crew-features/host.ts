@@ -1,7 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
-import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent } from "../../shared.js";
+import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type SkillRef } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
@@ -24,7 +24,7 @@ export interface CrewFeatureApp {
   emit(event: DesktopEvent): void;
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
-  send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -76,7 +76,7 @@ export class CrewFeatureHost implements CrewHooks {
       chatFor: (id) => this.app.roster.chatFor(id),
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
-      send: (chat, prompt) => this.app.send(chat, prompt),
+      send: (chat, prompt, skill) => this.app.send(chat, prompt, skill),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -123,6 +123,14 @@ export class CrewFeatureHost implements CrewHooks {
     await Promise.all(this.features.map(async (feature) => {
       try { await feature.onRemoved?.(kind, record, this.context(feature)); } catch (error) { this.report(feature.title, error as Error); }
     }));
+  }
+
+  /** Whether a feature keeps this message instead of running it now. */
+  async hold(plan: CrewRunPlan): Promise<boolean> {
+    for (const feature of this.features) {
+      if (await feature.holdSend?.(plan, this.context(feature))) return true;
+    }
+    return false;
   }
 
   /** The instructions and tools every feature adds to this run. */

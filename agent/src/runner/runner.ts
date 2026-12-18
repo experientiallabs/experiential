@@ -46,7 +46,7 @@ import { currentRun, EventLog, readEventLog } from "./event-log.js";
 import { listWorkFiles } from "./files.js";
 import { createHostBrowserTool } from "./host-browser.js";
 import { readInbox } from "./inbox.js";
-import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE, type ToolMedia, type ToolProgress } from "./protocol.js";
+import { type RunEndStatus, type RunSpec, type RunStatus, SESSION_FILE, type SubagentSpend, type ToolMedia, type ToolProgress } from "./protocol.js";
 import { EventPusher } from "./push.js";
 import { repairDanglingToolCalls, RESUME_NOTE } from "./recovery.js";
 import { type SandboxAccount, sandboxBashOperations, sandboxEditOperations, sandboxMediaFileOperations, sandboxReadOperations, sandboxWriteOperations } from "./sandbox.js";
@@ -146,6 +146,17 @@ export function toolProgress(result: unknown): ToolProgress | undefined {
 const MEDIA_KINDS = new Set(["image", "audio", "video", "transcript"]);
 
 /** The `media` field of a media tool's `tool_end`: the files it produced (never on a failure). */
+/** Each delegated task's cost from a subagent call's results, for the host to charge to the agent that did it. */
+export function subagentSpend(results: unknown): SubagentSpend[] {
+  if (!Array.isArray(results)) return [];
+  return results.flatMap((result): SubagentSpend[] => {
+    const entry = result as { agent?: unknown; model?: unknown; usage?: { costUsd?: unknown } } | null;
+    const cost = entry?.usage?.costUsd;
+    if (!entry || typeof entry.model !== "string" || typeof cost !== "number" || !Number.isFinite(cost) || cost <= 0) return [];
+    return [{ ...(typeof entry.agent === "string" && entry.agent ? { agent: entry.agent } : {}), model: entry.model, costUsd: cost }];
+  });
+}
+
 export function mediaOf(result: unknown, isError: boolean): { media?: ToolMedia[] } {
   if (isError) return {};
   const media = (result as { details?: { media?: unknown } } | undefined)?.details?.media;
@@ -454,7 +465,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           emit({ type: "todo", items: normalizeTodos(details?.todos) });
         }
         // Subagents bill on the run's key; their settled cost is the run's cost too.
+        let spend: SubagentSpend[] | undefined;
         if (event.toolName === "subagent") {
+          spend = subagentSpend((event.result as { details?: { results?: unknown } } | undefined)?.details?.results);
           const spent = (event.result as { details?: { totalCostUsd?: unknown } } | undefined)?.details?.totalCostUsd;
           if (typeof spent === "number" && Number.isFinite(spent) && spent > 0) {
             status.costUsd += spent;
@@ -471,7 +484,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
           isError: event.isError,
           output: tail(toolOutputText(event.result), TOOL_OUTPUT_EVENT_CHARS),
           durationMs: event.durationMs ?? 0,
-          ...mediaOf(event.result, event.isError)
+          ...mediaOf(event.result, event.isError),
+          ...(spend?.length ? { spend } : {})
         });
         const details = (event.result as { details?: AskUserDetails } | undefined)?.details;
         if (event.toolName === "ask_user" && !event.isError && details !== undefined && details.answer === undefined) {

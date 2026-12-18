@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, SkillRef } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
 export type { CrewRunPlan };
@@ -22,7 +22,7 @@ export interface CrewFeatureContext {
   /** Sends an event to the feature's renderer module (`useCrewFeatureEvent`). */
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
-  send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -69,6 +69,11 @@ export interface CrewFeature {
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
+  /**
+   * Called before a message runs. Return true to keep the message instead (the feature sends it later
+   * with `ctx.send`): a paused or capped bot, for example. The send then returns the unchanged conversation.
+   */
+  holdSend?(plan: CrewRunPlan, ctx: CrewFeatureContext): boolean | Promise<boolean>;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */
   migrateExtension?(value: unknown, kind: CrewChatKind): unknown;
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;

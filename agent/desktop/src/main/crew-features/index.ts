@@ -1,3 +1,8 @@
+import { appearanceFeature } from "./appearance/index.js";
+import { inboxFeature } from "./inbox/index.js";
+import { insightsFeature } from "./insights/index.js";
+import { shellFeature } from "./shell/index.js";
+import { updatesFeature } from "./updates/index.js";
 import type { CrewFeature } from "./types.js";
 
 /**
@@ -6,4 +11,9 @@ import type { CrewFeature } from "./types.js";
  * See `renderer/crew/EXTENDING.md`.
  */
 export const crewFeatures: readonly CrewFeature[] = [
+  shellFeature,
+  updatesFeature,
+  insightsFeature,
+  inboxFeature,
+  appearanceFeature,
 ];

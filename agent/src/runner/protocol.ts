@@ -120,6 +120,9 @@ export interface ToolProgress {
   percent: number;
 }
 
+/** One delegated task's settled cost: the named agent it ran as (absent for an unnamed helper) and its model. */
+export interface SubagentSpend { agent?: string; model: string; costUsd: number }
+
 export type RunEndStatus = "complete" | "aborted" | "limit" | "error" | "interrupted";
 
 /** One line of events.jsonl and one pushed event. */
@@ -138,7 +141,8 @@ export type RunEventBody =
   /** The tail of a running tool's output so far (bash), and a media job's progress when it reports one. */
   | { type: "tool_update"; id: string; output: string; progress?: ToolProgress }
   /** media: the files a media tool produced (absent for every other tool and on failure). */
-  | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number; media?: ToolMedia[] }
+  /** spend: what each delegated task of a `subagent` call cost, by the agent it ran as (absent for every other tool). */
+  | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number; media?: ToolMedia[]; spend?: SubagentSpend[] }
   /** The agent's task list, replaced whole on every todo_write. */
   | { type: "todo"; items: TodoItem[] }
   /** The agent asked the user something and ended its turn. */

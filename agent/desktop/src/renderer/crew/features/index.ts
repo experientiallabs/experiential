@@ -3,4 +3,8 @@
  * (`slots/*.ts`). Adding a feature is one line here (and one in `main/crew-features/index.ts`).
  * See `../EXTENDING.md`.
  */
-export {};
+import "./shell/index.js";
+import "./updates/index.js";
+import "./insights/index.js";
+import "./inbox/index.js";
+import "./appearance/index.js";

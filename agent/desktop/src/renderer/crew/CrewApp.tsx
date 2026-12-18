@@ -23,8 +23,10 @@ import { composerAccessories } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
 import { settingsSections } from "./slots/settings.js";
+import { settingsWords } from "./settings-words.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
+import { useT } from "./locales/use-locale.js";
 
 const emptyState: DesktopState = { projects: [], conversations: [], active: [], queued: [], limit: 1, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 const emptyRoster: CrewRoster = { bots: [], channels: [] };
@@ -35,6 +37,7 @@ const recordOf = (roster: CrewRoster, chat: CrewChat | null): CrewBot | CrewChan
   !chat ? undefined : chat.kind === "bot" ? roster.bots.find((entry) => entry.id === chat.id) : roster.channels.find((entry) => entry.id === chat.id);
 
 export function CrewApp() {
+  const t = useT();
   const [state, setState] = useState<DesktopState>(emptyState);
   const [roster, setRoster] = useState<CrewRoster>(emptyRoster);
   const [selected, setSelected] = useState<CrewChat | null>(null);
@@ -166,12 +169,12 @@ export function CrewApp() {
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || state.active.length > 0 || sending.size > 0,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
     onRefresh: () => void refresh(true).catch((failure) => setError(message(failure))),
-    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser.")) };
+    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed"))) };
   const navigation = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span><span className="text-[13px] text-muted">Crew</span></div>
     <CrewSidebar view={view}
       newBot={() => setEditing({ kind: "bot", bot: null })}
-      newChannel={() => roster.bots.length < 2 ? setError("Create at least two bots to start a channel.") : setEditing({ kind: "channel", channel: null })}
+      newChannel={() => roster.bots.length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null })}
       actions={{
         edit: (chat) => chat.kind === "bot" ? setEditing({ kind: "bot", bot: roster.bots.find((entry) => entry.id === chat.id) ?? null })
           : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
@@ -179,7 +182,7 @@ export function CrewApp() {
         remove: (chat) => void remove(() => chat.kind === "bot" ? window.desktop.crew.removeBot(chat.id) : window.desktop.crew.removeChannel(chat.id)),
       }} />
     {!signingIn && (state.connected || state.account) && <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
-      onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
+      onOpen={() => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed")))} />}
     <AccountMenu {...accountProps} />
   </>;
   const heading = <>
@@ -192,7 +195,7 @@ export function CrewApp() {
     </>}
   </>;
   const notices = <>
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
   const launch = (skill: SkillRef) => void send(skill);
@@ -201,11 +204,11 @@ export function CrewApp() {
     remove={() => void remove(() => window.desktop.crew.removeBot(bot.id))} changed={(problem) => problem ? setError(problem) : void refresh().catch(() => {})} />
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} files={files} canRun={canSend} launch={launch} openFile={preview.open}
       edit={() => setEditing({ kind: "channel", channel })} remove={() => void remove(() => window.desktop.crew.removeChannel(channel.id))} />
-    : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">Choose a bot or a channel to see its profile, skills and files.</p></div>;
+    : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">{t("crew.app.chooseChat")}</p></div>;
   const signedOut = !state.connected && roster.bots.length === 0;
-  const status = review ? <span className="sr-only">Approval requested for {review.tool}</span>
-    : queued || (startingHere && !running && state.active.length >= state.limit) ? `Queued: ${state.active.length} chats are working. This one starts when one finishes.`
-    : startingHere ? "Starting..." : running ? `${speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? "The bot"} is working` : "";
+  const status = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
+    : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })
+    : startingHere ? t("crew.app.starting") : running ? t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") }) : "";
   return <ModelNames.Provider value={modelNamer(state.models)}>
     <CrewViewContext.Provider value={view}>
       <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile}>
@@ -217,8 +220,8 @@ export function CrewApp() {
               <div className="mx-auto max-w-[760px] space-y-8 py-8">
                 {!turns.length && <div className="mx-auto max-w-[560px] pt-[10vh] text-center">
                   <div className="mb-5 flex justify-center">{bot ? <BotAvatar bot={bot} size={72} /> : <ChannelAvatar size={72} />}</div>
-                  <h1 className="text-[26px] font-medium tracking-[-0.035em]">{bot ? `Say hi to ${bot.name}` : `${channel?.name ?? "Channel"} is ready`}</h1>
-                  <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : `${lead?.name ?? "The lead"} reads your message and hands parts of the work to the others, who work at the same time on their own models.`}</p>
+                  <h1 className="text-[26px] font-medium tracking-[-0.035em]">{bot ? t("crew.app.sayHi", { name: bot.name }) : t("crew.app.channelReady", { name: channel?.name ?? t("crew.app.channel") })}</h1>
+                  <p className="mt-3 text-sm leading-6 text-muted">{bot ? t("crew.app.botIntro", { name: bot.name, model: modelNamer(state.models)(bot.model) }) : t("crew.app.channelIntro", { lead: lead?.name ?? t("crew.app.theLead") })}</p>
                 </div>}
                 {turns.map((turn) => <CrewTurn key={turn.id} turn={turn} speaker={channel ? speakerOf(turn.id) : bot} bots={roster.bots}
                   running={state.active.some((run) => run.runId === turn.id)} answer={setPrompt} />)}
@@ -226,23 +229,23 @@ export function CrewApp() {
               </div>
             </div>
             <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
-              {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect your bots to their models."}</p>}
+              {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}</p>}
               {waitingChat && <button className="mb-3 text-xs text-accent" onClick={() => select("leadId" in waitingChat ? { kind: "channel", id: waitingChat.id } : { kind: "bot", id: waitingChat.id })}>
-                {`${waitingChat.name} is waiting for your approval`}</button>}
+                {t("crew.app.waitingApproval", { name: waitingChat.name })}</button>}
               <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send()} running={running || queued}
                 onStop={() => { if (conversationId) void window.desktop.stop(conversationId).catch((failure) => setError(message(failure))); }}
-                sendDisabled={!prompt.trim() || !canSend} placeholder={bot ? `Message ${bot.name}...` : `Message ${channel?.name ?? "the channel"}...`}
+                sendDisabled={!prompt.trim() || !canSend} placeholder={t("crew.app.messagePlaceholder", { name: bot ? bot.name : channel?.name ?? t("crew.app.theChannel") })}
                 above={review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
                 tools={<span className="flex min-w-0 items-center gap-1">
                   {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
-                  <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>
+                  <span className="truncate px-1 text-[11px] text-muted" title={t("crew.app.model")}>{channel ? t("crew.app.leadModel", { name: lead?.name ?? t("crew.app.none"), model: lead ? modelNamer(state.models)(lead.model) : "" }) : bot ? modelNamer(state.models)(bot.model) : ""}</span>
                 </span>}
                 status={status} />
             </div>
           </>}
       </DesktopLayout>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
-        extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view) }))} />
+        extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} />
       {editing?.kind === "bot" && <BotEditor bot={editing.bot} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}

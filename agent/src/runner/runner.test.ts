@@ -7,7 +7,7 @@ import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fa
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
-import { mediaOf, runOnce, type RunnerOptions, STOPPED_NOTE, toolProgress } from "./runner.js";
+import { mediaOf, subagentSpend, runOnce, type RunnerOptions, STOPPED_NOTE, toolProgress } from "./runner.js";
 import { freshState, saveState } from "./state.js";
 
 let root: string;
@@ -527,4 +527,14 @@ describe("media tool events", () => {
     expect(toolProgress({ details: { progress: { status: "done", percent: 1 } } })).toBeUndefined();
     expect(toolProgress({ content: [] })).toBeUndefined();
   });
+});
+
+it("reports what each delegated task cost, by the agent it ran as", () => {
+  expect(subagentSpend([
+    { agent: "orin", model: "experiential-small", usage: { costUsd: 0.02 } },
+    { model: "experiential-large", usage: { costUsd: 0.01 } },
+    { agent: "wren", model: "m", usage: { costUsd: 0 } },
+    null, { agent: "x", usage: { costUsd: 1 } },
+  ])).toEqual([{ agent: "orin", model: "experiential-small", costUsd: 0.02 }, { model: "experiential-large", costUsd: 0.01 }]);
+  expect(subagentSpend(undefined)).toEqual([]);
 });

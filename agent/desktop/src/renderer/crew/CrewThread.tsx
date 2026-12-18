@@ -9,13 +9,15 @@ import { useModelName } from "../components/ModelPicker.js";
 import { creditsLabel } from "../components/TurnView.js";
 import { messageRenderers } from "./slots/messages.js";
 import { useCrewView } from "./view.js";
+import { useT } from "./locales/use-locale.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 function Handoff({ item, teammate, running }: { item: Delegation; teammate: CrewBot | undefined; running: boolean }) {
+  const t = useT();
   const name = teammate?.name ?? item.agent;
-  const label = item.status === "working" ? (running ? "working" : "stopped") : item.status === "done" ? "done" : "could not finish";
-  return <section className="crew-handoff" data-status={item.status} aria-label={`Handed to ${name}`}>
+  const label = item.status === "working" ? (running ? t("crew.thread.working") : t("crew.thread.stopped")) : item.status === "done" ? t("crew.thread.done") : t("crew.thread.couldNotFinish");
+  return <section className="crew-handoff" data-status={item.status} aria-label={t("crew.thread.handedTo", { name })}>
     <div className="flex items-center gap-2 text-[13px]">
       {teammate ? <BotAvatar bot={teammate} size={22} state={item.status === "working" && running ? "working" : undefined} /> : null}
       <strong>{name}</strong>
@@ -35,6 +37,7 @@ function Handoff({ item, teammate, running }: { item: Delegation; teammate: Crew
 export function CrewTurn({ turn, speaker, bots, running, answer }: {
   turn: Turn; speaker: CrewBot | undefined; bots: CrewBot[]; running: boolean; answer: (value: string) => void;
 }) {
+  const t = useT();
   const modelName = useModelName();
   const crew = useCrewView();
   const view = turnView(turn.events);
@@ -49,6 +52,8 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   const eventCards = turn.events.flatMap((event) => renderers.flatMap((entry) => "event" in entry && entry.event === event.type
     ? [<Fragment key={`event-${entry.id}-${event.seq}`}>{entry.render({ event, turn, running, view: crew })}</Fragment>] : []));
   const tools = view.tools.filter(([, tool]) => tool.name !== "subagent" && !toolCard(tool.name));
+  // An error a feature draws as its own card (a usage limit, for example) leaves the plain error line.
+  const replacedErrors = new Set(turn.events.flatMap((event) => event.type === "error" && renderers.some((entry) => "event" in entry && entry.event === "error" && entry.replaces?.(event)) ? [event.message] : []));
   const startedAt = turn.events[0]?.ts;
   const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
   return <article className="space-y-5" data-testid="turn">
@@ -58,17 +63,17 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
       {speaker ? <BotAvatar bot={speaker} size={34} state={running ? "working" : undefined} /> : <span className="w-[34px]" />}
       <div className="crew-message-body">
         <div className="crew-message-head">
-          <strong>{speaker?.name ?? "Bot"}</strong>
+          <strong>{speaker?.name ?? t("crew.thread.bot")}</strong>
           {startedAt && <span>{time.format(startedAt)}</span>}
           {view.model && <span title={view.model}>{modelName(view.model)}</span>}
-          {running && <LoaderCircle size={12} className="animate-spin text-muted" aria-label="Working" />}
+          {running && <LoaderCircle size={12} className="animate-spin text-muted" aria-label={t("crew.thread.workingLabel")} />}
         </div>
         {view.todos.length > 0 && <div className="crew-activity p-3 text-sm">{view.todos.map((todo, index) => <div className="flex items-center gap-2 py-0.5" key={index}>
           {todo.status === "completed" ? <Check size={13} /> : <span className="h-3 w-3 rounded-full border border-line-strong" />}
           <span className={todo.status === "completed" ? "text-muted" : ""}>{todo.content}</span>
         </div>)}</div>}
         {tools.length > 0 && <details className="crew-activity" open={running}>
-          <summary><Wrench size={13} />{running ? "Working" : "Work completed"}<span className="ml-auto">{tools.length} {tools.length === 1 ? "step" : "steps"}</span><ChevronDown size={13} /></summary>
+          <summary><Wrench size={13} />{running ? t("crew.thread.workingLabel") : t("crew.thread.workCompleted")}<span className="ml-auto">{t("crew.thread.steps", { count: tools.length })}</span><ChevronDown size={13} /></summary>
           <div className="crew-activity-list">{tools.map(([id, tool]) => <details key={id}>
             <summary className="flex cursor-pointer items-center gap-2 text-xs">{tool.error ? <X size={13} className="text-danger" /> : tool.done ? <Check size={13} /> : <LoaderCircle size={13} className={running ? "animate-spin" : ""} />}<span>{tool.name}</span></summary>
             <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{JSON.stringify(tool.args, null, 2)}</pre>
@@ -79,11 +84,11 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {eventCards}
         {handoffs.map((item, index) => <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} />)}
         {view.text && <Markdown content={view.text} />}
-        {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">Thinking...</p>}
+        {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">{t("crew.thread.thinking")}</p>}
         {view.question && <div className="crew-activity p-3"><p className="text-sm">{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
-        {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
-        {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}
-        {!running && view.cost > 0 && <p className="mt-1 text-[11px] text-muted" title={`$${view.cost.toFixed(4)}`}>Used {creditsLabel(view.cost)}</p>}
+        {view.errors.filter((error) => !replacedErrors.has(error)).map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
+        {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? t("crew.thread.aborted") : view.status === "interrupted" ? t("crew.thread.interrupted") : view.status === "limit" ? t("crew.thread.limit") : t("crew.thread.error")}</p>}
+        {!running && view.cost > 0 && <p className="mt-1 text-[11px] text-muted" title={`$${view.cost.toFixed(4)}`}>{t("crew.thread.used", { credits: creditsLabel(view.cost) })}</p>}
       </div>
     </div>
   </article>;
