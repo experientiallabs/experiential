@@ -5,7 +5,7 @@ import { decide, extract, readFields, readQuestions } from "./data-ask.js";
 import { fromGrid, parseCsv, parseJson, parseJsonLines, sniffDelimiter, typed, type Dataset } from "./data-load.js";
 import { parseStatement, quote, tableName, type QueryResult } from "./data-sql.js";
 import { ChatDatabase, databaseFile, RESULT_ROWS } from "./data-store.js";
-import { docxBlocks, pdfText, xlsxFirstSheet } from "./files-docs.js";
+import { docxBlocks, pdfText, xlsxSheet } from "./files-docs.js";
 import { cleanRelative, confined } from "./files-paths.js";
 import { teamFilesDir, writeTextAtomic } from "./knowledge-io.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
@@ -171,7 +171,7 @@ export function dataTools(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[
           return `Loaded ${relative}:\n${lines.join("\n")}`;
         }
         const bytes = await readFile(absolute);
-        const data = kind === "xlsx" ? fromGrid(xlsxFirstSheet(bytes).table.rows)
+        const data = kind === "xlsx" ? fromGrid(xlsxSheet(bytes, 0).table.rows)
           : kind === "json" ? parseJson(bytes.toString("utf8"))
           : kind === "jsonl" ? parseJsonLines(bytes.toString("utf8"))
           : parseCsv(bytes.toString("utf8"), kind === "tsv" ? "\t" : sniffDelimiter(bytes.toString("utf8", 0, 64 * 1024)));
