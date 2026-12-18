@@ -113,9 +113,11 @@ test("Crew automations: page actions persist across a restart, and only the newe
     await invoke(page, "undo", token);
     await app.close(); app = undefined;
 
-    // Two hours and ten minutes later: two occurrences passed while the app was closed.
+    // Ten minutes past the second hour from now: exactly two occurrences passed while the app was closed,
+    // whatever the minute this test runs at (a flat two hours and ten minutes crosses three after :50).
     gateway.script([{ text: "Inbox checked." }]);
-    launched = await launch(root, gateway, 2 * 3_600_000 + 10 * 60_000); app = launched.app; page = launched.page;
+    const now = Date.now(), hour = 3_600_000;
+    launched = await launch(root, gateway, Math.floor(now / hour) * hour + 2 * hour + 10 * 60_000 - now); app = launched.app; page = launched.page;
     // The catch-up ran before this test signed in, so the late run waits for sign-in; check again now.
     await expect.poll(async () => (await page.evaluate(() => window.desktop.state())).connected).toBe(true);
     await invoke(page, "testAdvanceClock", 0);
