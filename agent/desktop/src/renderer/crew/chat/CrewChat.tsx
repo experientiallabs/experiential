@@ -28,6 +28,7 @@ import { reportFind, useChatRequests } from "./commands-bus.js";
 import { useChatPreferences } from "./preferences.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import "./cards/register.js";
+import { useT } from "../locales/use-locale.js";
 
 export interface CrewChatProps {
   chat: CrewChatRef;
@@ -49,6 +50,7 @@ export interface CrewChatProps {
 
 /** One bot's or channel's conversation: find, transcript, cards, and the message box. */
 export function CrewChat(props: CrewChatProps) {
+  const t = useT();
   const view = useCrewView();
   const { chat, conversationId, turns, lead } = props;
   const modelName = useModelName();
@@ -78,7 +80,7 @@ export function CrewChat(props: CrewChatProps) {
   const commands = useFeatureCommands(chat, view);
   const preferences = useChatPreferences();
   const [suggestion, setSuggestion] = useState<string | null>(null);
-  const name = view.bot?.name ?? view.channel?.name ?? "the bot";
+  const name = view.bot?.name ?? view.channel?.name ?? t("chatui.fork.theBot");
   const reviews = view.reviews.filter((entry) => entry.conversationId === conversationId);
   const pathKey = path.join(",");
   const lastRun = path.at(-1) ?? null;
@@ -111,7 +113,7 @@ export function CrewChat(props: CrewChatProps) {
     if (turn) setSpoken((announcement(turn, props.speakerOf(ended)?.name ?? name) ?? "").replace(/: [\s\S]*$/, ""));
   }, [activeRunId, turns]);
   useEffect(() => { if (!spoken) return; const timer = setTimeout(() => setSpoken(""), 1500); return () => clearTimeout(timer); }, [spoken]);
-  useEffect(() => { if (reviews.length) setSpoken(`${props.speakerOf(activeRunId ?? "")?.name ?? name} needs your approval`); }, [reviews.length]);
+  useEffect(() => { if (reviews.length) setSpoken(t("chatui.chat.needsApproval", { name: props.speakerOf(activeRunId ?? "")?.name ?? name })); }, [reviews.length]);
 
   const report = view.report;
   const act = (action: () => Promise<unknown>) => void action().catch((error) => report(problemText(error)));
@@ -155,14 +157,14 @@ export function CrewChat(props: CrewChatProps) {
     compact: async () => { await chatApi.compact(chat); },
     fork: async () => { if (latestReply) setFork({ ...await chatApi.fork(chat, latestReply), runId: latestReply }); },
     sideQuestion: async (text) => {
-      if (!latestReply) throw new Error("Ask a side question once there is a reply.");
+      if (!latestReply) throw new Error(t("chatui.chat.sideNeedsReply"));
       const side = await chatApi.fork(chat, latestReply, { side: true });
-      setFork({ ...side, runId: latestReply, side: true, title: "Side question" });
+      setFork({ ...side, runId: latestReply, side: true, title: t("chatui.fork.sideQuestion") });
       if (text.trim()) await chatApi.send(chat, text, { conversationId: side.conversationId });
     },
-    openContext: () => document.querySelector<HTMLButtonElement>("[aria-label^='Context ']")?.click(),
+    openContext: () => document.querySelector<HTMLButtonElement>("[data-context-button]")?.click(),
     goal: async (text) => {
-      if (!text.trim()) throw new Error("Describe the goal after /goal.");
+      if (!text.trim()) throw new Error(t("chatui.chat.goalNeedsText"));
       // A channel's members finish a goal together: its rounds read the /goal message themselves.
       if (chat.kind === "channel") { await send(`/goal ${text}`, {}); return; }
       if (startGoal) { await startGoal(text.trim()); return; }
@@ -241,15 +243,15 @@ export function CrewChat(props: CrewChatProps) {
         empty={props.empty}
         after={running && activeRunId ? <div className="mt-6"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
           speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} chat={chat} models={view.state.models} report={report} /></div>
-          : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? "Queued messages wait for you." : ""}</p>} />
+          : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? t("chatui.chat.queuedWait") : ""}</p>} />
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
         {props.notice}
-        <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? "the channel"}
+        <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running}
-          blocked={review ? APPROVAL_BLOCKED_PLACEHOLDER : null} queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
+          blocked={review ? t(APPROVAL_BLOCKED_PLACEHOLDER) : null} queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
           send={send} startGoal={startGoal} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
           above={<>{composerBanners.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
             {review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Quote } from "lucide-react";
+import { useT } from "../locales/use-locale.js";
 
 const LIMIT = 12_000;
 
@@ -8,6 +9,7 @@ const LIMIT = 12_000;
  * next message replies to. Longer selections ask to be shortened.
  */
 export function SelectionQuote({ root, quote }: { root: RefObject<HTMLElement | null>; quote(text: string): void }) {
+  const t = useT();
   const [at, setAt] = useState<{ x: number; y: number; text: string } | null>(null);
   useEffect(() => {
     const element = root.current;
@@ -32,6 +34,6 @@ export function SelectionQuote({ root, quote }: { root: RefObject<HTMLElement | 
   return <button type="button" className="crew-quote-button" style={{ left: at.x, top: at.y }} disabled={long}
     onMouseDown={(event) => event.preventDefault()}
     onClick={() => { quote(at.text); window.getSelection()?.removeAllRanges(); setAt(null); }}>
-    <Quote size={13} aria-hidden="true" />{long ? "Shorten selection" : "Quote"}
+    <Quote size={13} aria-hidden="true" />{long ? t("chatui.quote.shorten") : t("chatui.quote.quote")}
   </button>;
 }

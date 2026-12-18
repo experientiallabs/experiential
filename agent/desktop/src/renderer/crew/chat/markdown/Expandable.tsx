@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT } from "../../locales/use-locale.js";
 
 const MAX_CHARS = 280;
 const MAX_LINES = 6;
@@ -19,10 +20,11 @@ export function foldText(text: string, maxChars = MAX_CHARS, maxLines = MAX_LINE
 
 /** Long plain text folded to a preview with "Show more" / "Show less". */
 export function Expandable({ text, className, maxChars = MAX_CHARS, maxLines = MAX_LINES }: { text: string; className?: string; maxChars?: number; maxLines?: number }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const long = isLong(text, maxChars, maxLines);
   return <div className={className}>
     <div className="md-expandable-text" dir="auto">{long && !open ? foldText(text, maxChars, maxLines) : text}</div>
-    {long && <button type="button" className="md-link-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
+    {long && <button type="button" className="md-link-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("chatui.message.showLess") : t("chatui.question.showMore")}</button>}
   </div>;
 }

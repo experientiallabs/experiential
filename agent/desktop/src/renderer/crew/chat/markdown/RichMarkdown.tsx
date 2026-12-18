@@ -11,6 +11,9 @@ import { INLINE_CLASS, remarkInline } from "./remark-inline.js";
 import { RichTable, type TableCell, type TableData } from "./RichTable.js";
 import { escapeCurrency, localPath, repairTables, SETTINGS_LINK, settingsLinkSection, splitBlocks, textDirection } from "./text.js";
 
+/** The file name an ```html fence shows and saves as. */
+const HTML_SNIPPET_NAME = "snippet.html";
+
 export interface RichMarkdownProps {
   content: string;
   streaming?: boolean;
@@ -75,7 +78,7 @@ function components(options: { onInsert?(text: string): void; onOpenFile?(path: 
       const language = /language-([\w+#.-]+)/.exec(className)?.[1] ?? "";
       if (language === "draft") return <DraftCard text={code} onInsert={options.onInsert} />;
       if (language === "mermaid") return <DiagramCard code={code} />;
-      if (language === "html") return <HtmlPreview html={code} title="snippet.html" initialView="source" />;
+      if (language === "html") return <HtmlPreview html={code} title={HTML_SNIPPET_NAME} initialView="source" />;
       return <CodeCard code={code} language={language} />;
     },
     code({ className, children }) {

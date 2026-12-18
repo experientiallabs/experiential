@@ -4,8 +4,9 @@ import { useDismissed } from "./pending.js";
 import { ConnectorCard, NoticeCard, ProfileChangeCard, SecretCard, SignInCard } from "./ToolCards.js";
 import { TurnFiles } from "./TurnFiles.js";
 import type { ToolView } from "../../../events.js";
+import { t } from "../../locales/use-locale.js";
 
-const botName = (view: CrewView) => view.bot?.name ?? "The bot";
+const botName = (view: CrewView) => view.bot?.name ?? t("crew.app.theBot");
 const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 function Dismissable({ view, toolId, tool, kind, running }: { view: CrewView; toolId: string; tool: ToolView; kind: "connector" | "notice"; running: boolean }) {

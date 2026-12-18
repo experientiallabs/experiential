@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { RunEvent, Turn } from "../../../../shared.js";
+import { t } from "../../locales/use-locale.js";
 
 /** A file the bot created or changed in one turn. */
 export interface TurnFileChange { path: string; size: number | null; status: "new" | "changed" }
@@ -43,9 +44,9 @@ export function turnFileChanges(turn: Turn, previous: Turn | undefined): TurnFil
 /** "12 KB" */
 export function fileSize(bytes: number | null): string {
   if (bytes === null) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024) return t("chatui.size.b", { n: String(bytes) });
+  if (bytes < 1024 * 1024) return t("chatui.size.kb", { n: Math.round(bytes / 1024) });
+  return t("chatui.size.mb", { n: (bytes / 1024 / 1024).toFixed(1) });
 }
 
 // The file open beside the chat. One per window: any card can open it; the pane the builder places shows it.

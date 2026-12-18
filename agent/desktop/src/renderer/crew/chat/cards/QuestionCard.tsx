@@ -1,6 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { MultiQuestionCard, parseAnswers, SettledAnswers, type AskedQuestion } from "./MultiQuestion.js";
+import { useT } from "../../locales/use-locale.js";
 
 const FOLD_AT = 280;
 
@@ -8,7 +9,7 @@ const FOLD_AT = 280;
  * A list of choices with keyboard shortcuts 1 to 9 and an optional free answer. Used by the
  * question card and by any card that offers choices that are not from a bot's question.
  */
-export function OptionCard({ label, title, options, disabled = false, allowOther = true, otherLabel = "Something else", onPick, onDismiss }: {
+export function OptionCard({ label, title, options, disabled = false, allowOther = true, otherLabel, onPick, onDismiss }: {
   /** The card's accessible name. */
   label: string;
   title?: ReactNode;
@@ -19,6 +20,7 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
   onPick(text: string): void;
   onDismiss?(): void;
 }) {
+  const t = useT();
   const [other, setOther] = useState(false);
   const [draft, setDraft] = useState("");
   const inputId = useId();
@@ -36,23 +38,23 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
   }
   return <section className="crew-card" aria-label={label} onKeyDown={pickByKey}>
     {title}
-    <div className="crew-card-options" role="group" aria-label="Choices">
+    <div className="crew-card-options" role="group" aria-label={t("chatui.question.choices")}>
       {options.map((option, index) => <button type="button" key={`${index}-${option}`} className="crew-card-option" disabled={disabled}
         aria-keyshortcuts={index < 9 ? String(index + 1) : undefined} onClick={() => onPick(option)}>
         {index < 9 && <kbd aria-hidden>{index + 1}</kbd>}<span>{option}</span>
       </button>)}
       {allowOther && !other && <button type="button" className="crew-card-option text-muted" disabled={disabled} onClick={() => setOther(true)}>
-        <kbd aria-hidden /><span>{otherLabel}</span>
+        <kbd aria-hidden /><span>{otherLabel ?? t("chatui.question.somethingElse")}</span>
       </button>}
     </div>
     {allowOther && other && <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <label htmlFor={inputId} className="sr-only">Your answer</label>
-      <input id={inputId} autoFocus value={draft} disabled={disabled} placeholder="Type your answer" maxLength={4000}
+      <label htmlFor={inputId} className="sr-only">{t("chatui.question.yourAnswer")}</label>
+      <input id={inputId} autoFocus value={draft} disabled={disabled} placeholder={t("chatui.question.type")} maxLength={4000}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOther(false); setDraft(""); } }} />
-      <button type="submit" className="button primary" disabled={disabled || !draft.trim()}>Send</button>
+      <button type="submit" className="button primary" disabled={disabled || !draft.trim()}>{t("chatui.message.send")}</button>
     </form>}
-    {onDismiss && <div className="crew-card-actions"><button type="button" className="crew-card-link" onClick={onDismiss}>Dismiss</button></div>}
+    {onDismiss && <div className="crew-card-actions"><button type="button" className="crew-card-link" onClick={onDismiss}>{t("chatui.question.dismiss")}</button></div>}
   </section>;
 }
 
@@ -67,40 +69,41 @@ export function QuestionCard({ question, answered, running, answer, botName, sto
   /** The turn was stopped before the user answered. */
   stopped?: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const many = question.questions?.length && (question.questions.length > 1 || question.questions.some((entry) => entry.multiple)) ? question.questions : null;
   if (many) {
     if (answered !== null) {
       const answers = parseAnswers(many, answered);
-      return <section className="crew-card crew-card-settled" aria-label="Answered questions">
-        <p className="crew-card-meta">{botName} asked {many.length === 1 ? "a question" : `${many.length} questions`}</p>
+      return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.answeredMany")}>
+        <p className="crew-card-meta">{t("chatui.question.asked", { name: botName, count: many.length })}</p>
         {answers ? <SettledAnswers questions={many} answers={answers} />
-          : <p className="crew-card-result"><Check size={13} aria-hidden />You answered: <span className="text-ink">{answered}</span></p>}
+          : <p className="crew-card-result"><Check size={13} aria-hidden />{t("chatui.question.youAnswered")}<span className="text-ink">{answered}</span></p>}
       </section>;
     }
-    if (stopped) return <section className="crew-card crew-card-settled" aria-label="Unanswered questions">
-      <p className="crew-card-meta">{botName} asked {many.length === 1 ? "a question" : `${many.length} questions`}</p>
+    if (stopped) return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.unansweredMany")}>
+      <p className="crew-card-meta">{t("chatui.question.asked", { name: botName, count: many.length })}</p>
       <ol className="crew-card-answers">{many.map((entry, index) => <li key={index}><p className="crew-card-meta">{entry.question}</p></li>)}</ol>
-      <p className="crew-card-result">Stopped before you answered</p>
+      <p className="crew-card-result">{t("chatui.question.stopped")}</p>
     </section>;
     return <MultiQuestionCard questions={many} botName={botName} running={running} answer={answer} />;
   }
   const long = question.question.length > FOLD_AT;
   const body = <div className="crew-card-question">
-    <p className="crew-card-meta">{botName} has a question</p>
+    <p className="crew-card-meta">{t("chatui.question.has", { name: botName, count: 1 })}</p>
     <p className={long && !open ? "crew-card-fold" : undefined}>{question.question}</p>
-    {long && <button type="button" className="crew-card-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
+    {long && <button type="button" className="crew-card-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("chatui.message.showLess") : t("chatui.question.showMore")}</button>}
   </div>;
   if (answered !== null) {
     const chose = question.options.includes(answered);
-    return <section className="crew-card crew-card-settled" aria-label="Answered question">
+    return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.answered")}>
       {body}
-      <p className="crew-card-result"><Check size={13} aria-hidden />{chose ? "You chose: " : "You answered: "}<span className="text-ink">{answered}</span></p>
+      <p className="crew-card-result"><Check size={13} aria-hidden />{chose ? t("chatui.question.youChose") : t("chatui.question.youAnswered")}<span className="text-ink">{answered}</span></p>
     </section>;
   }
-  if (stopped) return <section className="crew-card crew-card-settled" aria-label="Unanswered question">
+  if (stopped) return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.unanswered")}>
     {body}
-    <p className="crew-card-result">Stopped before you answered</p>
+    <p className="crew-card-result">{t("chatui.question.stopped")}</p>
   </section>;
-  return <OptionCard label="Question" title={body} options={question.options} disabled={running} onPick={answer} />;
+  return <OptionCard label={t("chatui.question.label")} title={body} options={question.options} disabled={running} onPick={answer} />;
 }

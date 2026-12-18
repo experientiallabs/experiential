@@ -5,7 +5,8 @@ import { delegations } from "../../crew-events.js";
 import { handoffQuestions, handoffUsage, teammatesBadge } from "./handoffs.js";
 import { Handoff, Narration, PlanCard, StepList } from "./parts.js";
 import { planView } from "./plan.js";
-import { count, filesChanged, formatElapsed, narration, turnElapsed, turnSteps } from "./steps.js";
+import { filesChanged, formatElapsed, narration, turnElapsed, turnSteps } from "./steps.js";
+import { useT } from "../../locales/use-locale.js";
 
 const NO_HIDDEN: ReadonlySet<string> = new Set();
 
@@ -17,8 +18,9 @@ const NO_HIDDEN: ReadonlySet<string> = new Set();
 export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queuedCount, hiddenTools = NO_HIDDEN }: {
   turn: Turn; running: boolean; speaker: CrewBot | undefined; bots: CrewBot[]; queuedCount: number; hiddenTools?: ReadonlySet<string>;
 }) {
+  const t = useT();
   const view = turnView(turn.events);
-  const name = speaker?.name ?? "Bot";
+  const name = speaker?.name ?? t("crew.thread.bot");
   const steps = turnSteps(turn.events, running, hiddenTools);
   // A feature that draws the subagent tool as its own cards (the rooms hand-off cards) replaces these.
   const handoffs = hiddenTools.has("subagent") ? [] : delegations(turn.events);
@@ -36,17 +38,17 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
   return <div className="crew-turn-activity">
     {plan && <PlanCard plan={plan} name={name} />}
     {steps.length > 0 && (running
-      ? <section className="crew-act-card" aria-label={`${name} is working`}>
-        <header className="crew-act-head"><strong>Working</strong><span>{count(steps.length, "step")}</span></header>
+      ? <section className="crew-act-card" aria-label={t("crew.app.isWorking", { name })}>
+        <header className="crew-act-head"><strong>{t("crew.thread.workingLabel")}</strong><span>{t("chatui.activity.steps", { count: steps.length })}</span></header>
         <StepList steps={steps} running />
       </section>
       : <details className="crew-act-card crew-worked">
         <summary className="crew-act-head">
           <ChevronRight size={13} className="crew-step-chevron" aria-hidden="true" />
-          <strong>Worked for {formatElapsed(turnElapsed(turn.events))}</strong>
-          <span>· {count(steps.length, "step")}</span>
-          {files.length > 0 && <span title={files.join("\n")}>· {count(files.length, "file")} changed</span>}
-          {failed > 0 && <span className="crew-act-meta" data-tone="danger">{failed} failed</span>}
+          <strong>{t("chatui.activity.workedFor", { time: formatElapsed(turnElapsed(turn.events)) })}</strong>
+          <span>· {t("chatui.activity.steps", { count: steps.length })}</span>
+          {files.length > 0 && <span title={files.join("\n")}>· {t("chatui.activity.filesChanged", { count: files.length })}</span>}
+          {failed > 0 && <span className="crew-act-meta" data-tone="danger">{t("chatui.activity.failed", { count: failed })}</span>}
         </summary>
         <StepList steps={steps} running={false} />
       </details>)}

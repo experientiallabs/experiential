@@ -18,6 +18,7 @@ import { emptyStates } from "../slots/empty.js";
 import { messageMenuEntries } from "../slots/message-menu.js";
 import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
+import { useT } from "../locales/use-locale.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
 const WINDOW = 60;
@@ -71,6 +72,7 @@ function segmentsOf(turn: Turn): ReplySegment[] {
 
 export function Transcript(props: TranscriptProps) {
   const { chat, conversationId, turns, path, meta, busy, report } = props;
+  const t = useT();
   const crew = useCrewView();
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -161,12 +163,12 @@ export function Transcript(props: TranscriptProps) {
 
   const pinnedKey = meta.pinned ? messageKey(meta.pinned.runId, meta.pinned.side) : null;
   const pinEntry = (key: string, runId: string, side: "user" | "bot"): MenuEntry => pinnedKey === key
-    ? { id: "unpin", label: "Unpin message", icon: <PinOff size={15} />, run: () => act(async () => {
+    ? { id: "unpin", label: t("chatui.transcript.unpin"), icon: <PinOff size={15} />, run: () => act(async () => {
       const previous = meta.pinned;
       await chatApi.pin(conversationId, null);
-      requestChat({ type: "toast", text: "Message unpinned", undo: () => act(() => chatApi.pin(conversationId, previous)) });
+      requestChat({ type: "toast", text: t("chatui.heading.unpinned"), undo: () => act(() => chatApi.pin(conversationId, previous)) });
     }) }
-    : { id: "pin", label: "Pin message", hint: "Pin this message to the top of the chat", icon: <Pin size={15} />, run: () => act(() => chatApi.pin(conversationId, { runId, side })) };
+    : { id: "pin", label: t("chatui.transcript.pin"), hint: t("chatui.transcript.pinHint"), icon: <Pin size={15} />, run: () => act(() => chatApi.pin(conversationId, { runId, side })) };
   const react = (key: string, runId: string) => (reaction: string) => {
     if (reaction === "yes" && props.approveByReaction?.(runId)) return;
     act(() => chatApi.react(conversationId, key, reaction));
@@ -198,20 +200,20 @@ export function Transcript(props: TranscriptProps) {
     if (replacing) return <Fragment key={`empty-${replacing.entry.id}`}>{replacing.node}</Fragment>;
     return <>{props.empty}{rendered.map(({ entry, node }) => <Fragment key={`empty-${entry.id}`}>{node}</Fragment>)}</>;
   })();
-  return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
+  return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label={t("chatui.transcript.label")}
     onScroll={(event) => {
       const element = event.currentTarget;
       const end = element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK;
       follow.current = end;
       if (end !== atEnd) setAtEnd(end);
     }}>
-    {unreadPrompt && !contextClosed && <div className="crew-unread-card" role="note" aria-label="What the new replies answer">
-      <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">New replies to your message</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
-      <button type="button" className="crew-quiet" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>Go to source</button>
-      <button type="button" className="crew-icon" aria-label="Close" onClick={() => setContextClosed(true)}><X size={14} /></button>
+    {unreadPrompt && !contextClosed && <div className="crew-unread-card" role="note" aria-label={t("chatui.transcript.unreadLabel")}>
+      <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.transcript.unreadTitle")}</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
+      <button type="button" className="crew-quiet" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>{t("chatui.message.goToSource")}</button>
+      <button type="button" className="crew-icon" aria-label={t("chatui.transcript.close")} onClick={() => setContextClosed(true)}><X size={14} /></button>
     </div>}
     <div className="crew-transcript-column">
-      {hiddenCount > 0 && <div ref={top} className="crew-earlier"><button type="button" className="crew-quiet" onClick={() => setLimit((current) => current + WINDOW)}>Show earlier messages</button></div>}
+      {hiddenCount > 0 && <div ref={top} className="crew-earlier"><button type="button" className="crew-quiet" onClick={() => setLimit((current) => current + WINDOW)}>{t("chatui.transcript.earlier")}</button></div>}
       {emptyNode}
       {shown.map((turn, position) => {
         const runId = turn.id;
@@ -228,24 +230,24 @@ export function Transcript(props: TranscriptProps) {
         const fresh = link?.fresh && position > 0;
         const unread = props.seenBefore !== null && shown[position - 1]?.id === props.seenBefore && !running;
         const userMenu: MenuEntry[] = [
-          { id: "copy", label: "Copy message", icon: <Copy size={15} />, run: () => act(() => copy(prompt.text)) },
-          ...(!busy && !props.limited && prompt.text.trim() ? [{ id: "edit", label: "Edit message", hint: "Creates a new version", icon: <SquarePen size={15} />, run: () => setEditing(runId) }] : []),
+          { id: "copy", label: t("chatui.actions.copy"), icon: <Copy size={15} />, run: () => act(() => copy(prompt.text)) },
+          ...(!busy && !props.limited && prompt.text.trim() ? [{ id: "edit", label: t("chatui.message.edit"), hint: t("chatui.transcript.editHint"), icon: <SquarePen size={15} />, run: () => setEditing(runId) }] : []),
           pinEntry(userKey, runId, "user"),
           ...featureEntries({ side: "user", turn, text: prompt.text, speaker: props.speakerOf(runId), chat, conversationId, running, view: crew }),
           { kind: "separator", id: "sep" },
-          { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(userKey)) },
+          { id: "id", label: t("chatui.transcript.copyId"), icon: <Hash size={15} />, run: () => act(() => copy(userKey)) },
         ];
         const botMenu: MenuEntry[] = [
-          { id: "raw", label: raw.has(runId) ? "Show rendered" : "Show Markdown source", icon: <FileCode size={15} />,
+          { id: "raw", label: raw.has(runId) ? t("chatui.transcript.showRendered") : t("chatui.transcript.showSource"), icon: <FileCode size={15} />,
             run: () => setRaw((current) => { const next = new Set(current); if (!next.delete(runId)) next.add(runId); return next; }) },
-          { id: "download", label: "Download as .md", icon: <Download size={15} />, run: () => act(() => chatApi.saveMarkdown(conversationId, runId)) },
-          ...(latest && !busy && !props.limited && prompt.text.trim() ? [{ id: "regenerate", label: "Regenerate response", icon: <RefreshCw size={15} />, run: () => act(() => chatApi.regenerate(chat, runId)) }] : []),
+          { id: "download", label: t("chatui.heading.download"), icon: <Download size={15} />, run: () => act(() => chatApi.saveMarkdown(conversationId, runId)) },
+          ...(latest && !busy && !props.limited && prompt.text.trim() ? [{ id: "regenerate", label: t("chatui.transcript.regenerate"), icon: <RefreshCw size={15} />, run: () => act(() => chatApi.regenerate(chat, runId)) }] : []),
           pinEntry(botKey, runId, "bot"),
-          ...(props.limited ? [] : [{ id: "fork", label: "Fork conversation from here", icon: <GitFork size={15} />, disabled: busy,
+          ...(props.limited ? [] : [{ id: "fork", label: t("chatui.transcript.fork"), icon: <GitFork size={15} />, disabled: busy,
             run: () => act(async () => props.openFork(await chatApi.fork(chat, runId))) }]),
           ...featureEntries({ side: "bot", turn, text: reply, speaker: props.speakerOf(runId), chat, conversationId, running, view: crew }),
           { kind: "separator", id: "sep" },
-          { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(botKey)) },
+          { id: "id", label: t("chatui.transcript.copyId"), icon: <Hash size={15} />, run: () => act(() => copy(botKey)) },
         ];
         const markProps = { turn, running, view: crew };
         const hidePrompt = marks.some((mark) => mark.hidePrompt?.(markProps));
@@ -253,10 +255,10 @@ export function Transcript(props: TranscriptProps) {
         return <Fragment key={runId}>
           {rowsUntil(turn.events[0]?.ts ?? Number.POSITIVE_INFINITY)}
           {separator && <div className="crew-day" role="separator">{dayLabel(time!)}</div>}
-          {fresh && <div className="crew-fresh-divider" role="separator" title="Messages above this line aren't sent to the bot">
-            {meta.summaries[runId] ? "Earlier context summarized" : "Fresh start"}</div>}
-          {unread && <div className="crew-new-divider" role="separator">New</div>}
-          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={`Message ${position + 1}`}>
+          {fresh && <div className="crew-fresh-divider" role="separator" title={t("chatui.transcript.freshHint")}>
+            {meta.summaries[runId] ? t("chatui.transcript.summarized") : t("chatui.transcript.fresh")}</div>}
+          {unread && <div className="crew-new-divider" role="separator">{t("chatui.transcript.new")}</div>}
+          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
             {/* Features may draw a prompt they own (an automation's request) instead of the usual message. */}
@@ -270,7 +272,7 @@ export function Transcript(props: TranscriptProps) {
                 const line = quote.split("\n")[0]!.slice(0, 80);
                 const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
                 if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
-                else report("Source unavailable or changed.");
+                else report(t("chatui.transcript.sourceGone"));
               }} />)}
             <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               model={prompt.model}
@@ -290,6 +292,6 @@ export function Transcript(props: TranscriptProps) {
       {props.after}
     </div>
     </div>
-    {!atEnd && onScreen.length > 0 && <button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />Jump to latest</button>}
+    {!atEnd && onScreen.length > 0 && <button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />{t("chatui.transcript.jump")}</button>}
   </div>;
 }

@@ -5,12 +5,14 @@ import { BotAvatar } from "../../Avatar.js";
 import { FirstReplyRescue } from "./FirstReplyRescue.js";
 import { StateIcon } from "./parts.js";
 import { waitingForFirstReply } from "./rescue.js";
-import { count, currentStep, livePhrase, outputTail, turnSteps, type StepStatus } from "./steps.js";
+import { currentStep, livePhrase, outputTail, turnSteps, type StepStatus } from "./steps.js";
+import { t, useT } from "../../locales/use-locale.js";
 
-const IDLE_PHRASES = ["Thinking it through", "Working on it", "Putting it together"];
+/** Locale keys of the phrases that rotate while the bot thinks. */
+const IDLE_PHRASES = ["chatui.step.thinking", "chatui.presence.working", "chatui.presence.together"];
 const ROTATE_MS = 4000;
 const NOW_STEPS = 5;
-const STEP_STATE: Record<StepStatus, string> = { running: "In progress", completed: "Done", failed: "Failed", no_result: "Not finished" };
+const STEP_STATE: Record<StepStatus, string> = { running: "chatui.plan.inProgress", completed: "chatui.plan.done", failed: "chatui.status.failed", no_result: "chatui.plan.notFinished" };
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -25,15 +27,15 @@ function useNow(intervalMs: number): number {
 export function liveness(lastTs: number | undefined, now: number): string | null {
   if (lastTs === undefined) return null;
   const minutes = Math.floor((now - lastTs) / 60_000);
-  if (minutes >= 5) return `nothing new for ${minutes} min`;
-  if (minutes >= 1) return `last output ${minutes} min ago`;
+  if (minutes >= 5) return t("chatui.presence.nothingNew", { minutes });
+  if (minutes >= 1) return t("chatui.presence.lastOutput", { minutes });
   return null;
 }
 
 /** The words of the queue line, or null for an empty queue. */
 export function queueLine(queuedCount: number): string | null {
   if (queuedCount <= 0) return null;
-  return queuedCount === 1 ? "Next: your request" : `Next: your request, then ${queuedCount - 1} more`;
+  return queuedCount === 1 ? t("chatui.presence.next") : t("chatui.presence.nextMore", { count: queuedCount - 1 });
 }
 
 /** The phrase for this moment: the current tool, else a rotating plain phrase. */
@@ -41,7 +43,7 @@ export function presencePhrase(events: readonly RunEvent[], tick: number): strin
   const step = currentStep(turnSteps(events, true));
   if (step) return livePhrase({ name: step.tool, args: step.args });
   if (events.at(-1)?.type === "text") return livePhrase(undefined, true);
-  return tick === 0 ? livePhrase(undefined) : IDLE_PHRASES[tick % IDLE_PHRASES.length]!;
+  return tick === 0 ? livePhrase(undefined) : t(IDLE_PHRASES[tick % IDLE_PHRASES.length]!);
 }
 
 /**
@@ -51,13 +53,14 @@ export function presencePhrase(events: readonly RunEvent[], tick: number): strin
 export function PresenceLine({ turn, speaker, running, queuedCount, chat, models, report }: {
   turn: Turn; speaker: CrewBot | undefined; running: boolean; queuedCount: number; chat?: CrewChat; models?: DesktopModel[]; report?(problem: string): void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [patient, setPatient] = useState<string | null>(null);
   const now = useNow(running ? ROTATE_MS : 60_000);
   const [startedAt] = useState(now);
   const cardId = useId();
   if (!running) return null;
-  const name = speaker?.name ?? "Bot";
+  const name = speaker?.name ?? t("crew.thread.bot");
   const steps = turnSteps(turn.events, true);
   const tick = Math.floor((now - startedAt) / ROTATE_MS);
   const phrase = presencePhrase(turn.events, tick);
@@ -70,24 +73,24 @@ export function PresenceLine({ turn, speaker, running, queuedCount, chat, models
       {speaker ? <BotAvatar bot={speaker} size={22} state="working" /> : null}
       <button type="button" className="crew-presence-toggle" aria-expanded={open} aria-controls={cardId} onClick={() => setOpen(!open)}>
         <span className="crew-presence-phrase" aria-live="polite">{phrase}</span>
-        {steps.length > 0 && <span className="crew-act-meta">{count(steps.length, "step")}</span>}
+        {steps.length > 0 && <span className="crew-act-meta">{t("chatui.activity.steps", { count: steps.length })}</span>}
         {live && <span className="crew-act-meta">{live}</span>}
         <ChevronDown size={12} className="crew-presence-chevron" aria-hidden="true" />
       </button>
     </div>
     {rescue && <FirstReplyRescue turn={turn} chat={chat} botName={name} models={models} keepWaiting={() => setPatient(turn.id)} report={report} />}
     {queue && <p className="crew-presence-queue">{queue}</p>}
-    {open && <section id={cardId} className="crew-act-card crew-now" aria-label={`What ${name} is doing`}>
-      <header className="crew-act-head"><strong>What {name} is doing</strong></header>
+    {open && <section id={cardId} className="crew-act-card crew-now" aria-label={t("chatui.presence.doing", { name })}>
+      <header className="crew-act-head"><strong>{t("chatui.presence.doing", { name })}</strong></header>
       {steps.length === 0
         ? <p className="crew-now-empty">{phrase}</p>
         : <ol className="crew-plan">{steps.slice(-NOW_STEPS).map((step) => <li key={step.id} data-state={step.status}>
           <StateIcon state={step.status} spin />
           <span className="crew-plan-text">{step.label}</span>
-          <span className="crew-act-meta">{STEP_STATE[step.status]}</span>
+          <span className="crew-act-meta">{t(STEP_STATE[step.status])}</span>
         </li>)}</ol>}
       {latest && (latest.type === "tool_update" || latest.type === "tool_end") && <div className="crew-now-output">
-        <span className="crew-act-label">Latest output</span>
+        <span className="crew-act-label">{t("chatui.presence.latestOutput")}</span>
         <pre>{outputTail(latest.output, 600)}</pre>
       </div>}
     </section>}

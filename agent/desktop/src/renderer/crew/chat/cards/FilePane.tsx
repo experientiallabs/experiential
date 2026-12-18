@@ -3,6 +3,7 @@ import { Download, FolderOpen, X } from "lucide-react";
 import type { FilePreview } from "../../../../shared.js";
 import { cardsApi } from "./pending.js";
 import { isTablePath, parseTable } from "./table.js";
+import { useT } from "../../locales/use-locale.js";
 
 const WIDTH_KEY = "crew-file-pane-width";
 const MIN = 280;
@@ -14,8 +15,9 @@ function storedWidth(): number {
 }
 
 function Table({ text, path }: { text: string; path: string }) {
+  const t = useT();
   const table = parseTable(text, /\.tsv$/i.test(path) ? "\t" : ",");
-  if ("tooLarge" in table) return <p className="text-sm text-muted">{table.tooLarge} Use Show in folder to open it in another app.</p>;
+  if ("tooLarge" in table) return <p className="text-sm text-muted">{t("chatui.table.tooLarge", { reason: table.tooLarge })}</p>;
   const [head, ...body] = table.rows;
   const shown = body.slice(0, ROWS_SHOWN);
   return <>
@@ -23,7 +25,7 @@ function Table({ text, path }: { text: string; path: string }) {
       {head && <thead><tr>{Array.from({ length: table.columns }, (_, index) => <th key={index} scope="col">{head[index] ?? ""}</th>)}</tr></thead>}
       <tbody>{shown.map((row, rowIndex) => <tr key={rowIndex}>{Array.from({ length: table.columns }, (_, index) => <td key={index}>{row[index] ?? ""}</td>)}</tr>)}</tbody>
     </table>
-    {body.length > shown.length && <p className="crew-card-meta mt-2">Showing the first {ROWS_SHOWN.toLocaleString()} of {body.length.toLocaleString()} rows.</p>}
+    {body.length > shown.length && <p className="crew-card-meta mt-2">{t("chatui.table.showing", { shown: ROWS_SHOWN, total: body.length })}</p>}
   </>;
 }
 
@@ -31,6 +33,7 @@ type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; path: 
 
 /** One file of the chat's folder, in a resizable panel beside the chat. */
 export function FilePane({ conversationId, path, onClose }: { conversationId: string; path: string; onClose(): void }) {
+  const t = useT();
   const [file, setFile] = useState<FilePreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [width, setWidth] = useState(storedWidth);
@@ -55,9 +58,9 @@ export function FilePane({ conversationId, path, onClose }: { conversationId: st
       setSave(saved ? { kind: "saved", path: saved } : { kind: "idle" });
     } catch (error) { setSave({ kind: "failed", message: (error as Error).message }); }
   }
-  return <aside className="crew-file-pane" style={{ width }} aria-label={`${name} beside the chat`}
+  return <aside className="crew-file-pane" style={{ width }} aria-label={t("chatui.filePane.label", { name })}
     onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
-    <div className="crew-file-pane-handle" role="separator" aria-orientation="vertical" aria-label="Resize the file panel" tabIndex={0}
+    <div className="crew-file-pane-handle" role="separator" aria-orientation="vertical" aria-label={t("chatui.filePane.resize")} tabIndex={0}
       aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={width}
       onKeyDown={(event: KeyboardEvent) => {
         if (event.key === "ArrowLeft") { event.preventDefault(); resize(width + 24); }
@@ -68,21 +71,21 @@ export function FilePane({ conversationId, path, onClose }: { conversationId: st
       onPointerUp={() => { drag.current = null; }} />
     <header className="crew-file-pane-head">
       <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={path}>{name}</span>
-      <button type="button" className="icon-button" aria-label="Save a copy" title="Save a copy" disabled={save.kind === "saving"} onClick={() => void saveCopy()}><Download size={15} /></button>
-      <button type="button" className="icon-button" aria-label="Show in folder" title="Show in folder"
+      <button type="button" className="icon-button" aria-label={t("chatui.filePane.save")} title={t("chatui.filePane.save")} disabled={save.kind === "saving"} onClick={() => void saveCopy()}><Download size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("crew.preview.showInFolder")} title={t("crew.preview.showInFolder")}
         onClick={() => window.desktop.reveal(conversationId, path).catch((error: Error) => setProblem(error.message))}><FolderOpen size={15} /></button>
-      <button type="button" className="icon-button" aria-label="Close" title="Close" onClick={onClose}><X size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("chatui.transcript.close")} title={t("chatui.transcript.close")} onClick={onClose}><X size={15} /></button>
     </header>
     {save.kind !== "idle" && <p className="crew-file-pane-status" role="status">
-      {save.kind === "saving" ? "Saving..." : save.kind === "saved" ? `Saved to ${save.path}` : <>Couldn't save: {save.message} <button type="button" className="crew-card-link" onClick={() => void saveCopy()}>Try again</button></>}
+      {save.kind === "saving" ? t("chatui.filePane.saving") : save.kind === "saved" ? t("chatui.filePane.saved", { path: save.path }) : <>{t("chatui.filePane.saveFailed", { problem: save.message })} <button type="button" className="crew-card-link" onClick={() => void saveCopy()}>{t("chatui.filePane.tryAgain")}</button></>}
     </p>}
     <div className="crew-file-pane-body">
       {problem ? <p role="alert" className="text-sm text-muted">{problem}</p>
-        : !file ? <p className="text-sm text-muted">Loading preview...</p>
+        : !file ? <p className="text-sm text-muted">{t("crew.preview.loading")}</p>
         : file.image ? <img className="mx-auto max-w-full" src={file.image} alt={name} />
         : file.text !== undefined && isTablePath(path) ? <Table text={file.text} path={path} />
         : <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6">{file.text}</pre>}
-      {file?.truncated && <p className="crew-card-meta mt-2">Only the start of this file is shown.</p>}
+      {file?.truncated && <p className="crew-card-meta mt-2">{t("chatui.filePane.truncated")}</p>}
     </div>
   </aside>;
 }

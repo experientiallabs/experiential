@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { FindHit } from "../../../crew-chat-types.js";
 import { chatApi } from "./useConversation.js";
+import { useT } from "../locales/use-locale.js";
 
 /** Text ranges of `query` inside `root`, in reading order, case-insensitively. */
 export function findRanges(root: Node, query: string): Range[] {
@@ -39,6 +40,7 @@ export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
   onSearch(active: boolean): void;
   openBranch(runId: string): void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [ranges, setRanges] = useState<Range[]>([]);
   const [current, setCurrent] = useState(0);
@@ -72,22 +74,22 @@ export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
   }, [ranges, current]);
 
   const step = (delta: number) => { if (ranges.length) setCurrent((index) => (index + delta + ranges.length) % ranges.length); };
-  const count = query.trim() ? (ranges.length ? `${current + 1} of ${ranges.length}` : "No results") : "";
+  const count = query.trim() ? (ranges.length ? t("chatui.find.count", { current: current + 1, total: ranges.length }) : t("chatui.find.none")) : "";
   return <div>
-    <div className="crew-find" role="search" aria-label="Find in this conversation">
-      <input ref={field} value={query} aria-label="Find in this conversation" placeholder="Find in this conversation"
+    <div className="crew-find" role="search" aria-label={t("chatui.find.label")}>
+      <input ref={field} value={query} aria-label={t("chatui.find.label")} placeholder={t("chatui.find.label")}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
           else if (event.key === "Escape") { event.preventDefault(); close(); }
         }} />
       <span className="crew-find-count" role="status">{count}</span>
-      <button type="button" aria-label="Previous result" disabled={!ranges.length} onClick={() => step(-1)}><ChevronUp size={15} /></button>
-      <button type="button" aria-label="Next result" disabled={!ranges.length} onClick={() => step(1)}><ChevronDown size={15} /></button>
-      <button type="button" aria-label="Close find" onClick={close}><X size={15} /></button>
+      <button type="button" aria-label={t("chatui.find.previous")} disabled={!ranges.length} onClick={() => step(-1)}><ChevronUp size={15} /></button>
+      <button type="button" aria-label={t("chatui.find.next")} disabled={!ranges.length} onClick={() => step(1)}><ChevronDown size={15} /></button>
+      <button type="button" aria-label={t("chatui.find.close")} onClick={close}><X size={15} /></button>
     </div>
-    {offBranch.length > 0 && <div className="crew-find-results" aria-label="Results in other versions">
-      <p className="px-3 py-1 text-[12px] text-muted">In other versions</p>
+    {offBranch.length > 0 && <div className="crew-find-results" aria-label={t("chatui.find.otherResults")}>
+      <p className="px-3 py-1 text-[12px] text-muted">{t("chatui.find.otherVersions")}</p>
       {offBranch.slice(0, 20).map((hit, index) => <button key={`${hit.runId}-${hit.side}-${index}`} type="button" onClick={() => openBranch(hit.runId)}>
         {hit.snippet.slice(0, hit.start)}<mark className="crew-hit">{hit.snippet.slice(hit.start, hit.end)}</mark>{hit.snippet.slice(hit.end)}
       </button>)}

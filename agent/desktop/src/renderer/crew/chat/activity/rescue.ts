@@ -1,4 +1,5 @@
 import type { RunEvent } from "../../../../shared.js";
+import { t } from "../../locales/use-locale.js";
 
 /** How long a running turn may go without its first token before the presence line offers another model. */
 export const FIRST_REPLY_MS = 45_000;
@@ -17,5 +18,5 @@ export function waitingForFirstReply(events: readonly RunEvent[], now: number, l
 
 /** "Nova hasn't heard back from Model Two yet." */
 export function rescueLine(bot: string, model: string): string {
-  return `${bot} hasn't heard back from ${model} yet.`;
+  return t("chatui.rescue.line", { bot, model });
 }

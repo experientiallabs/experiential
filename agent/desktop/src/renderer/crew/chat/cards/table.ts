@@ -1,3 +1,5 @@
+import { t } from "../../locales/use-locale.js";
+
 /** Table preview limits: larger tables open as text or in another app. */
 export const TABLE_LIMITS = { bytes: 10 * 1024 * 1024, rows: 100_000, columns: 200, cells: 500_000 } as const;
 
@@ -8,7 +10,7 @@ export const isTablePath = (path: string) => /\.(csv|tsv)$/i.test(path);
 
 /** Parses CSV (quoted fields, doubled quotes, line breaks inside quotes) or TSV, within TABLE_LIMITS. */
 export function parseTable(text: string, separator: "," | "\t"): ParsedTable {
-  if (new TextEncoder().encode(text).length > TABLE_LIMITS.bytes) return { tooLarge: "This table is over 10 MB." };
+  if (new TextEncoder().encode(text).length > TABLE_LIMITS.bytes) return { tooLarge: t("chatui.table.bytes") };
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -36,14 +38,14 @@ export function parseTable(text: string, separator: "," | "\t"): ParsedTable {
     else if (char === "\n" || char === "\r") {
       if (char === "\r" && text[index + 1] === "\n") index++;
       endRow();
-      if (rows.length > TABLE_LIMITS.rows) return { tooLarge: "This table has more than 100,000 rows." };
-      if (columns > TABLE_LIMITS.columns) return { tooLarge: "This table has more than 200 columns." };
-      if (cells > TABLE_LIMITS.cells) return { tooLarge: "This table has more than 500,000 cells." };
+      if (rows.length > TABLE_LIMITS.rows) return { tooLarge: t("chatui.table.rows") };
+      if (columns > TABLE_LIMITS.columns) return { tooLarge: t("chatui.table.columns") };
+      if (cells > TABLE_LIMITS.cells) return { tooLarge: t("chatui.table.cells") };
     } else field += char;
   }
   if (field !== "" || row.length) endRow();
-  if (rows.length > TABLE_LIMITS.rows) return { tooLarge: "This table has more than 100,000 rows." };
-  if (columns > TABLE_LIMITS.columns) return { tooLarge: "This table has more than 200 columns." };
-  if (cells > TABLE_LIMITS.cells) return { tooLarge: "This table has more than 500,000 cells." };
+  if (rows.length > TABLE_LIMITS.rows) return { tooLarge: t("chatui.table.rows") };
+  if (columns > TABLE_LIMITS.columns) return { tooLarge: t("chatui.table.columns") };
+  if (cells > TABLE_LIMITS.cells) return { tooLarge: t("chatui.table.cells") };
   return { rows, columns };
 }
