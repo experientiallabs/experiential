@@ -1,0 +1,6 @@
+/* Crew knowledge features (memory, files, board, meeting notes, skills). One import each. */
+@import "./memory/memory.css";
+@import "./files/files.css";
+@import "./board/board.css";
+@import "./meetings/meetings.css";
+@import "./skills/skills.css";
