@@ -41,7 +41,8 @@ export function rangeDays(anchor: number, mode: "day" | "week", timeZone: string
  * language gets its own range format, with a plain hyphen.
  */
 export function rangeTitle(days: number[], timeZone: string, locale = "en"): string {
-  const tag = locale === "en" ? "en-US" : locale;
+  // The grid counts Gregorian days, so the title does too (fa would otherwise name the solar month).
+  const tag = locale === "en" ? "en-US" : `${locale}-u-ca-gregory`;
   const format = (epoch: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(tag, { timeZone, ...options }).format(epoch);
   const first = days[0]!, last = days.at(-1)!;
   if (days.length === 1) return format(first, { weekday: "long", month: "short", day: "numeric", year: "numeric" });

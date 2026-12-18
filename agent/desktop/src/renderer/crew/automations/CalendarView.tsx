@@ -26,7 +26,7 @@ function MiniMonth({ anchor, timeZone, now, pick }: { anchor: number; timeZone: 
   useEffect(() => setMonth({ year: wall.year, month: wall.month }), [wall.year, wall.month]);
   const today = wallClock(now, timeZone);
   const shift = (by: number) => setMonth((current) => { const date = new Date(Date.UTC(current.year, current.month - 1 + by, 1)); return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 }; });
-  const title = new Intl.DateTimeFormat(currentLocale(), { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(month.year, month.month - 1, 1));
+  const title = new Intl.DateTimeFormat(`${currentLocale()}-u-ca-gregory`, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(month.year, month.month - 1, 1));
   return <div className="text-xs">
     <div className="mb-2 flex items-center"><span className="flex-1 font-semibold">{title}</span>
       <button type="button" className="icon-button" aria-label={t("automations.calendar.previousMonth")} onClick={() => shift(-1)}><ChevronLeft size={14} /></button>
