@@ -62,7 +62,9 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 
 `view` (`CrewView`, also `useCrewView()`): the roster, the app state (`active`, `queued`, `limit`),
 the open chat, its turns, waiting tool reviews, `activity(chat)` (working, queued, awaiting
-approval, unread), `select`, `refresh`, `report` and `insert` (text into the message box).
+approval, unread), `select`, `refresh`, `report`, `insert` (text into the message box),
+`openSettings(chat)` (a bot's or channel's editor) and `confirm({ title, body, action, danger })`
+(the app's own confirm dialog; never `window.confirm`).
 
 `renderer/crew/view.tsx` also has `crewFeature<Api>(id)` (a typed client: each call goes through
 the one generic `window.desktop.crew.invoke(feature, name, ...args)`), `useCrewFeatureEvent(id,

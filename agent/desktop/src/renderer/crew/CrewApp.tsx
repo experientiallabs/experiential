@@ -19,6 +19,7 @@ import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
+import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";
 import { composerAccessories, composerAddons } from "./slots/composer.js";
 import { timelineSources } from "./slots/turns.js";
 import { headerActions } from "./slots/header.js";
@@ -67,6 +68,7 @@ export function CrewApp() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ kind: "bot"; bot: CrewBot | null } | { kind: "channel"; channel: CrewChannel | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ request: ConfirmRequest; answer: (confirmed: boolean) => void } | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [signingIn, setSigningIn] = useState(false);
@@ -183,6 +185,9 @@ export function CrewApp() {
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
     refresh: () => refresh(), insert: (text: string) => { setPrompt(prompt ? `${prompt}${/\s$/.test(prompt) ? "" : " "}${text}` : text); composer.current?.focus(); },
+    openSettings: (chat: CrewChat) => chat.kind === "bot" ? setEditing({ kind: "bot", bot: roster.bots.find((entry) => entry.id === chat.id) ?? null })
+      : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
+    confirm: (request: ConfirmRequest) => new Promise<boolean>((resolve) => setAsking({ request, answer: (confirmed) => { setAsking(null); resolve(confirmed); } })),
   }), [roster, state, selected, bot, channel, conversationId, turns, connectors.reviews, activity, select, report, refresh, prompt]);
 
   // The first other chat that waits for the user, so its request is one click away.
@@ -276,6 +281,7 @@ export function CrewApp() {
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}
       {preview.dialog}
+      {asking && <ConfirmDialog request={asking.request} answer={asking.answer} />}
       {overlays.entries().map((overlay) => <Fragment key={overlay.id}>{overlay.render(view)}</Fragment>)}
     </CrewViewContext.Provider>
   </ModelNames.Provider>;

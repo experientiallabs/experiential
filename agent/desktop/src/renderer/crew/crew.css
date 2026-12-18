@@ -222,3 +222,7 @@
 .crew-map-mentions strong { display: block; font-size: 13px; font-weight: 600; }
 .crew-map-mentions strong + span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--color-muted); }
 @media (max-width: 960px) { .crew-map-hint { display: none; } .crew-map-composer { width: calc(100% - 200px); left: 24px; translate: none; } }
+/* confirm */
+.crew-confirm { width: min(420px, calc(100% - 48px)); }
+.button.danger { background: var(--color-danger); color: var(--color-on-accent); border-color: var(--color-danger); padding: 11px 16px; font-size: 13px; }
+.button.danger:hover { filter: brightness(.94); }

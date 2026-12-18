@@ -1,6 +1,9 @@
 import type { ReactNode, RefObject } from "react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopState, RunEvent, RunEventType, ToolApproval, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
+import type { ConfirmRequest } from "../ConfirmDialog.js";
+
+export type { ConfirmRequest };
 
 /** Where a bot or channel stands: what the sidebar, header and profile show. */
 export interface CrewActivity {
@@ -31,6 +34,10 @@ export interface CrewView {
   report(problem: string): void;
   /** Appends text to the open chat's message box. */
   insert(text: string): void;
+  /** Opens a bot's or channel's settings (its editor), from anywhere: a face, a map card. */
+  openSettings(chat: CrewChat): void;
+  /** Asks before an action with the app's own dialog; resolves true when confirmed. */
+  confirm(request: ConfirmRequest): Promise<boolean>;
 }
 
 /** A sidebar section below Bots and Channels, such as Triggers. */
