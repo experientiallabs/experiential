@@ -14,6 +14,7 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
+import { conversationActions } from "./crew/conversation-actions.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 
 const ORIGIN = "exp-code://app";
@@ -175,7 +176,23 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
     handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
-    await new CrewFeatureHost(crewFeatures, {
+    // The chat surface's actions need the service itself (steer, branches), so they join the registry here.
+    const chat = conversationActions({ service, crew, root: join(app.getPath("userData"), "crew", "chat"),
+      openExternal: async (url) => {
+        if (!/^https:\/\//i.test(url)) throw new Error("Only https links open in your browser.");
+        await shell.openExternal(url);
+      },
+      openSettings: () => emit({ type: "open-settings" }),
+      savePath: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window!, { title: "Save as Markdown", defaultPath: join(app.getPath("downloads"), defaultName), filters: [{ name: "Markdown", extensions: ["md"] }] });
+        return result.canceled ? null : result.filePath ?? null;
+      },
+      openPaths: async () => {
+        const result = await dialog.showOpenDialog(window!, { title: "Attach files", properties: ["openFile", "multiSelections"] });
+        return result.canceled ? [] : result.filePaths;
+      },
+    });
+    await new CrewFeatureHost([...crewFeatures, chat], {
       root: join(app.getPath("userData"), "crew"), roster: crew, listen: (listener) => service.listen(listener), emit,
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt) => {

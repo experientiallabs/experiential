@@ -21,6 +21,16 @@ export interface CrewRunPlan {
   teammates: CrewBot[];
 }
 
+/** Per-message choices of a Crew send. */
+export interface CrewSendOptions {
+  /** Paths relative to the conversation's working folder. */
+  attachments?: string[];
+  /** A gateway model id that answers instead of the bot's own. */
+  model?: string;
+  /** A fork of the chat's conversation to send in, instead of the conversation itself. */
+  conversationId?: string;
+}
+
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
 export interface CrewHost {
   store: {
@@ -304,6 +314,15 @@ export class CrewRosterStore {
     return this.host.store.setConnectors(bot.conversationId, accounts.filter((account) => ids.includes(account.id)));
   }
 
+  /** `id` when it is a fork (or a fork of a fork) of `root`; forks keep the bot's instructions and tools. */
+  private forkOf(root: string, id: string): string {
+    let current: string | undefined = id;
+    for (let depth = 0; current && depth < 32; depth += 1) {
+      if (current === root) return id;
+      current = this.host.store.get(current).forkedFrom?.id;
+    }
+    throw new Error("This conversation does not belong to this chat.");
+  }
   private plan(chat: CrewChat, prompt: string): CrewRunPlan {
     if (chat?.kind === "bot") {
       const bot = this.bot(checkedId(chat.id));
@@ -318,9 +337,14 @@ export class CrewRosterStore {
     return { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt, speaker, channel, teammates: members.filter((bot) => bot !== speaker) };
   }
 
-  async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
+  /**
+   * Starts a run for a bot or channel. `options.attachments` are files already in the conversation's
+   * working folder; `options.model` answers this message on another gateway model than the bot's own.
+   */
+  async send(chat: CrewChat, prompt: string, skill?: SkillRef, options: CrewSendOptions = {}): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
     const plan = this.plan(chat, prompt);
+    if (options.conversationId !== undefined) plan.conversationId = this.forkOf(plan.conversationId, checkedId(options.conversationId));
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
       : { instructions: botInstructions(plan.speaker) };
@@ -333,10 +357,11 @@ export class CrewRosterStore {
     const extra = await this.hooks?.extend(plan) ?? {};
     const additions: RunAdditions = {
       ...base,
+      ...(options.attachments?.length ? { attachments: options.attachments } : {}),
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
     };
-    const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);
+    const conversation = await this.host.send(plan.conversationId, prompt, options.model ?? plan.speaker.model, skill, additions);
     const runId = conversation.runs.at(-1);
     if (plan.channel && runId && ID.test(runId)) {
       await this.change(async () => {

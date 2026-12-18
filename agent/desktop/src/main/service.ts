@@ -34,7 +34,13 @@ const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chr
  * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
  * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
  */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[] }
+export interface RunAdditions {
+  instructions?: string;
+  agents?: RunAgent[];
+  tools?: ConnectorSession[];
+  /** Files the user attached, relative to the conversation's working folder. */
+  attachments?: string[];
+}
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;
@@ -279,7 +285,7 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
+      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
       };
@@ -386,6 +392,19 @@ export class DesktopService {
       this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted" }));
     }
   }
+  /**
+   * Sends a message into a conversation's running turn (the runner reads it from the run's inbox and
+   * hands it to the model mid-turn). False when the conversation has no run to steer.
+   */
+  async steer(conversationId: string, text: string): Promise<boolean> {
+    checkedText(text, 100_000, "Message");
+    const run = this.active.get(conversationId);
+    if (!run || run.stopTimer || run.status) return false;
+    await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "steer", text, requestId: randomUUID() })}\n`, { mode: 0o600 });
+    return true;
+  }
+  /** The signed-in gateway, for host modules that call it directly (a summary, a transcription). */
+  gatewayConnection() { return this.gateway(); }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
   async stop(conversationId?: string): Promise<void> {
     if (conversationId === undefined) {
