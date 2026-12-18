@@ -17,7 +17,7 @@ import { redactSecrets, writeTextAtomic } from "./knowledge-io.js";
 
 export type MemoryOwner = { kind: "bot" | "channel"; id: string } | { kind: "person" };
 /** Who changed a file and where: the journal's row text. */
-export interface ChangeBy { who: string; source: "panel" | "chat" | "tidy" | "undo" }
+export interface ChangeBy { who: string; source: "panel" | "chat" | "tidy" | "undo" | "noticed" | "organized" | "accepted" }
 
 export interface JournalRow {
   id: string;

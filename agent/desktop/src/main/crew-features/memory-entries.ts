@@ -31,7 +31,11 @@ export interface MemoryEntry {
   until?: string;
   by?: string;
   pinned?: boolean;
+  /** Team memory: what the fact is about. */
+  kind?: TeamKind;
 }
+export const TEAM_KINDS = ["person", "place", "decision", "term"] as const;
+export type TeamKind = (typeof TEAM_KINDS)[number];
 
 export const isDay = (value: unknown): value is string => typeof value === "string" && DAY.test(value) && !Number.isNaN(Date.parse(value));
 
@@ -44,6 +48,7 @@ export function parseEntry(line: string): MemoryEntry | null {
   while (parts.length > 1) {
     const last = parts.at(-1)!;
     if (last === "pinned") entry.pinned = true;
+    else if (/^kind (person|place|decision|term)$/.test(last)) entry.kind = last.slice(5) as TeamKind;
     else if (/^until \d{4}-\d{2}-\d{2}$/.test(last)) entry.until = last.slice(6);
     else if (/^by \S.{0,60}$/.test(last)) entry.by = last.slice(3);
     else break;
@@ -60,7 +65,7 @@ export function cleanText(text: string): string {
 }
 
 export function formatEntry(entry: Omit<MemoryEntry, "line">): string {
-  return [`- ${entry.date} · ${cleanText(entry.text)}`, entry.until ? `until ${entry.until}` : "", entry.by ? `by ${cleanText(entry.by)}` : "", entry.pinned ? "pinned" : ""]
+  return [`- ${entry.date} · ${cleanText(entry.text)}`, entry.until ? `until ${entry.until}` : "", entry.kind ? `kind ${entry.kind}` : "", entry.by ? `by ${cleanText(entry.by)}` : "", entry.pinned ? "pinned" : ""]
     .filter(Boolean).join(" · ");
 }
 
@@ -117,7 +122,9 @@ export function loadable(text: string, today: string, limits: { maxChars: number
 export function words(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'+#.-]*[\p{L}\p{N}+#]|[\p{L}\p{N}]/gu) ?? []).filter((word) => !STOP.has(word));
 }
-const STOP = new Set(["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are", "was", "it", "my", "me", "i", "you", "your", "at", "by", "with", "that", "this", "be", "what", "about"]);
+const STOP = new Set(["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are", "was", "it", "my", "me", "i", "you", "your", "at", "by", "with", "that", "this", "be", "what", "about",
+  "when", "does", "do", "did", "its", "which", "we", "our", "how", "can", "could", "would", "should", "will", "there", "they", "them", "from", "has", "have", "had",
+  "not", "but", "if", "so", "as", "was", "were", "who", "why", "where", "any", "some", "just", "also", "than", "then", "into", "out", "up"]);
 
 /** Lines that contain a phrase, case-insensitively. */
 export function matching(lines: readonly string[], phrase: string): number[] {

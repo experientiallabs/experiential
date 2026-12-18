@@ -60,6 +60,8 @@ export interface CrewAppServices {
   isWorking?(conversationId: string): boolean;
   /** Stops a conversation's run (an unattended run past its limits, for example). */
   stop?(conversationId: string): Promise<void>;
+  /** Local transcript search (Package 2's index); absent until it lands. */
+  search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
