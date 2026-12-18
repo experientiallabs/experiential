@@ -21,9 +21,9 @@ import { SettingsHost } from "./components/SettingsDialog.js";
 import { QueueList } from "./crew/composer/pieces.js";
 import { t } from "./crew/locales/use-locale.js";
 import { enterIntent } from "./steering.js";
+import { useHomeFacts } from "./home-facts.js";
+import { homeCopy, type Starter } from "../home.js";
 
-const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
-const CHAT_STARTERS = ["Write a script that renames files in a folder", "Analyze a CSV and chart what stands out", "Turn my notes into a slide deck", "Explain a piece of code I paste"];
 const WRITING_TOOLS = new Set(["write", "edit"]);
 
 /** Paths the agent wrote or edited successfully in this conversation's current folder, relative to it. */
@@ -97,6 +97,11 @@ export function App() {
   const changedFiles = changedPaths(turns, firstWorkspaceTurn, selected?.workspace);
   const showChat = state.connected || state.conversations.length > 0 || !!draft;
   const canSend = state.connected && !!model && !activeRun && !busy && !signingIn;
+  // The empty screen speaks to this person and this folder, from local facts the host reads.
+  const folder = selected ? (selected.temporary ? null : selected.workspace) : draft?.project ?? null;
+  const homeFacts = useHomeFacts(showChat && !turns.length ? { conversationId: selectedId, project: draft?.project ?? null } : null, `${state.account?.label ?? ""}:${completedRuns}`);
+  const home = homeCopy(homeFacts ?? { firstName: null, recent: [], project: folder
+    ? { name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, branch: null, changes: null, tests: null, code: false, readme: true } : null }, new Date(), { temporary: !!selected?.temporary });
 
   const refresh = useCallback(async (refreshConnection = false) => {
     const request = ++refreshRequest.current;
@@ -146,6 +151,15 @@ export function App() {
   useEffect(() => { if (follows.current) bottom.current?.scrollIntoView({ block: "end" }); }, [turns]);
   useEffect(() => { if (previewPath) previewDialog.current?.showModal(); }, [previewPath]);
 
+  function pickStarter(starter: Starter) {
+    if ("conversationId" in starter) {
+      const thread = state.conversations.find((entry) => entry.id === starter.conversationId);
+      if (thread) selectConversation(thread);
+      return;
+    }
+    updatePrompt(starter.prompt);
+    composer.current?.focus();
+  }
   function updatePrompt(value: string) {
     drafts.write(target, value);
     if (selection === null && value) setView((current) => ({ ...current, selection: chatsDraft }));
@@ -332,10 +346,14 @@ export function App() {
       {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className={turns.length ? "mx-auto max-w-[760px] space-y-10 py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-center py-8"}>
-              {!turns.length ? <div className="mx-auto w-full max-w-[610px] pb-8">
-                <BrandMark className="mb-6 h-11 w-11" /><h1 className="text-[30px] font-medium tracking-[-0.035em]">What are we working on?</h1>
-                <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{inProject ? "exp-code works directly in this project folder on your computer." : selected?.temporary ? "This chat has its own temporary folder. Save files you want to keep before your computer clears temporary storage." : "Send a message to start in a temporary folder, or add a project from the sidebar to work with its files."}</p>
-                {state.connected && <ChatStarters starters={inProject ? STARTERS : CHAT_STARTERS} onPick={updatePrompt} />}
+              {!turns.length ? <div className="mx-auto w-full max-w-[610px] pb-8" data-testid="home" aria-busy={homeFacts === undefined}>
+                <BrandMark className="mb-6 h-11 w-11" />
+                {/* Held invisible for the moment the facts take, so the words do not change under the reader. */}
+                <div className={homeFacts === undefined ? "invisible" : "home-reveal"}>
+                  <h1 className="text-[30px] font-medium leading-[1.15] tracking-[-0.035em]">{home.headline}</h1>
+                  {home.subline && <p className="mb-8 mt-3 truncate text-[15px] leading-7 text-muted" title={home.subline}>{home.subline}</p>}
+                  {state.connected && <ChatStarters starters={home.starters} onPick={pickStarter} />}
+                </div>
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={activeRun?.runId === turn.id} awaitingApproval={!!chatReview && activeRun?.runId === turn.id} answer={updatePrompt}
                 modelName={modelNamer(state.models)} />)}
               <div ref={bottom} />
@@ -356,14 +374,14 @@ export function App() {
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25" onClick={submit}>
                 <ArrowUp aria-hidden size={18} strokeWidth={2.2} /></button>}
               above={<>
-                {selectedId && <QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
+                {selectedId && queued.length > 0 && <div className="mb-2"><QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
                   edit={(id) => { const item = queued.find((entry) => entry.id === id); if (!item) return;
                     followUpAction(window.desktop.followUps.remove(id).then(() => { updatePrompt(prompt ? `${prompt}\n${item.text}` : item.text); composer.current?.focus(); })); }}
                   remove={(id) => followUpAction(window.desktop.followUps.remove(id))}
                   steer={(id) => followUpAction(window.desktop.followUps.steer(id))}
                   resume={() => followUpAction(window.desktop.followUps.resume(selectedId))}
                   retry={() => followUpAction(window.desktop.followUps.resume(selectedId))}
-                  reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} />}
+                  reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} /></div>}
                 {chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
               </>}
               tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}

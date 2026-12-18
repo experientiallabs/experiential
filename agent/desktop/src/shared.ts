@@ -1,6 +1,7 @@
 import type { RunEvent, RunEventType } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
 import type { CrewApi, CrewInboxItem, CrewPlaces, CrewQueueItem } from "./crew-types.js";
+import type { HomeFacts } from "./home.js";
 import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
 
 export * from "./crew-types.js";
@@ -283,6 +284,8 @@ export interface DesktopApi {
   removeSkill(id: string | null, skill: SkillRef): Promise<void>;
   importSkill(): Promise<SkillDraft | null>;
   send(target: ConversationTarget, prompt: string, model: string, skill?: SkillRef): Promise<Conversation>;
+  /** The empty conversation screen's local facts: the signed-in first name, the project folder's facts, recent conversations. */
+  homeFacts(target: { conversationId?: string; project?: string | null }): Promise<HomeFacts>;
   /** Sends a message into the conversation's running turn; false when no turn runs there. */
   steer(conversationId: string, text: string): Promise<boolean>;
   /** The classic app's follow-ups: queue one for after the turn, list, remove, send one now, or let a stopped queue go on. */

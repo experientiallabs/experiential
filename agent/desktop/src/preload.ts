@@ -47,6 +47,7 @@ const api: DesktopApi = {
   send: (target, prompt, model, skill) => ipcRenderer.invoke("desktop:send", target, prompt, model, skill),
   stop: (id) => ipcRenderer.invoke("desktop:stop", id),
   steer: (id, text) => ipcRenderer.invoke("desktop:steer", id, text),
+  homeFacts: (target) => ipcRenderer.invoke("desktop:home-facts", target),
   followUps: {
     list: () => ipcRenderer.invoke("desktop:follow-ups"),
     add: (id, text, model) => ipcRenderer.invoke("desktop:follow-up-add", id, text, model),

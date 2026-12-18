@@ -15,6 +15,8 @@ import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { FollowUps } from "./follow-ups.js";
+import { projectFacts } from "./home-facts.js";
+import { firstNameFromAbout, firstNameFromEmail, type HomeFacts } from "../home.js";
 import { CrewRosterStore } from "./crew.js";
 import { installBotApprovals } from "./crew-approvals.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
@@ -547,6 +549,20 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (problem) throw new Error("Could not open the open-source notices.");
   });
   handle("desktop:history", (id: string) => service.store.history(id));
+  // The empty conversation screen's facts: local and bounded (no network, no model call).
+  handle("desktop:home-facts", async (target: unknown): Promise<HomeFacts> => {
+    const { conversationId, project } = (target ?? {}) as { conversationId?: unknown; project?: unknown };
+    const conversation = typeof conversationId === "string" ? service.store.conversations.find((entry) => entry.id === conversationId) : undefined;
+    // Only a folder the person added as a project, never a path the window names.
+    const folder = conversation ? (conversation.temporary ? null : conversation.workspace)
+      : typeof project === "string" && service.store.projects.includes(project) ? project : null;
+    const about = variant === "crew" ? await readFile(join(app.getPath("userData"), "crew", "memory", "person", "ABOUT.md"), "utf8").then((text) => text.slice(0, 64_000), () => null) : null;
+    const saved = await credentials.read().catch(() => null);
+    const recent = service.store.savedConversations
+      .filter((entry) => entry.id !== conversation?.id && !entry.archived && entry.runs.length > 0 && (folder ? !entry.temporary && entry.workspace === folder : !!entry.temporary))
+      .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3).map((entry) => ({ id: entry.id, title: entry.title }));
+    return { firstName: firstNameFromAbout(about) ?? firstNameFromEmail(saved?.accountEmail), project: folder ? await projectFacts(folder) : null, recent };
+  });
   handle("desktop:skills", (id: string | null) => service.skills.list(id));
   handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
   handle("desktop:save-skill", (id: string | null, scope: SkillScope, draft: SkillDraft, create: boolean) => service.skills.save(id, scope, draft, create));
