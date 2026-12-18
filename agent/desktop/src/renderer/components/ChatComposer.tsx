@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { ArrowUp, Square } from "lucide-react";
 import type { ClipboardEvent, ReactNode, Ref } from "react";
+import { IconButton } from "../ui/index.js";
 
 /** A message field with send, stop, and host-supplied tools and status. */
 export function ChatComposer({
@@ -95,25 +96,24 @@ export function ChatComposer({
           {running ? (
             <>
               {runningAction}
-              <button
-                aria-label="Stop"
-                className={clsx("grid shrink-0 place-items-center rounded-full bg-ink text-on-ink transition-opacity hover:opacity-85 disabled:opacity-40", compact ? "h-8 w-8" : "h-9 w-9")}
+              <IconButton
+                className="composer-stop"
                 disabled={stopDisabled || onStop === undefined}
+                icon={<Square aria-hidden className="fill-current" size={11} strokeWidth={0} />}
+                label="Stop"
                 onClick={onStop}
-                type="button"
-              >
-                <Square aria-hidden className="fill-current" size={compact ? 11 : 12} strokeWidth={0} />
-              </button>
+                size={32}
+              />
             </>
           ) : (
-            <button
-              aria-label="Send"
-              className={clsx("grid shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25", compact ? "h-8 w-8" : "h-9 w-9")}
+            <IconButton
+              className="composer-send"
               disabled={sendDisabled}
+              icon={<ArrowUp aria-hidden size={16} strokeWidth={2.2} />}
+              label="Send"
+              size={32}
               type="submit"
-            >
-              <ArrowUp aria-hidden size={compact ? 16 : 18} strokeWidth={2.2} />
-            </button>
+            />
           )}
         </div>
       </div>

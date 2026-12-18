@@ -1,21 +1,19 @@
-import { useState, type ReactNode } from "react";
-import { GitFork, LoaderCircle, Pin } from "lucide-react";
+import { Fragment, useState, type ReactNode } from "react";
+import { GitFork, Pin } from "lucide-react";
 import type { CrewBot } from "../../../shared.js";
 import { BotAvatar } from "../Avatar.js";
-import { Credits } from "../../ui/index.js";
 import { MessageActions, Reactions } from "./MessageActions.js";
-import type { MenuEntry } from "./Menu.js";
+import { Credits, type MenuEntry } from "../../ui/index.js";
 import { BranchNav, MenuAtPointer } from "./UserMessage.js";
 import { timeLabel, type ReplySegment } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 
 /** The bot's side of one run: who answered, its work, its reply (split where the user steered), and how it ended. */
-export function BotMessage({ runId, speaker, ts, model, running, segments, raw, activity, cards, footer, ending, markdown, cost, pinned, reactions, forks, versions,
+export function BotMessage({ runId, speaker, ts, running, segments, raw, activity, cards, footer, ending, markdown, cost, pinned, reactions, forks, versions,
   copy, reply, react, menu, openFork }: {
   runId: string;
   speaker: CrewBot | undefined;
   ts: number | null;
-  model: string;
   running: boolean;
   segments: ReplySegment[];
   /** Show the reply's Markdown source instead of rendering it. */
@@ -41,7 +39,15 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const hasText = segments.some((segment) => segment.kind === "text");
   const lastText = segments.findLastIndex((segment) => segment.kind === "text");
-  return <div className="crew-msg crew-msg-bot crew-msg-in" data-message={`${runId}:bot`}
+  // Messages the user steered in before the bot wrote anything are the user's own rows, above the bot's
+  // head, so the head never sits empty over them.
+  const lead = segments.findIndex((segment) => segment.kind === "text");
+  const leading = lead < 0 ? segments.length : lead;
+  return <Fragment>
+  {segments.slice(0, leading).map((segment, index) => <div key={`lead-${index}`} className="crew-msg crew-msg-user crew-msg-in">
+    <div className="crew-bubble">{segment.text}</div><p className="crew-bubble-note">{t("chatui.message.sentMidTurn")}</p>
+  </div>)}
+  <div className="crew-msg crew-msg-bot crew-msg-in" data-message={`${runId}:bot`}
     onContextMenu={(event) => {
       if (window.getSelection()?.toString() || (event.target as HTMLElement).closest("a, button, input, textarea")) return;
       event.preventDefault();
@@ -52,12 +58,11 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
       <div className="crew-msg-head">
         <strong>{speaker?.name ?? t("crew.thread.bot")}</strong>
         {ts !== null && <span>{timeLabel(ts)}</span>}
-        {running && <LoaderCircle size={12} className="animate-spin text-muted" aria-label={t("crew.thread.workingLabel")} />}
         {pinned && <Pin size={12} className="crew-pin-mark" aria-label={t("chatui.message.pinned")} />}
       </div>
       {activity}
       {cards}
-      {segments.map((segment, index) => segment.kind === "steer"
+      {segments.map((segment, index) => index < leading ? null : segment.kind === "steer"
         ? <div key={`steer-${index}`} className="crew-steered"><div className="crew-bubble">{segment.text}</div><p className="crew-bubble-note">{t("chatui.message.sentMidTurn")}</p></div>
         : <div key={`text-${index}`}>{raw ? <pre className="crew-raw">{segment.text}</pre> : markdown(segment.text, running && index === lastText)}</div>)}
       {footer}
@@ -72,5 +77,6 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
       </div>}
     </div>
     {menuAt && <MenuAtPointer at={menuAt} entries={menu} close={() => setMenuAt(null)} />}
-  </div>;
+  </div>
+  </Fragment>;
 }

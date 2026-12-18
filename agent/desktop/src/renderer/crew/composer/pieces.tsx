@@ -3,6 +3,7 @@ import { ArrowUpRight, ClipboardList, File, FileText, Image, Pencil, Trash2, X }
 import type { AttachmentRef, ConversationQueue, QueuedMessage } from "../../../crew-chat-types.js";
 import { useT } from "../locales/use-locale.js";
 import { sizeLabel } from "./keys.js";
+import { Button, type Rect } from "../../ui/index.js";
 
 /** Staged files above the message field: a chip each, with remove. A long paste can go back into the field. */
 export function AttachmentTray({ attachments, remove, unpaste }: { attachments: AttachmentRef[]; remove(ref: AttachmentRef): void; unpaste(ref: AttachmentRef): void }) {
@@ -14,7 +15,7 @@ export function AttachmentTray({ attachments, remove, unpaste }: { attachments: 
         {ref.lines !== undefined ? <ClipboardList size={15} /> : ref.mimeType.startsWith("image/") ? <Image size={15} /> : ref.mimeType.startsWith("text/") ? <FileText size={15} /> : <File size={15} />}</span>}
       <span className="min-w-0">
         <span className="block truncate text-[12px] font-medium">{ref.lines !== undefined ? t("chatui.composer.pasted") : ref.name}</span>
-        <span className="block text-[11px] text-muted">{ref.lines !== undefined ? t("chatui.composer.pastedSize", { count: ref.lines, size: sizeLabel(ref.bytes) }) : sizeLabel(ref.bytes)}</span>
+        <span className="block text-[12px] text-muted">{ref.lines !== undefined ? t("chatui.composer.pastedSize", { count: ref.lines, size: sizeLabel(ref.bytes) }) : sizeLabel(ref.bytes)}</span>
       </span>
       {ref.lines !== undefined && <button type="button" aria-label={t("chatui.composer.unpaste")} title={t("chatui.composer.unpaste")} onClick={() => unpaste(ref)}><Pencil size={13} /></button>}
       <button type="button" aria-label={ref.lines !== undefined ? t("chatui.composer.removePasted") : t("chatui.composer.removeNamed", { name: ref.name })} title={t("common.remove")} onClick={() => remove(ref)}><X size={13} /></button>
@@ -38,7 +39,7 @@ export function QueueList({ queue, running, edit, remove, steer, resume, reason,
   return <section className="crew-queue" aria-label={t("chatui.composer.queued")}>
     <div className="flex items-center gap-2 px-3 pt-2 text-[12px] text-muted">
       <span>{queue.paused ? t("chatui.composer.queuedCountPaused", { count }) : t("chatui.composer.queuedCount", { count })}</span>
-      {queue.paused && !running && <button type="button" className="crew-quiet ml-auto" onClick={resume}>{t("chatui.composer.sendNext")}</button>}
+      {queue.paused && !running && <Button variant="ghost" size="sm" className="ml-auto" onClick={resume}>{t("chatui.composer.sendNext")}</Button>}
     </div>
     <ol>
       {queue.items.map((item, index) => {
@@ -65,15 +66,25 @@ export function SuggestList({ title, items, index, setIndex, empty }: { title: s
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" }); }, [index]);
   return <div ref={list} className="crew-suggest" role="listbox" aria-label={title} id="crew-suggest">
-    <p className="crew-chat-menu-heading">{title}</p>
+    <p className="crew-suggest-heading">{title}</p>
     {!items.length && empty && <p className="px-2 py-2 text-[13px] text-muted">{empty}</p>}
     {items.map((item, at) => <div key={item.id} role="option" id={`crew-suggest-${at}`} data-index={at} aria-selected={at === index} className="crew-suggest-row"
       onPointerMove={() => setIndex(at)} onPointerDown={(event) => { event.preventDefault(); item.run(); }}>
-      {item.icon && <span className="crew-chat-menu-icon" aria-hidden="true">{item.icon}</span>}
+      {item.icon && <span className="crew-suggest-icon" aria-hidden="true">{item.icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px]">{item.label}{item.tag && <span className="ml-2 text-[11px] text-muted">{item.tag}</span>}</span>
+        <span className="block truncate text-[14px]">{item.label}{item.tag && <span className="crew-suggest-tag">{item.tag}</span>}</span>
         {item.hint && <span className="block truncate text-[12px] text-muted">{item.hint}</span>}
       </span>
     </div>)}
   </div>;
+}
+
+/**
+ * Where a composer popover opens: above the whole message box (8px over its top edge), at the
+ * trigger's x, so a menu or panel never covers the field. Outside a composer, above the trigger.
+ */
+export function composerAnchor(trigger: Element): Rect {
+  const own = trigger.getBoundingClientRect();
+  const box = (trigger.closest(".crew-composer") ?? trigger).getBoundingClientRect();
+  return { left: own.left, right: own.right, top: box.top - 4, bottom: box.top - 4 };
 }

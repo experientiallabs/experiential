@@ -21,7 +21,10 @@
 .crew-card-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; border-radius: 6px; text-align: start; font-size: 14px; color: var(--color-ink); }
 .crew-card-option:hover:not(:disabled), .crew-card-option:focus-visible { background: var(--color-hover); }
 .crew-card-option:disabled { opacity: .5; }
-.crew-card-option kbd { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 6px; background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: 11px; color: var(--color-muted); }
+.crew-card-key-gap { display: block; width: 20px; height: 20px; }
+.crew-card-check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 2px; border: 1px solid var(--color-line-strong); border-radius: 4px; background: var(--color-surface); color: var(--color-on-accent); }
+.crew-card-option[aria-checked="true"] .crew-card-check { border-color: var(--color-accent); background: var(--color-accent); }
+.crew-card-option .ui-kbd { display: grid; }
 .crew-card-other { display: flex; gap: 8px; }
 .crew-card-other input, .crew-card-note { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 13px; color: var(--color-ink); }
 .crew-card-other input:focus, .crew-card-note:focus { outline: none; border-color: var(--color-line-focus); }
@@ -54,25 +57,18 @@
   .crew-card-link svg, .crew-turn-file-actions { transition: none; }
 }
 
-.crew-card-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--color-line); }
-.crew-card-tab { display: inline-flex; align-items: center; gap: 4px; margin-bottom: -1px; padding: 4px 8px 8px; border-bottom: 2px solid transparent; font-size: 12px; font-weight: 500; color: var(--color-muted); }
-.crew-card-tab:hover, .crew-card-tab:focus-visible { color: var(--color-ink); }
-.crew-card-tab[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-ink); }
 .crew-card-input { width: 100%; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 13px; color: var(--color-ink); }
 .crew-card-input:focus { outline: none; border-color: var(--color-line-focus); }
-.crew-card-option[aria-checked="true"] { background: var(--color-hover); }
+.crew-card-option[role="radio"][aria-checked="true"] { background: var(--color-selected); font-weight: 500; }
 .crew-card-answers { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .crew-card-answers li { display: flex; flex-direction: column; gap: 4px; }
 
-.crew-approval { position: relative; display: inline-flex; }
-.crew-approval-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-muted); }
-.crew-approval-chip:hover, .crew-approval-chip:focus-visible, .crew-approval-chip[aria-expanded="true"] { color: var(--color-ink); background: var(--color-hover); }
 .crew-approval-chip[data-level="full"] { color: var(--color-danger); }
-.crew-approval-panel { position: absolute; bottom: calc(100% + 4px); inset-inline-start: 0; z-index: 30; display: flex; flex-direction: column; gap: 8px; width: min(340px, 90vw); padding: 12px; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); font-size: 13px; }
-.crew-approval-inline { position: static; width: auto; padding: 0; border: 0; box-shadow: none; background: none; }
+.crew-approval-panel { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.crew-approval-popover { padding: 12px; }
 .crew-approval-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px; border-radius: 6px; text-align: start; }
 .crew-approval-option:hover:not(:disabled), .crew-approval-option:focus-visible { background: var(--color-hover); }
-.crew-approval-option[aria-checked="true"] { background: var(--color-surface-subtle); }
+.crew-approval-option[aria-checked="true"] { background: var(--color-selected); }
 .crew-approval-option[aria-checked="true"] > span:first-child { font-weight: 500; }
 .crew-approval-allow { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--color-line); }
 .crew-approval-allow ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }

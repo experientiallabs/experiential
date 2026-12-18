@@ -35,9 +35,9 @@ it("renders code with a language, highlighting, actions and a caption", () => {
   expect(out).toContain('class="md-card-label">ts<');
   expect(out).toContain("hljs-keyword");
   for (const label of ["Copy", "Wrap", "Save as file"]) expect(out).toContain(`aria-label="${label}"`);
-  expect(out).toContain("ts \u00b7 2 lines");
+  expect(out).toContain(">2 lines<");
   expect(codeFileName("python")).toBe("snippet.py");
-  expect(codeCaption("", "x")).toBe("text \u00b7 1 line");
+  expect(codeCaption("x")).toBe("1 line");
 });
 
 it("shows mermaid as a diagram source and a draft as an editable card", () => {

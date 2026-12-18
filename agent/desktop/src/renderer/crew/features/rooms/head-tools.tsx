@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import { requestChat, useFindState } from "../../chat/commands-bus.js";
-import { MOD } from "../../chat/Menu.js";
+import { MOD } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 /** The find bar's toggle for the open conversation. Disabled while no chat of it is on screen (the feed alone). */

@@ -53,6 +53,7 @@ export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPrevie
   const label = title?.trim() || "HTML";
   const highlighted = view === "source" ? highlightCode(html, "html") : null;
   const [frame, setFrame] = useState<{ html: string; src: string | null } | null>(null);
+  const [tall, setTall] = useState(false);
   useEffect(() => {
     if (view !== "preview" || frame?.html === html) return;
     let live = true;
@@ -78,9 +79,11 @@ export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPrevie
     </div>
     {view === "preview"
       ? ready
-        ? <iframe className="md-html-frame" sandbox="" {...ready.src ? { src: ready.src } : { srcDoc: previewDocument(html) }} title={t("chatui.html.previewOf", { label })} referrerPolicy="no-referrer" />
+        ? <iframe className="md-html-frame" data-tall={tall || undefined} sandbox="" {...ready.src ? { src: ready.src } : { srcDoc: previewDocument(html) }} title={t("chatui.html.previewOf", { label })} referrerPolicy="no-referrer" />
         : <div className="md-html-frame md-html-wait" role="status">{t("crew.preview.loading")}</div>
       : <pre className="md-pre">{highlighted !== null ? <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} /> : <code>{html}</code>}</pre>}
-    {tooLarge && <figcaption className="md-caption">{t("chatui.html.tooLarge")}</figcaption>}
+    {tooLarge ? <figcaption className="md-caption">{t("chatui.html.tooLarge")}</figcaption>
+      : view === "preview" && <figcaption className="md-caption"><button type="button" className="md-link-button" aria-expanded={tall} onClick={() => setTall(!tall)}>
+        {tall ? t("chatui.message.showLess") : t("chatui.question.showMore")}</button></figcaption>}
   </figure>;
 }

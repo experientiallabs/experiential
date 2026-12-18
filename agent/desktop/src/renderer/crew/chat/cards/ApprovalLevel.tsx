@@ -1,4 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
+import { Button, IconButton, Popover, type Anchor } from "../../../ui/index.js";
+import { composerAnchor } from "../../composer/pieces.js";
 import { ChevronDown, ShieldCheck, X } from "lucide-react";
 import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../../../../crew-chat-cards-types.js";
 import { CrewViewContext, useCrewFeatureEvent } from "../../view.js";
@@ -63,7 +65,7 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
     if (!text || settings.allowlist.includes(text)) { setDraft(""); return; }
     void act(async () => { await saveAllowlist([...settings.allowlist, text]); setDraft(""); });
   }
-  return <div className={inline ? "crew-approval-panel crew-approval-inline" : "crew-approval-panel"} role={inline ? "group" : "dialog"} aria-labelledby={headingId}
+  return <div className="crew-approval-panel" role="group" aria-labelledby={headingId}
     onKeyDown={(event) => {
       if (event.key !== "Escape" || (inline && !confirming)) return;
       event.preventDefault(); event.stopPropagation();
@@ -74,8 +76,8 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
       <p className="text-[13px] text-ink">{t("chatui.approvalLevel.confirm")}</p>
       <p className="text-[12px] text-ink-soft">{t(settings.owner ? "approvals.fullConfirmBot" : "approvals.fullConfirmChat", { name: botName })}</p>
       <div className="crew-card-actions"><span className="flex-1" />
-        <button type="button" className="button" disabled={busy} onClick={() => setConfirming(false)}>{t("common.cancel")}</button>
-        <button type="button" className="button primary" disabled={busy} autoFocus onClick={() => void act(async () => { await choose("full", true); setConfirming(false); })}>{t("chatui.approvalLevel.turnOn")}</button>
+        <Button size="sm" disabled={busy} onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
+        <Button size="sm" variant="primary" disabled={busy} autoFocus onClick={() => void act(async () => { await choose("full", true); setConfirming(false); })}>{t("chatui.approvalLevel.turnOn")}</Button>
       </div>
     </div> : <>
       <div role="radiogroup" aria-label={t("chatui.approvalLevel.label")} className="flex flex-col">
@@ -91,14 +93,14 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
         {settings.allowlist.length > 0 && <ul>
           {settings.allowlist.map((prefix) => <li key={prefix}>
             <code>{prefix}</code>
-            <button type="button" className="icon-button" aria-label={t("chatui.approvalLevel.stopAllowing", { prefix })} title={t("common.remove")} disabled={busy}
-              onClick={() => void act(() => saveAllowlist(settings.allowlist.filter((entry) => entry !== prefix)))}><X size={12} /></button>
+            <IconButton size={24} label={t("chatui.approvalLevel.stopAllowing", { prefix })} title={t("common.remove")} disabled={busy} icon={<X size={12} />}
+              onClick={() => void act(() => saveAllowlist(settings.allowlist.filter((entry) => entry !== prefix)))} />
           </li>)}
         </ul>}
         {settings.allowlist.length < ALLOWLIST_LIMIT && <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); add(); }}>
           <input id={inputId} className="crew-card-input" value={draft} disabled={busy} maxLength={ALLOWLIST_ENTRY_LIMIT} placeholder={t("chatui.approvalLevel.placeholder")}
             spellCheck={false} onChange={(event) => setDraft(event.target.value)} />
-          <button type="submit" className="button" disabled={busy || !draft.trim()}>{t("chatui.approvalLevel.add")}</button>
+          <Button type="submit" size="sm" disabled={busy || !draft.trim()}>{t("chatui.approvalLevel.add")}</Button>
         </form>}
       </div>
     </>}
@@ -110,30 +112,27 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
 export function ApprovalLevelChip({ conversationId, botName }: { conversationId: string | null; botName: string }) {
   const t = useT();
   const [settings, setSettings] = useApprovalSettings(conversationId);
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<Anchor | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const view = useContext(CrewViewContext);
   const working = !!view?.selected && view.conversationId === conversationId && view.activity(view.selected).working;
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    window.addEventListener("pointerdown", outside, true);
-    return () => window.removeEventListener("pointerdown", outside, true);
-  }, [open]);
   if (!conversationId || !settings) return null;
   const level = settings.level;
   // In a channel the answering bot's level applies, so the chip names that bot.
   const name = settings.owner?.name ?? botName;
-  return <div ref={root} className="crew-approval">
-    <button ref={chip} type="button" className="crew-approval-chip" data-level={level} aria-haspopup="dialog" aria-expanded={open}
-      aria-label={t("chatui.approvalLevel.chip", { name, level: t(LABELS[level]) })} title={t("chatui.approvalLevel.before", { name })} onClick={() => setOpen(!open)}>
+  const close = () => { setOpen(null); chip.current?.focus(); };
+  return <>
+    <button ref={chip} type="button" className="crew-chip crew-approval-chip" data-level={level} aria-haspopup="dialog" aria-expanded={!!open}
+      aria-label={t("chatui.approvalLevel.chip", { name, level: t(LABELS[level]) })} title={t("chatui.approvalLevel.before", { name })}
+      onClick={(event) => setOpen(open ? null : composerAnchor(event.currentTarget))}>
       <ShieldCheck size={13} aria-hidden />{t(LABELS[level])}<ChevronDown size={12} aria-hidden />
     </button>
-    {open && <ApprovalLevelPanel settings={settings} botName={name} working={working} close={() => { setOpen(false); chip.current?.focus(); }}
-      choose={async (next, confirmed) => { setSettings(await cardsApi.setApprovalLevel(conversationId, next, confirmed)); }}
-      saveAllowlist={async (prefixes) => { setSettings(await cardsApi.setApprovalAllowlist(conversationId, prefixes)); }} />}
-  </div>;
+    {open && <Popover anchor={open} side="above" width={340} label={t("chatui.approvalLevel.before", { name })} close={close} className="crew-approval-popover">
+      <ApprovalLevelPanel settings={settings} botName={name} working={working} close={close}
+        choose={async (next, confirmed) => { setSettings(await cardsApi.setApprovalLevel(conversationId, next, confirmed)); }}
+        saveAllowlist={async (prefixes) => { setSettings(await cardsApi.setApprovalAllowlist(conversationId, prefixes)); }} />
+    </Popover>}
+  </>;
 }
 
 /** A bot's approval settings in its settings panel: the chip's panel, inline, on the bot's own value. */

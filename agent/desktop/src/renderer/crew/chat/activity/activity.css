@@ -6,9 +6,9 @@
 details.crew-act-card > summary { cursor: pointer; list-style: none; border-radius: 6px; }
 details.crew-act-card > summary::-webkit-details-marker { display: none; }
 details.crew-act-card > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.crew-act-state { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; color: var(--color-muted); }
+.crew-act-state { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; font-size: 12px; color: var(--color-muted); }
 .crew-act-state[data-state="failed"] { color: var(--color-danger); }
-.crew-act-meta { margin-left: auto; flex: none; font-size: 12px; color: var(--color-muted); white-space: nowrap; }
+.crew-act-meta { margin-inline-start: auto; flex: none; font-size: 12px; color: var(--color-muted); white-space: nowrap; }
 .crew-act-meta[data-tone="danger"] { color: var(--color-danger); }
 .crew-act-label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 500; color: var(--color-muted); }
 .crew-act-badge { font-size: 12px; color: var(--color-muted); }
@@ -52,18 +52,18 @@ details[open] > summary > .crew-step-chevron { rotate: 90deg; }
 .crew-handoff-problem { margin-top: 8px; font-size: 12px; color: var(--color-danger); }
 
 .crew-narration { display: flex; flex-direction: column; }
-.crew-narration-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-left: 12px; font-size: 13px; color: var(--color-ink-soft); }
+.crew-narration-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-inline-start: 12px; font-size: 13px; color: var(--color-ink-soft); }
 
 .crew-presence { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
-.crew-presence-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crew-presence-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline-start: 36px; }
 .crew-presence-toggle { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 6px; font-size: 13px; color: var(--color-ink-soft); }
 .crew-presence-toggle:hover, .crew-presence-toggle:focus-visible { background: var(--color-hover); color: var(--color-ink); outline: none; }
-.crew-presence-toggle .crew-act-meta { margin-left: 0; }
+.crew-presence-toggle .crew-act-meta { margin-inline-start: 0; }
 .crew-presence-phrase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: crew-presence-in 240ms cubic-bezier(.22,1,.36,1); }
 .crew-presence-chevron { flex: none; color: var(--color-muted); transition: rotate 160ms cubic-bezier(.22,1,.36,1); }
 .crew-presence-toggle[aria-expanded="true"] .crew-presence-chevron { rotate: 180deg; }
-.crew-presence-queue { padding-left: 38px; font-size: 12px; color: var(--color-muted); }
-.crew-now { margin-left: 30px; }
+.crew-presence-queue { padding-inline-start: 44px; font-size: 12px; color: var(--color-muted); }
+.crew-now { margin-inline-start: 44px; }
 .crew-now-empty { margin-top: 4px; font-size: 13px; color: var(--color-muted); }
 .crew-now-output { margin-top: 8px; }
 @keyframes crew-presence-in { from { opacity: 0; translate: 0 2px; } }
@@ -73,15 +73,11 @@ details[open] > summary > .crew-step-chevron { rotate: 90deg; }
 }
 
 /* No first token yet: another model, or keep waiting. */
-.crew-rescue { display: flex; flex-direction: column; gap: 8px; padding-left: 30px; font-size: 13px; color: var(--color-ink-soft); }
+.crew-rescue { display: flex; flex-direction: column; gap: 8px; padding-inline-start: 44px; font-size: 13px; color: var(--color-ink-soft); }
 .crew-rescue-line { color: var(--color-ink); }
 
 /* The Activity panel beside the chat (sized like the fork panel). */
-.crew-activity-filters { display: flex; flex-wrap: wrap; gap: 4px; flex: none; padding: 8px 12px; border-bottom: 1px solid var(--color-line); }
-.crew-activity-filters > button { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-ink-soft); }
-.crew-activity-filters > button:hover, .crew-activity-filters > button:focus-visible { background: var(--color-hover); color: var(--color-ink); outline: none; }
-.crew-activity-filters > button[aria-pressed="true"] { background: var(--color-hover); color: var(--color-ink); font-weight: 500; }
-.crew-activity-count { font-size: 12px; font-weight: 400; color: var(--color-muted); }
+.crew-activity-filters { flex: none; overflow-x: auto; scrollbar-width: none; padding: 8px 12px; border-bottom: 1px solid var(--color-line); }
 .crew-activity-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; }
 .crew-activity-empty { padding: 16px 0; font-size: 13px; color: var(--color-muted); }
 .crew-activity-group + .crew-activity-group { margin-top: 16px; }
