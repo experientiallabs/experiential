@@ -95,7 +95,7 @@ test("Crew appearance: themes, chat width and text size, a refused theme, menu s
     await expect(sidebar.getByRole("button", { name: "Bo", exact: true })).toHaveAttribute("aria-current", "page");
     await menu(app, "CmdOrCtrl+1");
     await expect(sidebar.getByRole("button", { name: "Ada", exact: true })).toHaveAttribute("aria-current", "page");
-    await menu(app, "CmdOrCtrl+Alt+Up");
+    await menu(app, "CmdOrCtrl+Shift+[");
     await expect(sidebar.getByRole("button", { name: "Bo", exact: true })).toHaveAttribute("aria-current", "page");
     await menu(app, "CmdOrCtrl+1");
 

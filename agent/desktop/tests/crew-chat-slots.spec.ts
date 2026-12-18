@@ -32,7 +32,8 @@ test("Crew chat slots: a reply goes to memory, Team files and the board from its
     await expect(menu.getByRole("menuitem", { name: "Save to Team files" })).toBeVisible();
     await shot(page, "message-menu-light");
     await menu.getByRole("menuitem", { name: "Save to Nova's memory" }).click();
-    const toast = page.locator(".crew-toast");
+    // The window's one toast stack: the newest notice is the last one.
+    const toast = page.locator(".crew-toast").last();
     await expect(toast).toContainText("Saved to Nova's memory");
     const id = await novaId(page);
     const notes = async () => ((await invoke(page, "memory", "overview", id)) as { entries: { text: string }[] }).entries.map((entry) => entry.text).join("\n");
@@ -149,7 +150,7 @@ test("Crew chat slots: a room's empty line, /schedule in the slash menu and its 
     await shot(page, "schedule-dialog-light");
     await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator(".crew-toast")).toContainText("Scheduled for");
+    await expect(page.locator(".crew-toast").last()).toContainText("Scheduled for");
     const snapshot = (await invoke(page, "automations", "snapshot")) as { automations: { instructions: string; chat: { kind: string }; schedule?: { kind: string; at?: number } }[] };
     const made = snapshot.automations.find((entry) => entry.instructions === "Post the standup notes")!;
     expect(made.chat.kind).toBe("channel");
