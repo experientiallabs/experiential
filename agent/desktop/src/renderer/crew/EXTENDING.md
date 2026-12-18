@@ -21,12 +21,16 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
+| `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
 
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
-(to the renderer) and `send(chat, prompt)` (starts a run as if the user typed it).
+(to the renderer), `send(chat, prompt)` (starts a run as if the user typed it), `runTurn(request)`
+(one member's turn in a channel with its own instructions), `history(conversationId)`,
+`stop(conversationId)`, `working(conversationId)` and `gateway()` (the signed-in gateway root and
+key, for a feature's own model calls; models are reached only through it).
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
@@ -52,6 +56,9 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `settingsSections` (`settings.ts`) | `label`, `render(view)` | Settings, after the app's own sections. |
 | `chatMenuItems` (`chat-menu.ts`) | `label`, `appliesTo` (default bots), `hidden?`, `run(record, view)` | A bot's or channel's context menu (right click or the row's "...") . |
 | `overlays` (`overlays.ts`) | `render(view)` | Over the whole window. |
+| `composerAddons` (`composer.ts`) | `placeholder({ chat, view })`, `render({ chat, view, input, value, setValue })` | Above the message box with access to the field (an @ menu, a send mode); the first placeholder returned wins. |
+| `turnDecorations` (`turns.ts`) | `hidePrompt`, `text`, `above`, `below` (each gets `{ turn, running, view }`) | Around each turn of the transcript. |
+| `timelineSources` (`turns.ts`) | `rows(view)` returning `{ key, at, node }` | Rows of the transcript that belong to no turn, merged with the turns by time. |
 
 `view` (`CrewView`, also `useCrewView()`): the roster, the app state (`active`, `queued`, `limit`),
 the open chat, its turns, waiting tool reviews, `activity(chat)` (working, queued, awaiting

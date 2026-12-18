@@ -264,7 +264,7 @@ export function CrewApp() {
                 runningAction={channel && <button type="submit" aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:opacity-25" disabled={!prompt.trim() || !canSend}><ArrowUp aria-hidden size={18} strokeWidth={2.2} /></button>}
                 tools={<span className="flex min-w-0 items-center gap-1">
                   {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
-                  <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>
+                  <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? (channel.responder === "lead" ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : `${channel.memberIds.length + 1} bots, each on its own model`) : bot ? modelNamer(state.models)(bot.model) : ""}</span>
                 </span>}
                 status={status} />
             </div>

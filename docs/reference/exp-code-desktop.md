@@ -213,12 +213,31 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   their channels and are listed under the sidebar's hidden count.
 - **Channels.** A channel is a group chat with a lead bot and up to seven members, shared instructions
   every member reads, and its own folder: a project folder you choose when you create it, or a private
-  one. **Who answers** decides which member replies: the lead; whoever you @mention (else the lead);
-  or automatic (whoever you @mention, else whoever answered last). The answering bot hands work to the
-  others with the subagent tool. Each one runs at the same time on its own model with its own
-  instructions, in the channel's folder, with the chat's tools and the accounts of every member.
-  The chat shows each hand-off as it runs, with the teammate's answer, and the combined reply.
-  Delegating asks for approval like any other tool the first time in a chat.
+  one. **Who responds** (the header select or the channel's **Room** tab) decides who answers a message
+  that mentions no one: the lead, who hands work to the others with the subagent tool; everyone, in
+  turn; only who you @mention (a plain message wakes nobody); or **Pick automatically**, where a small
+  gateway model (Settings → Channels; `experiential-small` by default) picks the best-fit member within
+  1.5 seconds and the lead answers when it is less than 60% sure. The member you last named alone keeps
+  answering in that mode. Type @ for a menu of members, departments and @everyone; mentions inside code
+  and quotes do not count, and a name two targets share is refused.
+- **Rounds.** Members answer one at a time, never in parallel within a channel. **Turns per member**
+  (1 to 5) repeats the round; on its last turn a member is told to wrap up. Each turn reads the channel's
+  last 30 lines with who said them. A reply that @mentions a member wakes it next, up to six hops; an
+  @everyone in a reply wakes only members who have not spoken in that round; a reply of exactly (pass)
+  counts as none. A message sent while the channel works waits in the queue under the transcript
+  (messages within two minutes join into one) and runs when the round ends. "@Name stop" holds a member
+  until "@Name resume" (or Hold in the Room tab). A turn past the **turn time limit** is stopped.
+- **Finish together.** Start a message with `/goal` (or the **Finish together** toggle above the box):
+  the first member it mentions, else the lead, coordinates and hands one step at a time to a member,
+  ending each turn with a hidden decision, until the goal is completed, needs you, or is blocked. A run
+  stops at 13 turns, after three turns without a decision, or when the same step is assigned three times.
+  Bots in a channel also get `list_rooms`, `list_room_targets`, `post_to_room` (post into another channel
+  they belong to, with limits against floods and loops) and `room_plan` (shared plan pages).
+- **Departments and the team map.** A department groups bots (each bot in at most one) with a color, a
+  Chief of Staff, shared instructions every member reads, and defaults for new bots. Manage them from the
+  sidebar's **Departments** section and the bot menu. The team map (the map button in that section)
+  shows departments as tiles you drag and zoom; drag a bot to another department to move it, and use the
+  composer at the bottom to message tagged bots, each in its own chat.
 - **Working at the same time.** Bots and channels run concurrently, one run per chat, up to six at once
   (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message past the limit waits in a queue and starts when
   a run ends; **Stop** withdraws it. The sidebar shows which chats are working, queued, waiting for a
@@ -226,7 +245,8 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   a link above the message box opens the next chat that waits.
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
-  channel's name as the title. Rosters saved with teams open as channels.
+  channel's name as the title. Rosters saved with teams open as channels. Channel rounds keep their
+  log in `crew/rooms/`, and departments in `crew/departments/departments.json`.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

@@ -73,7 +73,6 @@ export async function runGoal(engine: RoomEngine, room: Room, channel: CrewChann
     repeats.set(key, times);
     if (times >= MAX_REPEATS) { end("blocked", "Repeated step", `Goal blocked: the same step went to ${worker.name} three times.`); return; }
     run.turn += 1;
-    engine.row(room, "goal", `${coordinator.name} → ${worker.name}: ${decision.instruction.slice(0, 200)}`, coordinator.id);
     const step = await attempt(() => engine.member(room, channel, {
       botId: worker.id, origin: "goal", goalId: run.id, fromId: coordinator.id, brief: decision.instruction, prompt: decision.instruction,
       instructions: (context) => workerInstructions(channel, worker, coordinator, goal, context),
