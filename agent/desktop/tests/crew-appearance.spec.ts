@@ -56,7 +56,8 @@ test("Crew appearance: themes, chat width and text size, a refused theme, menu s
 
     // A theme changes the window's colors.
     const before = await style(page, "body", "background-color");
-    await dialog.getByRole("combobox", { name: "Colors" }).selectOption("paper");
+    await dialog.getByRole("button", { name: /^Colors:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Paper" }).click();
     await expect.poll(() => style(page, "body", "background-color")).not.toBe(before);
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.crewTheme)).toBe("paper");
 

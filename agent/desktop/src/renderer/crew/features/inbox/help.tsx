@@ -1,4 +1,4 @@
-import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
+import { Button, SettingsRow, SettingsSection } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { ShortcutList } from "../../palette/ShortcutSheet.js";
 import { tourRequests } from "./store.js";
@@ -10,13 +10,13 @@ import { tourRequests } from "./store.js";
 export function HelpSettings() {
   const t = useT();
   return <>
-    <SettingsGroup>
+    <SettingsSection>
       <SettingsRow title={t("tour.replayTitle")} description={t("tour.replayHint")}>
-        <button type="button" className="button" onClick={() => tourRequests.set(tourRequests.get() + 1)}>{t("tour.replay")}</button>
+        <Button onClick={() => tourRequests.set(tourRequests.get() + 1)}>{t("tour.replay")}</Button>
       </SettingsRow>
-    </SettingsGroup>
-    <SettingsGroup title={t("tour.shortcuts")}>
+    </SettingsSection>
+    <SettingsSection title={t("tour.shortcuts")}>
       <div className="crew-shortcuts-help"><ShortcutList /></div>
-    </SettingsGroup>
+    </SettingsSection>
   </>;
 }

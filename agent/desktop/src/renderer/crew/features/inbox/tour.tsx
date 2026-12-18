@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TourState } from "../../../../main/crew-features/inbox/index.js";
+import { Button } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useShellStatus } from "../shell/api.js";
@@ -103,9 +104,9 @@ function Spotlight({ position, move, skip }: { position: TourPosition; move: (ne
       <p id="inbox-tour-text">{t(step.text)}</p>
       <div className="inbox-callout-actions">
         <span className="inbox-callout-count">{t("tour.step", { current: position.index + 1, total: position.steps.length })}</span>
-        <button type="button" className="inbox-text-button" onClick={skip}>{t("tour.skip")}</button>
-        {position.index > 0 && <button type="button" className="button" onClick={() => move(moveTour(position, "back"))}>{t("tour.back")}</button>}
-        <button ref={primary} type="button" className="button inbox-primary" onClick={() => move(moveTour(position, "next"))}>{lastStep ? t("tour.done") : t("tour.next")}</button>
+        <Button size="sm" variant="ghost" onClick={skip}>{t("tour.skip")}</Button>
+        {position.index > 0 && <Button size="sm" onClick={() => move(moveTour(position, "back"))}>{t("tour.back")}</Button>}
+        <Button ref={primary} size="sm" variant="primary" onClick={() => move(moveTour(position, "next"))}>{lastStep ? t("tour.done") : t("tour.next")}</Button>
       </div>
     </div>
   </dialog>;
@@ -141,6 +142,6 @@ function FirstHint({ view, state, hinted }: { view: CrewView; state: TourState; 
   return <div className="inbox-callout inbox-hint" role="note" aria-label={t("tour.hintLabel")}
     style={{ bottom: window.innerHeight - box.top + 10, left: box.left }}>
     <p>{t("tour.hint", { name: bot.name })}</p>
-    <div className="inbox-callout-actions"><button type="button" className="button" onClick={dismiss}>{t("tour.hintDismiss")}</button></div>
+    <div className="inbox-callout-actions"><Button size="sm" onClick={dismiss}>{t("tour.hintDismiss")}</Button></div>
   </div>;
 }

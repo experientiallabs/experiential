@@ -77,12 +77,10 @@ main .crew-chat-column > .crew-dock { max-width: calc(var(--crew-chat-width) + 5
 :root[data-crew-top-bar] .app-layout { padding-top: 28px; }
 :root[data-crew-top-bar] .app-layout::before { content: ""; position: fixed; inset: 0 0 auto; height: 28px; -webkit-app-region: drag; }
 :root[data-crew-frame="compact"] .app-layout { background: var(--color-background); }
-:root[data-crew-frame="compact"] .app-layout > .sidebar { border-right-color: transparent; }
-:root[data-crew-frame="compact"] .app-layout > main { min-height: 0; margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+:root[data-crew-frame="compact"] .app-layout > .sidebar { border-inline-end-color: transparent; }
+:root[data-crew-frame="compact"] .app-layout > main { min-height: 0; margin-block: 8px; margin-inline: 0 8px; overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
 :root[data-crew-frame="compact"][data-crew-top-bar] .app-layout > main { margin-top: 0; }
 
 /* Settings. */
-.crew-appearance-keys { display: flex; align-items: center; gap: 8px; }
-.crew-appearance-keys kbd, .crew-appearance-kbd { padding: 4px 8px; border-radius: 6px; background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: 12px; color: var(--color-ink-soft); }
+.crew-appearance-keycaps { display: inline-flex; align-items: center; }
 .crew-appearance-recording { min-width: 120px; outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.crew-appearance-segment { min-width: 220px; }
