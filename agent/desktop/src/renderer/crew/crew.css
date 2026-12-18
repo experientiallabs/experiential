@@ -90,3 +90,57 @@
 .crew-starter { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 16px; text-align: left; }
 .crew-starter strong { font-size: 13px; }
 .crew-starter > span, .crew-starter-role { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
+
+/* rooms: channel rounds, mentions and goal runs */
+.crew-room-faces { display: flex; align-items: center; }
+.crew-room-face { position: relative; display: inline-flex; border-radius: 999px; box-shadow: 0 0 0 2px var(--color-background); }
+.crew-room-face + .crew-room-face, .crew-room-face + .crew-room-face-more { margin-left: -6px; }
+.crew-room-face[data-state="working"] { box-shadow: 0 0 0 2px var(--color-background), 0 0 0 4px var(--color-accent); z-index: 1; }
+.crew-room-face[data-state="queued"] { box-shadow: 0 0 0 2px var(--color-background), 0 0 0 3px color-mix(in srgb, var(--color-accent) 35%, transparent); }
+.crew-room-face[data-state="held"] { opacity: .5; filter: grayscale(1); }
+.crew-room-face-more { display: grid; place-items: center; height: 22px; min-width: 22px; padding: 0 4px; border-radius: 999px; background: var(--color-surface-subtle); box-shadow: 0 0 0 2px var(--color-background); font-size: 10px; font-weight: 600; color: var(--color-muted); }
+.crew-room-select { height: 28px; max-width: 168px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 8px; font-size: 12px; color: var(--color-ink); }
+.crew-room-select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-room-hint { font-size: 11px; line-height: 1.5; color: var(--color-muted); }
+.crew-room-radios { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.crew-room-radio { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 6px; cursor: pointer; }
+.crew-room-radio:hover { background: var(--color-hover); }
+.crew-room-radio input { margin-top: 2px; accent-color: var(--color-accent); }
+.crew-room-radio > span { display: flex; flex-direction: column; gap: 2px; }
+.crew-room-radio strong { font-size: 12px; font-weight: 600; }
+.crew-room-radio > span > span { font-size: 11px; line-height: 1.45; color: var(--color-muted); }
+.crew-room-segments { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--color-surface-subtle); }
+.crew-room-segments button { min-width: 32px; height: 24px; border-radius: 4px; font-size: 12px; color: var(--color-muted); }
+.crew-room-segments button:hover { color: var(--color-ink); }
+.crew-room-segments button[aria-checked="true"] { background: var(--color-surface); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.crew-room-segments button:focus-visible { outline: 2px solid var(--color-accent); }
+.crew-room-member { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.crew-room-member[data-held] .crew-avatar { opacity: .5; filter: grayscale(1); }
+.crew-room-link { padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--color-muted); }
+.crew-room-link:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
+.crew-room-link:focus-visible { outline: 2px solid var(--color-accent); }
+.crew-room-instructions { display: block; width: 100%; padding: 6px 8px; margin: 0 -8px; border-radius: 6px; text-align: left; white-space: pre-wrap; font-size: 12px; line-height: 1.6; color: var(--color-ink-soft); }
+.crew-room-instructions:hover { background: var(--color-hover); }
+.crew-room-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-muted); }
+.crew-room-line time { margin-left: auto; font-size: 11px; color: var(--color-muted-2); }
+.crew-room-line[data-kind="refused"], .crew-room-line[data-kind="timeout"] { color: var(--color-danger); }
+.crew-room-after { margin: -8px 0 0 46px; font-size: 11px; }
+.crew-room-queue { display: flex; flex-direction: column; gap: 4px; }
+.crew-room-queued { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 12px; }
+.crew-room-queued-label { font-weight: 600; color: var(--color-muted); }
+.crew-mention-menu { display: flex; flex-direction: column; gap: 2px; width: min(320px, 100%); margin-bottom: 8px; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
+.crew-mention-menu button { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.crew-mention-menu button[aria-selected="true"] { background: var(--color-hover); }
+.crew-mention-menu strong { display: block; font-size: 13px; font-weight: 600; }
+.crew-mention-menu span > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--color-muted); }
+.crew-mention-group { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 999px; background: var(--color-surface-subtle); font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.crew-goal-toggle { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 4px; font-size: 12px; color: var(--color-muted); }
+.crew-goal-toggle[data-on] { justify-content: space-between; padding: 6px 4px 6px 12px; border-radius: 10px; background: var(--color-accent-soft); color: var(--color-ink); margin-bottom: 8px; }
+.crew-goal-toggle strong { font-weight: 600; }
+.crew-goal-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 13px; }
+.crew-goal-card[data-status="working"] { background: var(--color-accent-soft); }
+.crew-goal-card[data-status="blocked"], .crew-goal-card[data-status="failed"] { background: color-mix(in srgb, var(--color-danger) 10%, transparent); }
+.crew-goal-status { font-size: 12px; color: var(--color-muted); }
+.crew-goal-card[data-status="completed"] .crew-goal-status { color: var(--color-accent); }
+.crew-goal-card[data-status="blocked"] .crew-goal-status, .crew-goal-card[data-status="failed"] .crew-goal-status { color: var(--color-danger); }
+.crew-goal-text { white-space: pre-wrap; line-height: 1.5; }
