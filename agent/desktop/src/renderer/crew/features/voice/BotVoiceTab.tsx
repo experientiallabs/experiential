@@ -9,6 +9,7 @@ import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, problemText, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
 import { Choice, rateLabel, Switch } from "./Settings.js";
 import { VoicePicker } from "./VoicePicker.js";
+import { useT } from "../../locales/use-locale.js";
 
 /** Saves a bot's picture through the roster, so it shows everywhere the bot does. */
 async function setAvatar(bot: CrewBot, avatar: CrewAvatar): Promise<void> {
@@ -17,6 +18,7 @@ async function setAvatar(bot: CrewBot, avatar: CrewAvatar): Promise<void> {
 
 /** The bot's picture: generate one from a direction, upload one, or go back to its initial. */
 function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
+  const t = useT();
   const [direction, setDirection] = useState("");
   const [busy, setBusy] = useState<"generating" | "uploading" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -30,18 +32,18 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
     catch (error) { setProblem(problemText(error)); throw error; }
     finally { setBusy(null); }
   };
-  return <section aria-label="Picture">
-    <h3>Picture</h3>
+  return <section aria-label={t("voice.avatar.title")}>
+    <h3>{t("voice.avatar.title")}</h3>
     <div className="flex items-center gap-3">
       <BotAvatar bot={bot} size={48} />
       <div className="crew-avatar-actions">
-        <button type="button" className="button" disabled={!!busy} onClick={() => file.current?.click()}>{busy === "uploading" ? <LoaderCircle size={13} className="animate-spin" /> : <ImagePlus size={13} />}Upload</button>
-        {bot.avatar.kind === "image" && <button type="button" className="button" disabled={!!busy} onClick={() => void setAvatar(bot, { kind: "initial" }).then(() => view.refresh(), (error) => setProblem(problemText(error)))}><Trash2 size={13} />Remove</button>}
+        <button type="button" className="button" disabled={!!busy} onClick={() => file.current?.click()}>{busy === "uploading" ? <LoaderCircle size={13} className="animate-spin" /> : <ImagePlus size={13} />}{t("voice.avatar.upload")}</button>
+        {bot.avatar.kind === "image" && <button type="button" className="button" disabled={!!busy} onClick={() => void setAvatar(bot, { kind: "initial" }).then(() => view.refresh(), (error) => setProblem(problemText(error)))}><Trash2 size={13} />{t("common.remove")}</button>}
       </div>
-      <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload a picture"
-        onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ""; if (picked && picked.size > 10 * 1024 * 1024) setProblem("Pick a picture smaller than 10 MB."); else if (picked) setCropping(picked); }} />
+      <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" aria-label={t("voice.avatar.uploadLabel")}
+        onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ""; if (picked && picked.size > 10 * 1024 * 1024) setProblem(t("voice.avatar.tooLarge")); else if (picked) setCropping(picked); }} />
     </div>
-    {bot.avatar.kind === "image" && <div className="appearance-options mt-3" role="radiogroup" aria-label="Picture shape">
+    {bot.avatar.kind === "image" && <div className="appearance-options mt-3" role="radiogroup" aria-label={t("voice.avatar.shape")}>
       {SHAPES.map((option) => <label key={option.value} className="appearance-choice">
         <input type="radio" name={`shape-${bot.id}`} checked={shape === option.value} onChange={() => { if (bot.avatar.kind === "image") void setAvatar(bot, picture(bot.avatar.dataUrl, option.value)).then(() => view.refresh(), (error) => setProblem(problemText(error))); }} />
         <span>{option.label}</span>
@@ -50,8 +52,8 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
     {cropping && <AvatarCrop file={cropping} shape={shape} close={() => setCropping(null)}
       save={async (png, next) => { await done(() => voiceApi.avatarFromImage(png), "uploading", next); setCropping(null); }} />}
     <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (direction.trim()) void done(() => voiceApi.generateAvatar(bot.id, direction), "generating").catch(() => {}); }}>
-      <input className="crew-input min-w-0 flex-1" aria-label="Describe the picture" placeholder="Describe a picture, e.g. a calm fox in a scarf" maxLength={500} value={direction} onChange={(event) => setDirection(event.target.value)} />
-      <button type="submit" className="button" disabled={!!busy || !direction.trim()}>{busy === "generating" ? <LoaderCircle size={13} className="animate-spin" /> : <Sparkles size={13} />}{busy === "generating" ? "Generating" : "Generate"}</button>
+      <input className="crew-input min-w-0 flex-1" aria-label={t("voice.avatar.describe")} placeholder={t("voice.avatar.describePlaceholder")} maxLength={500} value={direction} onChange={(event) => setDirection(event.target.value)} />
+      <button type="submit" className="button" disabled={!!busy || !direction.trim()}>{busy === "generating" ? <LoaderCircle size={13} className="animate-spin" /> : <Sparkles size={13} />}{busy === "generating" ? t("voice.avatar.generating") : t("voice.avatar.generate")}</button>
     </form>
     {problem && <p role="alert" className="mt-2 text-xs text-danger">{problem}</p>}
   </section>;
@@ -64,6 +66,7 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 /** A bot's Voice tab: its voice, how it speaks and its media models. */
 export function BotVoiceTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const settings = useMediaSettings();
+  const t = useT();
   const { catalog } = useMediaCatalog();
   const modelName = useModelName();
   const [problem, setProblem] = useState<string | null>(null);
@@ -72,33 +75,33 @@ export function BotVoiceTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const followNote = own.everyReplyNote === null;
   const models = (listed: string[] | undefined, value: string | null, label: string, key: "imageModel" | "videoModel", appValue: string | null) =>
     <Choice label={label} value={value ?? ""} onChange={(next) => save({ [key]: next || null })}
-      options={[{ value: "", label: `Default (${appValue ? modelName(appValue) : "automatic"})` }, ...(listed ?? []).map((id) => ({ value: id, label: modelName(id) })),
-        ...(value && !(listed ?? []).includes(value) ? [{ value, label: `${modelName(value)} (not available)` }] : [])]} />;
+      options={[{ value: "", label: appValue ? t("voice.bot.defaultModel", { model: modelName(appValue) }) : t("voice.bot.defaultAutomatic") }, ...(listed ?? []).map((id) => ({ value: id, label: modelName(id) })),
+        ...(value && !(listed ?? []).includes(value) ? [{ value, label: t("voice.common.notAvailable", { model: modelName(value) }) }] : [])]} />;
   return <div className="crew-profile crew-voice-tab">
-    <section aria-label={`${bot.name}'s voice`}>
-      <h3>{bot.name}'s voice</h3>
-      <p className="mb-2 text-xs text-muted">{own.voice ? `${bot.name} speaks in its own voice.` : settings.defaultVoice ? `${bot.name} speaks in your default voice, ${voiceLabel(settings.defaultVoice)}. Pick another to give it its own.` : "No voice yet. Pick one to hear replies and call this bot."}</p>
+    <section aria-label={t("voice.bot.voiceOf", { name: bot.name })}>
+      <h3>{t("voice.bot.voiceOf", { name: bot.name })}</h3>
+      <p className="mb-2 text-xs text-muted">{own.voice ? t("voice.bot.ownVoice", { name: bot.name }) : settings.defaultVoice ? t("voice.bot.defaultVoice", { name: bot.name, voice: voiceLabel(settings.defaultVoice) }) : t("voice.bot.noVoice")}</p>
       <VoicePicker value={own.voice} name={bot.name} allowDefault defaultVoice={settings.defaultVoice} onChange={(voice) => save({ voice })} />
     </section>
-    <section aria-label="Speaking">
-      <Row title="Read replies aloud" hint="Speaks its answers as they arrive, even from another chat."><Switch label="Read replies aloud" checked={own.readAloud} onChange={(readAloud) => save({ readAloud })} /></Row>
-      <Row title="Voice notes" hint="Lets it send spoken notes."><Switch label="Voice notes" checked={own.voiceNotes} onChange={(voiceNotes) => save({ voiceNotes })} /></Row>
-      <Row title="Voice note with every reply" hint={followNote ? `Uses your Voice setting (${settings.everyReplyNote ? "on" : "off"}).` : "Set for this bot."}>
+    <section aria-label={t("voice.bot.speaking")}>
+      <Row title={t("voice.bot.readAloud")} hint={t("voice.bot.readAloudHint")}><Switch label={t("voice.bot.readAloud")} checked={own.readAloud} onChange={(readAloud) => save({ readAloud })} /></Row>
+      <Row title={t("voice.bot.voiceNotes")} hint={t("voice.bot.voiceNotesHint")}><Switch label={t("voice.bot.voiceNotes")} checked={own.voiceNotes} onChange={(voiceNotes) => save({ voiceNotes })} /></Row>
+      <Row title={t("voice.bot.everyReply")} hint={followNote ? settings.everyReplyNote ? t("voice.bot.followOn") : t("voice.bot.followOff") : t("voice.bot.setHere")}>
         <span className="flex items-center gap-2">
-          {!followNote && <button type="button" className="text-xs text-muted underline" onClick={() => save({ everyReplyNote: null })}>Use your setting</button>}
-          <Switch label="Voice note with every reply" disabled={!own.voiceNotes} checked={own.voiceNotes && (own.everyReplyNote ?? settings.everyReplyNote)} onChange={(everyReplyNote) => save({ everyReplyNote })} />
+          {!followNote && <button type="button" className="text-xs text-muted underline" onClick={() => save({ everyReplyNote: null })}>{t("voice.bot.useSetting")}</button>}
+          <Switch label={t("voice.bot.everyReply")} disabled={!own.voiceNotes} checked={own.voiceNotes && (own.everyReplyNote ?? settings.everyReplyNote)} onChange={(everyReplyNote) => save({ everyReplyNote })} />
         </span>
       </Row>
-      <Row title="Playback speed">
-        <Choice label="Playback speed" value={own.playbackRate ?? 0} onChange={(rate) => save({ playbackRate: rate === 0 ? null : rate })}
-          options={[{ value: 0, label: `Default (${rateLabel(settings.playbackRate)})` }, ...PLAYBACK_RATES.map((rate) => ({ value: rate, label: rateLabel(rate) }))]} />
+      <Row title={t("voice.bot.speed")}>
+        <Choice label={t("voice.bot.speed")} value={own.playbackRate ?? 0} onChange={(rate) => save({ playbackRate: rate === 0 ? null : rate })}
+          options={[{ value: 0, label: t("voice.bot.defaultRate", { rate: rateLabel(settings.playbackRate) }) }, ...PLAYBACK_RATES.map((rate) => ({ value: rate, label: rateLabel(rate) }))]} />
       </Row>
-      <Row title="Notifications" hint="A desktop notice when it finishes while the app is in the background."><Switch label="Notifications" checked={own.notifications} onChange={(notifications) => save({ notifications })} /></Row>
+      <Row title={t("voice.bot.notifications")} hint={t("voice.bot.notificationsHint")}><Switch label={t("voice.bot.notifications")} checked={own.notifications} onChange={(notifications) => save({ notifications })} /></Row>
     </section>
-    <section aria-label="Media models">
-      <h3>Media</h3>
-      <Row title="Image model">{models(catalog?.image, own.imageModel, "Image model for this bot", "imageModel", settings.imageModel)}</Row>
-      <Row title="Video model">{models(catalog?.video, own.videoModel, "Video model for this bot", "videoModel", settings.videoModel)}</Row>
+    <section aria-label={t("voice.bot.mediaModels")}>
+      <h3>{t("voice.bot.media")}</h3>
+      <Row title={t("voice.bot.imageModel")}>{models(catalog?.image, own.imageModel, t("voice.bot.imageModelFor"), "imageModel", settings.imageModel)}</Row>
+      <Row title={t("voice.bot.videoModel")}>{models(catalog?.video, own.videoModel, t("voice.bot.videoModelFor"), "videoModel", settings.videoModel)}</Row>
     </section>
     <AvatarSection bot={bot} view={view} />
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}

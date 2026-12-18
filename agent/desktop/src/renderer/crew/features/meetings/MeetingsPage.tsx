@@ -7,6 +7,7 @@ import { Markdown } from "../../../components/Markdown.js";
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import type { CrewView } from "../../slots/types.js";
 import { recorder, END_TEXT } from "./recorder.js";
+import { useT } from "../../locales/use-locale.js";
 import { AUDIO_EXTENSIONS, AUDIO_MAX_BYTES, clock, meetingsApi, meetingsPage, message, shortDate, useMeetings, useMeetingsPage } from "./state.js";
 
 /** One transcript line: `[1:05] Speaker 2: text`. A speaker counts only if the note lists it. */
@@ -20,28 +21,30 @@ export function parseLine(line: string, speakers: readonly string[]): { at: stri
 
 function RecordControl({ compact = false }: { compact?: boolean }) {
   const state = useSyncExternalStore(recorder.subscribe, recorder.get);
+  const t = useT();
   if (state.phase === "recording") {
-    return <span className="meetings-live" role="status" aria-label={`Recording, ${clock(state.elapsedMs)}`}>
+    return <span className="meetings-live" role="status" aria-label={t("voice.meetings.recordingAt", { time: clock(state.elapsedMs) })}>
       <span className="meetings-live-dot" aria-hidden="true" style={{ opacity: 0.45 + state.level * 0.55 }} />
       <span className="meetings-live-time">{clock(state.elapsedMs)}</span>
-      <button type="button" className="button" onClick={() => void recorder.stop("stopped")}><Square size={12} aria-hidden="true" />Stop</button>
+      <button type="button" className="button" onClick={() => void recorder.stop("stopped")}><Square size={12} aria-hidden="true" />{t("voice.common.stop")}</button>
     </span>;
   }
-  if (state.phase === "saving") return <span className="meetings-live" role="status">Transcribing...</span>;
+  if (state.phase === "saving") return <span className="meetings-live" role="status">{t("voice.common.transcribing")}</span>;
   return <button type="button" className="button" disabled={state.phase === "starting"} onClick={() => void recorder.start()}>
-    <Mic size={14} aria-hidden="true" />{compact ? "Record" : state.phase === "starting" ? "Starting..." : "Record"}
+    <Mic size={14} aria-hidden="true" />{compact ? t("voice.meetings.record") : state.phase === "starting" ? t("voice.meetings.starting") : t("voice.meetings.record")}
   </button>;
 }
 
 function NotesList({ snapshot, selected, choose }: { snapshot: MeetingsSnapshot; selected: string | null; choose(id: string): void }) {
-  return <ul className="meetings-list" aria-label="Meeting notes">
+  const t = useT();
+  return <ul className="meetings-list" aria-label={t("voice.meetings.title")}>
     {snapshot.pending.map((pending) => <li key={pending.id}><div className="meetings-list-row" aria-busy="true">
-      <strong>{pending.title}</strong><span>Transcribing...</span>
+      <strong>{pending.title}</strong><span>{t("voice.common.transcribing")}</span>
     </div></li>)}
     {snapshot.notes.map((note) => <li key={note.id}>
       <button type="button" className="meetings-list-row" aria-current={note.id === selected ? "true" : undefined} onClick={() => choose(note.id)}>
         <strong>{note.title}</strong>
-        <span>{snapshot.summarizing[note.id] ? `${snapshot.summarizing[note.id]!.name} is writing the notes...` : `${shortDate(note.date)} · ${clock(note.durationMs)}${note.notes ? " · Notes" : ""}`}</span>
+        <span>{snapshot.summarizing[note.id] ? t("voice.meetings.writerWriting", { name: snapshot.summarizing[note.id]!.name }) : `${shortDate(note.date)} · ${clock(note.durationMs)}${note.notes ? ` · ${t("voice.meetings.withNotes")}` : ""}`}</span>
       </button>
     </li>)}
   </ul>;
@@ -53,6 +56,7 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
   const [renaming, setRenaming] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const writer = snapshot.summarizing[entry.id];
+  const t = useT();
   useEffect(() => {
     let live = true;
     void meetingsApi.read(entry.id).then((read) => { if (live) setBody({ notes: read.notes, transcript: read.transcript }); }, (error) => problem(message(error)));
@@ -70,9 +74,9 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
       run: () => act(() => meetingsApi.summarize(entry.id, { kind: "channel", id: channel.id })) })),
   ];
   const moreActions: MenuAction[] = [
-    { id: "rename", label: "Rename", run: () => setRenaming(true) },
-    { id: "reveal", label: "Show in folder", run: () => act(() => meetingsApi.reveal(entry.id)) },
-    { id: "delete", label: "Delete", danger: true, separated: true, run: () => act(async () => { if (await meetingsApi.remove(entry.id)) meetingsPage.select(null); }) },
+    { id: "rename", label: t("voice.common.rename"), run: () => setRenaming(true) },
+    { id: "reveal", label: t("voice.common.showInFolder"), run: () => act(() => meetingsApi.reveal(entry.id)) },
+    { id: "delete", label: t("voice.common.delete"), danger: true, separated: true, run: () => act(async () => { if (await meetingsApi.remove(entry.id)) meetingsPage.select(null); }) },
   ];
   function rename(event: FormEvent) {
     event.preventDefault();
@@ -83,35 +87,35 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
   const facts = [shortDate(entry.date), clock(entry.durationMs), entry.speakers.length ? entry.speakers.join(", ") : null, entry.model].filter(Boolean).join(" · ");
   return <article className="meetings-detail" aria-label={entry.title}>
     <header className="meetings-detail-head">
-      <button type="button" className="icon-button meetings-detail-back" aria-label="All meeting notes" onClick={back}><ArrowLeft size={15} /></button>
+      <button type="button" className="icon-button meetings-detail-back" aria-label={t("voice.meetings.allNotes")} onClick={back}><ArrowLeft size={15} /></button>
       <div className="min-w-0 flex-1">
         {renaming
-          ? <form onSubmit={rename}><input ref={titleInput} className="meetings-title-input" aria-label="Title" defaultValue={entry.title} maxLength={120}
+          ? <form onSubmit={rename}><input ref={titleInput} className="meetings-title-input" aria-label={t("voice.meetings.noteTitle")} defaultValue={entry.title} maxLength={120}
               onBlur={rename} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setRenaming(false); } }} /></form>
           : <h2 className="meetings-detail-title">{entry.title}</h2>}
         <p className="meetings-meta">{facts}</p>
       </div>
       <button type="button" className="button" aria-haspopup="menu" disabled={!summarizeActions.length || Boolean(writer)} onClick={openMenu("summarize")}>
-        {writer ? `${writer.name} is writing...` : entry.notes ? "Rewrite notes with..." : "Summarize with..."}
+        {writer ? t("voice.meetings.writerShort", { name: writer.name }) : entry.notes ? t("voice.meetings.rewrite") : t("voice.meetings.summarize")}
       </button>
-      <button type="button" className="icon-button" aria-label="Note actions" aria-haspopup="menu" onClick={openMenu("more")}><MoreHorizontal size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("voice.meetings.actions")} aria-haspopup="menu" onClick={openMenu("more")}><MoreHorizontal size={15} /></button>
     </header>
     <div className="meetings-detail-body">
-      {writer && <p className="meetings-status" role="status">Writing the notes...</p>}
-      {body?.notes && <section className="meetings-notes" aria-label="Notes"><Markdown content={body.notes} /></section>}
-      <section aria-label="Transcript">
-        <h3 className="meetings-section-title">Transcript</h3>
-        {!body ? <p className="meetings-meta">Loading...</p>
+      {writer && <p className="meetings-status" role="status">{t("voice.meetings.writing")}</p>}
+      {body?.notes && <section className="meetings-notes" aria-label={t("voice.meetings.notes")}><Markdown content={body.notes} /></section>}
+      <section aria-label={t("voice.media.transcript")}>
+        <h3 className="meetings-section-title">{t("voice.media.transcript")}</h3>
+        {!body ? <p className="meetings-meta">{t("voice.common.loading")}</p>
           : body.transcript ? <ol className="meetings-transcript">
             {body.transcript.split("\n").map((line, index) => {
               const parsed = parseLine(line, entry.speakers);
               return <li key={index}><time>{parsed.at}</time><p>{parsed.speaker && <strong>{parsed.speaker}</strong>}{parsed.text}</p></li>;
             })}
           </ol>
-          : <p className="meetings-meta">No speech found.</p>}
+          : <p className="meetings-meta">{t("voice.meetings.noSpeech")}</p>}
       </section>
     </div>
-    {menu && <ChatMenu label={menu.kind === "summarize" ? "Summarize with" : "Note actions"} at={menu.at}
+    {menu && <ChatMenu label={menu.kind === "summarize" ? t("voice.meetings.summarizeMenu") : t("voice.meetings.actions")} at={menu.at}
       actions={menu.kind === "summarize" ? summarizeActions : moreActions} close={() => setMenu(null)} />}
   </article>;
 }
@@ -124,6 +128,7 @@ export function MeetingsPage({ view }: { view: CrewView }) {
   const [dragging, setDragging] = useState(false);
   const live = useSyncExternalStore(recorder.subscribe, recorder.get);
   const backButton = useRef<HTMLButtonElement>(null);
+  const t = useT();
   const host = typeof document === "undefined" ? null : document.querySelector(".app-layout > main");
   useEffect(() => {
     if (!page.open) return;
@@ -149,8 +154,8 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     try {
       for (const file of files) {
         const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-        if (!AUDIO_EXTENSIONS.includes(extension)) throw new Error(`${file.name} is not an audio file.`);
-        if (file.size > AUDIO_MAX_BYTES) throw new Error(`${file.name} is larger than 100 MB.`);
+        if (!AUDIO_EXTENSIONS.includes(extension)) throw new Error(t("voice.meetings.notAudio", { name: file.name }));
+        if (file.size > AUDIO_MAX_BYTES) throw new Error(t("voice.meetings.tooLarge", { name: file.name }));
         const id = await meetingsApi.importBytes(file.name, new Uint8Array(await file.arrayBuffer()));
         meetingsPage.select(id);
       }
@@ -158,35 +163,35 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     } catch (error) { setProblem(message(error)); }
   }
   const shownProblem = problem ?? live.problem ?? loadProblem;
-  return createPortal(<section className="meetings-page" aria-label="Meeting notes" data-detail={selected ? "" : undefined}
+  return createPortal(<section className="meetings-page" aria-label={t("voice.meetings.title")} data-detail={selected ? "" : undefined}
     onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) { event.preventDefault(); setDragging(true); } }}
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
     onDrop={(event) => void drop(event)}>
     <header className="meetings-page-head">
-      <button ref={backButton} type="button" className="button meetings-back" onClick={() => meetingsPage.close()}><ArrowLeft size={14} aria-hidden="true" />Back to chat</button>
-      <h1 className="meetings-page-title">Meeting notes</h1>
+      <button ref={backButton} type="button" className="button meetings-back" onClick={() => meetingsPage.close()}><ArrowLeft size={14} aria-hidden="true" />{t("voice.meetings.back")}</button>
+      <h1 className="meetings-page-title">{t("voice.meetings.title")}</h1>
       <span className="ml-auto flex items-center gap-2">
-        <button type="button" className="button" onClick={importAudio}><Upload size={14} aria-hidden="true" />Import audio</button>
+        <button type="button" className="button" onClick={importAudio}><Upload size={14} aria-hidden="true" />{t("voice.meetings.import")}</button>
         <RecordControl />
       </span>
     </header>
-    {live.phase === "recording" && <p className="meetings-hint">Recording this Mac's microphone. Let everyone in the meeting know.</p>}
+    {live.phase === "recording" && <p className="meetings-hint">{t("voice.meetings.recordingHint")}</p>}
     {shownProblem && <div role="alert" className="meetings-problem"><span>{shownProblem}</span>
-      {live.canRetry && !problem && <button type="button" onClick={() => void recorder.retry()}>Try again</button>}
-      <button type="button" onClick={() => { setProblem(null); recorder.dismiss(); }}>Dismiss</button></div>}
-    {!shownProblem && live.ended && <p className="meetings-hint" role="status">{END_TEXT[live.ended.reason]}</p>}
+      {live.canRetry && !problem && <button type="button" onClick={() => void recorder.retry()}>{t("voice.meetings.tryAgain")}</button>}
+      <button type="button" onClick={() => { setProblem(null); recorder.dismiss(); }}>{t("voice.meetings.dismiss")}</button></div>}
+    {!shownProblem && live.ended && <p className="meetings-hint" role="status">{t(END_TEXT[live.ended.reason])}</p>}
     <div className="meetings-body">
-      {!snapshot ? <p className="meetings-empty">Loading...</p>
+      {!snapshot ? <p className="meetings-empty">{t("voice.common.loading")}</p>
         : !notes.length && !snapshot.pending.length ? <div className="meetings-empty">
-          <p className="meetings-empty-title">No meeting notes yet</p>
-          <p>Record a meeting, import a recording, or drop an audio file here.</p>
+          <p className="meetings-empty-title">{t("voice.meetings.empty")}</p>
+          <p>{t("voice.meetings.emptyHint")}</p>
         </div>
         : <>
           <NotesList snapshot={snapshot} selected={selected?.id ?? null} choose={(id) => meetingsPage.select(id)} />
           {selected ? <NoteDetail key={selected.id} entry={selected} snapshot={snapshot} view={view} back={() => meetingsPage.select(null)} problem={setProblem} />
-            : <div className="meetings-detail meetings-empty"><p>Choose a meeting.</p></div>}
+            : <div className="meetings-detail meetings-empty"><p>{t("voice.meetings.choose")}</p></div>}
         </>}
     </div>
-    {dragging && <div className="meetings-drop" aria-hidden="true">Drop to transcribe</div>}
+    {dragging && <div className="meetings-drop" aria-hidden="true">{t("voice.meetings.drop")}</div>}
   </section>, host);
 }

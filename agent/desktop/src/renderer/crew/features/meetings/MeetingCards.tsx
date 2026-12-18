@@ -1,6 +1,7 @@
 import type { MeetingEntry } from "../../../../main/crew-features/meetings-store.js";
 import type { ToolView } from "../../../events.js";
 import { clock, meetingsApi, meetingsPage, message, shortDate, useMeetings } from "./state.js";
+import { t } from "../../locales/use-locale.js";
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "") : [];
 interface Action { item: string; owner?: string; due?: string }
@@ -18,7 +19,7 @@ function useNote(id: unknown): MeetingEntry | undefined {
 
 function OpenNote({ id }: { id: unknown }) {
   if (typeof id !== "string") return null;
-  return <button type="button" className="button" onClick={() => meetingsPage.open(id)}>Open note</button>;
+  return <button type="button" className="button" onClick={() => meetingsPage.open(id)}>{t("voice.meetings.openNote")}</button>;
 }
 
 function List({ title, items }: { title: string; items: string[] }) {
@@ -29,21 +30,21 @@ function List({ title, items }: { title: string; items: string[] }) {
 /** The notes a bot wrote with `post_meeting_notes`: summary, decisions, action items, questions, attendees. */
 export function MeetingNotesCard({ tool }: { tool: ToolView }) {
   const note = useNote(tool.args.note_id);
-  const title = typeof tool.args.title === "string" && tool.args.title.trim() ? tool.args.title : note?.title ?? "Meeting notes";
-  if (tool.error) return <section className="meetings-card" aria-label="Meeting notes"><p className="meetings-meta">Could not save the notes: {tool.output}</p></section>;
+  const title = typeof tool.args.title === "string" && tool.args.title.trim() ? tool.args.title : note?.title ?? t("voice.meetings.title");
+  if (tool.error) return <section className="meetings-card" aria-label={t("voice.meetings.title")}><p className="meetings-meta">{t("voice.meetings.saveFailed", { problem: tool.output })}</p></section>;
   const attendees = strings(tool.args.attendees);
   const people = attendees.length ? attendees : note?.speakers ?? [];
   const facts = [note ? shortDate(note.date) : null, note ? clock(note.durationMs) : null, people.length ? people.join(", ") : null].filter(Boolean).join(" · ");
   const items = actions(tool.args.action_items);
-  return <section className="meetings-card" aria-label="Meeting notes">
+  return <section className="meetings-card" aria-label={t("voice.meetings.title")}>
     <header><strong>{title}</strong>{facts && <span className="meetings-meta">{facts}</span>}</header>
-    {!tool.done ? <p className="meetings-meta">Writing the notes...</p> : <>
+    {!tool.done ? <p className="meetings-meta">{t("voice.meetings.writing")}</p> : <>
       {typeof tool.args.summary === "string" && <p className="meetings-card-summary">{tool.args.summary}</p>}
-      <List title="Decisions" items={strings(tool.args.decisions)} />
-      {items.length > 0 && <section className="meetings-card-part" aria-label="Action items"><h4>Action items</h4><ul>
+      <List title={t("voice.meetings.decisions")} items={strings(tool.args.decisions)} />
+      {items.length > 0 && <section className="meetings-card-part" aria-label={t("voice.meetings.actionItems")}><h4>{t("voice.meetings.actionItems")}</h4><ul>
         {items.map((action, index) => <li key={index}>{action.owner && <strong>{action.owner}</strong>}{action.item}{action.due && <span className="meetings-meta"> · {action.due}</span>}</li>)}
       </ul></section>}
-      <List title="Open questions" items={strings(tool.args.open_questions)} />
+      <List title={t("voice.meetings.openQuestions")} items={strings(tool.args.open_questions)} />
       {note?.excerpt && <p className="meetings-card-excerpt">{note.excerpt}</p>}
       <footer><OpenNote id={tool.args.note_id} /></footer>
     </>}
@@ -54,7 +55,7 @@ export function MeetingNotesCard({ tool }: { tool: ToolView }) {
 export function MeetingReadCard({ tool }: { tool: ToolView }) {
   const note = useNote(tool.args.note_id);
   if (!note) return null;
-  return <section className="meetings-card" data-compact="" aria-label="Meeting note">
+  return <section className="meetings-card" data-compact="" aria-label={t("voice.meetings.note")}>
     <header><strong>{note.title}</strong><span className="meetings-meta">{[shortDate(note.date), clock(note.durationMs), note.speakers.join(", ")].filter(Boolean).join(" · ")}</span></header>
     <OpenNote id={note.id} />
   </section>;

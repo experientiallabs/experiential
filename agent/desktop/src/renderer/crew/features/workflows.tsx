@@ -4,6 +4,7 @@
  * components live in `../workflows/`.
  */
 import { EDIT_TOOL, RUN_TOOL } from "../../../main/crew/workflows/types.js";
+import { t } from "../locales/use-locale.js";
 import { messageRenderers, eventRenderer, toolRenderer } from "../slots/messages.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
@@ -15,8 +16,8 @@ import { Overlay, ProfileTab, SettingsSection, SidebarEntry } from "../workflows
 
 sidebarSections.register({ id: "workflows", order: 120, render: () => <SidebarEntry key="workflows" /> });
 overlays.register({ id: "workflows", render: (view) => <Overlay key="workflows" view={view} /> });
-profileTabs.register({ id: "workflows", label: "Workflows", appliesTo: ["bot"], render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });
-settingsSections.register({ id: "workflows", label: "Saved workflows", render: () => <SettingsSection key="workflows" /> });
+profileTabs.register({ id: "workflows", get label() { return t("voice.features.workflows"); }, appliesTo: ["bot"], render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });
+settingsSections.register({ id: "workflows", get label() { return t("voice.features.savedWorkflows"); }, render: () => <SettingsSection key="workflows" /> });
 messageRenderers.register(eventRenderer({ id: "workflows-capture", event: "run_start",
   render: ({ event, turn, running, view }) => event.type === "run_start" ? <CaptureCard event={event} turn={turn} running={running} view={view} /> : null }));
 messageRenderers.register(toolRenderer({ id: "workflows-run", tool: RUN_TOOL,

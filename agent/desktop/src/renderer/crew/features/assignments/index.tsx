@@ -5,6 +5,7 @@ import type { ToolView } from "../../../events.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<AssignmentsApi>("assignments");
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -31,6 +32,7 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
   const request = tool.done ? undefined : requests.find((entry) => entry.credentialId === credentialId);
   const [secret, setSecret] = useState("");
   const [saving, setSaving] = useState(false);
+  const t = useT();
   const label = typeof tool.args.label === "string" ? tool.args.label : credentialId;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -40,20 +42,20 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
     catch (error) { view.report(messageOf(error)); }
     finally { setSaving(false); }
   };
-  return <section className="assignment-card" aria-label={`Credential: ${label}`}>
+  return <section className="assignment-card" aria-label={t("voice.assign.credential", { label })}>
     <div className="assignment-card-head"><KeyRound size={14} aria-hidden="true" /><strong>{label}</strong>
-      <span className="ml-auto text-xs text-muted">{tool.done ? tool.error ? "not saved" : "saved" : request ? "needed" : running ? "opening" : "closed"}</span>
+      <span className="ml-auto text-xs text-muted">{tool.done ? tool.error ? t("voice.assign.notSaved") : t("voice.assign.saved") : request ? t("voice.assign.needed") : running ? t("voice.assign.opening") : t("voice.assign.closed")}</span>
     </div>
     {request && <>
       <p className="text-xs text-muted">{request.botName}: {request.reason}</p>
       <form className="assignment-reply" onSubmit={(event) => void submit(event)}>
-        <input type="password" autoComplete="off" spellCheck={false} aria-label={label} placeholder={request.placeholder || "Paste the secret"} value={secret} disabled={saving} onChange={(event) => setSecret(event.target.value)} />
-        <button type="button" className="button" disabled={saving} onClick={() => void api.declineCredential(request.requestId).catch((error) => view.report(messageOf(error)))}>Decline</button>
-        <button type="submit" className="button" disabled={saving || !secret.trim()}>Save securely</button>
+        <input type="password" autoComplete="off" spellCheck={false} aria-label={label} placeholder={request.placeholder || t("voice.assign.pasteSecret")} value={secret} disabled={saving} onChange={(event) => setSecret(event.target.value)} />
+        <button type="button" className="button" disabled={saving} onClick={() => void api.declineCredential(request.requestId).catch((error) => view.report(messageOf(error)))}>{t("voice.assign.decline")}</button>
+        <button type="submit" className="button" disabled={saving || !secret.trim()}>{t("voice.assign.saveSecurely")}</button>
       </form>
-      <p className="text-[11px] text-muted">Encrypted on this computer. The bot gets a handle, never the secret.</p>
+      <p className="text-[11px] text-muted">{t("voice.assign.encrypted")}</p>
     </>}
-    {tool.done && !tool.error && <p className="text-xs text-muted">Saved as credential:{credentialId}</p>}
+    {tool.done && !tool.error && <p className="text-xs text-muted">{t("voice.assign.savedAs", { id: credentialId })}</p>}
     {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
   </section>;
 }
@@ -62,16 +64,17 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
 
 /** A bot listing or adding an MCP server; an added one is saved off until the user turns it on. */
 function ServerCard({ tool }: { tool: ToolView }) {
+  const t = useT();
   if (tool.args.action !== "add") {
-    return <section className="assignment-card" aria-label="MCP servers"><div className="assignment-card-head"><Plug size={14} aria-hidden="true" /><strong>MCP servers</strong><span className="ml-auto text-xs text-muted">{tool.done ? "listed" : "reading"}</span></div></section>;
+    return <section className="assignment-card" aria-label={t("voice.assign.servers")}><div className="assignment-card-head"><Plug size={14} aria-hidden="true" /><strong>{t("voice.assign.servers")}</strong><span className="ml-auto text-xs text-muted">{tool.done ? t("voice.assign.listed") : t("voice.assign.reading")}</span></div></section>;
   }
   const name = String(tool.args.name ?? "");
   const where = String(tool.args.url ?? tool.args.command ?? "");
-  return <section className="assignment-card" aria-label={`MCP server ${name}`}>
+  return <section className="assignment-card" aria-label={t("voice.assign.server", { name })}>
     <div className="assignment-card-head"><Plug size={14} aria-hidden="true" /><strong>{name}</strong><span className="truncate font-mono text-xs text-muted">{where}</span>
-      <span className={`ml-auto shrink-0 text-xs ${tool.error ? "text-danger" : "text-muted"}`}>{tool.done ? tool.error ? "not added" : "added, off" : "waiting for approval"}</span>
+      <span className={`ml-auto shrink-0 text-xs ${tool.error ? "text-danger" : "text-muted"}`}>{tool.done ? tool.error ? t("voice.assign.notAdded") : t("voice.assign.addedOff") : t("voice.assign.waiting")}</span>
     </div>
-    {tool.done && !tool.error && <p className="text-xs text-muted">Turn it on in Settings, Connectors.</p>}
+    {tool.done && !tool.error && <p className="text-xs text-muted">{t("voice.assign.turnOn")}</p>}
     {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
   </section>;
 }
