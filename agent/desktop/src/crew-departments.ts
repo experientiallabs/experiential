@@ -175,3 +175,9 @@ export interface DepartmentsApi {
 
 /** UTF-8 byte length, the unit the shared instructions cap uses. */
 export function byteLength(text: string): number { return new TextEncoder().encode(text).length; }
+
+/** Where a department's team files live: `departments/<name>`, the name made safe for a folder. */
+export function departmentFolderPath(name: string): string {
+  const safe = name.replace(/[/\\\0]/g, "-").replace(/^\.+/, "").trim().slice(0, 80) || "department";
+  return `departments/${safe}`;
+}

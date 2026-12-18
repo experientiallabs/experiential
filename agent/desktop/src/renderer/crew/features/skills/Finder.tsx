@@ -8,6 +8,8 @@ import { FinderSidebar } from "./FinderSidebar.js";
 import { hasFiles, hasSkills, readDrop, SKILL_DRAG } from "./finder-drop.js";
 import { crumbs, folderOf, isSkillLocation, parentOf, rowsAt, skillKeyOf, titleAt, type Row, type SortKey } from "./finder-model.js";
 import { useSkillDialogs } from "./useSkillDialogs.js";
+import { FinderDepartments } from "./FinderDepartments.js";
+import { useDepartmentMoves } from "./department-moves.js";
 
 const remembered = (key: string, fallback: string) => { try { return localStorage.getItem(`exp-code.skill-finder.${key}`) ?? fallback; } catch { return fallback; } };
 const remember = (key: string, value: string) => { try { localStorage.setItem(`exp-code.skill-finder.${key}`, value); } catch { /* a preference only */ } };
@@ -15,7 +17,7 @@ const remember = (key: string, value: string) => { try { localStorage.setItem(`e
 let clipboard: { keys: string[]; mode: "copy" | "move" } | null = null;
 /** The skill the inspector shows: a row, or a skill opened to its files. */
 export type ActiveSkill = SkillItem & Partial<Pick<Row, "section" | "forLocation">>;
-type Notice = { text: string; error?: boolean; undo?: boolean };
+type Notice = { text: string; error?: boolean; undo?: boolean | (() => void) };
 
 export function SkillFinder() {
   const state = useFinderState();
@@ -43,6 +45,7 @@ function FinderPage({ start }: { start: string }) {
   const search = useRef<HTMLInputElement>(null);
   const say = (text: string, extra: Partial<Notice> = {}) => setNotice({ text, ...extra });
   const dialogs = useSkillDialogs((text) => say(text, { undo: true }));
+  const moves = useDepartmentMoves(snapshot, (text, undo) => say(text, undo ? { undo } : { error: true }), reload);
 
   const rows = useMemo(() => rowsAt(snapshot, location, query, sort), [snapshot, location, query, sort]);
   const folder = folderOf(snapshot, location);
@@ -200,7 +203,9 @@ function FinderPage({ start }: { start: string }) {
     <div className="skill-finder-body">
       <FinderSidebar folders={snapshot?.folders ?? []} location={folder?.location ?? location} go={go} drop={(event, to) => void onDrop(event, to)}
         unlink={(at) => void act(skillsApi.unlink(at).then((result) => { if (location === at) go("root"); return result; }))}
-        link={() => void act(skillsApi.link())} />
+        link={() => void act(skillsApi.link())}
+        departments={<FinderDepartments snapshot={snapshot} folders={snapshot?.folders ?? []} location={folder?.location ?? location} go={go}
+          grantSkills={moves.grantSkills} moveBot={moves.moveBot} />} />
       <main className="skill-finder-canvas" data-dropping={dropping ? "" : undefined}
         onDragOver={(event) => { if (hasFiles(event.dataTransfer) || hasSkills(event.dataTransfer)) { event.preventDefault(); if (hasFiles(event.dataTransfer)) setDropping(true); } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropping(false); }}
@@ -232,7 +237,11 @@ function FinderPage({ start }: { start: string }) {
         </span>)}
       </nav>
       {notice ? <span className="skill-finder-notice" data-error={notice.error ? "" : undefined} role={notice.error ? "alert" : "status"}>{notice.text}
-        {notice.undo && snapshot?.undo !== null && <button type="button" className="skills-link" onClick={() => { setNotice(null); void act(skillsApi.undo(), false); }}>Undo</button>}</span> : <span />}
+        {(typeof notice.undo === "function" || (notice.undo && snapshot?.undo !== null)) && <button type="button" className="skills-link" onClick={() => {
+          const undo = notice.undo;
+          setNotice(null);
+          if (typeof undo === "function") undo(); else void act(skillsApi.undo(), false);
+        }}>Undo</button>}</span> : <span />}
       <span className="skill-finder-count">{selected.size > 0 ? `${selected.size} selected` : count === 1 ? "1 item" : `${count} items`}</span>
     </footer>
     {menu && <ChatMenu label={menu.label} at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}

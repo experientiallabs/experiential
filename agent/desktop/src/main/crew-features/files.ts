@@ -3,6 +3,8 @@ import { basename, dirname, extname } from "node:path";
 import { chatRecord, folderChoice, folderInfo, namedIn, rememberFolder, replyText } from "./files-folders.js";
 import { captureTexts, keepCopy, readCopy, readSmallText } from "./files-history.js";
 import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, walk } from "./files-paths.js";
+import { readDepartmentsFile } from "./departments.js";
+import { departmentFolderPath } from "../../crew-departments.js";
 import { previewFile } from "./files-preview.js";
 import { FilesStore } from "./files-store.js";
 import { teamTools } from "./files-team-tools.js";
@@ -214,6 +216,18 @@ export const files = defineCrewFeature<FilesApi>({
       await writeBytesAtomic(await confined(dir, path), bytes);
       await storeOf(ctx).record([{ root: "team", path, action: "uploaded", by: person }]);
       ctx.emit("changed", { root: "team" });
+      return path;
+    },
+    departmentFolder: async (ctx, id) => {
+      const department = (await readDepartmentsFile(dirname(ctx.dataDir)).catch(() => [])).find((entry) => entry.id === id);
+      if (!department) throw new Error("This department no longer exists.");
+      const { dir } = await teamFolder(ctx, "");
+      const path = departmentFolderPath(department.name);
+      const absolute = await confined(dir, path);
+      if (!await lstat(absolute).then(() => true, () => false)) {
+        await mkdir(absolute, { recursive: true, mode: 0o700 });
+        ctx.emit("changed", { root: "team" });
+      }
       return path;
     },
     makeFolder: async (ctx, parent, name) => {
