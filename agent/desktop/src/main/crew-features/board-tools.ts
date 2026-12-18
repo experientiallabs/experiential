@@ -2,7 +2,7 @@ import type { CrewBot, CrewRoster } from "../../shared.js";
 import type { CrewTool, CrewRunPlan } from "./types.js";
 import type { BoardStore } from "./board-store.js";
 import {
-  BOARD_STATUS_LABELS, BOARD_STATUSES, BoardError, addCard, addComment, cardDetail, cardResult, cardTitle, column, isStatus, moveCard,
+  BOARD_LIMITS, BOARD_STATUS_LABELS, BOARD_STATUSES, BoardError, addCard, addComment, assign, cardDetail, cardResult, cardTitle, column, commentText, deliver, dueTime, isStatus, moveCard,
   type BoardActor, type BoardCard, type BoardFile, type BoardStatus,
 } from "./board-model.js";
 
@@ -55,12 +55,16 @@ export function boardTools(plan: CrewRunPlan, store: BoardStore, roster: () => C
         detail: { type: "string", description: "What needs doing, with enough context for whoever picks it up." },
         owner: { type: "string", description: "Name of the bot who owns the card. Leave out to own it yourself." },
         status: { ...statusSchema, description: "Column to start in; todo when left out." },
+        due: { type: "string", description: "Due date, like 2026-12-31." },
+        review: { type: "boolean", description: "Whether the user approves the result before it is done (true when left out)." },
       } },
       approval: "never",
       run: async (args) => {
         const owner = args.owner === undefined ? plan.speaker : botByRef(roster(), args.owner);
         const status: BoardStatus = args.status === undefined ? "todo" : isStatus(args.status) ? args.status : badStatus();
-        const card = await store.change((board) => addCard(board, { title: cardTitle(args.title), detail: cardDetail(args.detail), status, ownerId: owner?.id ?? null, channelId: plan.channel?.id ?? null }, me));
+        // A card handed to another bot starts its work; a card a bot adds for itself only tracks it.
+        const card = await store.change((board) => addCard(board, { title: cardTitle(args.title), detail: cardDetail(args.detail), status, ownerId: owner?.id ?? null,
+          channelId: plan.channel?.id ?? null, dueAt: dueTime(args.due), review: args.review !== false, autoStart: owner?.id !== plan.speaker.id }, me));
         return `Added card ${line(card)}`;
       },
     },
@@ -77,7 +81,7 @@ export function boardTools(plan: CrewRunPlan, store: BoardStore, roster: () => C
       run: async (args) => {
         if (args.status !== undefined && !isStatus(args.status)) badStatus();
         const owner = args.owner === "me" ? plan.speaker : args.owner === undefined ? null : botByRef(roster(), args.owner);
-        const cards = (await store.read()).filter((card) => (!owner || card.ownerId === owner.id) && (args.here !== true || card.channelId === (plan.channel?.id ?? null)));
+        const cards = (await store.read()).cards.filter((card) => (!owner || card.ownerId === owner.id) && (args.here !== true || card.channelId === (plan.channel?.id ?? null)));
         const lines: string[] = [];
         let shown = 0;
         for (const status of BOARD_STATUSES) {
@@ -95,17 +99,27 @@ export function boardTools(plan: CrewRunPlan, store: BoardStore, roster: () => C
     },
     {
       name: "board_move_card",
-      description: "Move a card to another column: doing when you start it, review when it is ready for the user to check, waiting when you need the user, later to set it aside, done when finished.",
+      description: "Move a card to another column: doing when you start it, review when it is ready for the user to check, waiting when you need the user, later to set it aside (with until_minutes it comes back to To do and to its owner then), done when finished.",
       parameters: { type: "object", additionalProperties: false, required: ["id", "status"], properties: {
-        id: idSchema, status: statusSchema, note: { type: "string", description: "Optional comment saying why." },
+        id: idSchema, status: statusSchema, note: { type: "string", description: "Optional comment saying why; for later, what to do when it comes back." },
+        until_minutes: { type: "integer", minimum: 1, maximum: BOARD_LIMITS.laterMinutes, description: "For later: minutes until it comes back." },
       } },
       approval: "never",
       run: async (args) => {
         if (!isStatus(args.status)) badStatus();
+        const minutes = args.until_minutes;
+        if (minutes !== undefined && (args.status !== "later" || typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > BOARD_LIMITS.laterMinutes)) {
+          throw new BoardError("board_bad_input", `until_minutes is a whole number from 1 to ${BOARD_LIMITS.laterMinutes}, with status later.`);
+        }
         const card = await store.change((board) => {
           const target = cardByRef(board, args.id);
           moveCard(board, target, args.status as BoardStatus, me);
-          if (typeof args.note === "string" && args.note.trim()) addComment(target, args.note, me);
+          const note = typeof args.note === "string" ? args.note.trim() : "";
+          if (args.status === "later") {
+            target.laterUntil = typeof minutes === "number" ? Date.now() + minutes * 60_000 : null;
+            target.laterNote = note ? commentText(note) : "";
+          }
+          if (note) addComment(target, note, me);
           return target;
         });
         return `Moved card ${line(card)}`;
@@ -116,8 +130,9 @@ export function boardTools(plan: CrewRunPlan, store: BoardStore, roster: () => C
       description: "Change a card's title, detail or owner, or record its result (what was done, up to 2,000 characters).",
       parameters: { type: "object", additionalProperties: false, required: ["id"], properties: {
         id: idSchema, title: { type: "string" }, detail: { type: "string" },
-        owner: { type: "string", description: "Name of the bot who should own it; an empty string for nobody." },
-        result: { type: "string", description: "What was done, shown on the card." },
+        owner: { type: "string", description: "Name of the bot who should own it (handing it to another bot starts its work); an empty string for nobody." },
+        result: { type: "string", description: "What was done, shown on the card. A new result keeps the earlier one as a version." },
+        due: { type: "string", description: "Due date, like 2026-12-31; an empty string clears it." },
       } },
       approval: "never",
       run: async (args) => {
@@ -125,8 +140,9 @@ export function boardTools(plan: CrewRunPlan, store: BoardStore, roster: () => C
           const target = cardByRef(board, args.id);
           if (args.title !== undefined) target.title = cardTitle(args.title);
           if (args.detail !== undefined) target.detail = cardDetail(args.detail);
-          if (args.result !== undefined) target.result = cardResult(args.result);
-          if (args.owner !== undefined) target.ownerId = botByRef(roster(), args.owner)?.id ?? null;
+          if (args.result !== undefined) deliver(target, cardResult(args.result), me);
+          if (args.due !== undefined) target.dueAt = dueTime(args.due);
+          if (args.owner !== undefined) { const owner = botByRef(roster(), args.owner)?.id ?? null; assign(target, owner, owner !== plan.speaker.id); }
           target.updatedAt = Date.now();
           return target;
         });

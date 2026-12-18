@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, Turn } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, RunSlots, Turn } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 import type { DesktopSkills } from "../skills.js";
 
@@ -54,6 +54,12 @@ export interface CrewAppServices {
   confirm(message: string, detail: string, action: string): Promise<boolean>;
   /** A conversation's saved turns (bounded like the window's history), to read how a run ended. */
   history?(conversationId: string): Promise<Turn[]>;
+  /** The app's run slots: running and waiting conversations, and how many may run at once. */
+  runSlots?(): RunSlots;
+  /** Whether a conversation is running, starting or waiting for a slot. */
+  isWorking?(conversationId: string): boolean;
+  /** Stops a conversation's run (an unattended run past its limits, for example). */
+  stop?(conversationId: string): Promise<void>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
