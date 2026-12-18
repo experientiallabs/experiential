@@ -3,11 +3,13 @@ import { Children, isValidElement, memo, useMemo, type ReactElement, type ReactN
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { CodeCard, DiagramCard, DraftCard, OpenFence } from "./CodeCard.js";
-import { FileLink, GatedImage, Spoiler, WebLink } from "./Inline.js";
+import { CodeCard, DraftCard, OpenFence } from "./CodeCard.js";
+import { DiagramCard } from "./DiagramCard.js";
+import { HtmlPreview } from "./HtmlPreview.js";
+import { FileLink, GatedImage, SettingsLink, Spoiler, WebLink } from "./Inline.js";
 import { INLINE_CLASS, remarkInline } from "./remark-inline.js";
 import { RichTable, type TableCell, type TableData } from "./RichTable.js";
-import { escapeCurrency, localPath, repairTables, splitBlocks, textDirection } from "./text.js";
+import { escapeCurrency, localPath, repairTables, SETTINGS_LINK, settingsLinkSection, splitBlocks, textDirection } from "./text.js";
 
 export interface RichMarkdownProps {
   content: string;
@@ -73,6 +75,7 @@ function components(options: { onInsert?(text: string): void; onOpenFile?(path: 
       const language = /language-([\w+#.-]+)/.exec(className)?.[1] ?? "";
       if (language === "draft") return <DraftCard text={code} onInsert={options.onInsert} />;
       if (language === "mermaid") return <DiagramCard code={code} />;
+      if (language === "html") return <HtmlPreview html={code} title="snippet.html" initialView="source" />;
       return <CodeCard code={code} language={language} />;
     },
     code({ className, children }) {
@@ -84,6 +87,7 @@ function components(options: { onInsert?(text: string): void; onOpenFile?(path: 
       return <code className="md-code-inline" dir="ltr">{children}</code>;
     },
     a({ href, children }) {
+      if (settingsLinkSection(href ?? "")) return <SettingsLink href={href!}>{children}</SettingsLink>;
       return <WebLink href={href ?? ""}>{children}</WebLink>;
     },
     img({ src, alt }) {
@@ -122,9 +126,12 @@ export function prepare(markdown: string): string {
   return escapeCurrency(repairTables(markdown));
 }
 
-/** Keeps inline data images (they need no network); every other URL goes through the safe default. */
-export const urlTransform: UrlTransform = (url, key) =>
-  key === "src" && /^data:image\/(png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i.test(url) ? url : defaultUrlTransform(url);
+/** Keeps inline data images (they need no network) and app-settings links; every other URL goes through the safe default. */
+export const urlTransform: UrlTransform = (url, key) => {
+  if (key === "src" && /^data:image\/(png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i.test(url)) return url;
+  if (key === "href" && SETTINGS_LINK.test(url.trim())) return url.trim();
+  return defaultUrlTransform(url);
+};
 
 type Plugins = { remark: NonNullable<Parameters<typeof ReactMarkdown>[0]["remarkPlugins"]>; components: Components };
 

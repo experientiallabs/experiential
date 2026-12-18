@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CrewFeatureContext } from "../../crew-features/types.js";
-import { httpsUrl, IMAGE_BYTES, loadImageData, saveName, webPart } from "./web.js";
+import { GITHUB_MISS_MS, githubRefArgs, githubRefInfo, httpsUrl, IMAGE_BYTES, loadImageData, saveName, webPart } from "./web.js";
 
 const ctx = {} as CrewFeatureContext;
 const png = (bytes: number, headers: Record<string, string> = {}) => new Response(new Uint8Array(bytes).fill(7), { status: 200, headers: { "content-type": "image/png", ...headers } });
@@ -72,4 +72,57 @@ it("saves text through the save dialog with a safe name", async () => {
   await expect(handlers.saveText!(ctx, "a.ts", 3)).rejects.toThrow();
   expect(saveName("")).toBe("snippet.txt");
   await expect(webPart({ openExternal: async () => {} }).handlers.saveText!(ctx, "a.txt", "x")).rejects.toThrow(/not available/);
+});
+
+const issue = (extra: Record<string, unknown> = {}) => new Response(JSON.stringify({ title: "Crash\u0007 on start", state: "open", ...extra }), { status: 200, headers: { "content-type": "application/json" } });
+
+it("reads issues and pull requests from GitHub's issue shape", () => {
+  expect(githubRefInfo({ title: "A", state: "open" })).toEqual({ kind: "issue", title: "A", state: "open" });
+  expect(githubRefInfo({ title: "B", state: "closed", pull_request: { merged_at: null } })).toEqual({ kind: "pull", title: "B", state: "closed" });
+  expect(githubRefInfo({ title: "C", state: "closed", pull_request: { merged_at: "2026-01-01T00:00:00Z" } })).toEqual({ kind: "pull", title: "C", state: "merged" });
+  expect(githubRefInfo({ title: 3, state: "open" })).toBeNull();
+  expect(githubRefInfo("nope")).toBeNull();
+});
+
+it("checks owner, repo and number before any request", () => {
+  expect(githubRefArgs("acme", "rocket.js", 12)).toEqual({ owner: "acme", repo: "rocket.js", number: 12 });
+  for (const args of [["a/b", "r", 1], ["acme", "..", 1], ["acme", "r/x", 1], ["acme", "r", 0], ["acme", "r", 1.5], ["acme", "r", "1"], ["", "r", 1]] as const) {
+    expect(() => githubRefArgs(args[0], args[1], args[2])).toThrow();
+  }
+});
+
+it("makes no request when GitHub is not connected", async () => {
+  const fetcher = vi.fn(async () => issue());
+  const noToken = webPart({ openExternal: async () => {}, fetch: fetcher as unknown as typeof fetch, githubToken: async () => null });
+  expect(await noToken.handlers.githubRef!(ctx, "acme", "rocket", 12)).toBeNull();
+  const noDep = webPart({ openExternal: async () => {}, fetch: fetcher as unknown as typeof fetch });
+  expect(await noDep.handlers.githubRef!(ctx, "acme", "rocket", 12)).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("asks GitHub once per ref with the connector token and caches the answer", async () => {
+  const fetcher = vi.fn(async () => issue({ pull_request: { url: "x" } }));
+  const { handlers } = webPart({ openExternal: async () => {}, fetch: fetcher as unknown as typeof fetch, githubToken: async () => "gho_test" });
+  expect(await handlers.githubRef!(ctx, "acme", "rocket", 42)).toEqual({ kind: "pull", title: "Crash  on start", state: "open" });
+  expect(await handlers.githubRef!(ctx, "ACME", "Rocket", 42)).toMatchObject({ kind: "pull" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+  expect(url).toBe("https://api.github.com/repos/acme/rocket/issues/42");
+  expect((init.headers as Record<string, string>).authorization).toBe("Bearer gho_test");
+  expect(init.credentials).toBe("omit");
+});
+
+it("retries a failed lookup only after a while", async () => {
+  let clock = 0;
+  const fetcher = vi.fn(async () => new Response("no", { status: 404 }));
+  const { handlers } = webPart({ openExternal: async () => {}, fetch: fetcher as unknown as typeof fetch, githubToken: async () => "t", now: () => clock });
+  expect(await handlers.githubRef!(ctx, "acme", "rocket", 7)).toBeNull();
+  expect(await handlers.githubRef!(ctx, "acme", "rocket", 7)).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  clock = GITHUB_MISS_MS + 1;
+  await handlers.githubRef!(ctx, "acme", "rocket", 7);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const failing = webPart({ openExternal: async () => {}, fetch: (async () => { throw new TypeError("net"); }) as unknown as typeof fetch, githubToken: async () => "t" });
+  expect(await failing.handlers.githubRef!(ctx, "acme", "rocket", 8)).toBeNull();
+  await expect(handlers.githubRef!(ctx, "acme/x", "rocket", 8)).rejects.toThrow();
 });

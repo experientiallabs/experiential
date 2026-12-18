@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 export type ChatRequest =
   | { type: "find" | "start-fresh" | "compact" | "focus" }
   | { type: "reveal"; key: string }
-  | { type: "toast"; text: string };
+  | { type: "toast"; text: string; undo?: () => void };
 type Listener = (request: ChatRequest) => void;
 const listeners = new Set<Listener>();
 

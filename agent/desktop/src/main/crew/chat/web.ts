@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { basename } from "node:path";
+import type { GithubRefInfo } from "../../../crew-chat-web-types.js";
 import type { ChatPart } from "./parts.js";
 
 /** What the web part needs from the app. */
@@ -7,8 +8,15 @@ export interface WebDeps {
   openExternal(url: string): Promise<void>;
   /** A save dialog for any file type; null when the user cancels. Without it, Save is refused. */
   saveFileAs?(defaultName: string): Promise<string | null>;
-  /** For tests: the fetch used for remote images. */
+  /**
+   * The GitHub connector's access token, or null when GitHub is not connected. Without it, issue and
+   * pull request lookups answer null and make no request.
+   */
+  githubToken?(): Promise<string | null>;
+  /** For tests: the fetch used for remote images and GitHub lookups. */
   fetch?: typeof fetch;
+  /** For tests: the clock used to expire cached GitHub misses. */
+  now?(): number;
 }
 
 export const IMAGE_BYTES = 10 * 1024 * 1024;
@@ -79,8 +87,49 @@ export async function loadImageData(value: unknown, fetcher: typeof fetch = fetc
   }
 }
 
+export const GITHUB_TIMEOUT_MS = 8_000;
+/** How many GitHub lookups are remembered; the oldest is dropped first. */
+export const GITHUB_CACHE_SIZE = 500;
+/** A failed lookup is asked again after this long. Issue or pull request never changes, so hits do not expire. */
+export const GITHUB_MISS_MS = 5 * 60_000;
+
+/** A checked `owner/repo#number`, or an error. */
+export function githubRefArgs(owner: unknown, repo: unknown, number: unknown): { owner: string; repo: string; number: number } {
+  if (typeof owner !== "string" || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new Error("That GitHub owner is not valid.");
+  if (typeof repo !== "string" || !/^[A-Za-z0-9._-]{1,100}$/.test(repo) || repo === "." || repo === "..") throw new Error("That GitHub repository is not valid.");
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || number > 1e9) throw new Error("That issue number is not valid.");
+  return { owner, repo, number };
+}
+
+/** Reads GitHub's issue response: a `pull_request` key marks a pull request. Null when the shape is unexpected. */
+export function githubRefInfo(body: unknown): GithubRefInfo | null {
+  if (!body || typeof body !== "object") return null;
+  const value = body as { title?: unknown; state?: unknown; pull_request?: { merged_at?: unknown } | null };
+  if (typeof value.title !== "string" || (value.state !== "open" && value.state !== "closed")) return null;
+  const pull = value.pull_request !== undefined && value.pull_request !== null;
+  const merged = pull && typeof value.pull_request?.merged_at === "string";
+  return { kind: pull ? "pull" : "issue", title: value.title.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 200), state: merged ? "merged" : value.state };
+}
+
+/** Asks GitHub whether a number is an issue or a pull request. Null on any failure. */
+export async function fetchGithubRef(ref: { owner: string; repo: string; number: number }, token: string, fetcher: typeof fetch = fetch): Promise<GithubRefInfo | null> {
+  const url = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/issues/${ref.number}`;
+  try {
+    const response = await fetcher(url, {
+      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS), redirect: "error", credentials: "omit",
+      headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" },
+    });
+    if (!response.ok) return null;
+    return githubRefInfo(await response.json());
+  } catch {
+    return null;
+  }
+}
+
 /** Links and remote images in replies (`WebApi` in crew-chat-web-types.ts). */
 export function webPart(deps: WebDeps): ChatPart {
+  const refs = new Map<string, { info: GithubRefInfo | null; at: number }>();
+  const now = deps.now ?? Date.now;
   return {
     handlers: {
       openLink: async (_ctx, url) => { await deps.openExternal(httpsUrl(url).href); },
@@ -93,6 +142,19 @@ export function webPart(deps: WebDeps): ChatPart {
         if (!path) return null;
         await writeFile(path, text, { mode: 0o600 });
         return path;
+      },
+      githubRef: async (_ctx, owner, repo, number) => {
+        const ref = githubRefArgs(owner, repo, number);
+        const key = `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
+        const cached = refs.get(key);
+        if (cached && (cached.info || now() - cached.at < GITHUB_MISS_MS)) return cached.info;
+        const token = deps.githubToken ? await deps.githubToken().catch(() => null) : null;
+        if (!token) return null;
+        const info = await fetchGithubRef(ref, token, deps.fetch ?? fetch);
+        refs.delete(key);
+        refs.set(key, { info, at: now() });
+        if (refs.size > GITHUB_CACHE_SIZE) refs.delete(refs.keys().next().value!);
+        return info;
       },
     },
   };

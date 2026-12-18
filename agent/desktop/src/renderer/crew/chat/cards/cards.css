@@ -53,3 +53,13 @@
 @media (prefers-reduced-motion: reduce) {
   .crew-card-link svg, .crew-turn-file-actions { transition: none; }
 }
+
+.crew-card-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--color-line); }
+.crew-card-tab { display: inline-flex; align-items: center; gap: 4px; margin-bottom: -1px; padding: 4px 8px 8px; border-bottom: 2px solid transparent; font-size: 12px; font-weight: 500; color: var(--color-muted); }
+.crew-card-tab:hover, .crew-card-tab:focus-visible { color: var(--color-ink); }
+.crew-card-tab[aria-selected="true"] { color: var(--color-ink); border-bottom-color: var(--color-ink); }
+.crew-card-input { width: 100%; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 13px; color: var(--color-ink); }
+.crew-card-input:focus { outline: none; border-color: var(--color-line-focus); }
+.crew-card-option[aria-checked="true"] { background: var(--color-hover); }
+.crew-card-answers { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.crew-card-answers li { display: flex; flex-direction: column; gap: 4px; }

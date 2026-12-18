@@ -53,11 +53,6 @@ export const CodeCard = memo(function CodeCard({ code, language, title }: { code
   </figure>;
 });
 
-/** A mermaid fence: shown as its source with Copy (diagrams are not drawn in the app). */
-export function DiagramCard({ code }: { code: string }) {
-  return <CodeCard code={code} language="mermaid" title="Diagram" />;
-}
-
 /** A code fence still streaming: plain text, no parsing. */
 export function OpenFence({ code, language }: { code: string; language: string }) {
   return <figure className="md-card md-code" data-language={language || "text"} data-streaming="">

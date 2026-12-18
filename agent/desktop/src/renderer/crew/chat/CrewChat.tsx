@@ -9,6 +9,9 @@ import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
 import { TurnActivity } from "./activity/TurnActivity.js";
 import { PresenceLine } from "./activity/PresenceLine.js";
+import { ActivityPanel } from "./activity/ActivityPanel.js";
+import { closeActivityPanel, useActivityPanelOpen } from "./activity/panel-model.js";
+import { PutBack } from "./ending/PutBack.js";
 import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
 import { ApprovalCard, APPROVAL_BLOCKED_PLACEHOLDER, FilePane, PendingCards, QuestionCard, closeFilePane, openFilePane, useFilePaneTarget } from "./cards/index.js";
@@ -61,10 +64,11 @@ export function CrewChat(props: CrewChatProps) {
   const [spoken, setSpoken] = useState("");
   const [seenBefore, setSeenBefore] = useState<string | null>(null);
   const filePath = useFilePaneTarget(conversationId);
+  const activityOpen = useActivityPanelOpen(conversationId);
   const preferences = useChatPreferences();
   const [suggestion, setSuggestion] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(null), 4000); return () => clearTimeout(timer); }, [toast]);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(null), 6000); return () => clearTimeout(timer); }, [toast]);
   const name = view.bot?.name ?? view.channel?.name ?? "the bot";
   const reviews = view.reviews.filter((entry) => entry.conversationId === conversationId);
   const pathKey = path.join(",");
@@ -94,9 +98,10 @@ export function CrewChat(props: CrewChatProps) {
     previousActive.current = activeRunId;
     if (!ended || ended === activeRunId) return;
     const turn = turns.find((entry) => entry.id === ended);
-    // Only the outcome: the reply itself is in the log, and repeating it would read it twice.
-    if (turn) setSpoken((announcement(turn, props.speakerOf(ended)?.name ?? name) ?? "").replace(/: [\s\S]*$/, ""));
+    // The reply's opening words are read once, then the live region empties so it never repeats the log.
+    if (turn) setSpoken(announcement(turn, props.speakerOf(ended)?.name ?? name) ?? "");
   }, [activeRunId, turns]);
+  useEffect(() => { if (!spoken) return; const timer = setTimeout(() => setSpoken(""), 1500); return () => clearTimeout(timer); }, [spoken]);
   useEffect(() => { if (reviews.length) setSpoken(`${props.speakerOf(activeRunId ?? "")?.name ?? name} needs your approval`); }, [reviews.length]);
 
   const report = view.report;
@@ -116,7 +121,7 @@ export function CrewChat(props: CrewChatProps) {
     else if (request.type === "start-fresh") act(() => startFresh(""));
     else if (request.type === "compact") act(() => chatApi.compact(chat));
     else if (request.type === "reveal") transcript.current?.reveal(request.key);
-    else if (request.type === "toast") setToast(request.text);
+    else if (request.type === "toast") setToast({ text: request.text, undo: request.undo });
   });
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -207,18 +212,20 @@ export function CrewChat(props: CrewChatProps) {
         renderCards={toolCards}
         renderEnding={(turn, latest, later) => {
           const prompt = promptOf(turn);
-          return <TurnEnding turn={turn} latest={latest && !working} laterMessages={later} speakerName={props.speakerOf(turn.id)?.name ?? name}
+          return <><TurnEnding turn={turn} latest={latest && !working} laterMessages={later} speakerName={props.speakerOf(turn.id)?.name ?? name}
             models={view.state.models} openCredits={() => act(() => window.desktop.openCredits())}
             retry={() => act(async () => { try { await chatApi.regenerate(chat, turn.id); } catch { await send(prompt.text, {}); } })}
-            switchModel={(model) => act(() => send(prompt.text, { model }))} />;
+            switchModel={(model) => act(() => send(prompt.text, { model }))} />
+            <PutBack chat={chat} conversationId={conversationId} turn={turn} working={working} report={report} /></>;
         }}
         markdown={(text, streaming) => <RichMarkdown content={text} streaming={streaming} conversationId={conversationId} botNames={view.roster.bots.map((bot) => bot.name)}
           onInsert={(value) => props.composerRef.current?.insert(value)} onOpenFile={(file) => openFilePane(conversationId, file)} />}
         empty={props.empty}
         after={running && activeRunId ? <div className="mt-6"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
-          speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} /></div>
+          speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} chat={chat} models={view.state.models} report={report} /></div>
           : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? "Queued messages wait for you." : ""}</p>} />
-      {toast && <div className="crew-toast" role="status">{toast}</div>}
+      {toast && <div className="crew-toast" role="status"><span className="min-w-0 flex-1">{toast.text}</span>
+        {toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); undo(); }}>Undo</button>}</div>}
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
@@ -237,6 +244,7 @@ export function CrewChat(props: CrewChatProps) {
       </div>
     </div>
     {filePath && <FilePane conversationId={conversationId} path={filePath} onClose={closeFilePane} />}
+    {activityOpen && <ActivityPanel conversationId={conversationId} turns={turns} close={closeActivityPanel} />}
     {fork && <ForkPanel fork={fork} chat={chat} speaker={lead} close={() => setFork(null)} report={report} />}
   </div>;
 }

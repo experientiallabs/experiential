@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { sizeLabel } from "../composer/keys.js";
+import { chatApi, problemText } from "./useConversation.js";
 import { settingsSections } from "../slots/settings.js";
 
 /** Chat preferences kept on this device. */
@@ -41,6 +43,20 @@ function Choice<T extends string>({ name, value, options, change }: { name: stri
   </div>;
 }
 
+function AttachmentStorage() {
+  const [use, setUse] = useState<{ bytes: number; files: number; max: number } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { void chatApi.attachmentStorage().then(setUse, (error) => setProblem(problemText(error))); }, []);
+  return <div className="settings-row">
+    <div className="settings-row-copy">
+      <p className="settings-row-title">Attachments</p>
+      <p>{problem ?? (use ? `${sizeLabel(use.bytes)} of ${sizeLabel(use.max)} used by files in messages you have not sent` : "Reading...")}</p>
+    </div>
+    <button type="button" className="button" disabled={!use?.files}
+      onClick={() => void chatApi.clearAttachments().then(setUse, (error) => setProblem(problemText(error)))}>Clear</button>
+  </div>;
+}
+
 function ChatSettings() {
   const preferences = useChatPreferences();
   const mod = /Mac/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -54,6 +70,7 @@ function ChatSettings() {
       <div className="settings-row-copy"><p className="settings-row-title">Suggested replies</p><p>After a reply, suggest your next message. Tab uses it.</p></div>
       <input type="checkbox" role="switch" className="browser-access-switch" checked={preferences.suggestReplies} onChange={(event) => setChatPreferences({ suggestReplies: event.target.checked })} />
     </label>
+    <AttachmentStorage />
     <label className="settings-row cursor-pointer">
       <div className="settings-row-copy"><p className="settings-row-title">Tool activity</p><p>Show each turn's steps and plan in the chat.</p></div>
       <input type="checkbox" role="switch" className="browser-access-switch" checked={preferences.toolActivity} onChange={(event) => setChatPreferences({ toolActivity: event.target.checked })} />

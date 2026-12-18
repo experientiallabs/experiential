@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import type { CrewBot, RunEvent, Turn } from "../../../../shared.js";
+import type { CrewBot, CrewChat, DesktopModel, RunEvent, Turn } from "../../../../shared.js";
 import { BotAvatar } from "../../Avatar.js";
+import { FirstReplyRescue } from "./FirstReplyRescue.js";
 import { StateIcon } from "./parts.js";
+import { waitingForFirstReply } from "./rescue.js";
 import { count, currentStep, livePhrase, outputTail, turnSteps, type StepStatus } from "./steps.js";
 
 const IDLE_PHRASES = ["Thinking it through", "Working on it", "Putting it together"];
@@ -42,9 +44,15 @@ export function presencePhrase(events: readonly RunEvent[], tick: number): strin
   return tick === 0 ? livePhrase(undefined) : IDLE_PHRASES[tick % IDLE_PHRASES.length]!;
 }
 
-/** Under the latest turn while its bot works: what it is doing now, and what waits next. */
-export function PresenceLine({ turn, speaker, running, queuedCount }: { turn: Turn; speaker: CrewBot | undefined; running: boolean; queuedCount: number }) {
+/**
+ * Under the latest turn while its bot works: what it is doing now, and what waits next. With `chat`
+ * and `models`, a turn with no first token after 45 s offers another model.
+ */
+export function PresenceLine({ turn, speaker, running, queuedCount, chat, models, report }: {
+  turn: Turn; speaker: CrewBot | undefined; running: boolean; queuedCount: number; chat?: CrewChat; models?: DesktopModel[]; report?(problem: string): void;
+}) {
   const [open, setOpen] = useState(false);
+  const [patient, setPatient] = useState<string | null>(null);
   const now = useNow(running ? ROTATE_MS : 60_000);
   const [startedAt] = useState(now);
   const cardId = useId();
@@ -56,6 +64,7 @@ export function PresenceLine({ turn, speaker, running, queuedCount }: { turn: Tu
   const live = liveness(turn.events.at(-1)?.ts, now);
   const latest = turn.events.findLast((event) => event.type === "tool_update" || (event.type === "tool_end" && event.output.trim() !== ""));
   const queue = queueLine(queuedCount);
+  const rescue = chat && models && patient !== turn.id && waitingForFirstReply(turn.events, now);
   return <div className="crew-presence">
     <div className="crew-presence-row">
       {speaker ? <BotAvatar bot={speaker} size={22} state="working" /> : null}
@@ -66,6 +75,7 @@ export function PresenceLine({ turn, speaker, running, queuedCount }: { turn: Tu
         <ChevronDown size={12} className="crew-presence-chevron" aria-hidden="true" />
       </button>
     </div>
+    {rescue && <FirstReplyRescue turn={turn} chat={chat} botName={name} models={models} keepWaiting={() => setPatient(turn.id)} report={report} />}
     {queue && <p className="crew-presence-queue">{queue}</p>}
     {open && <section id={cardId} className="crew-act-card crew-now" aria-label={`What ${name} is doing`}>
       <header className="crew-act-head"><strong>What {name} is doing</strong></header>

@@ -9,7 +9,7 @@ import type { CrewRosterStore, CrewSendOptions } from "../crew.js";
 import { defineCrewFeature, type CrewFeature } from "../crew-features/types.js";
 import type { DesktopService } from "../service.js";
 import { checkedId, checkedText, writeJson } from "../storage.js";
-import { AttachmentStaging } from "./chat/attachments.js";
+import { AttachmentStaging, STAGING_BYTES } from "./chat/attachments.js";
 import { activityPart, type ActivityDeps } from "./chat/activity.js";
 import { cardsPart, type CardDeps } from "./chat/cards.js";
 import { gatewayText } from "./chat/gateway-text.js";
@@ -185,8 +185,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     removeQueued: async (_ctx, idValue, itemId) => {
       const id = checkedId(idValue);
       const queue = queueOf(id);
-      const item = queue.items.find((entry) => entry.id === itemId);
-      await Promise.all((item?.attachments ?? []).map((ref) => staging.discard(ref.id).catch(() => {})));
+      // Staged files stay for a day, so Undo can put the message back; the sweep removes them.
       return setQueue(id, { ...queue, items: queue.items.filter((entry) => entry.id !== itemId) });
     },
     steerQueued: async (_ctx, idValue, itemId) => {
@@ -401,6 +400,8 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     stagePaste: async (_ctx, text) => staging.stagePaste(text),
     readStaged: async (_ctx, id) => staging.readText(id as string),
     discardStaged: async (_ctx, id) => staging.discard(id as string),
+    attachmentStorage: async () => ({ ...await staging.used(), max: STAGING_BYTES }),
+    clearAttachments: async () => { await staging.clear(10 * 60 * 1000); return { ...await staging.used(), max: STAGING_BYTES }; },
   } satisfies Parameters<typeof defineCrewFeature<ChatApi>>[0]["handlers"];
 
   async function markdownOf(id: string, runId?: string): Promise<string> {
@@ -416,7 +417,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     return transcriptMarkdown(bot?.name ?? channel?.name ?? conversation.title, selected, () => bot?.name ?? lead?.name ?? "Bot");
   }
 
-  const parts: ChatPart[] = [webPart(deps), cardsPart(deps), activityPart({ ...deps, root: join(deps.root, "activity") })];
+  const parts: ChatPart[] = [webPart(deps), cardsPart(deps), activityPart({ ...deps, root: join(deps.root, "activity"), listen: (listener) => service.listen(listener), isWorking: (id) => service.isWorking(id) })];
   const all = { ...handlers } as Record<string, unknown>;
   for (const part of parts) {
     for (const [name, handler] of Object.entries(part.handlers)) {

@@ -4,6 +4,7 @@ import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from
 import type { DesktopModel, SkillSummary } from "../../../shared.js";
 import { Menu, MOD, useMenu, type MenuEntry } from "../chat/Menu.js";
 import { chatApi, problemText } from "../chat/useConversation.js";
+import { requestChat } from "../chat/commands-bus.js";
 import { emptyDraft, readDraft, writeDraft, type Draft } from "./drafts.js";
 import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Trigger } from "./keys.js";
 import { AttachmentTray, QueueList, SuggestList, type Suggestion } from "./pieces.js";
@@ -57,6 +58,11 @@ export function CrewComposer(props: CrewComposerProps) {
   const [failed, setFailed] = useState<{ text: string; problem: string }[]>([]);
   const [model, setModel] = useState<string | null>(() => { try { return localStorage.getItem(`crew-model:${draftKey}`); } catch { return null; } });
   const field = useRef<HTMLTextAreaElement>(null);
+  const mirror = useRef<HTMLDivElement>(null);
+  // Mentions of the chat's bots are drawn highlighted under the field's text.
+  const mentionPattern = props.mentionable.length
+    ? new RegExp(`(@(?:${[...props.mentionable.map((bot) => bot.handle), "all"].map((handle) => handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))(?![\\w-])`)
+    : null;
   const lastQueued = useRef<{ id: string; at: number } | null>(null);
   const plus = useMenu(), follow = useMenu(), models = useMenu(), gauge = useMenu();
 
@@ -246,7 +252,12 @@ export function CrewComposer(props: CrewComposerProps) {
     {conversationId && <QueueList queue={queue} running={running}
       edit={(id) => { const item = queue.items.find((entry) => entry.id === id); if (!item) return;
         void chatApi.removeQueued(conversationId, id).then(() => { setDraft((current) => ({ ...current, text: item.text, attachments: [...current.attachments, ...item.attachments] })); field.current?.focus(); }); }}
-      remove={(id) => void chatApi.removeQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
+      remove={(id) => {
+        const item = queue.items.find((entry) => entry.id === id);
+        void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: "Removed from the queue", undo: () => {
+          void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
+        } }), (error) => setProblem(problemText(error)));
+      }}
       steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
       resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))} />}
     {props.above}
@@ -265,12 +276,17 @@ export function CrewComposer(props: CrewComposerProps) {
           setDraft((current) => ({ ...current, text: current.text ? `${current.text}\n${text}` : text, attachments: current.attachments.filter((entry) => entry.id !== ref.id) }));
           void chatApi.discardStaged(ref.id).catch(() => {});
         }, (error) => setProblem(problemText(error)))} />
-      <textarea ref={field} aria-label="Message" rows={1} value={draft.text} disabled={!!blocked} placeholder={placeholder}
+      <div className="relative">
+      {mentionPattern && mentionPattern.test(draft.text) && <div ref={mirror} className="crew-mirror" aria-hidden="true">
+        {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at}>{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
+      </div>}
+      <textarea ref={field} aria-label="Message" rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} disabled={!!blocked} placeholder={placeholder}
         aria-autocomplete="list" aria-controls={trigger ? "crew-suggest" : undefined} aria-activedescendant={trigger && suggestions.length ? `crew-suggest-${index}` : undefined}
         onChange={(event) => { setText(event.target.value); setTrigger(triggerAt(event.target.value, event.target.selectionStart)); }}
         onSelect={(event) => setTrigger(triggerAt(event.currentTarget.value, event.currentTarget.selectionStart))}
         onBlur={() => setTimeout(() => setTrigger(null), 120)}
         onKeyDown={keyDown} onPaste={paste} />
+      </div>
       <div className="crew-composer-row">
         <button type="button" className="crew-icon" aria-label="Add" title="Attach files and more" aria-expanded={!!plus.anchor} onClick={(event) => plus.toggle(event.currentTarget)}><Plus size={16} /></button>
         {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />Work until done

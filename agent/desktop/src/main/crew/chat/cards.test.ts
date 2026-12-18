@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile, mkdir } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CARD_RESULTS, cardOutcome, type PendingCard } from "../../../crew-chat-cards-types.js";
+import { CARD_RESULTS, cardOutcome, profileChangeId, type ApprovalSettings, type PendingCard, type ProfileChange } from "../../../crew-chat-cards-types.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../../crew-features/types.js";
 import { cardsPart, connectorName, writeSecret, type CardDeps } from "./cards.js";
 
@@ -20,7 +20,7 @@ const ctx = {
 } as unknown as CrewFeatureContext;
 const C1 = "11111111-1111-4111-8111-111111111111";
 const C2 = "22222222-2222-4222-8222-222222222222";
-const plan = { conversationId: C1 } as CrewRunPlan;
+const plan = { conversationId: C1, speaker: { id: "bot-1", name: "Nova" } } as CrewRunPlan;
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "crew-cards-"));
@@ -140,4 +140,88 @@ it("refuses a linked secrets folder", async () => {
     await mkdir(join(folder, ".secrets", "KEY"), { recursive: true });
     await expect(writeSecret(folder, "KEY", "v")).rejects.toThrow(/other than a file/);
   } finally { await rm(elsewhere, { recursive: true, force: true }); }
+});
+
+it("lets a bot change its own profile with approval, and undoes it after a restart", async () => {
+  let profile = { role: "Writer", personality: "Short sentences." };
+  deps.updateBot = vi.fn(async (_id: string, patch: Partial<typeof profile>) => { const before = profile; profile = { ...profile, ...patch }; return { before, after: profile }; });
+  deps.restoreBot = vi.fn(async (_id: string, before: Partial<typeof profile>) => { profile = { ...profile, ...before }; });
+  const { tools, part } = setup();
+  const tool = tools.get("update_my_profile")!;
+  expect(tool.approval).toBe("first-use");
+  expect(part.instructions?.(plan, ctx)).toContain("update_my_profile");
+  const signal = new AbortController().signal;
+  await expect(tool.run({}, { plan, signal })).rejects.toThrow(/new role/);
+  await expect(tool.run({ role: "x".repeat(81) }, { plan, signal })).rejects.toThrow(/at most 80/);
+  const text = await tool.run({ role: " Editor ", personality: "Short sentences." }, { plan, signal });
+  expect(cardOutcome(text, false)).toBe("updated");
+  expect(text).toContain("Your role changed.");
+  expect(deps.updateBot).toHaveBeenCalledWith("bot-1", { role: "Editor", personality: "Short sentences." });
+  const id = profileChangeId(text)!;
+  expect(await tool.run({ role: "Editor" }, { plan, signal })).toBe("Unchanged. Your profile already says that.");
+
+  // A fresh part (the app restarted) still knows the change and undoes it once.
+  const again = cardsPart(deps);
+  await again.onReady?.(ctx);
+  const change = await again.handlers.profileChange!(ctx, id) as ProfileChange;
+  expect(change).toMatchObject({ botId: "bot-1", conversationId: C1, before: { role: "Writer" }, after: { role: "Editor" }, undone: false });
+  expect(await again.handlers.undoProfileChange!(ctx, id)).toMatchObject({ undone: true });
+  expect(profile.role).toBe("Writer");
+  expect(events.at(-1)).toMatchObject({ name: "profile-change", payload: { id, undone: true } });
+  expect(await again.handlers.profileChange!(ctx, id)).toMatchObject({ undone: true });
+  await expect(again.handlers.undoProfileChange!(ctx, id)).rejects.toThrow(/already undone/);
+  await expect(again.handlers.profileChange!(ctx, "../x")).rejects.toThrow(/Unknown change/);
+});
+
+it("offers no profile tool when the app cannot change profiles", () => {
+  expect(setup().tools.has("update_my_profile")).toBe(false);
+});
+
+it("keeps waiting cards across a restart as no longer waiting, until the run asks again or the user forgets them", async () => {
+  const { tools, pending } = setup();
+  const args = { site: "Example", why: "y" };
+  void tools.get("request_sign_in")!.run(args, { plan, signal: new AbortController().signal });
+  await until(async () => (await pending()).length === 1);
+  await until(async () => Array.isArray(store["waiting.json"]) && (store["waiting.json"] as unknown[]).length === 1);
+
+  const restarted = cardsPart(deps);
+  await restarted.onReady?.(ctx);
+  const [card] = await restarted.handlers.pendingCards!(ctx, C1) as PendingCard[];
+  expect(card).toMatchObject({ tool: "request_sign_in", args, endedAt: expect.any(Number) });
+  await expect(restarted.handlers.signedIn!(ctx, card!.id)).rejects.toThrow(/no longer waiting/);
+  // The run asks again with the same arguments: the live card replaces the ended one.
+  const tool = (restarted.tools?.(plan, ctx) ?? []).find((entry) => entry.name === "request_sign_in")!;
+  const controller = new AbortController();
+  const result = tool.run(args, { plan, signal: controller.signal });
+  await until(async () => ((await restarted.handlers.pendingCards!(ctx, C1)) as PendingCard[]).every((entry) => !entry.endedAt));
+  expect(await restarted.handlers.pendingCards!(ctx, C1)).toHaveLength(1);
+  controller.abort();
+  await expect(result).rejects.toThrow(CARD_RESULTS.stopped);
+
+  store["waiting.json"] = [{ ...card, endedAt: undefined }];
+  const third = cardsPart(deps);
+  await third.onReady?.(ctx);
+  const [left] = await third.handlers.pendingCards!(ctx, C1) as PendingCard[];
+  await third.handlers.forgetCard!(ctx, left!.id);
+  expect(await third.handlers.pendingCards!(ctx, C1)).toEqual([]);
+  expect(store["waiting.json"]).toEqual([]);
+});
+
+it("reads and sets a chat's approval level through the app's approvals", async () => {
+  let settings: ApprovalSettings = { level: "ask", allowlist: [], fullAccessConfirmed: false };
+  const { call } = setup();
+  expect(await call("approvalSettings", C1)).toEqual(settings);
+  await expect(call("setApprovalLevel", C1, "edits")).rejects.toThrow(/not available/);
+  deps.approvals = {
+    settings: () => settings,
+    setLevel: vi.fn(async (_id: string, level: ApprovalSettings["level"], confirmed?: boolean) => (settings = { ...settings, level, fullAccessConfirmed: confirmed === true })),
+    setAllowlist: vi.fn(async (_id: string, prefixes: unknown) => (settings = { ...settings, allowlist: prefixes as string[] })),
+  };
+  const { call: next } = setup();
+  await expect(next("setApprovalLevel", C1, "root")).rejects.toThrow(/Unknown approval level/);
+  expect(await next("setApprovalLevel", C1, "full", true)).toMatchObject({ level: "full", fullAccessConfirmed: true });
+  expect(deps.approvals.setLevel).toHaveBeenCalledWith(C1, "full", true);
+  expect(events.at(-1)).toMatchObject({ name: "approval-settings", payload: { conversationId: C1, settings: { level: "full" } } });
+  expect(await next("setApprovalAllowlist", C1, ["npm test"])).toMatchObject({ allowlist: ["npm test"] });
+  await expect(next("approvalSettings", "not a uuid")).rejects.toThrow();
 });

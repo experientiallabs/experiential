@@ -427,3 +427,25 @@ it("serves a Crew feature's tool to the bundled agent over the run's host pipe",
   expect(JSON.stringify(reply?.messages)).toContain("Nova waved.");
   expect(service.approvals.list()).toEqual([]);
 });
+it("shows each local tool request to beforeTool listeners before its approval, even once allowed, and a failing listener never blocks it", async () => {
+  const { service, gateway, conversation, root, events } = await setup();
+  const seen: { conversationId: string; runId: string; tool: string; path: unknown; existed: boolean; pending: boolean }[] = [];
+  service.listen({
+    beforeTool: async (conversationId, runId, request) => {
+      const existed = await readFile(join(root, String(request.arguments.path))).then(() => true, () => false);
+      seen.push({ conversationId, runId, tool: request.tool, path: request.arguments.path, existed, pending: service.approvals.current() !== null });
+    },
+  });
+  service.listen({ beforeTool: () => { throw new Error("Snapshot failed."); } });
+  gateway.script([{ calls: [{ name: "write", arguments: { path: "one.txt", content: "1" } }] }, { calls: [{ name: "write", arguments: { path: "two.txt", content: "2" } }] }, { text: "Done." }]);
+  const chat = await service.send(conversation.id, "Write two files", "fake-model");
+  service.approvals.decide((await pendingTool(service, "write")).id, "allow-chat");
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
+  const runId = chat.runs.at(-1)!;
+  expect(seen).toEqual([
+    { conversationId: conversation.id, runId, tool: "write", path: "one.txt", existed: false, pending: false },
+    { conversationId: conversation.id, runId, tool: "write", path: "two.txt", existed: false, pending: false },
+  ]);
+  expect(await readFile(join(root, "two.txt"), "utf8")).toBe("2");
+  expect(events.filter((event) => event.type === "error" && event.message === "Snapshot failed.")).toHaveLength(2);
+});

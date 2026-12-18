@@ -141,3 +141,6 @@
 button.crew-quote { cursor: pointer; text-align: left; width: 100%; }
 button.crew-quote:hover { color: var(--color-ink); }
 .crew-dialog.crew-inspector { width: min(880px, calc(100% - 48px)); }
+.crew-unread-card { position: sticky; top: 12px; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 12px auto 0; max-width: 760px; padding: 8px 8px 8px 14px;
+  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: 0 3px 10px rgb(0 0 0 / .08); animation: crew-msg-in 180ms cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .crew-unread-card { animation: none; } }

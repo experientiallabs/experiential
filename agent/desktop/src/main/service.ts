@@ -8,7 +8,7 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import type { RunAgent, RunEndStatus, RunEvent } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { desktopGateway } from "./connection.js";
@@ -46,7 +46,15 @@ export interface RunListener {
   started?(run: ActiveRunRef): void;
   ended?(run: ActiveRunRef & { status: RunEndStatus }): void;
   deleted?(conversationId: string): void;
+  /**
+   * A local tool request (write, edit, bash, ...) before its approval check and before it runs,
+   * including requests the chat already allowed. Awaited for at most `BEFORE_TOOL_MS`; a failure is
+   * reported and never blocks the tool.
+   */
+  beforeTool?(conversationId: string, runId: string, request: ToolRequest): void | Promise<void>;
 }
+/** How long a `beforeTool` listener may hold a local tool request. */
+export const BEFORE_TOOL_MS = 10_000;
 /** How many conversations run at once unless `EXP_CODE_DESKTOP_MAX_RUNS` (1 to 32) says otherwise. */
 export const DEFAULT_RUN_LIMIT = 6;
 export function runLimit(env: NodeJS.ProcessEnv): number {
@@ -316,7 +324,10 @@ export class DesktopService {
       }
       let done!: () => void;
       const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
-      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
+      serveDesktopTools(child, sessions, workspace, async (request, signal) => {
+        if (request.provider === "local") await this.beforeTool(id, runId, request);
+        return this.approvals.confirm(conversation, request, signal);
+      }, toolsAbort.signal);
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
@@ -341,6 +352,18 @@ export class DesktopService {
       if (!launched) this.pump();
       this.emitSlots();
     }
+  }
+  /** Lets listeners see a local tool request first (a file snapshot); bounded in time, never blocking. */
+  private async beforeTool(conversationId: string, runId: string, request: ToolRequest): Promise<void> {
+    await Promise.all(this.listeners.map(async (listener) => {
+      if (!listener.beforeTool) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // A listener that fails, even after the time limit, is reported; the tool goes ahead either way.
+      const seen = Promise.resolve().then(() => listener.beforeTool!(conversationId, runId, { ...request, arguments: { ...request.arguments } }))
+        .catch((error: Error) => this.emit({ type: "error", message: error.message }));
+      await Promise.race([seen, new Promise<void>((resolve) => { timer = setTimeout(resolve, BEFORE_TOOL_MS); })]);
+      clearTimeout(timer);
+    }));
   }
   private browserRequest(run: ActiveRun, value: unknown): void {
     if (!this.browser || this.active.get(run.conversationId) !== run || !value || typeof value !== "object"

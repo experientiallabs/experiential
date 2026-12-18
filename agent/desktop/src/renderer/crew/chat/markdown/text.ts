@@ -149,12 +149,40 @@ export function summarizeLink(href: string): LinkSummary | null {
     if (owner && repo) {
       const place = `${owner}/${repo}`;
       if (kind === "pull" && id && /^\d+$/.test(id)) return { title: `Pull request ${id}`, place, detail: "GitHub" };
-      if (kind === "issues" && id && /^\d+$/.test(id)) return { title: `Issue ${id}`, place, detail: "GitHub" };
+      // An issues URL can name a pull request too (GitHub redirects); `githubRef` asks GitHub which it is.
+      if (kind === "issues" && id && /^\d+$/.test(id)) return { title: `#${id}`, place, detail: "GitHub" };
       if (kind === "commit" && id && /^[0-9a-f]{7,40}$/i.test(id)) return { title: `Commit ${id.slice(0, 7)}`, place, detail: "GitHub" };
       if (!kind) return { title: "Repository", place, detail: "GitHub" };
     }
   }
   return { title: url.hostname.replace(/^www\./, ""), place: url.hostname, detail: `${path || "/"}${url.search}` };
+}
+
+/** The `owner/repo` and number of a GitHub issue or pull request link, or null. */
+export function githubRefOf(href: string): { owner: string; repo: string; number: number; kind: "issues" | "pull" } | null {
+  let url: URL;
+  try { url = new URL(href); } catch { return null; }
+  if (url.protocol !== "https:" || (url.hostname !== "github.com" && url.hostname !== "www.github.com")) return null;
+  const match = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/(issues|pull)\/(\d{1,9})\/?$/.exec(url.pathname);
+  if (!match || match[2] === "." || match[2] === "..") return null;
+  return { owner: match[1]!, repo: match[2]!, kind: match[3] as "issues" | "pull", number: Number(match[4]) };
+}
+
+/** The app-settings link scheme: `exp-code://settings/<section>` opens Settings at that section. */
+export const SETTINGS_LINK = /^exp-code:\/\/settings\/([a-z0-9][a-z0-9-]{0,40})\/?$/i;
+
+/** The section of an app-settings link (lower case), or null when `href` is not one. */
+export function settingsLinkSection(href: string): string | null {
+  return SETTINGS_LINK.exec(href.trim())?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The Settings section a link names: a built-in section, or a Crew section by its feature id
+ * (`exp-code://settings/schedules` opens `crew-schedules`). Null when no such section exists.
+ */
+export function resolveSettingsSection(section: string, builtIn: readonly string[], extra: readonly string[]): string | null {
+  if (builtIn.includes(section) || extra.includes(section)) return section;
+  return extra.includes(`crew-${section}`) ? `crew-${section}` : null;
 }
 
 /** A piece of reply text the inline pass turns into something richer. */

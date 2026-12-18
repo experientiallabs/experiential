@@ -12,6 +12,8 @@ export const ATTACHMENTS_PER_MESSAGE = 20;
 /** A paste this long, or with this many lines, becomes a file instead of message text. */
 export const LONG_PASTE_CHARS = 900;
 export const LONG_PASTE_LINES = 12;
+/** Room for files attached to messages not sent yet. */
+export const STAGING_BYTES = 1024 * 1024 * 1024;
 /** Staged files nobody sent are removed after a day. */
 const STALE_MS = 24 * 60 * 60 * 1000;
 const STAGE_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -55,9 +57,32 @@ export class AttachmentStaging {
     return type.startsWith("image/") && bytes.length <= 2 * 1024 * 1024 ? `data:${type};base64,${Buffer.from(bytes).toString("base64")}` : undefined;
   }
 
+  /** Bytes the staged files take: files attached to messages not sent yet. */
+  async used(): Promise<{ bytes: number; files: number }> {
+    let bytes = 0, files = 0;
+    for (const entry of await readdir(this.root).catch(() => [] as string[])) {
+      if (!STAGE_ID.test(entry)) continue;
+      for (const name of await readdir(join(this.root, entry)).catch(() => [] as string[])) {
+        const info = await stat(join(this.root, entry, name)).catch(() => null);
+        if (info?.isFile()) { bytes += info.size; files += 1; }
+      }
+    }
+    return { bytes, files };
+  }
+
+  /** Removes staged files older than `minAgeMs` (files of a draft the user is writing now stay). */
+  async clear(minAgeMs: number, now = Date.now()): Promise<void> {
+    const entries = await readdir(this.root).catch(() => [] as string[]);
+    await Promise.all(entries.filter((entry) => STAGE_ID.test(entry)).map(async (entry) => {
+      const info = await stat(join(this.root, entry)).catch(() => null);
+      if (info && now - info.mtimeMs >= minAgeMs) await rm(join(this.root, entry), { recursive: true, force: true });
+    }));
+  }
+
   async stageBytes(name: unknown, bytes: unknown): Promise<AttachmentRef> {
     if (!(bytes instanceof Uint8Array)) throw new Error("Couldn't read the dropped file. Try attaching it with the + button.");
     if (bytes.length > ATTACHMENT_BYTES) throw new Error("This file is larger than 25 MB.");
+    if ((await this.used()).bytes + bytes.length > STAGING_BYTES) throw new Error("Attachment storage is full. Clear it in Settings, Chat.");
     const file = safeName(name);
     const id = randomUUID();
     await mkdir(join(this.root, id), { recursive: true, mode: 0o700 });

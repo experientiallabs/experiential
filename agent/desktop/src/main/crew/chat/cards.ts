@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { chmod, copyFile, lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { CARD_RESULTS, CARD_WAIT_MS, SECRETS_FOLDER, type PendingCard, type WaitingCardTool } from "../../../crew-chat-cards-types.js";
+import {
+  APPROVAL_LEVELS, CARD_RESULTS, CARD_WAIT_MS, SECRETS_FOLDER, cardKey,
+  type ApprovalLevel, type ApprovalSettings, type BotProfileFields, type PendingCard, type ProfileChange, type WaitingCardTool,
+} from "../../../crew-chat-cards-types.js";
 import { connectorDirectory } from "../../../connector-directory.js";
 import type { CrewFeatureContext, CrewTool } from "../../crew-features/types.js";
 import { checkedId, checkedText, workspaceFile } from "../../storage.js";
@@ -16,6 +19,16 @@ export interface CardDeps {
   workingDirectory(conversationId: string): Promise<string>;
   /** Asks where to save a copy of a file; null when the user cancels. */
   saveCopyPath(defaultName: string): Promise<string | null>;
+  /** Changes a bot's own role or personality in the roster; the fields before and after. Without it, bots get no `update_my_profile`. */
+  updateBot?(botId: string, patch: Partial<BotProfileFields>): Promise<{ before: BotProfileFields; after: BotProfileFields }>;
+  /** Puts back fields a bot changed (Undo). */
+  restoreBot?(botId: string, before: Partial<BotProfileFields>): Promise<void>;
+  /** Per-chat approval levels and command allowlists (the app's `ToolApprovals`). */
+  approvals?: {
+    settings(chatId: string): ApprovalSettings;
+    setLevel(chatId: string, level: ApprovalLevel, confirmed?: boolean): Promise<ApprovalSettings>;
+    setAllowlist(chatId: string, prefixes: unknown): Promise<ApprovalSettings>;
+  };
 }
 
 type Answer = { kind: "secret" } | { kind: "done"; note?: string } | { kind: "declined" } | { kind: "expired" };
@@ -24,6 +37,13 @@ interface Waiting { card: PendingCard; finish(answer: Answer): void }
 const SECRET_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 const DISMISSED_FILE = "dismissed.json";
 const DISMISSED_LIMIT = 200;
+const WAITING_FILE = "waiting.json";
+/** How long a card that can no longer be answered stays to say so. */
+const ENDED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+const CHANGES_FILE = "profile-changes.json";
+const CHANGES_LIMIT = 200;
+const PROFILE_LIMITS: Record<keyof BotProfileFields, number> = { role: 80, personality: 4000 };
+const PROFILE_WORDS: Record<keyof BotProfileFields, string> = { role: "role", personality: "standing instructions" };
 
 const text = (args: Record<string, unknown>, key: string, limit: number, label: string) => checkedText(args[key], limit, label).trim();
 const optional = (args: Record<string, unknown>, key: string, limit: number, label: string) =>
@@ -65,9 +85,33 @@ export async function writeSecret(folder: string, name: string, value: string): 
 /** Cards bots raise in the transcript and their tools (`CardsApi` in crew-chat-cards-types.ts). */
 export function cardsPart(deps: CardDeps): ChatPart {
   const waiting = new Map<string, Waiting>();
+  /** Cards that waited when the app last closed: their tool calls can no longer be answered. */
+  const ended = new Map<string, PendingCard>();
   let context: CrewFeatureContext | null = null;
-  const listFor = (conversationId: string) => [...waiting.values()].map((entry) => entry.card).filter((card) => card.conversationId === conversationId);
-  const changed = (conversationId: string) => context?.emit("cards-pending", { conversationId, cards: listFor(conversationId) });
+  let loaded: Promise<void> | null = null;
+  let saving: Promise<void> = Promise.resolve();
+  // Live cards first, so a call the runner asks again wins over the ended copy.
+  const listFor = (conversationId: string) => [...[...waiting.values()].map((entry) => entry.card), ...ended.values()].filter((card) => card.conversationId === conversationId);
+  const save = () => {
+    const ctx = context;
+    if (!ctx) return;
+    const cards = [...[...waiting.values()].map((entry) => entry.card), ...ended.values()];
+    saving = saving.catch(() => {}).then(() => ctx.writeJson(WAITING_FILE, cards)).catch(() => {});
+  };
+  const changed = (conversationId: string) => { save(); context?.emit("cards-pending", { conversationId, cards: listFor(conversationId) }); };
+  /** Reads the cards left waiting by the last session; every one of them ended with it. */
+  const load = (ctx: CrewFeatureContext) => loaded ??= (async () => {
+    const saved = await ctx.readJson<unknown>(WAITING_FILE, []).catch(() => []);
+    const now = Date.now();
+    for (const value of Array.isArray(saved) ? saved as Partial<PendingCard>[] : []) {
+      if (typeof value?.id !== "string" || typeof value.conversationId !== "string" || !["request_secret", "request_sign_in"].includes(value.tool as string) ||
+        !value.args || typeof value.args !== "object" || typeof value.createdAt !== "number") continue;
+      const endedAt = typeof value.endedAt === "number" ? value.endedAt : now;
+      if (now - endedAt > ENDED_KEEP_MS || waiting.has(value.id)) continue;
+      ended.set(value.id, { ...value as PendingCard, endedAt });
+    }
+    save();
+  })();
   const take = (value: unknown, tool?: WaitingCardTool): Waiting => {
     const entry = typeof value === "string" ? waiting.get(value) : undefined;
     if (!entry || (tool && entry.card.tool !== tool)) throw new Error("This request is no longer waiting.");
@@ -84,6 +128,8 @@ export function cardsPart(deps: CardDeps): ChatPart {
       const aborted = () => { done(); reject(new Error(`${CARD_RESULTS.stopped} The request was cancelled.`)); };
       const timer = setTimeout(() => { done(); resolve({ kind: "expired" }); }, CARD_WAIT_MS);
       signal.addEventListener("abort", aborted, { once: true });
+      const key = cardKey(tool, args);
+      for (const [id, old] of ended) if (old.conversationId === conversationId && cardKey(old.tool, old.args) === key) ended.delete(id);
       waiting.set(card.id, { card, finish: (answer) => { done(); resolve(answer); } });
       changed(conversationId);
     });
@@ -165,7 +211,59 @@ export function cardsPart(deps: CardDeps): ChatPart {
       approval: "never",
       run: (args) => { text(args, "title", 120, "Title"); text(args, "body", 2000, "Notice"); return "Shown."; },
     },
+    {
+      name: "update_my_profile",
+      description: "Change your own role (the one line on the roster, such as \"Researcher\") or your standing instructions (who you are and how you work), when the user asks for it or agrees to it. Send the complete new text of each field you change. The user sees the change and can undo it. It applies from your next message.",
+      parameters: { type: "object", additionalProperties: false, properties: {
+        role: { type: "string", description: "Your new role, one short line." },
+        personality: { type: "string", description: "Your complete new standing instructions." },
+      } },
+      approval: "first-use",
+      run: async (args, { plan }) => {
+        if (!deps.updateBot) throw new Error("Profiles cannot be changed here.");
+        const patch: Partial<BotProfileFields> = {};
+        for (const field of ["role", "personality"] as const) {
+          if (args[field] === undefined || args[field] === null) continue;
+          if (typeof args[field] !== "string" || args[field].length > PROFILE_LIMITS[field]) throw new Error(`The ${PROFILE_WORDS[field]} must be text of at most ${PROFILE_LIMITS[field].toLocaleString("en-US")} characters.`);
+          patch[field] = args[field].trim();
+        }
+        if (!Object.keys(patch).length) throw new Error("Give a new role or new standing instructions.");
+        const { before, after } = await deps.updateBot(plan.speaker.id, patch);
+        const fields = (Object.keys(patch) as (keyof BotProfileFields)[]).filter((field) => before[field] !== after[field]);
+        if (!fields.length) return "Unchanged. Your profile already says that.";
+        const change: ProfileChange = {
+          id: randomUUID(), conversationId: plan.conversationId, botId: plan.speaker.id, at: Date.now(), undone: false,
+          before: Object.fromEntries(fields.map((field) => [field, before[field]])), after: Object.fromEntries(fields.map((field) => [field, after[field]])),
+        };
+        await changes.write(change);
+        return `${CARD_RESULTS.updated} Your ${fields.map((field) => PROFILE_WORDS[field]).join(" and ")} changed. It applies from your next message.\nChange: ${change.id}`;
+      },
+    },
   ];
+
+  /** Profile changes bots made, kept so their cards can show and undo them after a restart. */
+  const changes = {
+    async all(): Promise<Record<string, ProfileChange>> {
+      if (!context) return {};
+      const value = await context.readJson<unknown>(CHANGES_FILE, {});
+      return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, ProfileChange> : {};
+    },
+    async write(change: ProfileChange): Promise<void> {
+      if (!context) throw new Error("Profiles cannot be changed yet.");
+      const all = await changes.all();
+      const kept = Object.values(all).filter((entry) => entry.id !== change.id).sort((a, b) => a.at - b.at).slice(-(CHANGES_LIMIT - 1));
+      await context.writeJson(CHANGES_FILE, Object.fromEntries([...kept, change].map((entry) => [entry.id, entry])));
+    },
+  };
+  const changeId = (value: unknown) => {
+    if (typeof value !== "string" || !/^[0-9a-f-]{36}$/.test(value)) throw new Error("Unknown change.");
+    return value;
+  };
+  const approvals = () => {
+    if (!deps.approvals) throw new Error("Approval settings are not available here.");
+    return deps.approvals;
+  };
+  const approvalsChanged = (conversationId: string, settings: ApprovalSettings) => { context?.emit("approval-settings", { conversationId, settings }); return settings; };
 
   async function dismissed(ctx: CrewFeatureContext): Promise<Record<string, string[]>> {
     const value = await ctx.readJson<unknown>(DISMISSED_FILE, {});
@@ -174,7 +272,7 @@ export function cardsPart(deps: CardDeps): ChatPart {
 
   return {
     handlers: {
-      pendingCards: async (ctx, conversationId) => { context ??= ctx; return listFor(checkedId(conversationId)); },
+      pendingCards: async (ctx, conversationId) => { context ??= ctx; await load(ctx); return listFor(checkedId(conversationId)); },
       saveSecret: async (_ctx, cardId, value) => {
         const entry = take(cardId, "request_secret");
         const secret = checkedText(value, 64 * 1024, "Secret");
@@ -187,6 +285,39 @@ export function cardsPart(deps: CardDeps): ChatPart {
         entry.finish(text ? { kind: "done", note: text } : { kind: "done" });
       },
       declineCard: async (_ctx, cardId) => { take(cardId).finish({ kind: "declined" }); },
+      forgetCard: async (ctx, cardId) => {
+        await load(ctx);
+        const card = typeof cardId === "string" ? ended.get(cardId) : undefined;
+        if (!card) return;
+        ended.delete(card.id);
+        changed(card.conversationId);
+      },
+      profileChange: async (ctx, id) => { context ??= ctx; return (await changes.all())[changeId(id)] ?? null; },
+      undoProfileChange: async (ctx, id) => {
+        context ??= ctx;
+        const change = (await changes.all())[changeId(id)];
+        if (!change) throw new Error("This change is no longer known.");
+        if (change.undone) throw new Error("This change was already undone.");
+        if (!deps.restoreBot) throw new Error("Profiles cannot be changed here.");
+        await deps.restoreBot(change.botId, change.before);
+        const undone = { ...change, undone: true };
+        await changes.write(undone);
+        ctx.emit("profile-change", undone);
+        return undone;
+      },
+      approvalSettings: async (_ctx, conversationId) => {
+        const id = checkedId(conversationId);
+        return deps.approvals?.settings(id) ?? { level: "ask", allowlist: [], fullAccessConfirmed: false };
+      },
+      setApprovalLevel: async (_ctx, conversationId, level, confirmed) => {
+        const id = checkedId(conversationId);
+        if (!APPROVAL_LEVELS.includes(level as ApprovalLevel)) throw new Error("Unknown approval level.");
+        return approvalsChanged(id, await approvals().setLevel(id, level as ApprovalLevel, confirmed === true));
+      },
+      setApprovalAllowlist: async (_ctx, conversationId, prefixes) => {
+        const id = checkedId(conversationId);
+        return approvalsChanged(id, await approvals().setAllowlist(id, prefixes));
+      },
       dismissCard: async (ctx, conversationId, toolId) => {
         const id = checkedId(conversationId);
         if (typeof toolId !== "string" || !/^[\w.:-]{1,200}$/.test(toolId)) throw new Error("Unknown card.");
@@ -205,15 +336,16 @@ export function cardsPart(deps: CardDeps): ChatPart {
         return target;
       },
     },
-    tools: (_plan, ctx) => { context ??= ctx; return tools; },
+    tools: (_plan, ctx) => { context ??= ctx; return deps.updateBot ? tools : tools.filter((tool) => tool.name !== "update_my_profile"); },
     instructions: () => [
       "Cards you can raise in the chat:",
       "- request_secret: when a task needs an API key or password you do not have. You get a file path, never the value; read the file when needed and never show its contents.",
       "- request_sign_in: when the user must log in to a site themselves before you can go on. It waits until they press Done.",
       "- suggest_connector: when connecting an app (Linear, Notion, GitHub, ...) would let you do the task directly.",
       "- show_notice: for something the user should know that needs no answer.",
+      ...deps.updateBot ? ["- update_my_profile: when the user asks you to change your own role or standing instructions, or agrees to a change you suggest."] : [],
       "Do not ask for keys or sign-ins in plain text; use these cards.",
     ].join("\n"),
-    onReady: (ctx) => { context = ctx; },
+    onReady: async (ctx) => { context = ctx; await load(ctx); },
   };
 }

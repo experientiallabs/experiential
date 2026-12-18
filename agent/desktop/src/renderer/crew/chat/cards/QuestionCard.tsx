@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
+import { MultiQuestionCard, parseAnswers, SettledAnswers, type AskedQuestion } from "./MultiQuestion.js";
 
 const FOLD_AT = 280;
 
@@ -55,9 +56,9 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
   </section>;
 }
 
-/** The question a bot asked with ask_user, its choices, and how it settled. */
+/** The question a bot asked with ask_user (one, or several at once), its choices, and how it settled. */
 export function QuestionCard({ question, answered, running, answer, botName, stopped = false }: {
-  question: { question: string; options: string[] };
+  question: { question: string; options: string[]; questions?: AskedQuestion[] };
   /** The user's answer, once the next message was sent. */
   answered: string | null;
   running: boolean;
@@ -67,6 +68,23 @@ export function QuestionCard({ question, answered, running, answer, botName, sto
   stopped?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const many = question.questions?.length && (question.questions.length > 1 || question.questions.some((entry) => entry.multiple)) ? question.questions : null;
+  if (many) {
+    if (answered !== null) {
+      const answers = parseAnswers(many, answered);
+      return <section className="crew-card crew-card-settled" aria-label="Answered questions">
+        <p className="crew-card-meta">{botName} asked {many.length === 1 ? "a question" : `${many.length} questions`}</p>
+        {answers ? <SettledAnswers questions={many} answers={answers} />
+          : <p className="crew-card-result"><Check size={13} aria-hidden />You answered: <span className="text-ink">{answered}</span></p>}
+      </section>;
+    }
+    if (stopped) return <section className="crew-card crew-card-settled" aria-label="Unanswered questions">
+      <p className="crew-card-meta">{botName} asked {many.length === 1 ? "a question" : `${many.length} questions`}</p>
+      <ol className="crew-card-answers">{many.map((entry, index) => <li key={index}><p className="crew-card-meta">{entry.question}</p></li>)}</ol>
+      <p className="crew-card-result">Stopped before you answered</p>
+    </section>;
+    return <MultiQuestionCard questions={many} botName={botName} running={running} answer={answer} />;
+  }
   const long = question.question.length > FOLD_AT;
   const body = <div className="crew-card-question">
     <p className="crew-card-meta">{botName} has a question</p>

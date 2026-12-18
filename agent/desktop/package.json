@@ -30,6 +30,7 @@
     "highlight.js": "11.12.0",
     "katex": "0.19.1",
     "lucide-react": "1.85.0",
+    "mermaid": "12.4.1",
     "playwright-core": "1.66.0-alpha-2026-12-06",
     "react": "19.3.1",
     "react-dom": "19.3.1",

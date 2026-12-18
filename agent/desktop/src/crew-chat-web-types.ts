@@ -6,4 +6,17 @@ export interface WebApi {
   loadImage(url: string): Promise<string>;
   /** Asks where to save `text` (code, CSV) and writes it. Returns the saved path, or null when cancelled. */
   saveText(defaultName: string, text: string): Promise<string | null>;
+  /**
+   * Whether `owner/repo#number` is an issue or a pull request, asked of GitHub with the user's GitHub
+   * connector. Null when GitHub is not connected (no request is made) or GitHub cannot say.
+   */
+  githubRef(owner: string, repo: string, number: number): Promise<GithubRefInfo | null>;
+}
+
+/** What GitHub says about an issue or pull request number. */
+export interface GithubRefInfo {
+  kind: "issue" | "pull";
+  /** The issue or pull request title, at most 200 characters. */
+  title: string;
+  state: "open" | "closed" | "merged";
 }

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowDown, Copy, Download, FileCode, GitFork, Hash, Pin, PinOff, RefreshCw, SquarePen } from "lucide-react";
+import { ArrowDown, Copy, X, Download, FileCode, GitFork, Hash, Pin, PinOff, RefreshCw, SquarePen } from "lucide-react";
 import { messageKey, siblings } from "../../../crew-chat-branches.js";
 import type { ConversationMeta } from "../../../crew-chat-types.js";
 import type { CrewBot, CrewChat, Turn } from "../../../shared.js";
@@ -10,6 +10,7 @@ import { narration } from "./activity/steps.js";
 import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
 import { UserMessage } from "./UserMessage.js";
 import { chatApi, problemText } from "./useConversation.js";
+import { requestChat } from "./commands-bus.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
 const WINDOW = 60;
@@ -152,13 +153,22 @@ export function Transcript(props: TranscriptProps) {
 
   const pinnedKey = meta.pinned ? messageKey(meta.pinned.runId, meta.pinned.side) : null;
   const pinEntry = (key: string, runId: string, side: "user" | "bot"): MenuEntry => pinnedKey === key
-    ? { id: "unpin", label: "Unpin message", icon: <PinOff size={15} />, run: () => act(() => chatApi.pin(conversationId, null)) }
+    ? { id: "unpin", label: "Unpin message", icon: <PinOff size={15} />, run: () => act(async () => {
+      const previous = meta.pinned;
+      await chatApi.pin(conversationId, null);
+      requestChat({ type: "toast", text: "Message unpinned", undo: () => act(() => chatApi.pin(conversationId, previous)) });
+    }) }
     : { id: "pin", label: "Pin message", hint: "Pin this message to the top of the chat", icon: <Pin size={15} />, run: () => act(() => chatApi.pin(conversationId, { runId, side })) };
   const react = (key: string, runId: string) => (reaction: string) => {
     if (reaction === "yes" && props.approveByReaction?.(runId)) return;
     act(() => chatApi.react(conversationId, key, reaction));
   };
 
+  // Back in a chat with new replies: the message that started them, a click from its place.
+  const [contextClosed, setContextClosed] = useState(false);
+  useEffect(() => setContextClosed(false), [conversationId, props.seenBefore]);
+  const firstUnread = props.seenBefore ? shown[shown.findIndex((turn) => turn.id === props.seenBefore) + 1] : undefined;
+  const unreadPrompt = firstUnread && promptOf(firstUnread).text.trim() ? promptOf(firstUnread).text : null;
   let previousTime: number | null = null;
   return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
     onScroll={(event) => {
@@ -167,6 +177,11 @@ export function Transcript(props: TranscriptProps) {
       follow.current = end;
       if (end !== atEnd) setAtEnd(end);
     }}>
+    {unreadPrompt && !contextClosed && <div className="crew-unread-card" role="note" aria-label="What the new replies answer">
+      <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">New replies to your message</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
+      <button type="button" className="crew-quiet" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>Go to source</button>
+      <button type="button" className="crew-icon" aria-label="Close" onClick={() => setContextClosed(true)}><X size={14} /></button>
+    </div>}
     <div className="crew-transcript-column">
       {hiddenCount > 0 && <div ref={top} className="crew-earlier"><button type="button" className="crew-quiet" onClick={() => setLimit((current) => current + WINDOW)}>Show earlier messages</button></div>}
       {!onScreen.length && props.empty}

@@ -144,4 +144,8 @@ export interface ChatApi {
   /** The text of a staged paste, to put back in the message box. */
   readStaged(id: string): Promise<string>;
   discardStaged(id: string): Promise<void>;
+  /** What files attached to unsent messages take. */
+  attachmentStorage(): Promise<{ bytes: number; files: number; max: number }>;
+  /** Removes files attached to unsent messages more than ten minutes ago. */
+  clearAttachments(): Promise<{ bytes: number; files: number; max: number }>;
 }

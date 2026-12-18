@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { CELL_BREAK, compareCells, escapeCurrency, localPath, repairTables, splitBlocks, summarizeLink, textDirection, tokenizeInline, toCsv } from "./text.js";
+import { CELL_BREAK, compareCells, escapeCurrency, localPath, repairTables, splitBlocks, githubRefOf, resolveSettingsSection, settingsLinkSection, summarizeLink, textDirection, tokenizeInline, toCsv } from "./text.js";
 
 it("adds a missing separator row and fits ragged rows to the header", () => {
   const fixed = repairTables("Intro\n| a | b | c |\n| 1 | 2 |\n| 3 | 4 | 5 | 6 |");
@@ -30,7 +30,7 @@ it("picks the direction by script majority", () => {
 
 it("summarizes GitHub and other links without fetching", () => {
   expect(summarizeLink("https://github.com/acme/app/pull/42")).toEqual({ title: "Pull request 42", place: "acme/app", detail: "GitHub" });
-  expect(summarizeLink("https://github.com/acme/app/issues/7")?.title).toBe("Issue 7");
+  expect(summarizeLink("https://github.com/acme/app/issues/7")?.title).toBe("#7");
   expect(summarizeLink("https://github.com/acme/app/commit/0123456789abcdef0123456789abcdef01234567")?.title).toBe("Commit 0123456");
   expect(summarizeLink("https://github.com/acme/app")?.title).toBe("Repository");
   expect(summarizeLink("https://www.example.com/docs/a?x=1")).toEqual({ title: "example.com", place: "www.example.com", detail: "/docs/a?x=1" });
@@ -69,4 +69,25 @@ it("writes CSV and sorts numbers by value", () => {
 it("escapes money signs but keeps math and code", () => {
   expect(escapeCurrency("It costs $5 or $10, and $x^2$ holds")).toBe("It costs \\$5 or \\$10, and $x^2$ holds");
   expect(escapeCurrency("`$5` stays\n```\n$5\n```")).toBe("`$5` stays\n```\n$5\n```");
+});
+
+it("reads GitHub issue and pull request links", () => {
+  expect(githubRefOf("https://github.com/acme/app/issues/7")).toEqual({ owner: "acme", repo: "app", kind: "issues", number: 7 });
+  expect(githubRefOf("https://github.com/acme/app.js/pull/42/")).toEqual({ owner: "acme", repo: "app.js", kind: "pull", number: 42 });
+  for (const bad of ["https://github.com/acme/app/pull/42/files", "http://github.com/a/b/issues/1", "https://gitlab.com/a/b/issues/1", "https://github.com/acme/app", "x"]) {
+    expect(githubRefOf(bad)).toBeNull();
+  }
+});
+
+it("reads app-settings links and resolves their section", () => {
+  expect(settingsLinkSection("exp-code://settings/Connectors")).toBe("connectors");
+  expect(settingsLinkSection("exp-code://settings/crew-schedules/")).toBe("crew-schedules");
+  for (const bad of ["exp-code://settings/", "exp-code://settings/a/b", "exp-code://app/index.html", "https://settings/connectors", "exp-code://settings/<x>"]) {
+    expect(settingsLinkSection(bad)).toBeNull();
+  }
+  const builtIn = ["general", "connectors"];
+  expect(resolveSettingsSection("connectors", builtIn, [])).toBe("connectors");
+  expect(resolveSettingsSection("schedules", builtIn, ["crew-schedules"])).toBe("crew-schedules");
+  expect(resolveSettingsSection("crew-schedules", builtIn, ["crew-schedules"])).toBe("crew-schedules");
+  expect(resolveSettingsSection("nope", builtIn, ["crew-schedules"])).toBeNull();
 });

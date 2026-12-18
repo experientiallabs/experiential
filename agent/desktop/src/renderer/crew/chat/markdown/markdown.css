@@ -99,6 +99,21 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 .md-dialog { display: flex; flex-direction: column; width: min(1100px, 100%); max-height: 100%; overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); box-shadow: 0 16px 48px rgb(0 0 0 / .24); }
 .md-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; font-weight: 600; }
 
+/* Diagrams (mermaid, drawn as an image) and HTML previews (sandboxed frame). */
+.md-diagram-view { display: flex; justify-content: center; overflow: auto; max-height: 560px; padding: 16px; background: var(--color-surface); }
+.md-diagram-view img { display: block; flex: none; max-width: 100%; height: auto; }
+.md-diagram-wait { min-height: 96px; align-items: center; font-size: 12px; color: var(--color-muted); }
+.md-diagram-error { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--color-line); font-size: 12px; color: var(--color-danger); }
+.md-html-frame { display: block; width: 100%; height: 360px; min-height: 120px; resize: vertical; border: 0; background: Canvas; color-scheme: light; }
+.md-segmented { display: inline-flex; gap: 2px; margin-inline-end: 4px; }
+.md-segmented button { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-muted); }
+.md-segmented button:hover { background: var(--color-hover); color: var(--color-ink); }
+.md-segmented button[aria-pressed="true"] { background: var(--color-hover); color: var(--color-ink); font-weight: 500; }
+.md-segmented button:focus-visible, .md-settings-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 6px; }
+.md-settings-link { display: inline-flex; align-items: baseline; gap: 4px; }
+.md-settings-link svg { align-self: center; flex: none; }
+.md-hovercard-text { color: var(--color-ink-soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .md-expandable-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Syntax colors (highlight.js classes), light and dark. */
