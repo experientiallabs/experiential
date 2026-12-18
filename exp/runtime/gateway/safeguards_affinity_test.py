@@ -20,6 +20,7 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.native_admission import select_single_route_before_search
+from exp.runtime.gateway.provider_preferences import apply_provider_preferences
 from exp.runtime.gateway.request_policy import GatewayRequestPolicy, GatewayRoutingPolicy
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.safeguards_affinity import (
@@ -41,7 +42,12 @@ URLS = {
 
 @dataclass(frozen=True)
 class _Profile:
-    """Stand-in wire profile: the upstream URL and dialect admission reads."""
+    """Stand-in wire profile: the upstream URL and dialect admission reads.
+
+    Attributes:
+        url: Full upstream endpoint URL; Anthropic's own origin forwards safeguards.
+        dialect: Wire dialect name, default ``"anthropic_messages"``.
+    """
 
     url: str
     dialect: str = "anthropic_messages"
@@ -274,3 +280,15 @@ def test_no_fallback_selection_keeps_the_anthropic_rung(monkeypatch: pytest.Monk
     )
     assert _ids(selected) == ["anthropic-1"]
     assert [client for _profile, client in selected_wires] == ["w-anthropic-1"]
+
+
+@pytest.mark.parametrize(("safeguards", "kept"), [(True, "anthropic-1"), (False, "novita-0")])
+def test_provider_allow_fallbacks_false_keeps_anthropic_for_safeguards(
+    safeguards: bool, kept: str
+) -> None:
+    """``provider.allow_fallbacks: false`` keeps the Anthropic rung only for safeguards."""
+    route = _route("novita-0", "anthropic-1")
+    request = _request(
+        safeguards=safeguards, preferences=cast(JsonObject, {"allow_fallbacks": False})
+    )
+    assert _ids(apply_provider_preferences(route, request)) == [kept]
