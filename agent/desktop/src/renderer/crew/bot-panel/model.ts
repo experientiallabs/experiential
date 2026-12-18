@@ -59,3 +59,30 @@ export function recentThreads(rows: readonly ThreadRow[], working: (row: ThreadR
 export function threadLimitOf(bot: Pick<CrewBot, "settings"> | undefined, fallback: number | null): number | null {
   return bot?.settings.threadLimit ?? fallback;
 }
+
+/** Why a thread cannot be picked for a bulk action, or null when it can. */
+export function unselectableReason(row: Pick<ThreadRow, "main">, running: boolean): string | null {
+  if (row.main) return "The main thread cannot be archived or deleted";
+  if (running) return "Running threads cannot be selected";
+  return null;
+}
+
+/**
+ * Shift-click: every selectable id between the anchor and the clicked one (in list order) takes the
+ * clicked one's new state. Without an anchor in the list, only the clicked one changes.
+ */
+export function rangeSelect(order: readonly string[], selected: ReadonlySet<string>, anchor: string | null, id: string, selectable: (id: string) => boolean): Set<string> {
+  const next = new Set(selected);
+  const on = !selected.has(id);
+  const from = anchor === null ? -1 : order.indexOf(anchor), to = order.indexOf(id);
+  const [low, high] = from < 0 || to < 0 ? [to, to] : [Math.min(from, to), Math.max(from, to)];
+  for (const entry of low < 0 ? [id] : order.slice(low, high + 1)) {
+    if (!selectable(entry)) continue;
+    if (on) next.add(entry); else next.delete(entry);
+  }
+  return next;
+}
+
+export const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+/** Threads last changed more than 30 days ago. */
+export const olderThan30Days = (row: Pick<ThreadRow, "updatedAt">, now: number) => row.updatedAt > 0 && now - row.updatedAt > THIRTY_DAYS_MS;

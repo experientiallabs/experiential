@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { crewColors, type CrewBot, type CrewBotDraft, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
+import { crewColors, type CrewBot, type CrewBotDraft, type CrewFolder, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
 import { botTemplates, nextFreeName, templateCategories } from "./gallery/templates.js";
@@ -33,13 +33,15 @@ function CrewDialog({ title, close, submit, busy, action, children }: {
   </dialog>;
 }
 
-export function BotEditor({ bot, models, promotionStatus, defaultModel, close, saved }: {
+export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, close, saved }: {
+  /** For a new bot: where its threads work (chosen from a place). */
+  folder?: CrewFolder;
   bot: CrewBot | null; models: DesktopModel[]; promotionStatus: PromotionStatus; defaultModel: string;
   close: () => void; saved: (bot: CrewBot) => void;
 }) {
   const [draft, setDraft] = useState<CrewBotDraft>(bot
     ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, avatar: bot.avatar }
-    : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0] });
+    : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0], ...(folder ? { settings: { folder } } : {}) });
   const [busy, setBusy] = useState(false);
   const [template, setTemplate] = useState("");
   const { roster } = useCrewView();

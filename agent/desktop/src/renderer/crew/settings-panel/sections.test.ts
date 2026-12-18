@@ -36,6 +36,14 @@ describe("settings search", () => {
     expect(matchSettings("every").map((match) => match.id)[0]).toBe("every-bot");
   });
 
+  it("finds the new rows", () => {
+    expect(matchSettings("chief")[0]).toEqual({ id: "permissions", label: "Permissions", rows: ["Chief of Staff"] });
+    expect(matchSettings("cache warm")[0]?.id).toBe("model");
+    expect(matchSettings("checked by")[0]).toEqual({ id: "check", label: "Check before done", rows: ["Checked by"] });
+    expect(matchSettings("setup")[0]?.id).toBe("overview");
+    expect(matchSettings("standing")[0]?.rows).toEqual(["Standing instructions"]);
+  });
+
   it("knows its section ids", () => {
     expect(settingsSections.map((section) => section.id)).toEqual([...settingsSectionIds]);
     expect(isSettingsSection("limits")).toBe(true);

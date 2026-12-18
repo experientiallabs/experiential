@@ -1,5 +1,5 @@
 /** The sections of a bot's settings, in order, and the search over them. */
-export const settingsSectionIds = ["identity", "instructions", "model", "permissions", "folder", "limits", "every-bot", "manage"] as const;
+export const settingsSectionIds = ["overview", "identity", "instructions", "model", "check", "permissions", "folder", "limits", "every-bot", "manage"] as const;
 export type SettingsSectionId = typeof settingsSectionIds[number];
 
 export interface SettingsSection {
@@ -12,10 +12,12 @@ export interface SettingsSection {
 }
 
 export const settingsSections: readonly SettingsSection[] = [
+  { id: "overview", label: "Overview", rows: ["Setup ideas", "Set up with the bot", "Does", "Can reach", "Won't", "Prompt preview", "Recent changes"], keywords: ["summary", "setup", "history", "tokens", "bytes"] },
   { id: "identity", label: "Identity", rows: ["Avatar", "Name", "Role", "Color"], keywords: ["picture", "photo", "image", "title", "job", "look"] },
-  { id: "instructions", label: "Instructions", rows: ["Personality", "Reply style"], keywords: ["soul", "prompt", "system", "standing", "brief", "detailed", "length"] },
-  { id: "model", label: "Model", rows: ["Model", "Reasoning effort", "Backup models"], keywords: ["thinking", "effort", "fallback", "llm"] },
-  { id: "permissions", label: "Permissions", rows: ["Tool approval"], keywords: ["ask", "allow", "approve", "access", "tools", "safety"] },
+  { id: "instructions", label: "Instructions", rows: ["Standing instructions", "Reply style", "Recent instruction changes"], keywords: ["soul", "soul.md", "personality", "prompt", "system", "undo", "brief", "detailed", "length"] },
+  { id: "model", label: "Model", rows: ["Model", "Reasoning effort", "Backup models", "Keep prompt cache warm"], keywords: ["thinking", "effort", "fallback", "llm", "cache", "warm"] },
+  { id: "check", label: "Check before done", rows: ["Check before done", "Checked by"], keywords: ["verify", "review", "checker", "quality"] },
+  { id: "permissions", label: "Permissions", rows: ["Tool approval", "Chief of Staff"], keywords: ["ask", "allow", "approve", "access", "tools", "safety", "coordinator", "lead", "crown"] },
   { id: "folder", label: "Working folder", rows: ["Folder for new threads"], keywords: ["project", "private", "directory", "workspace", "files"] },
   { id: "limits", label: "Limits", rows: ["Parallel threads"], keywords: ["concurrency", "queue", "slots", "at once"] },
   { id: "every-bot", label: "Rules for every bot", rows: ["Rules for every bot"], keywords: ["global", "shared", "all bots"] },

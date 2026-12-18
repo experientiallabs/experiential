@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { MAX_THREAD_LIMIT, type CrewApprovalMode, type CrewSettings } from "../../../shared.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
+import { ChiefRow } from "./CheckAndChief.js";
 import { hostMessage, Row, SectionError, useDraft, useSaver } from "./controls.js";
 
 const approvals: { value: CrewApprovalMode; label: string }[] = [
@@ -9,7 +10,7 @@ const approvals: { value: CrewApprovalMode; label: string }[] = [
   { value: "allow", label: "Run every tool without asking" },
 ];
 
-export function PermissionsSection() {
+export function PermissionsSection({ chiefId, chiefChanged }: { chiefId: string | null | undefined; chiefChanged(): Promise<void> }) {
   const { bot, patch } = useSaver();
   const id = useId();
   return <>
@@ -21,6 +22,7 @@ export function PermissionsSection() {
         <span>{option.label}</span>
       </label>)}
     </fieldset>
+    <ChiefRow chiefId={chiefId} changed={chiefChanged} />
     <SectionError section="permissions" />
   </>;
 }

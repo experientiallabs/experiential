@@ -92,14 +92,17 @@ export function ChatRow(props: RowProps) {
 }
 
 /** One of a bot's conversations under its row. */
-export function ThreadRow({ title, main, status, selected, renaming, rename, cancelRename, open, menu }: {
+export function ThreadRow({ title, main, status, selected, renaming, rename, cancelRename, open, menu, drag }: {
   title: string; main: boolean; status: CrewChatStatus; selected: boolean; renaming: boolean;
   rename(name: string): void; cancelRename(): void; open(): void; menu(at: { x: number; y: number }): void;
+  /** Dragging files the thread in a folder. */
+  drag?: { start(event: DragEvent): void; end(): void };
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const openMenu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); menu(menuAt(event, wrap.current!)); };
   const mark = status.awaitingApproval ? "Approval" : status.working ? "Working" : status.waiting ? `${status.waiting} waiting` : shortTime(status.updatedAt);
-  return <div ref={wrap} className="crew-row-wrap crew-sb-thread relative" onContextMenu={openMenu}>
+  return <div ref={wrap} className="crew-row-wrap crew-sb-thread relative" onContextMenu={openMenu}
+    draggable={!!drag && !renaming} onDragStart={drag?.start} onDragEnd={drag?.end}>
     <button className="crew-sb-thread-button" aria-current={selected ? "page" : undefined} aria-label={main ? `Main thread${rowLabelSuffix(status)}` : `${title}${rowLabelSuffix(status)}`}
       onClick={() => { if (!renaming) open(); }}
       onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event); }}>

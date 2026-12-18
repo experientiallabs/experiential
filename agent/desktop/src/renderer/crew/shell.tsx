@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { CrewBot, CrewChat, CrewChannel, CrewQueueItem } from "../../shared.js";
+import type { CrewBot, CrewChat, CrewChannel, CrewFolder, CrewQueueItem, CrewSearchHit, CrewSettings } from "../../shared.js";
 import type { CrewActivity } from "./slots/types.js";
 
 /** Pages of the right-hand panel for a bot. */
@@ -37,7 +37,8 @@ export interface CrewShell {
   openSettings(botId: string, section?: string): void;
   /** Shows the right panel at a tab for the open bot. */
   openPanel(tab: CrewPanelTab): void;
-  newBot(): void;
+  /** The New bot dialog; `folder` preselects where the bot's threads work. */
+  newBot(folder?: CrewFolder): void;
   newChannel(): void;
   /** Creates a thread with a bot and opens it. */
   newThread(botId: string): Promise<void>;
@@ -56,6 +57,16 @@ export interface CrewShell {
   /** The record whose name is being edited in place in the sidebar (bot or channel id, or thread conversation id). */
   renaming: string | null;
   setRenaming(id: string | null): void;
+  /** Opens the message's chat and scrolls to it, highlighted for a moment. */
+  reveal(hit: CrewSearchHit): void;
+  /** Find in the open conversation (Cmd/Ctrl+F). */
+  openFind(): void;
+  /** Shows or hides the inbox in the right panel. */
+  toggleInbox(): void;
+  inboxOpen: boolean;
+  /** Settings every bot shares (chief of staff, turn limits, cache warming), as last read. */
+  crewSettings: CrewSettings | null;
+  refreshSettings(): Promise<void>;
 }
 
 export const CrewShellContext = createContext<CrewShell | null>(null);

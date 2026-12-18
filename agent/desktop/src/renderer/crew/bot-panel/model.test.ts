@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation } from "../../../shared.js";
-import { botThreads, filterThreads, oneLine, queueActions, queueReasonText, recentThreads, threadChat, threadLimitOf } from "./model.js";
+import { botThreads, filterThreads, olderThan30Days, oneLine, queueActions, queueReasonText, rangeSelect, recentThreads, THIRTY_DAYS_MS, threadChat, threadLimitOf, unselectableReason } from "./model.js";
 
 const conversation = (id: string, title: string, updatedAt: number, archived = false) =>
   ({ id, title, updatedAt, workspace: "/tmp", runs: [], ...(archived ? { archived } : {}) }) as Conversation;
@@ -61,5 +61,27 @@ describe("thread list", () => {
   it("lists recent conversations that are not working", () => {
     const { open } = botThreads(bot, conversations);
     expect(recentThreads(open, (row) => row.conversationId === "t3", 2).map((row) => row.conversationId)).toEqual(["t1", "t4"]);
+  });
+});
+
+describe("bulk selection", () => {
+  const order = ["main", "a", "b", "c", "d"];
+  const selectable = (id: string) => id !== "main" && id !== "c";
+  it("says why main and running threads cannot be picked", () => {
+    expect(unselectableReason({ main: true }, false)).toMatch(/main thread/);
+    expect(unselectableReason({ main: false }, true)).toMatch(/Running/);
+    expect(unselectableReason({ main: false }, false)).toBeNull();
+  });
+  it("selects a range from the anchor, skipping threads that cannot be picked", () => {
+    expect([...rangeSelect(order, new Set(), "main", "d", selectable)].sort()).toEqual(["a", "b", "d"]);
+    expect([...rangeSelect(order, new Set(["a", "b", "d"]), "d", "a", selectable)]).toEqual([]);
+    expect([...rangeSelect(order, new Set(), null, "b", selectable)]).toEqual(["b"]);
+    expect([...rangeSelect(order, new Set(), "gone", "b", selectable)]).toEqual(["b"]);
+  });
+  it("finds threads older than 30 days", () => {
+    const now = 100 * THIRTY_DAYS_MS;
+    expect(olderThan30Days({ updatedAt: now - THIRTY_DAYS_MS - 1 }, now)).toBe(true);
+    expect(olderThan30Days({ updatedAt: now - 1 }, now)).toBe(false);
+    expect(olderThan30Days({ updatedAt: 0 }, now)).toBe(false);
   });
 });

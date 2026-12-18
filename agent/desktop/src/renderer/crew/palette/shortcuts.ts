@@ -6,7 +6,7 @@ export const crewShortcutGroups: readonly CrewShortcutGroup[] = ["Navigation", "
 export type CrewShortcutId =
   | "palette" | "shortcuts" | "jump" | "previous-chat" | "next-chat" | "previous-attention" | "next-attention"
   | "new-bot" | "new-thread" | "bot-settings" | "pause-bot" | "stop"
-  | "focus-composer" | "send" | "new-line"
+  | "focus-composer" | "find" | "send" | "new-line" | "inbox"
   | "toggle-sidebar" | "settings" | "close";
 
 /** The parts of a KeyboardEvent a shortcut reads. */
@@ -88,6 +88,10 @@ export const crewShortcuts: readonly CrewShortcut[] = [
     matches: (event, mac) => mod(event, mac, false) && (event.key === "." || event.code === "Period") },
   { id: "focus-composer", group: "Messages", description: "Focus the message box", keys: caps(["Mod", "L"]),
     matches: (event, mac) => mod(event, mac, false) && letter(event, "l") },
+  { id: "inbox", group: "Navigation", description: "Show or hide the inbox", keys: caps(["Mod", "Shift", "I"]),
+    matches: (event, mac) => mod(event, mac, true) && letter(event, "i") },
+  { id: "find", group: "Messages", description: "Find in this conversation", keys: caps(["Mod", "F"]),
+    matches: (event, mac) => mod(event, mac, false) && letter(event, "f") },
   { id: "send", group: "Messages", description: "Send the message", keys: caps(["Enter"]), matches: never },
   { id: "new-line", group: "Messages", description: "New line", keys: caps(["Shift", "Enter"]), matches: never },
   { id: "toggle-sidebar", group: "Window", description: "Show or hide the sidebar", keys: caps(["Mod", "\\"]),

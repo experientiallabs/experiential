@@ -2,6 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrewBot, DesktopState } from "../../../shared.js";
 import { CrewShellContext, type CrewChatStatus, type CrewShell } from "../shell.js";
+import { CrewPlaceContext, type CrewPlaceState } from "../places/context.js";
+
+const places = { place: "all", shown: "all", setPlace: () => {}, refresh: () => {}, railShown: true, setRailShown: () => {},
+  places: { together: false, places: [{ id: "private", kind: "private", path: null, name: "Private", color: null }] } } as unknown as CrewPlaceState;
 import type { CrewView } from "../slots/types.js";
 import { CrewViewContext } from "../view.js";
 import { CrewSidebar } from "./CrewSidebar.js";
@@ -9,7 +13,7 @@ import { CrewSidebar } from "./CrewSidebar.js";
 const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
   id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, paused: false,
-  archivedAt: null, conversationId: `${id}-main`, threads: [], folders: [], threadMeta: {}, createdAt: 0, extensions: {},
+  archivedAt: null, conversationId: `${id}-main`, threads: [], createdAt: 0, extensions: {}, folders: [], threadMeta: {},
   settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" }, checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" }, ...extra,
 });
 
@@ -22,7 +26,7 @@ it("renders pinned faces, rows in host order with their state, threads, and skip
     selected: { kind: "bot", id: "n", thread: "t1" }, conversationId: "t1", turns: [], reviews: [],
     activity: () => idle, select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn() } satisfies CrewView;
   const shell = { status: (chat) => chat.id === "n" && !chat.thread ? { ...idle, working: true, step: "Running a command" } : idle, renaming: null } as Partial<CrewShell> as CrewShell;
-  const html = renderToStaticMarkup(<CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewSidebar /></CrewShellContext.Provider></CrewViewContext.Provider>);
+  const html = renderToStaticMarkup(<CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceContext.Provider value={places}><CrewSidebar /></CrewPlaceContext.Provider></CrewShellContext.Provider></CrewViewContext.Provider>);
   expect(html).toContain('aria-label="Crew"');
   expect(html).toContain('aria-label="Pinned: Nova"');
   expect(html.indexOf('aria-label="Wren"')).toBeLessThan(html.indexOf('aria-label="Nova, working"'));

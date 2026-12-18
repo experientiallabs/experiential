@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal, Settings } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, SkillRef } from "../../../shared.js";
+import { ChiefBadge, ChiefLabel } from "../ChiefBadge.js";
 import { BotAvatar, avatarState } from "../Avatar.js";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useModelName } from "../../components/ModelPicker.js";
@@ -99,9 +100,10 @@ export function BotPanel(props: BotPanelProps) {
     {menu && <ChatMenu label={`${bot.name} actions`} at={menu} actions={actions} close={() => setMenu(null)} />}
     <header className="crew-bp-hero">
       <button type="button" className="crew-bp-avatar" aria-label={`Edit ${bot.name}'s avatar`} title="Edit avatar" onClick={() => shell.openSettings(bot.id, "identity")}>
-        <BotAvatar bot={bot} size={64} state={avatarState(view.activity(chat))} />
+        <span className="relative flex"><BotAvatar bot={bot} size={64} state={avatarState(view.activity(chat))} />{shell.crewSettings?.chiefId === bot.id && <ChiefBadge size={20} />}</span>
       </button>
       <h2>{bot.name}</h2>
+      {shell.crewSettings?.chiefId === bot.id && <ChiefLabel />}
       {bot.role && <p className="crew-bp-role">{bot.role}</p>}
       <p className="crew-bp-model" title={bot.model}>{modelName(bot.model)}</p>
     </header>

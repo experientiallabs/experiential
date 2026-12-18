@@ -1,0 +1,134 @@
+import type { Conversation, CrewChat, CrewInboxItem, CrewInboxKind, CrewRoster, ToolApproval } from "../../../shared.js";
+
+/** How long an opened item stays on screen, with the window focused, before it counts as read. */
+export const READ_AFTER_MS = 2000;
+/** The most finished conversations listed below the inbox. */
+export const FINISHED_LIMIT = 10;
+
+/** Kinds that wait on the user; `finished` is activity. */
+export function needsYou(kind: CrewInboxKind): boolean { return kind !== "finished"; }
+
+/** The word a row leads with. */
+export function reasonWord(kind: CrewInboxKind): string {
+  switch (kind) {
+    case "asked": return "Asked you";
+    case "approval": return "Needs your OK";
+    case "messaged": return "Messaged you";
+    case "failed": return "Needs a look";
+    case "finished": return "Finished";
+  }
+}
+
+export const waitingItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && needsYou(item.kind));
+export const unreadItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && !item.read);
+/** A count for a quiet badge: "9+" past nine. */
+export const countLabel = (count: number) => count > 9 ? "9+" : String(count);
+
+/** The panel's headline and its one-line hint. */
+export function headlineCopy(waiting: number, unread: number): { title: string; hint: string } {
+  if (waiting === 1) return { title: "1 thing needs you", hint: "Open one to answer it in that bot's chat." };
+  if (waiting > 1) return { title: `${waiting} things need you`, hint: "Open one to answer it in that bot's chat." };
+  if (unread > 0) return { title: `${unread} unread`, hint: "Nothing needs an answer." };
+  return { title: "All clear", hint: "Nothing is waiting for you right now." };
+}
+
+/** The bot or channel a conversation belongs to. */
+export function chatOfConversation(roster: CrewRoster, conversationId: string): CrewChat | null {
+  for (const bot of roster.bots) {
+    if (bot.conversationId === conversationId) return { kind: "bot", id: bot.id };
+    if (bot.threads.includes(conversationId)) return { kind: "bot", id: bot.id, thread: conversationId };
+  }
+  const channel = roster.channels.find((entry) => entry.conversationId === conversationId);
+  return channel ? { kind: "channel", id: channel.id } : null;
+}
+
+const firstSeen = new Map<string, number>();
+/** Tool requests waiting for a decision, as inbox items. They live in the window, not in the saved inbox. */
+export function approvalItems(reviews: readonly ToolApproval[], roster: CrewRoster, now = Date.now()): CrewInboxItem[] {
+  const items: CrewInboxItem[] = [];
+  for (const review of reviews) {
+    const chat = chatOfConversation(roster, review.conversationId);
+    if (!chat) continue;
+    if (!firstSeen.has(review.id)) firstSeen.set(review.id, now);
+    const botId = chat.kind === "bot" ? chat.id : roster.channels.find((entry) => entry.id === chat.id)?.leadId ?? "";
+    const tool = review.tool.replace(/_/g, " ");
+    items.push({
+      id: `approval:${review.id}`, kind: "approval", chat, conversationId: review.conversationId, botId, reviewId: review.id,
+      headline: review.providerName ? `Use ${review.providerName}: ${tool}` : `Use ${tool}`,
+      text: JSON.stringify(review.arguments, null, 2).slice(0, 4000), at: firstSeen.get(review.id)!, read: false, done: false,
+    });
+  }
+  return items;
+}
+
+/** Every word of the query appears in the sender, the conversation, the headline, the text or the choices. */
+export function matchesSearch(item: CrewInboxItem, query: string, names: { sender: string; conversation: string }): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const haystack = [names.sender, names.conversation, item.headline, item.text, ...(item.options ?? [])].join("\n").toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+/** The groups the panel lists: waiting on the user first, then activity. Newest first in each. */
+export function groupItems(items: readonly CrewInboxItem[]): { forYou: CrewInboxItem[]; activity: CrewInboxItem[]; done: CrewInboxItem[] } {
+  const sorted = [...items].sort((a, b) => b.at - a.at);
+  return {
+    forYou: sorted.filter((item) => !item.done && needsYou(item.kind)),
+    activity: sorted.filter((item) => !item.done && !needsYou(item.kind)),
+    done: sorted.filter((item) => item.done),
+  };
+}
+
+/** Where the reading view goes after an item is settled: the next one, else the previous one, else the list. */
+export function nextAfter(ids: readonly string[], current: string): string | null {
+  const index = ids.indexOf(current);
+  if (index < 0) return ids[0] ?? null;
+  return ids[index + 1] ?? ids[index - 1] ?? null;
+}
+
+/** What the user sends to answer a question: the chosen option, then the note. */
+export function answerText(option: string | null, note: string): string {
+  return [option?.trim(), note.trim()].filter(Boolean).join("\n\n");
+}
+
+export type ConversationStatus = "working" | "waiting" | "unread" | "read";
+/** One conversation listed below the inbox: a bot's thread or main conversation, or a channel's. */
+export interface ConversationRow {
+  chat: CrewChat;
+  conversationId: string;
+  /** "bot:<id>" or "channel:<id>", for the owner filter. */
+  owner: string;
+  ownerName: string;
+  title: string;
+  status: ConversationStatus;
+  pinned: boolean;
+  updatedAt: number;
+}
+
+/** Every open conversation of the roster, newest first. `statusOf` reads the window's live status. */
+export function conversationRows(roster: CrewRoster, conversations: readonly Conversation[], statusOf: (chat: CrewChat) => ConversationStatus): ConversationRow[] {
+  const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
+  const rows: ConversationRow[] = [];
+  for (const bot of roster.bots) {
+    if (bot.archivedAt) continue;
+    for (const id of [bot.conversationId, ...bot.threads]) {
+      const conversation = byId.get(id);
+      if (conversation?.archived) continue;
+      const chat: CrewChat = id === bot.conversationId ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: id };
+      const title = id === bot.conversationId ? bot.name : conversation?.title || "New conversation";
+      rows.push({ chat, conversationId: id, owner: `bot:${bot.id}`, ownerName: bot.name, title, status: statusOf(chat), pinned: bot.pinned, updatedAt: conversation?.updatedAt ?? bot.createdAt });
+    }
+  }
+  for (const channel of roster.channels) {
+    const conversation = byId.get(channel.conversationId);
+    const chat: CrewChat = { kind: "channel", id: channel.id };
+    rows.push({ chat, conversationId: channel.conversationId, owner: `channel:${channel.id}`, ownerName: `#${channel.name}`, title: `#${channel.name}`, status: statusOf(chat), pinned: channel.pinned, updatedAt: conversation?.updatedAt ?? channel.createdAt });
+  }
+  return rows.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export type StatusFilter = "any" | "working" | "waiting" | "read";
+/** Applies the two filters of the conversation list. `owner` is "all" or a row's owner key. */
+export function filterRows(rows: readonly ConversationRow[], owner: string, status: StatusFilter): ConversationRow[] {
+  return rows.filter((row) => (owner === "all" || row.owner === owner) && (status === "any" || row.status === status));
+}

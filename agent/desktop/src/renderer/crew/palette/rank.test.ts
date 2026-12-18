@@ -61,6 +61,15 @@ describe("palette ranking", () => {
     expect(rankEntries(entries, "qqq")).toEqual([]);
   });
 
+  it("keeps message hits in their order, unscored, before the commands, capped at 12", () => {
+    const hits = Array.from({ length: 15 }, (_, index) => entry(`m${index}`, "Messages", `Hit ${index}`, { matched: true, queryOnly: true }));
+    const sections = rankEntries([...entries, ...hits], "theme");
+    expect(sections.map((section) => section.group)).toEqual(["Messages", "Commands"]);
+    expect(sections[0]!.items.map((item) => item.id)).toEqual(hits.slice(0, groupCaps.Messages).map((item) => item.id));
+    expect(groupCaps.Messages).toBe(12);
+    expect(rankEntries(hits, "").map((section) => section.group)).toEqual([]);
+  });
+
   it("moves the highlight with wrapping", () => {
     expect(moveHighlight(0, 3, 1)).toBe(1);
     expect(moveHighlight(2, 3, 1)).toBe(0);

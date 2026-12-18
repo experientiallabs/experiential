@@ -74,3 +74,20 @@
 .crew-queue-actions button:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-queue-actions button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -1px; }
 @media (max-width: 900px) { .crew-queue-copy { flex-wrap: wrap; } .crew-queue-reason { max-width: none; } }
+
+/* Bulk selection of threads. */
+.crew-bp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.crew-bp-chip { padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--color-ink-soft); background: var(--color-surface-subtle); }
+.crew-bp-chip:hover { background: var(--color-hover); color: var(--color-ink); }
+.crew-bp-chip:focus-visible, .crew-bp-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -1px; }
+.crew-bp-bulk { display: flex; flex-direction: column; gap: 4px; }
+.crew-bp-bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: 10px; background: var(--color-surface-subtle); }
+.crew-bp-bulk-count { font-size: 12px; font-weight: 600; color: var(--color-ink); }
+.crew-bp-bulk-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.crew-bp-bulk-actions .button { padding: 4px 10px; font-size: 12px; }
+.crew-bp-danger { color: var(--color-danger); }
+.crew-bp-bulk-outcome { min-height: 16px; font-size: 12px; color: var(--color-muted); }
+.crew-bp-pick { cursor: pointer; }
+.crew-bp-pick input { flex: none; accent-color: var(--color-accent); }
+.crew-bp-pick[data-disabled] { cursor: default; }
+.crew-bp-pick[data-disabled] .crew-bp-row-title { color: var(--color-muted); }

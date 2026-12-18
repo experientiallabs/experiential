@@ -22,14 +22,14 @@ export function rowLabelSuffix(status: CrewChatStatus): string {
 }
 
 /** One of a bot's conversations as the sidebar lists it. */
-export interface ThreadEntry { id: string; title: string; main: boolean }
+export interface ThreadEntry { id: string; title: string; main: boolean; updatedAt: number }
 
 /** A bot's conversations: the main one first ("Main"), then its threads, archived ones left out. */
 export function threadsOf(bot: CrewBot, conversations: readonly Conversation[]): ThreadEntry[] {
   const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
   const rest = bot.threads.filter((id) => id !== bot.conversationId && !byId.get(id)?.archived)
-    .map((id) => ({ id, title: byId.get(id)?.title.trim() || "New thread", main: false }));
-  return [{ id: bot.conversationId, title: "Main", main: true }, ...rest];
+    .map((id) => ({ id, title: byId.get(id)?.title.trim() || "New thread", main: false, updatedAt: byId.get(id)?.updatedAt ?? 0 }));
+  return [{ id: bot.conversationId, title: "Main", main: true, updatedAt: byId.get(bot.conversationId)?.updatedAt ?? 0 }, ...rest];
 }
 
 /** What a search leaves: matching bots and channels, and for each bot the threads whose titles match. */

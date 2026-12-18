@@ -4,6 +4,7 @@ import { useCrewView } from "../view.js";
 import type { CrewView } from "../slots/types.js";
 import { sidebarBots, sidebarChats, stepChat, stepToWanted } from "./order.js";
 import { jumpIndex, shortcutFor, type CrewShortcutId } from "./shortcuts.js";
+import type { SearchShell } from "../search/hits.js";
 
 /** Focus is in a field that takes typing, where only Cmd/Ctrl shortcuts fire. */
 function typingIn(target: EventTarget | null): boolean {
@@ -53,6 +54,14 @@ function perform(id: CrewShortcutId, event: KeyboardEvent, view: CrewView, shell
       return true;
     }
     case "focus-composer": shell.focusComposer(); return true;
+    case "inbox": shell.toggleInbox(); return true;
+    case "find": {
+      // Without an open chat (or before the window offers the bar) the press is left alone.
+      const find = (shell as SearchShell).openFind;
+      if (!view.selected || !find) return false;
+      find();
+      return true;
+    }
     case "toggle-sidebar": shell.toggleSidebar(); return true;
     // Handled by the composer, the application menu and each dialog.
     case "send": case "new-line": case "settings": case "close": return false;

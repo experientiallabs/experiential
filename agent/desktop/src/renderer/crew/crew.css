@@ -4,6 +4,11 @@
 @import "./settings-panel/settings-panel.css";
 @import "./bot-panel/bot-panel.css";
 @import "./gallery/gallery.css";
+@import "./places/places.css";
+@import "./inbox/inbox.css";
+@import "./search/search.css";
+@import "./avatars/avatars.css";
+@import "./channel/channel.css";
 .crew-avatar {
   --avatar: light-dark(#168a49, #b6f7c8);
   --avatar-ink: light-dark(#ffffff, #0a0a0a);
@@ -15,6 +20,12 @@
 .crew-avatar[data-color="amber"] { --avatar: light-dark(#a35d00, #ffd28a); }
 .crew-avatar[data-color="rose"] { --avatar: light-dark(#be3455, #ffb3c4); }
 .crew-avatar[data-color="slate"] { --avatar: light-dark(#4b5563, #cfd5dd); }
+.crew-avatar[data-color="teal"] { --avatar: light-dark(#0f7c78, #9fe8e1); }
+.crew-avatar[data-color="coral"] { --avatar: light-dark(#b8452a, #ffbfa8); }
+.crew-avatar[data-color="cyan"] { --avatar: light-dark(#0a7491, #a3e4f5); }
+.crew-avatar[data-color="pink"] { --avatar: light-dark(#b02f87, #ffb8e6); }
+.crew-avatar[data-color="lime"] { --avatar: light-dark(#4f7a00, #d2f28a); }
+.crew-avatar[data-color="indigo"] { --avatar: light-dark(#4a50c8, #bfc3ff); }
 .crew-avatar > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .crew-avatar[data-channel] { border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
 .crew-avatar-status { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--color-background); background: var(--color-accent); }
@@ -104,3 +115,7 @@
 .crew-toast-undo:hover { background: color-mix(in srgb, var(--color-on-ink) 14%, transparent); }
 @keyframes crew-toast-in { from { opacity: 0; translate: 0 -6px; } }
 @media (prefers-reduced-motion: reduce) { .crew-toast { animation: none; } }
+
+/* The places rail sits at the window's left edge, beside the app's own layout. */
+.crew-window { display: flex; height: 100%; min-width: 0; }
+.crew-window > .app-layout { flex: 1; min-width: 0; }

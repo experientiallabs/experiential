@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { CrewBot, CrewChannel, CrewChat, CrewQueueItem, CrewRoster, DesktopState, SkillRef, Turn } from "../../shared.js";
+import type { CrewBot, CrewChannel, CrewChat, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
 import { mergeTurns } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
 import { ChatComposer } from "../components/ChatComposer.js";
@@ -26,6 +26,14 @@ import { QueueStrip } from "./bot-panel/QueueStrip.js";
 import { CrewShellContext, type CrewChatStatus, type CrewPanelTab, type CrewShell } from "./shell.js";
 import { chatConversations, lastTurnFailed, openConversation, workingStep } from "./status.js";
 import { Toasts, useToasts } from "./Toasts.js";
+import { CrewPlaceProvider, PlaceChip, PlacesRail } from "./places/index.js";
+import { InboxPanel } from "./inbox/InboxPanel.js";
+import { CrewHome } from "./inbox/CrewHome.js";
+import { FindBar } from "./search/FindBar.js";
+import { ChiefBadge, ChiefLabel } from "./ChiefBadge.js";
+import { ChannelHolds } from "./channel/Holds.js";
+import { FollowUp } from "./channel/FollowUp.js";
+import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -58,6 +66,10 @@ export function CrewApp() {
   const [panelTab, setPanelTab] = useState<CrewPanelTab>("activity");
   const [settingsPage, setSettingsPage] = useState<{ botId: string; section?: string } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
+  const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
   const toasts = useToasts();
   const [error, setError] = useState<string | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */
@@ -89,8 +101,8 @@ export function CrewApp() {
 
   const refresh = useCallback(async (refreshConnection = false) => {
     try {
-      const [next, crew, waiting] = await Promise.all([window.desktop.state(refreshConnection), window.desktop.crew.roster(), window.desktop.crew.queue()]);
-      setState(next); setRoster(crew); setQueue(waiting); runCount.current = next.active.length;
+      const [next, crew, waiting, settings] = await Promise.all([window.desktop.state(refreshConnection), window.desktop.crew.roster(), window.desktop.crew.queue(), window.desktop.crew.settings()]);
+      setState(next); setRoster(crew); setQueue(waiting); setCrewSettings(settings); runCount.current = next.active.length;
       const usable = (chat: CrewChat) => chat.kind === "bot" ? crew.bots.some((entry) => entry.id === chat.id && entry.archivedAt === null && (!chat.thread || entry.conversationId === chat.thread || entry.threads.includes(chat.thread)))
         : crew.channels.some((entry) => entry.id === chat.id);
       const firstBot = crew.bots.find((entry) => entry.archivedAt === null);
@@ -105,7 +117,10 @@ export function CrewApp() {
   useEffect(() => {
     const stop = window.desktop.onEvent((event) => {
       if (event.type === "connection-changed") void refresh().catch((failure) => setError(message(failure)));
-      if (event.type === "crew-roster") void window.desktop.crew.roster().then(setRoster, (failure) => setError(message(failure)));
+      if (event.type === "crew-roster") {
+        void window.desktop.crew.roster().then(setRoster, (failure) => setError(message(failure)));
+        void window.desktop.crew.settings().then(setCrewSettings, () => {});
+      }
       if (event.type === "crew-queue") setQueue(event.items);
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {
@@ -143,11 +158,13 @@ export function CrewApp() {
     if (selected) setDrafts((current) => ({ ...current, [chatKey(selected)]: value }));
   }
   const report = useCallback((problem: string) => setError(problem), []);
-  async function send(skill?: SkillRef) {
+  async function send(skill?: SkillRef, mode?: CrewSendMode) {
     if (!selected || (!prompt.trim() && !skill) || !canSend) return;
     const chat = selected, key = chatKey(chat), text = prompt;
+    // One id per message, so a retried send (the window reloading mid-send) starts it once.
+    const sendId = crypto.randomUUID();
     setSending((current) => new Set(current).add(key)); setError(null); setPrompt("");
-    try { await window.desktop.crew.send(chat.kind === "bot" && conversationId !== roster.bots.find((entry) => entry.id === chat.id)?.conversationId ? { ...chat, thread: conversationId ?? undefined } : { kind: chat.kind, id: chat.id }, text, skill); await refresh(); }
+    try { await window.desktop.crew.send(chat.kind === "bot" && conversationId !== roster.bots.find((entry) => entry.id === chat.id)?.conversationId ? { ...chat, thread: conversationId ?? undefined } : { kind: chat.kind, id: chat.id }, text, skill, { sendId, ...(mode ? { mode } : {}) }); await refresh(); }
     catch (failure) {
       setDrafts((current) => ({ ...current, [key]: current[key] || text }));
       const problem = message(failure);
@@ -164,7 +181,7 @@ export function CrewApp() {
     setEditing(null);
     void refresh().then(() => setSelected(chat)).catch((failure) => setError(message(failure)));
   }
-  const select = useCallback((chat: CrewChat) => { setSelected(chat); setError(null); }, []);
+  const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
 
   const activity = useCallback((chat: CrewChat): CrewActivity => {
     const ids = chatConversations(roster, chat);
@@ -213,7 +230,7 @@ export function CrewApp() {
     openGallery: () => setDialog("gallery"), openArchived: () => setDialog("archived"),
     openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ botId, ...(section ? { section } : {}) }); showPanel(); },
     openPanel: (tab) => { setSettingsPage(null); setPanelTab(tab); showPanel(); },
-    newBot: () => setEditing({ kind: "bot", bot: null }),
+    newBot: (folder) => { setNewBotFolder(folder); setEditing({ kind: "bot", bot: null }); },
     newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError("Create at least two bots to start a channel.") : setEditing({ kind: "channel", channel: null }),
     newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
@@ -225,7 +242,24 @@ export function CrewApp() {
     toast: toasts.push, run,
     toggleSidebar: () => document.getElementById("conversation-sidebar-toggle")?.click(),
     focusComposer: () => composer.current?.focus(),
+    reveal: (hit) => {
+      if (hit.chat) setSelected(hit.chat.kind === "bot" && hit.chat.thread === roster.bots.find((entry) => entry.id === hit.chat!.id)?.conversationId ? { kind: "bot", id: hit.chat.id } : hit.chat);
+      // The turn renders once its conversation's history loads.
+      let tries = 0;
+      const find = () => {
+        const element = document.getElementById(`crew-turn-${hit.runId}`);
+        if (element) { element.scrollIntoView({ block: "center" }); element.classList.remove("crew-turn-reveal"); void element.offsetWidth; element.classList.add("crew-turn-reveal"); }
+        else if (tries++ < 40) setTimeout(find, 50);
+      };
+      setTimeout(find, 0);
+    },
+    openFind: () => { if (conversationId) setFindOpen(true); },
+    toggleInbox: () => { setInboxOpen((open) => !open); showPanel(); },
+    inboxOpen,
+    crewSettings,
+    refreshSettings: async () => setCrewSettings(await window.desktop.crew.settings()),
   };
+  const chiefId = crewSettings?.chiefId ?? null;
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || state.active.length > 0 || sending.size > 0,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
     onRefresh: () => void refresh(true).catch((failure) => setError(message(failure))),
@@ -240,11 +274,12 @@ export function CrewApp() {
   const heading = <>
     <span className="shrink-0 text-[13px] text-muted">Crew</span>
     {(bot || channel) && <><span aria-hidden="true" className="text-line-strong">/</span>
-      {bot ? <BotAvatar bot={bot} size={22} state={avatarState(activity({ kind: "bot", id: bot.id }))} /> : <ChannelAvatar size={22} state={avatarState(activity({ kind: "channel", id: channel!.id }))} />}
+      {bot ? <span className="relative flex"><BotAvatar bot={bot} size={22} state={avatarState(activity({ kind: "bot", id: bot.id }))} />{bot.id === chiefId && <ChiefBadge size={10} />}</span> : <ChannelAvatar size={22} state={avatarState(activity({ kind: "channel", id: channel!.id }))} />}
       <span className="truncate text-[13px] font-semibold">{bot?.name ?? channel?.name}</span>
       {bot && selected?.thread && selected.thread !== bot.conversationId ? <><span aria-hidden="true" className="text-line-strong">/</span>
         <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? "Thread"}</span></>
         : bot?.role && <span className="truncate text-xs text-muted">{bot.role}</span>}
+      {bot && bot.id === chiefId && <ChiefLabel />}
       {bot?.paused && <span className="shrink-0 text-xs text-muted">Paused</span>}
       <span className="ml-auto flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
     </>}
@@ -254,7 +289,8 @@ export function CrewApp() {
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
   const launch = (skill: SkillRef) => void send(skill);
-  const profile = bot && settingsPage?.botId === bot.id ? <BotSettingsPanel key={bot.id} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} />
+  const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
+    : bot && settingsPage?.botId === bot.id ? <BotSettingsPanel key={bot.id} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} />
     : bot ? <BotPanel bot={bot} conversation={state.conversations.find((entry) => entry.id === bot.conversationId)} connectors={connectors.rows} files={files}
       canRun={canSend} launch={launch} openFile={preview.open} edit={() => shell.openSettings(bot.id)} tab={panelTab} setTab={setPanelTab}
       remove={() => shell.removeBot(bot)} changed={(problem) => problem ? setError(problem) : void refresh().catch(() => {})} />
@@ -269,12 +305,16 @@ export function CrewApp() {
     : queued || (startingHere && !running && state.active.length >= state.limit) ? `Queued: ${state.active.length} chats are working. This one starts when one finishes.`
     : startingHere ? "Starting..." : running ? `${speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? "The bot"} is working` : "";
   return <ModelNames.Provider value={modelNamer(state.models)}>
-    <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}>
+    <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
+      <div className="crew-window">
+      <PlacesRail />
       <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile}>
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
+          : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : <>
+            {findOpen && conversationId && <FindBar key={conversationId} conversationId={conversationId} close={() => { setFindOpen(false); composer.current?.focus(); }} />}
             <div className="min-h-0 flex-1 overflow-y-auto px-7">
               <div className="mx-auto max-w-[760px] space-y-8 py-8">
                 {!turns.length && <div className="mx-auto max-w-[560px] pt-[10vh] text-center">
@@ -282,8 +322,8 @@ export function CrewApp() {
                   <h1 className="text-[26px] font-medium tracking-[-0.035em]">{bot ? `Say hi to ${bot.name}` : `${channel?.name ?? "Channel"} is ready`}</h1>
                   <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : `${lead?.name ?? "The lead"} reads your message and hands parts of the work to the others, who work at the same time on their own models.`}</p>
                 </div>}
-                {turns.map((turn) => <CrewTurn key={turn.id} turn={turn} speaker={channel ? speakerOf(turn.id) : bot} bots={roster.bots}
-                  running={state.active.some((run) => run.runId === turn.id)} answer={setPrompt} />)}
+                {turns.map((turn) => <div key={turn.id} id={`crew-turn-${turn.id}`}><CrewTurn turn={turn} speaker={channel ? speakerOf(turn.id) : bot} bots={roster.bots}
+                  running={state.active.some((run) => run.runId === turn.id)} answer={setPrompt} /></div>)}
                 <div ref={bottom} />
               </div>
             </div>
@@ -291,13 +331,15 @@ export function CrewApp() {
               {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect your bots to their models."}</p>}
               {waitingChat && <button className="mb-3 text-xs text-accent" onClick={() => select("leadId" in waitingChat ? { kind: "channel", id: waitingChat.id } : { kind: "bot", id: waitingChat.id })}>
                 {`${waitingChat.name} is waiting for your approval`}</button>}
+              {channel && <ChannelHolds channel={channel} />}
               <QueueStrip conversationId={conversationId} />
-              <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send()} running={running || queued}
-                runningAction={prompt.trim() ? <button type="button" className="button" disabled={!canSend} onClick={() => void send()}>Queue</button> : undefined}
+              <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send(undefined, running ? "steer" : undefined)} running={running || queued}
+                runningAction={prompt.trim() && running ? <FollowUp disabled={!canSend} send={(mode) => void send(undefined, mode)} /> : undefined}
                 onStop={() => { if (conversationId) void window.desktop.stop(conversationId).catch((failure) => setError(message(failure))); }}
                 sendDisabled={!prompt.trim() || !canSend} placeholder={bot ? `Message ${bot.name}...` : `Message ${channel?.name ?? "the channel"}...`}
                 above={review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
                 tools={<span className="flex min-w-0 items-center gap-1">
+                  <PlaceChip chat={selected} />
                   {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
                   <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>
                 </span>}
@@ -305,9 +347,10 @@ export function CrewApp() {
             </div>
           </>}
       </DesktopLayout>
+      </div>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
         extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view) }))} />
-      {editing?.kind === "bot" && <BotEditor bot={editing.bot} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
+      {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}
       {preview.dialog}
@@ -318,6 +361,6 @@ export function CrewApp() {
       <CrewShortcuts />
       <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
       {overlays.entries().map((overlay) => <Fragment key={overlay.id}>{overlay.render(view)}</Fragment>)}
-    </CrewShellContext.Provider></CrewViewContext.Provider>
+    </CrewPlaceProvider></CrewShellContext.Provider></CrewViewContext.Provider>
   </ModelNames.Provider>;
 }

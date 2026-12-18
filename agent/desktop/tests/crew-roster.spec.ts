@@ -234,7 +234,7 @@ test("Crew: a version 1 roster opens with its bots, teams and conversations", as
     for (const name of ["Nova", "Orin", "Wren"]) await expect(row(page, name)).toBeVisible();
     await row(page, "Nova").click();
     await expect(page.getByText("Hello from the old days.")).toBeVisible();
-    expect(JSON.parse(await readFile(path, "utf8")).version).toBe(3);
+    expect(JSON.parse(await readFile(path, "utf8")).version).toBe(4);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
@@ -362,6 +362,20 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         const accelerator = await app!.evaluate(({ Menu }) => { const item = Menu.getApplicationMenu()?.getMenuItemById("settings"); item?.click(); return item?.accelerator; });
         expect(accelerator).toBe("CmdOrCtrl+,");
         await expect(page.getByRole("dialog", { name: /Settings/ })).toBeVisible(); await page.keyboard.press("Escape");
+      },
+      find: async () => {
+        await row(page, "Nova").click();
+        await page.keyboard.press("ControlOrMeta+F");
+        const find = page.getByRole("searchbox", { name: "Find in this conversation" });
+        await expect(find).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(find).toHaveCount(0);
+      },
+      inbox: async () => {
+        await page.keyboard.press("ControlOrMeta+Shift+I");
+        await expect(page.getByRole("complementary", { name: "Inbox" })).toBeVisible();
+        await page.keyboard.press("ControlOrMeta+Shift+I");
+        await expect(page.getByRole("complementary", { name: "Inbox" })).toHaveCount(0);
       },
       close: async () => { await page.keyboard.press("ControlOrMeta+K"); await page.keyboard.press("Escape"); await expect(palette).toHaveCount(0); },
     };

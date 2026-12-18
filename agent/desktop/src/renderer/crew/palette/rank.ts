@@ -1,9 +1,9 @@
 /** Palette matching and ranking: pure, so the tests read them without a window. */
 
-export type PaletteGroup = "Bots" | "Channels" | "Conversations" | "Commands";
-export const paletteGroups: readonly PaletteGroup[] = ["Bots", "Channels", "Conversations", "Commands"];
+export type PaletteGroup = "Bots" | "Channels" | "Conversations" | "Messages" | "Commands";
+export const paletteGroups: readonly PaletteGroup[] = ["Bots", "Channels", "Conversations", "Messages", "Commands"];
 /** The most rows a group shows for a query. */
-export const groupCaps: Record<PaletteGroup, number> = { Bots: 6, Channels: 5, Conversations: 8, Commands: 8 };
+export const groupCaps: Record<PaletteGroup, number> = { Bots: 6, Channels: 5, Conversations: 8, Messages: 12, Commands: 8 };
 /** With an empty query: this many bots, then every command. */
 export const EMPTY_QUERY_BOTS = 5;
 
@@ -18,6 +18,8 @@ export interface PaletteEntry {
   recency?: number;
   /** Shown only for a query (conversations). */
   queryOnly?: boolean;
+  /** Already matched elsewhere (message hits): kept in its given order, never scored here. */
+  matched?: boolean;
 }
 
 const subsequence = (text: string, query: string) => {
@@ -77,7 +79,7 @@ export function rankEntries<T extends PaletteEntry>(entries: readonly T[], query
       return { group, items: group === "Commands" ? members.filter((entry) => !entry.queryOnly) : [] };
     }
     const scored = members.flatMap((entry, index) => {
-      const score = entryScore(entry, query);
+      const score = entry.matched ? 0 : entryScore(entry, query);
       return score === null ? [] : [{ entry, index, score }];
     }).sort((a, b) => b.score - a.score || a.index - b.index);
     return { group, items: scored.slice(0, groupCaps[group]).map(({ entry }) => entry) };

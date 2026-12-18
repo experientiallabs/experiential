@@ -1,11 +1,18 @@
-import type { CrewBot, CrewChannel, CrewChat, CrewChatKind } from "../../../shared.js";
+import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewThreadFolder } from "../../../shared.js";
 import type { MenuAction } from "../ChatMenu.js";
 import type { CrewChatStatus, CrewShell } from "../shell.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import type { CrewView } from "../slots/types.js";
+import { foldersOf, isSnoozed, metaOf, snoozeFor, snoozeLabels, type SnoozeChoice } from "./folders.js";
 import type { ThreadEntry } from "./model.js";
 
-interface Deps { view: CrewView; shell: CrewShell }
+/** Folder actions the sidebar owns: its folder dialog and a second menu at the same place. */
+export interface FolderDeps {
+  /** Opens Folder settings for a folder, or a new folder (that `file` goes into once saved). */
+  editFolder(bot: CrewBot, folder: CrewThreadFolder | null, file?: CrewChat): void;
+  submenu(label: string, actions: MenuAction[]): void;
+}
+interface Deps { view: CrewView; shell: CrewShell; folders?: FolderDeps }
 
 const crew = () => window.desktop.crew;
 
@@ -31,8 +38,11 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
   return [
     { id: "pin", label: bot.pinned ? "Unpin" : "Pin", run: () => void shell.run(() => crew().setFlags(chat, { pinned: !bot.pinned })) },
     readItem(chat, bot.unread, deps),
+    { id: "chief", label: shell.crewSettings?.chiefId === bot.id ? "Remove Chief of Staff" : "Make Chief of Staff",
+      run: () => void shell.run(async () => { await crew().setChief(shell.crewSettings?.chiefId === bot.id ? null : bot.id); await shell.refreshSettings(); }) },
     { id: "new-thread", label: "New thread", separated: true, run: () => void shell.newThread(bot.id) },
     { id: "threads", label: "View threads", run: () => { view.select(chat); shell.openPanel("threads"); } },
+    ...(deps.folders ? [{ id: "new-folder", label: "New folder", run: () => deps.folders!.editFolder(bot, null) }] : []),
     { id: "rename", label: "Rename", separated: true, run: () => shell.setRenaming(bot.id) },
     { id: "profile", label: "Edit profile", run: () => shell.openSettings(bot.id) },
     { id: "duplicate", label: "Duplicate", run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
@@ -66,18 +76,44 @@ export function channelMenu(channel: CrewChannel, deps: Deps): MenuAction[] {
 /** A thread's chat: a bot's main conversation is the bot itself. */
 export const threadChat = (bot: CrewBot, entry: ThreadEntry): CrewChat => entry.main ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: entry.id };
 
-export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell }: Deps): MenuAction[] {
+export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, folders }: Deps): MenuAction[] {
   const chat: CrewChat = { kind: "bot", id: bot.id, thread: entry.id };
   const leave = () => { if (view.selected?.kind === "bot" && view.selected.thread === entry.id) view.select({ kind: "bot", id: bot.id }); };
+  const meta = metaOf(bot, entry.id);
+  const snoozed = isSnoozed(meta.snooze, entry.updatedAt, Date.now());
+  const filing: MenuAction[] = entry.main || !folders ? [] : [
+    { id: "folder", label: "Move to folder", separated: true, run: () => folders.submenu("Move to folder", moveToFolderItems(bot, chat, meta.folder, { shell, folders })) },
+    snoozed
+      ? { id: "unsnooze", label: "Stop snoozing", run: () => void shell.run(() => crew().setThreadMeta(chat, { snooze: null })) }
+      : { id: "snooze", label: "Snooze", run: () => folders.submenu("Snooze", snoozeItems(chat, shell, leave)) },
+  ];
   return [
     ...(entry.main ? [] : [
       { id: "rename", label: "Rename", run: () => shell.setRenaming(entry.id) },
       { id: "main", label: "Set as main thread", run: () => void shell.run(() => crew().setMainThread(chat)) },
       { id: "archive", label: "Archive", run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
     ]),
+    ...filing,
     { id: "copy-id", label: "Copy conversation ID", separated: !entry.main, run: () => void shell.run(() => window.desktop.copyText(entry.id)) },
     ...(entry.main ? [] : [{ id: "delete", label: "Delete", danger: true, separated: true, run: () => void shell.run(async () => { if (await crew().deleteThread(chat)) leave(); }) }]),
   ];
+}
+
+/** "No folder", each folder (the current one marked), and New folder. */
+export function moveToFolderItems(bot: CrewBot, chat: CrewChat, current: string | undefined, { shell, folders }: { shell: CrewShell; folders: FolderDeps }): MenuAction[] {
+  const file = (folder: string | null) => () => void shell.run(() => crew().setThreadMeta(chat, { folder }));
+  return [
+    { id: "none", label: current ? "No folder" : "No folder (current)", run: file(null) },
+    ...foldersOf(bot).map((folder) => ({ id: `f-${folder.id}`, label: `${folder.icon} ${folder.name}${folder.id === current ? " (current)" : ""}`, run: file(folder.id) })),
+    { id: "new", label: "New folder", separated: true, run: () => folders.editFolder(bot, null, chat) },
+  ];
+}
+
+export function snoozeItems(chat: CrewChat, shell: CrewShell, leave: () => void): MenuAction[] {
+  return (Object.keys(snoozeLabels) as SnoozeChoice[]).map((choice) => ({ id: choice, label: snoozeLabels[choice], run: () => void shell.run(async () => {
+    await crew().setThreadMeta(chat, { snooze: snoozeFor(choice, Date.now()) });
+    leave();
+  }) }));
 }
 
 /** Saves a new name typed in a row. Empty or unchanged names change nothing. */

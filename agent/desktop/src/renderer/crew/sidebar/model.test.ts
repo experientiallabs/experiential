@@ -6,7 +6,7 @@ import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, rowLabel
 const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
   id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, paused: false,
-  archivedAt: null, conversationId: `${id}-main`, threads: [], folders: [], threadMeta: {}, createdAt: 0, extensions: {},
+  archivedAt: null, conversationId: `${id}-main`, threads: [], createdAt: 0, extensions: {}, folders: [], threadMeta: {},
   settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" }, checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" }, ...extra,
 });
 const conversation = (id: string, title: string, archived = false): Conversation => ({ id, title, workspace: "/w", updatedAt: 0, runs: [], ...(archived ? { archived } : {}) });
@@ -38,7 +38,7 @@ describe("threads and search", () => {
   const conversations = [conversation("t1", "Pricing study"), conversation("t2", "Old notes", true), conversation("t3", ""), conversation("c-main", "Release plan")];
 
   it("lists the main conversation first and leaves archived threads out", () => {
-    expect(threadsOf(nova, conversations)).toEqual([{ id: "n-main", title: "Main", main: true }, { id: "t1", title: "Pricing study", main: false }, { id: "t3", title: "New thread", main: false }]);
+    expect(threadsOf(nova, conversations)).toEqual([{ id: "n-main", title: "Main", main: true, updatedAt: 0 }, { id: "t1", title: "Pricing study", main: false, updatedAt: 0 }, { id: "t3", title: "New thread", main: false, updatedAt: 0 }]);
   });
   it("matches names, roles, channel and thread titles, ignoring case and accents", () => {
     const roster = { bots: [nova, orin], channels: [channel] };

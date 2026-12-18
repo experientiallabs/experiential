@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { MAX_FALLBACK_MODELS, type CrewEffort, type DesktopModel, type PromotionStatus } from "../../../shared.js";
+import { MAX_FALLBACK_MODELS, type CrewBotSettings, type CrewEffort, type DesktopModel, type PromotionStatus } from "../../../shared.js";
 import { ModelPicker, useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
 import { Row, SectionError, Segmented, useSaver } from "./controls.js";
@@ -11,7 +11,7 @@ const efforts = [
 type EffortChoice = typeof efforts[number]["value"];
 
 /** A ModelPicker that opens as soon as it appears and reports when it closes: the "Add backup model" step. */
-function AddModel({ models, promotionStatus, add, done }: { models: DesktopModel[]; promotionStatus: PromotionStatus; add(id: string): void; done(): void }) {
+export function AddModel({ models, promotionStatus, add, done }: { models: DesktopModel[]; promotionStatus: PromotionStatus; add(id: string): void; done(): void }) {
   const box = useRef<HTMLDivElement>(null);
   const finished = useRef(done);
   finished.current = done;
@@ -65,7 +65,25 @@ function Backups() {
   </Row>;
 }
 
-export function ModelSection() {
+type KeepWarm = CrewBotSettings["keepWarm"];
+
+/** Keep prompt cache warm: the app default (`appDefault`, null while it loads), on or off. */
+function KeepWarmRow({ appDefault }: { appDefault: boolean | null }) {
+  const { bot, patch } = useSaver();
+  const id = useId();
+  const fallback = appDefault === null ? "" : ` (${appDefault ? "On" : "Off"})`;
+  return <Row label="Keep prompt cache warm" htmlFor={`${id}-warm`}
+    hint="Idle threads with a big context get one small cached request every 50 minutes, so the next message reads from the cache.">
+    <select id={`${id}-warm`} value={bot.settings.keepWarm}
+      onChange={(event) => void patch("model", { settings: { keepWarm: event.target.value as KeepWarm } })}>
+      <option value="default">Same as Settings{fallback}</option>
+      <option value="on">On</option>
+      <option value="off">Off</option>
+    </select>
+  </Row>;
+}
+
+export function ModelSection({ keepWarmDefault }: { keepWarmDefault: boolean | null }) {
   const { bot, patch } = useSaver();
   const { state } = useCrewView();
   const effort: EffortChoice = bot.settings.reasoningEffort ?? "auto";
@@ -79,6 +97,7 @@ export function ModelSection() {
         onChange={(choice) => void patch("model", { settings: { reasoningEffort: choice === "auto" ? null : choice as CrewEffort } })} />
     </Row>
     <Backups />
+    <KeepWarmRow appDefault={keepWarmDefault} />
     <SectionError section="model" />
   </>;
 }

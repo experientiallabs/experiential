@@ -20,6 +20,7 @@ describe("crew shortcut registry", () => {
     ["toggle-sidebar", cmd("\\"), ctrl("\\")],
     ["stop", cmd("."), ctrl(".")],
     ["focus-composer", cmd("l"), ctrl("l")],
+    ["find", cmd("f"), ctrl("F", { code: "KeyF" })],
     ["bot-settings", cmd("E", { shiftKey: true }), ctrl("E", { shiftKey: true })],
     ["pause-bot", cmd("P", { shiftKey: true }), ctrl("P", { shiftKey: true })],
     ["previous-attention", press("ArrowUp", { altKey: true }), press("ArrowUp", { altKey: true })],
@@ -28,6 +29,12 @@ describe("crew shortcut registry", () => {
   it.each(cases)("%s matches Cmd on macOS and Ctrl elsewhere", (shortcut, mac, other) => {
     expect(id(mac, true)).toBe(shortcut);
     expect(id(other, false)).toBe(shortcut);
+  });
+
+  it("finds in the conversation with Mod+F, also while typing, and not with Shift", () => {
+    expect(id(cmd("f"), true, true)).toBe("find");
+    expect(id(cmd("F", { shiftKey: true }), true)).toBeUndefined();
+    expect(crewShortcuts.find((entry) => entry.id === "find")!.group).toBe("Messages");
   });
 
   it("does not take the other platform's modifier", () => {

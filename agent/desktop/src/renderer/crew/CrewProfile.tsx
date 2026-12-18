@@ -7,6 +7,7 @@ import { BotAvatar, ChannelAvatar } from "./Avatar.js";
 import { useModelName } from "../components/ModelPicker.js";
 import { profileTabs } from "./slots/profile-tabs.js";
 import { useCrewView } from "./view.js";
+import { TurnLimit } from "./channel/TurnSettings.js";
 
 const responderText = { lead: "The lead answers every message", mentioned: "A member you @mention answers; otherwise the lead", auto: "A member you @mention answers; otherwise whoever answered last" } as const;
 
@@ -117,6 +118,7 @@ export function ChannelProfile({ channel, bots, files, canRun, launch, openFile,
       </div>)}
       <p className="mt-2 text-[11px] leading-5 text-muted">{responderText[channel.responder]}. {lead?.name ?? "The lead"} hands work to teammates, who run at the same time on their own models with this chat's tools and connectors.</p>
     </section>
+    <section aria-label="Turn limit"><TurnLimit conversationId={channel.conversationId} /></section>
     <section aria-label="Folder"><h3>Folder</h3><p className="truncate text-xs text-muted" title={channel.folder.kind === "project" ? channel.folder.path : undefined}>
       {channel.folder.kind === "project" ? channel.folder.path : "A private folder of the app"}</p></section>
     <Skills conversationId={channel.conversationId} canRun={canRun} launch={launch} />

@@ -9,11 +9,15 @@ import type { CrewView } from "../slots/types.js";
 import { flatten, moveHighlight, rankEntries, type PaletteEntry } from "./rank.js";
 import { shortcutKeys, type CrewShortcutId } from "./shortcuts.js";
 import { KeyCaps } from "./ShortcutSheet.js";
+import { openHit, useMessageSearch, type SearchShell } from "../search/hits.js";
+import { HitSnippet, useHitRows } from "../search/MessageResults.js";
 
 interface PaletteItem extends PaletteEntry {
   detail?: string;
   avatar?: ReactNode;
   shortcut?: CrewShortcutId;
+  /** A message hit's snippet, shown under the label. */
+  snippet?: ReactNode;
   run(): void;
 }
 
@@ -87,7 +91,13 @@ export function CommandPalette({ close }: { close(): void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const id = useId();
-  const items = useMemo(() => paletteItems(view, shell, returnFocus), [view, shell, returnFocus]);
+  const messages = useMessageSearch(query, { delay: 150, limit: 12 });
+  const hitRows = useHitRows(messages.result?.hits);
+  const base = useMemo(() => paletteItems(view, shell, returnFocus), [view, shell, returnFocus]);
+  const items = useMemo(() => [...base, ...hitRows.map(({ hit, label, avatar }, index): PaletteItem => ({
+    id: `message:${index}:${hit.conversationId}:${hit.runId}:${hit.at}`, group: "Messages", label, matched: true, queryOnly: true,
+    avatar: avatar(22), snippet: <HitSnippet hit={hit} className="crew-search-snippet" />, run: () => openHit(hit, view, shell as SearchShell),
+  }))], [base, hitRows, view, shell]);
   const sections = useMemo(() => rankEntries(items, query), [items, query]);
   const rows = useMemo(() => flatten(sections), [sections]);
   const current = rows[active];
@@ -141,8 +151,13 @@ export function CommandPalette({ close }: { close(): void }) {
             onMouseMove={() => { if (index !== active) setActive(index); }}
             onMouseDown={(event) => event.preventDefault()} onClick={() => finish(item.run)}>
             {item.avatar}
-            <span className="crew-palette-label">{item.label}</span>
-            {item.detail && <span className="crew-palette-detail">{item.detail}</span>}
+            {item.snippet ? <span className="crew-search-hit-body">
+              <span className="crew-palette-label">{item.label}</span>
+              {item.snippet}
+            </span> : <>
+              <span className="crew-palette-label">{item.label}</span>
+              {item.detail && <span className="crew-palette-detail">{item.detail}</span>}
+            </>}
             {keys.length > 0 && <KeyCaps keys={keys.slice(0, 1)} />}
           </div>;
         })}

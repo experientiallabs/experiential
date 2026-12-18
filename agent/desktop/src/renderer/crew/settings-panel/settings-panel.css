@@ -99,3 +99,60 @@
 .crew-avatar-zoom span { width: 36px; text-align: right; font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .crew-avatar-actions { display: flex; justify-content: flex-end; gap: 6px; width: 100%; }
 .crew-avatar-actions .button { padding: 5px 10px; }
+
+/* Standing instructions (SOUL.md) */
+.crew-settings textarea.crew-soul-text, .crew-instructions-dialog textarea.crew-soul-text { font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }
+.crew-settings textarea.crew-soul-text { min-height: 220px; }
+.crew-soul-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; width: 100%; font-size: 11px; color: var(--color-muted); }
+.crew-soul-counter { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--color-muted); }
+.crew-soul-counter[data-over] { color: var(--color-danger); }
+.crew-instructions-dialog footer .crew-soul-counter { margin-right: 12px; }
+.crew-soul-conflict { display: flex; flex-direction: column; gap: 8px; border-radius: 10px; background: var(--color-accent-soft); padding: 12px; font-size: 12px; }
+.crew-soul-conflict pre { max-height: 160px; overflow: auto; border-radius: 6px; background: var(--color-surface); padding: 8px 10px; font: 11px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.crew-soul-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.crew-settings-link { display: inline; border-radius: 6px; padding: 0 2px; font-size: inherit; color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; }
+.crew-settings-link:hover { text-decoration-thickness: 2px; }
+.crew-settings-muted { color: var(--color-muted); }
+.crew-settings-value { font-size: 12px; color: var(--color-muted); padding: 6px 0 0; }
+.crew-settings-changes { display: flex; flex-direction: column; width: 100%; }
+.crew-settings-changes li { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: 6px; padding: 4px 4px; font-size: 12px; }
+.crew-settings-changes li:hover { background: var(--color-hover); }
+.crew-settings-changes .crew-settings-link { font-size: 12px; }
+
+/* Switches */
+.crew-settings-switch-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; font-size: 12px; }
+.crew-settings-switch-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; cursor: pointer; }
+.crew-settings-switch-row p { grid-column: 1 / -1; color: var(--color-muted); line-height: 1.4; }
+.crew-settings-switch { appearance: none; display: grid; align-items: center; width: 32px; height: 19px; padding: 2px; border: 1px solid var(--color-line-focus); border-radius: 20px; background: var(--color-surface-subtle); cursor: pointer; }
+.crew-settings-switch::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--color-muted); }
+.crew-settings-switch:checked { background: var(--color-accent); border-color: var(--color-accent); }
+.crew-settings-switch:checked::after { justify-self: end; background: var(--color-on-accent); }
+.crew-settings-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.crew-settings-switch:disabled { opacity: .55; cursor: default; }
+
+/* Overview */
+.crew-overview { display: flex; flex-direction: column; gap: 16px; font-size: 12px; }
+.crew-overview h3 { font-size: 11px; font-weight: 600; color: var(--color-muted); }
+.crew-overview-who { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.crew-overview-who strong { font-size: 13px; font-weight: 600; }
+.crew-overview-excerpt { margin-top: 4px; max-width: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); line-height: 1.5; }
+.crew-overview-setup { display: flex; flex-direction: column; gap: 8px; border-radius: 10px; background: var(--color-accent-soft); padding: 12px; }
+.crew-overview-setup h3 { color: var(--color-ink); }
+.crew-overview-setup ul { display: flex; flex-direction: column; gap: 4px; }
+.crew-overview-setup-action { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.crew-overview-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.crew-overview-list ul { display: flex; flex-direction: column; gap: 2px; }
+.crew-overview-list li { overflow-wrap: anywhere; line-height: 1.45; }
+.crew-overview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.crew-overview-change { display: flex; min-width: 0; }
+.crew-overview-preview > summary, .crew-overview-prompt > summary { cursor: pointer; border-radius: 6px; padding: 4px 0; }
+.crew-overview-preview > summary { font-weight: 500; }
+.crew-overview-preview[open] { display: flex; flex-direction: column; gap: 2px; }
+.crew-overview-prompt { padding-left: 12px; }
+.crew-overview-prompt > summary { display: flex; justify-content: space-between; gap: 8px; list-style-position: inside; }
+.crew-overview-prompt pre { max-height: 220px; overflow: auto; margin: 4px 0 8px; border-radius: 6px; background: var(--color-surface-subtle); padding: 8px 10px; font: 11px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Chief of Staff crown: a muted gold mark on the avatar's corner, or inline beside a name. */
+.crew-chief-badge { --crew-chief: light-dark(#a8781c, #d9b45f); position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; border-radius: 999px; background: var(--color-background); color: var(--crew-chief); box-shadow: 0 0 0 1.5px var(--color-background); }
+.crew-chief-badge[data-inline] { position: static; box-shadow: none; background: transparent; }
+.crew-chief-label { font-size: 11px; color: var(--color-muted); }

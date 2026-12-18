@@ -3,32 +3,24 @@ import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
 import type { CrewBot } from "../../../shared.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { SaverProvider, useSaver } from "./controls.js";
-import { IdentitySection, InstructionsSection, replyStyleLabel } from "./IdentityInstructions.js";
+import { CheckSection } from "./CheckAndChief.js";
+import { IdentitySection } from "./IdentityInstructions.js";
+import { InstructionsSection, replyStyleLabel } from "./Instructions.js";
+import { OverviewSection } from "./Overview.js";
 import { ModelSection } from "./ModelSection.js";
 import { EveryBotSection, FolderSection, LimitsSection, ManageSection, PermissionsSection, useCrewSettings } from "./OtherSections.js";
 import { isSettingsSection, matchSettings, settingsSections, type SettingsSectionId } from "./sections.js";
-
-const LAST_SECTION = "crew.botSettingsSection";
-
-function remembered(): SettingsSectionId {
-  try {
-    const value = localStorage.getItem(LAST_SECTION) ?? undefined;
-    return isSettingsSection(value) ? value : "identity";
-  } catch { return "identity"; }
-}
-
-function remember(section: SettingsSectionId) {
-  try { localStorage.setItem(LAST_SECTION, section); } catch { /* storage unavailable: nothing to remember */ }
-}
 
 /** The short value shown beside a closed section, like the row of a list. */
 function useSummaries(bot: CrewBot, defaultLimit: number | null, rules: string | undefined): Partial<Record<SettingsSectionId, string>> {
   const name = useModelName();
   const folder = bot.settings.folder;
   return {
+    overview: "",
     identity: bot.role,
     instructions: replyStyleLabel(bot.settings.replyStyle),
     model: name(bot.model),
+    check: bot.settings.checkWork.enabled ? "On" : "Off",
     permissions: bot.settings.approval === "ask" ? "Asks first" : "Runs freely",
     folder: folder.kind === "private" ? "Private" : folder.path.split("/").filter(Boolean).pop() ?? folder.path,
     limits: bot.settings.threadLimit ? String(bot.settings.threadLimit) : `Default${defaultLimit ? ` (${defaultLimit})` : ""}`,
@@ -47,7 +39,8 @@ function Panel({ bot, section, close }: { bot: CrewBot; section?: string; close(
   const [settings, setSettings] = useCrewSettings();
   const defaultLimit = settings?.defaultThreadLimit ?? null;
   const summaries = useSummaries(bot, defaultLimit, settings?.rules);
-  const [open, setOpen] = useState<SettingsSectionId>(() => isSettingsSection(section) ? section : remembered());
+  // Without a section asked for, the panel opens on the overview.
+  const [open, setOpen] = useState<SettingsSectionId>(() => isSettingsSection(section) ? section : "overview");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const root = useRef<HTMLElement>(null);
@@ -72,7 +65,7 @@ function Panel({ bot, section, close }: { bot: CrewBot; section?: string; close(
   }, []);
 
   function openSection(id: SettingsSectionId, focus = true) {
-    setOpen(id); remember(id); setQuery("");
+    setOpen(id); setQuery("");
     requestAnimationFrame(() => { const button = header(id); button?.scrollIntoView({ block: "nearest" }); if (focus) button?.focus(); });
   }
   function searchKey(event: KeyboardEvent<HTMLInputElement>) {
@@ -106,11 +99,15 @@ function Panel({ bot, section, close }: { bot: CrewBot; section?: string; close(
     if (searching) setQuery(""); else close();
   }
 
+  async function chiefChanged() { setSettings(await window.desktop.crew.settings()); }
+
   const bodies: Record<SettingsSectionId, () => ReactNode> = {
+    overview: () => <OverviewSection open={(id) => openSection(id)} close={close} />,
     identity: () => <IdentitySection />,
     instructions: () => <InstructionsSection />,
-    model: () => <ModelSection />,
-    permissions: () => <PermissionsSection />,
+    model: () => <ModelSection keepWarmDefault={settings?.keepWarm ?? null} />,
+    check: () => <CheckSection />,
+    permissions: () => <PermissionsSection chiefId={settings ? settings.chiefId : undefined} chiefChanged={chiefChanged} />,
     folder: () => <FolderSection />,
     limits: () => <LimitsSection defaultLimit={defaultLimit} />,
     "every-bot": () => <EveryBotSection settings={settings} saved={setSettings} />,
