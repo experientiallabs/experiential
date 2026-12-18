@@ -149,7 +149,7 @@ export class RoomThreads {
         const text = turn.events.flatMap((event) => event.type === "text" ? [event.delta] : []).join("");
         return passed(text) ? [] : [{ botId: botOf[turn.id], text: clip(visibleText(text).replace(/\s+/g, " "), 200), at: turn.events.at(-1)?.ts ?? thread.lastAt }];
       });
-      const first = start?.type === "run_start" ? start.prompt : thread.seed?.[0] ?? "";
+      const first = start?.type === "run_start" && start.prompt.trim() ? start.prompt : thread.seed?.[0] ?? thread.title;
       return {
         ...thread, main: thread.conversationId === channel.conversationId, firstLine: clip(first.replace(/^\/goal\s+/i, "").replace(/\s+/g, " ").trim(), 200),
         startedBy: turns[0] && origins[turns[0].id] && origins[turns[0].id] !== "user" ? botOf[turns[0].id] ?? "user" : "user",

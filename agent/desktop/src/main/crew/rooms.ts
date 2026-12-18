@@ -213,6 +213,10 @@ export class RoomEngine {
       if (wasClosed) this.row(room, "reopened", "You reopened this thread.");
     }
     if (await this.holdCommand(room, channel, text)) return true;
+    // A new thread is named by its first line at once (the model may rename it after the first turn).
+    if (thread && !thread.title && room.conversationId !== channel.conversationId) {
+      await this.threads.update(channel, room.conversationId, (entry) => { if (!entry.title) { entry.title = firstLineTitle(text); entry.titledBy = "first-line"; entry.lastAt = this.now(); } });
+    }
     const item: RoomQueued = { id: randomUUID(), text, at: this.now(), count: 1 };
     if (room.working) {
       const last = room.log.queue.at(-1);
@@ -552,11 +556,9 @@ export class RoomEngine {
   private async afterTurn(room: Room, channel: CrewChannel, bot: CrewBot, thread: RoomThread | undefined, turn: MemberTurn, tokens: number | undefined): Promise<void> {
     if (thread) {
       const closing = thread.closing;
-      const untitled = !thread.title && room.conversationId !== channel.conversationId;
-      const title = untitled && turn.origin === "user" ? firstLineTitle(turn.prompt) : "";
+      const title = thread.titledBy === "first-line" && turn.origin === "user" ? thread.title : "";
       await this.threads.update(channel, room.conversationId, (entry) => {
         entry.lastAt = this.now(); entry.unread = true;
-        if (title && !entry.title) { entry.title = title; entry.titledBy = "first-line"; }
         if (closing) { entry.closedAt = this.now(); entry.closedBy = closing; delete entry.closing; }
       }).catch((error: Error) => this.host.report(error));
       if (closing) this.row(room, "closed", `${bot.name} closed this thread.`, bot.id);
