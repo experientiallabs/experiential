@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Conversation, DesktopEvent } from "../../shared.js";
+import { CrewRosterStore, type CrewHost } from "../crew.js";
+import type { RunListener } from "../service.js";
+import { cleanName, cleanRelative, confined, diffSnapshots } from "./files-paths.js";
+import { files } from "./files.js";
+import { makePdf } from "./files.fixture.js";
+import { CrewFeatureHost } from "./host.js";
+import { teamFilesDir } from "./knowledge-io.js";
+import type { CrewAppServices } from "./types.js";
+
+let root: string;
+let roster: CrewRosterStore;
+let events: DesktopEvent[];
+let handlers: Map<string, (...args: unknown[]) => unknown>;
+let listeners: RunListener[];
+let services: CrewAppServices;
+const conversations = new Map<string, Conversation>();
+const work = (id: string) => join(root, "work", id);
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "crew-files-"));
+  events = []; handlers = new Map(); listeners = [];
+  const host: CrewHost = {
+    store: {
+      newConversation: async () => {
+        const conversation: Conversation = { id: randomUUID(), title: "New conversation", workspace: root, updatedAt: 0, runs: [], connectors: [] };
+        conversations.set(conversation.id, conversation);
+        await mkdir(work(conversation.id), { recursive: true });
+        return conversation;
+      },
+      get: (id) => conversations.get(id)!,
+      save: async () => {},
+      setConnectors: async (id) => conversations.get(id)!,
+    },
+    send: async (id) => conversations.get(id)!,
+    deleteConversation: async (id) => { conversations.delete(id); },
+    connectedAccounts: async () => [],
+    confirm: async () => true,
+    changed: () => {},
+  };
+  roster = new CrewRosterStore(join(root, "crew"), host);
+  await roster.load();
+  services = {
+    workingDirectory: async (id) => work(id), gateway: async () => null,
+    skills: { list: vi.fn(), read: vi.fn(), save: vi.fn(), remove: vi.fn() } as unknown as CrewAppServices["skills"],
+    reveal: vi.fn(async () => {}), openPath: vi.fn(async () => {}), pickFiles: vi.fn(async () => []), pickSaveTarget: vi.fn(async () => null), confirm: vi.fn(async () => true),
+  };
+});
+afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+async function start() {
+  const app = new CrewFeatureHost([files], {
+    root: join(root, "crew"), roster, emit: (event) => events.push(event), listen: (listener) => listeners.push(listener),
+    handle: (channel, action) => { handlers.set(channel, action); }, send: vi.fn(), services,
+  });
+  await app.start();
+  return app;
+}
+const call = <T>(name: string, ...args: unknown[]) => handlers.get(`desktop:crew-files:${name}`)!(...args) as Promise<T>;
+const bot = (name: string) => ({ name, role: "", personality: "", model: "m", color: "green" as const });
+const team = () => teamFilesDir({ dataDir: join(root, "crew", "files") });
+
+/** Runs a fake turn: extend (as Crew does before sending), start, the work, then end. */
+async function turn(app: CrewFeatureHost, plan: Parameters<CrewFeatureHost["extend"]>[0], work: () => Promise<void>) {
+  await app.extend(plan);
+  const run = { conversationId: plan.conversationId, runId: randomUUID() };
+  for (const listener of listeners) listener.started?.(run);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await work();
+  for (const listener of listeners) listener.ended?.({ ...run, status: "complete" });
+}
+
+it("keeps relative paths inside the folder and refuses links out of it", async () => {
+  expect(cleanRelative("./notes//plan.md")).toBe("notes/plan.md");
+  expect(cleanRelative("")).toBe("");
+  for (const bad of ["../x", "/etc/passwd", "a/../../b", "C:/x", ".env", "a/.git/config", "nul\u0000"]) expect(() => cleanRelative(bad)).toThrow();
+  expect(() => cleanName("a/b")).toThrow(/slash/);
+  const folder = join(root, "f");
+  await mkdir(folder);
+  await symlink(tmpdir(), join(folder, "out"));
+  await expect(confined(folder, "out/secret")).rejects.toThrow(/Links/);
+  expect(diffSnapshots(new Map([["a", "1:1"], ["b", "1:1"]]), new Map([["a", "2:1"], ["c", "1:1"]]))).toEqual({ created: ["c"], changed: ["a"], deleted: ["b"] });
+});
+
+it("credits a run's file changes to the bot that answered, in its own folder and in a channel's", async () => {
+  const app = await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const orin = await roster.saveBot(null, bot("Orin"));
+  const channel = await roster.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
+  await writeFile(join(work(nova.conversationId), "old.txt"), "before");
+
+  await turn(app, { chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] },
+    () => writeFile(join(work(nova.conversationId), "hello.md"), "# Hi"));
+  await turn(app, { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt: "", speaker: orin, teammates: [nova], channel },
+    async () => { await mkdir(join(work(channel.conversationId), "docs")); await writeFile(join(work(channel.conversationId), "docs/plan.md"), "plan"); });
+
+  await vi.waitFor(async () => expect((await call<{ path: string }[]>("activity", null)).length).toBe(2));
+  const novaFolder = await call<{ files: { path: string; last?: { by: unknown } }[] }>("list", `bot:${nova.id}`);
+  expect(novaFolder.files.map((file) => file.path)).toEqual(["hello.md", "old.txt"]);
+  expect(novaFolder.files[0]!.last?.by).toEqual({ kind: "bot", id: nova.id, name: "Nova" });
+  expect(novaFolder.files[1]!.last).toBeUndefined();
+  const orinLibrary = await call<{ label: string; files: { path: string }[] }[]>("library", orin.id);
+  expect(orinLibrary.map((group) => [group.label, group.files.map((file) => file.path)])).toEqual([["Its folder", []], ["In Launch", ["docs/plan.md"]]]);
+  const novaLibrary = await call<{ label: string }[]>("library", nova.id);
+  expect(novaLibrary.map((group) => group.label)).toEqual(["Its folder"]);
+  expect(events).toContainEqual(expect.objectContaining({ type: "crew-feature", feature: "files", name: "changed" }));
+});
+
+it("gives every bot read-only team tools, and the write tool only when its setting is on", async () => {
+  const app = await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  await mkdir(join(team(), "templates"), { recursive: true });
+  await writeFile(join(team(), "brief.md"), "Ship on Friday.");
+  await writeFile(join(team(), "report.pdf"), makePdf([["Q3 numbers"]]));
+  const plan = () => ({ chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: roster.roster().bots[0]!, teammates: [] });
+  let additions = await app.extend(plan());
+  expect(additions.instructions).toContain(team());
+  expect(additions.instructions).toContain("read-only for you");
+  let [session] = additions.tools!;
+  expect(session!.tools.map((tool) => tool.name)).toEqual(["team_files_list", "team_files_read"]);
+  const confirm = vi.fn(async () => true), signal = new AbortController().signal;
+  expect(await session!.call("team_files_list", {}, signal, confirm)).toMatch(/brief\.md {2}15 B/);
+  expect(await session!.call("team_files_read", { path: "brief.md" }, signal, confirm)).toBe("Ship on Friday.");
+  expect(await session!.call("team_files_read", { path: "report.pdf" }, signal, confirm)).toContain("Q3 numbers");
+  await expect(session!.call("team_files_read", { path: "../../roster.json" }, signal, confirm)).rejects.toThrow(/inside the folder/);
+  expect(confirm).not.toHaveBeenCalled();
+
+  await call("setCanEditTeam", nova.id, true);
+  additions = await app.extend(plan());
+  [session] = additions.tools!;
+  expect(session!.tools.map((tool) => tool.name)).toEqual(["team_files_list", "team_files_read", "team_files_write"]);
+  expect(await session!.call("team_files_write", { path: "notes/today.md", content: "Done." }, signal, confirm)).toBe("Created notes/today.md in the team files.");
+  expect(await session!.call("team_files_write", { path: "notes/today.md", content: " More.", mode: "append" }, signal, confirm)).toBe("Updated notes/today.md in the team files.");
+  expect(await readFile(join(team(), "notes/today.md"), "utf8")).toBe("Done. More.");
+  await expect(session!.call("team_files_write", { path: "templates/x.md", content: "" }, signal, confirm)).rejects.toThrow(/read-only/);
+  await expect(session!.call("team_files_write", { path: "brief.md", content: "", mode: "create" }, signal, confirm)).rejects.toThrow(/already exists/);
+  const log = await call<{ path: string; action: string; by: { name?: string } }[]>("activity", "team");
+  expect(log.map((entry) => [entry.path, entry.action, entry.by.name])).toEqual([["notes/today.md", "changed", "Nova"], ["notes/today.md", "created", "Nova"]]);
+});
+
+it("lets the person upload, organize, preview, download and delete team files", async () => {
+  await start();
+  const source = join(root, "upload.csv");
+  await writeFile(source, "a,b\n1,2\n");
+  vi.mocked(services.pickFiles).mockResolvedValueOnce([source]).mockResolvedValueOnce([source]);
+  expect(await call("upload", "")).toEqual(["upload.csv"]);
+  expect(await call("upload", "")).toEqual(["upload (2).csv"]);
+  expect(await call("makeFolder", "", "Specs")).toBe("Specs");
+  await expect(call("makeFolder", "", "Specs")).rejects.toThrow(/already here/);
+  expect(await call("uploadBytes", "Specs", "deck.txt", new TextEncoder().encode("slides"))).toBe("Specs/deck.txt");
+  expect(await call("rename", "Specs", "Plans")).toBe("Plans");
+  expect(await call("preview", "team", "Plans/deck.txt")).toMatchObject({ kind: "text", text: "slides" });
+  expect(await call("preview", "team", "upload.csv")).toMatchObject({ kind: "table", table: { rows: [["a", "b"], ["1", "2"]] } });
+  const listing = await call<{ files: { path: string; last?: { action: string; by: { kind: string } } }[]; folders: string[] }>("list", "team");
+  expect(listing.folders).toEqual(["Plans"]);
+  expect(listing.files.find((file) => file.path === "Plans/deck.txt")?.last).toMatchObject({ action: "uploaded", by: { kind: "person" } });
+  expect((await stat(join(team(), "Plans/deck.txt"))).mode & 0o777).toBe(0o600);
+
+  const target = join(root, "copy.csv");
+  vi.mocked(services.pickSaveTarget).mockResolvedValueOnce(target);
+  expect(await call("download", "team", "upload.csv")).toBe(target);
+  expect(await readFile(target, "utf8")).toBe("a,b\n1,2\n");
+  await writeFile(join(team(), "run.sh"), "echo hi");
+  await call("download", "team", "run.sh");
+  expect(services.pickSaveTarget).toHaveBeenLastCalledWith({ title: "Save a copy", defaultName: "run.sh.txt" });
+  await expect(call("open", "team", "run.sh")).rejects.toThrow(/could run a program/);
+  await call("reveal", "team", "upload.csv");
+  expect(services.reveal).toHaveBeenCalledWith(join(team(), "upload.csv"));
+
+  vi.mocked(services.confirm).mockResolvedValueOnce(false);
+  expect(await call("remove", "Plans")).toBe(false);
+  expect(await call("remove", "Plans")).toBe(true);
+  expect(services.confirm).toHaveBeenLastCalledWith("Delete Plans?", expect.stringContaining("can't be undone"), "Delete");
+  await expect(stat(join(team(), "Plans"))).rejects.toThrow();
+  await expect(call("rename", "../x", "y")).rejects.toThrow(/inside the folder/);
+});
+
+it("keeps comments on files and lines, and moves them with a rename", async () => {
+  await start();
+  await mkdir(team(), { recursive: true });
+  await writeFile(join(team(), "a.md"), "one\ntwo\n");
+  const comment = await call<{ id: string }>("addComment", "team", "a.md", 2, "Make this shorter");
+  await expect(call("addComment", "team", "a.md", 0, "x")).rejects.toThrow(/line/);
+  await expect(call("addComment", "team", "missing.md", null, "x")).rejects.toThrow(/no longer exists/);
+  await call("setComment", comment.id, "inserted");
+  await call("rename", "a.md", "b.md");
+  expect(await call("comments", "team")).toEqual([expect.objectContaining({ path: "b.md", line: 2, text: "Make this shorter", state: "inserted" })]);
+  await call("removeComment", comment.id);
+  expect(await call("comments", null)).toEqual([]);
+});
+
+it("previews by kind with size limits", async () => {
+  await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const dir = work(nova.conversationId);
+  await writeFile(join(dir, "a.png"), Buffer.from([0x89, 0x50]));
+  await writeFile(join(dir, "app.ts"), "const a = 1;\n");
+  await writeFile(join(dir, "blob.bin"), Buffer.from([0, 1, 2]));
+  await writeFile(join(dir, "big.md"), Buffer.alloc(3 * 1024 * 1024, 97));
+  const root = `bot:${nova.id}`;
+  expect(await call("preview", root, "a.png")).toMatchObject({ kind: "image", dataUrl: "data:image/png;base64,iVA=" });
+  expect(await call("preview", root, "app.ts")).toMatchObject({ kind: "code", language: "TypeScript" });
+  expect(await call("preview", root, "blob.bin")).toMatchObject({ kind: "none", reason: expect.stringMatching(/No preview/) });
+  expect(await call("preview", root, "big.md")).toMatchObject({ kind: "none", reason: expect.stringMatching(/Too large/) });
+  await expect(call("preview", "bot:nope", "a.png")).rejects.toThrow(/Choose a folder/);
+});
