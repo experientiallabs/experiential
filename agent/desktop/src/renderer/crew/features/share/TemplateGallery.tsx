@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, Trash2 } from "lucide-react";
 import type { ShareApi, TemplateCard } from "../../../../main/crew-features/share.js";
 import { BotAvatar } from "../../Avatar.js";
+import { Button, buttonClass, EmptyState, IconButton } from "../../../ui/index.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf, Problem, ShareDialog } from "./ShareDialog.js";
 import { openShare } from "./store.js";
@@ -14,14 +15,14 @@ function Card({ card, open, remove }: { card: TemplateCard; open: () => void; re
   const counts = card.kind === "team" ? `${t("sharing.count.bot", { count: card.bots.length })} · ${t("sharing.count.channel", { count: card.channels.length })}` : card.bots[0]?.role ?? t("sharing.kind.bot");
   return <div className="share-card-wrap">
     <button type="button" className="share-card" onClick={open} aria-label={`${card.name}: ${card.description || counts}`}>
-      <strong>{card.name}</strong>
+      <span className="share-card-head"><strong>{card.name}</strong><span className={buttonClass("secondary", "sm")} aria-hidden="true">{t("sharing.gallery.use")}</span></span>
       {card.description && <p>{card.description}</p>}
       <span className="share-card-foot">
-        <span className="share-faces">{card.bots.slice(0, 5).map((bot) => <BotAvatar key={bot.name} bot={bot} size={22} />)}</span>
+        <span className="share-faces">{card.bots.slice(0, 5).map((bot) => <BotAvatar key={bot.name} bot={bot} size={20} />)}</span>
         <span className="truncate">{counts}{card.skills ? ` · ${t("sharing.count.skill", { count: card.skills })}` : ""}</span>
       </span>
     </button>
-    {remove && <button type="button" className="icon-button share-card-remove" aria-label={t("sharing.gallery.removeNamed", { name: card.name })} title={t("common.remove")} onClick={remove}><Trash2 size={14} /></button>}
+    {remove && <IconButton className="share-card-remove" size={24} label={t("sharing.gallery.removeNamed", { name: card.name })} icon={<Trash2 size={14} />} onClick={remove} />}
   </div>;
 }
 
@@ -53,19 +54,20 @@ export function TemplateGallery({ close }: { close: () => void }) {
     { title: t("sharing.gallery.teams"), cards: shown.filter((card) => card.source === "builtin" && card.kind === "team") },
     { title: t("sharing.bots"), cards: shown.filter((card) => card.source === "builtin" && card.kind !== "team") },
   ];
-  return <ShareDialog title={t("sharing.templates")} wide close={close} footer={<>
-    <button type="button" className="button" onClick={() => openShare({ kind: "import" })}><Download size={14} />{t("sharing.importAction")}</button>
-  </>}>
-    <label className="share-link" aria-label={t("sharing.gallery.search")}>
-      <input type="search" placeholder={t("sharing.gallery.search")} value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
-    </label>
+  return <ShareDialog title={t("sharing.templates")} wide close={close}>
+    <div className="share-gallery-bar">
+      <label className="share-search"><Search size={14} aria-hidden="true" />
+        <input type="search" aria-label={t("sharing.gallery.search")} placeholder={t("sharing.gallery.search")} value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <Button icon={<Download size={14} />} onClick={() => openShare({ kind: "import" })}>{t("sharing.importAction")}</Button>
+    </div>
     {cards === null && !problem && <p className="text-xs text-muted">{t("sharing.loading")}</p>}
     {groups.filter((group) => group.cards.length).map((group) => <section key={group.title} aria-label={group.title} className="flex flex-col gap-2">
       <h3>{group.title}</h3>
       <div className="share-gallery">{group.cards.map((card) => <Card key={`${card.source}-${card.id}`} card={card} open={() => void open(card)}
         remove={card.source === "saved" ? () => void remove(card) : undefined} />)}</div>
     </section>)}
-    {cards !== null && !shown.length && <p className="flex items-center gap-2 text-xs text-muted"><Search size={13} />{t("sharing.gallery.noMatch", { query: query.trim() })}</p>}
+    {cards !== null && !shown.length && <EmptyState>{t("sharing.gallery.noMatch", { query: query.trim() })}</EmptyState>}
     <Problem text={problem} />
   </ShareDialog>;
 }

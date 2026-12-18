@@ -15,11 +15,21 @@ export type ShareScreen =
   | { kind: "publish"; token: string } | { kind: "publish"; target: ExportTarget };
 
 let current: ShareScreen | null = null;
+// Opened from Settings > Sharing: the sheet steps aside (one modal at a time) and comes back on close.
+let fromSettings = false;
 const listeners = new Set<() => void>();
 
 export function openShare(screen: ShareScreen | null): void {
   current = screen;
   for (const listener of listeners) listener();
+  if (!screen && fromSettings) { fromSettings = false; openSettings("share"); }
+}
+
+/** Opens a sharing screen in place of the Settings sheet; closing it returns to Settings > Sharing. */
+export function openShareFromSettings(screen: ShareScreen): void {
+  document.querySelector<HTMLDialogElement>("dialog.settings-sheet[open]")?.close();
+  fromSettings = true;
+  openShare(screen);
 }
 
 export function useShareScreen(): ShareScreen | null {
@@ -28,6 +38,7 @@ export function useShareScreen(): ShareScreen | null {
 
 /** Closes the sharing screen and opens Settings at Connectors. */
 export function openConnectorSettings(): void {
+  fromSettings = false;
   openShare(null);
   openSettings("connectors");
 }

@@ -21,7 +21,6 @@ import { messageOf } from "./ShareDialog.js";
 import { SharingSettings } from "./SharingSettings.js";
 import { SharingTab } from "./SharingTab.js";
 import { libraryRows, openShare, useShareScreen } from "./store.js";
-import { useConnectors } from "../../../components/Connectors.js";
 import { Fragment } from "react";
 import { TemplateGallery } from "./TemplateGallery.js";
 import "./department-exporters.js";
@@ -39,12 +38,10 @@ export function LibraryRow({ icon, label, line, open }: { icon: ReactNode; label
   </button>;
 }
 
-/** Apps, with a nudge to connect one while none is connected. */
+/** Apps: saved apps and which bots may use each connected app. */
 function AppsRow() {
   const t = useT();
-  const { rows } = useConnectors();
-  const connected = rows.filter((row) => row.connectionId).length;
-  return <LibraryRow icon={<Plug size={15} />} label={t("sharing.apps.title")} line={connected ? undefined : t("sharing.library.connect")} open={() => openShare({ kind: "apps" })} />;
+  return <LibraryRow icon={<Plug size={15} />} label={t("sharing.apps.title")} open={() => openShare({ kind: "apps" })} />;
 }
 
 /** The sidebar's Library section: Templates, Apps, then rows other features add. */

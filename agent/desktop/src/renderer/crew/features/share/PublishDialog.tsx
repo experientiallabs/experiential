@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { ExportCardView, ExportTarget, PublishRequestInput, ShareApi } from "../../../../main/crew-features/share.js";
 import { useConnectors } from "../../../components/Connectors.js";
 import { crewFeature } from "../../view.js";
+import { Checkbox } from "../../../ui/index.js";
 import { messageOf, Problem, ShareDialog } from "./ShareDialog.js";
 import { openConnectorSettings } from "./store.js";
 import { useT } from "../../locales/use-locale.js";
@@ -50,7 +51,7 @@ export function PublishDialog({ token, target, fileName, close }: { token?: stri
     </ShareDialog>;
   }
   return <ShareDialog title={t("sharing.publish.title")} close={close} footer={<>
-    <button type="button" className="button mr-auto" disabled={busy} onClick={() => void api.openUpload(request).catch((error) => setProblem(messageOf(error)))}>{t("sharing.publish.upload")}</button>
+    <button type="button" className="button me-auto" disabled={busy} onClick={() => void api.openUpload(request).catch((error) => setProblem(messageOf(error)))}>{t("sharing.publish.upload")}</button>
     <button type="button" className="button" onClick={close}>{t("common.cancel")}</button>
     <button type="submit" form="share-publish" className="button primary" disabled={busy || !connected || !request.repo.trim()}>{busy ? t("sharing.publish.busy") : t("sharing.publish.action")}</button>
   </>}>
@@ -64,8 +65,8 @@ export function PublishDialog({ token, target, fileName, close }: { token?: stri
         <label className="crew-field min-w-0 flex-1">{t("sharing.publish.branch")}<input value={request.base} onChange={(event) => set({ base: event.target.value })} /></label>
         <label className="crew-field min-w-0 flex-[2]">{t("sharing.publish.file")}<input value={request.path} onChange={(event) => set({ path: event.target.value })} /></label>
       </div>
-      <label className="share-check"><input type="checkbox" checked={request.pullRequest} onChange={(event) => set({ pullRequest: event.target.checked })} />
-        <span>{t("sharing.publish.pull")}<span>{request.base ? t("sharing.publish.pullLine", { branch: request.base }) : t("sharing.publish.pullLineAny")}</span></span></label>
+      <Checkbox checked={request.pullRequest} onChange={(event) => set({ pullRequest: event.target.checked })} label={t("sharing.publish.pull")}
+        description={request.base ? t("sharing.publish.pullOff", { branch: request.base }) : t("sharing.publish.pullOffAny")} />
     </form>
     <Problem text={problem} />
   </ShareDialog>;

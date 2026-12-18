@@ -37,7 +37,7 @@ export function ExportDialog({ target: initial, close }: { target: ExportTarget;
   const title = summary ? t("sharing.export.titleNamed", { name: summary.name }) : t("sharing.export.title");
   const removed = summary?.removedSecrets ?? 0;
   return <ShareDialog title={title} close={close} footer={<>
-    <button type="button" className="button mr-auto" disabled={!summary || busy} onClick={() => void act(async () => {
+    <button type="button" className="button me-auto" disabled={!summary || busy} onClick={() => void act(async () => {
       const text = showText ?? await api.preview(target);
       setShowText(text);
       await window.desktop.copyText(text);
@@ -62,7 +62,7 @@ export function ExportDialog({ target: initial, close }: { target: ExportTarget;
       <h3>{summary.kind === "team" ? t("sharing.export.teamCounts", { bots: t("sharing.count.bot", { count: summary.bots.length }), channels: t("sharing.count.channel", { count: summary.channels.length }) }) : summary.kind === "channel" ? t("sharing.export.channelBots", { name: summary.name, count: summary.bots.length }) : t("sharing.export.profile")}</h3>
       <div className="share-list">
         {summary.bots.map((bot) => <div className="share-row" key={bot.name}>
-          <BotAvatar bot={bot} size={28} />
+          <BotAvatar bot={bot} size={32} />
           <span className="share-row-copy"><strong>{bot.name}</strong>
             <span>{[bot.role, bot.model ? modelName(bot.model) : "", bot.skills.length ? t("sharing.count.skill", { count: bot.skills.length }) : ""].filter(Boolean).join(" · ")}</span>
             {bot.connectors.length > 0 && <span>{t("sharing.export.uses", { names: bot.connectors.join(", ") })}</span>}
@@ -75,7 +75,7 @@ export function ExportDialog({ target: initial, close }: { target: ExportTarget;
     </section>}
     <p className="text-xs leading-5 text-muted">{t("sharing.export.never")}{removed ? ` ${t("sharing.export.willRemove", { count: removed })}` : ""}</p>
     {showText !== null && <pre className="share-preview" aria-label={t("sharing.crewFile")}>{showText}</pre>}
-    {done && <p role="status" className="text-xs text-accent">{done.text}{done.templates && <> <button type="button" className="underline" onClick={() => openShare({ kind: "gallery" })}>{t("sharing.export.openTemplates")}</button></>}</p>}
+    {done && <p role="status" className="text-xs text-ink-soft">{done.text}{done.templates && <> <button type="button" className="underline" onClick={() => openShare({ kind: "gallery" })}>{t("sharing.export.openTemplates")}</button></>}</p>}
     <Problem text={problem} />
   </ShareDialog>;
 }
