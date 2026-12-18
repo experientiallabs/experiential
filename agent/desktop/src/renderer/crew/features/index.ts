@@ -4,3 +4,4 @@
  * See `../EXTENDING.md`.
  */
 import "./skills/index.js";
+import "./board/index.js";

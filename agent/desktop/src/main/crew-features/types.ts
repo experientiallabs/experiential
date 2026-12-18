@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, Turn } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 import type { DesktopSkills } from "../skills.js";
 
@@ -52,6 +52,8 @@ export interface CrewAppServices {
   pickSaveTarget(options: { title: string; defaultName: string }): Promise<string | null>;
   /** A yes/no question in a native dialog; destructive actions confirm here. */
   confirm(message: string, detail: string, action: string): Promise<boolean>;
+  /** A conversation's saved turns (bounded like the window's history), to read how a run ended. */
+  history?(conversationId: string): Promise<Turn[]>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
