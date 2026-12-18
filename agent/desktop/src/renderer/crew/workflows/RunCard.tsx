@@ -6,9 +6,10 @@
 import { useEffect, useState } from "react";
 import type { Turn } from "../../../shared.js";
 import { classify, toolCalls } from "../../../main/crew/workflows/classify.js";
-import { RUN_HEADER, RUN_TOOL, type RunRecord, type RunStep, type Step, type Workflow } from "../../../main/crew/workflows/types.js";
+import { COMPUTER_ACTION_TOOLS, RUN_HEADER, RUN_TOOL, type RunRecord, type RunStep, type Step, type Workflow } from "../../../main/crew/workflows/types.js";
 import type { ToolView } from "../../events.js";
 import type { CrewView } from "../slots/types.js";
+import { useT } from "../locales/use-locale.js";
 import { api, problemText, useRun, useWorkflows } from "./store.js";
 import { LinkButton, plural, StateIcon, type RowState } from "./ui.js";
 
@@ -37,7 +38,20 @@ function rowState(step: RunStep | undefined, run: RunRecord, running: boolean): 
   }
 }
 
-function Row({ step, state, record, indent }: { step: Step; state: RowState; record: RunStep | undefined; indent: boolean }) {
+/** A computer step's progress: "{done} of {total}" while it works or after, and where the exact actions stopped. */
+function ActionProgress({ step, state, record, live }: { step: Step; state: RowState; record: RunStep | undefined; live: number }) {
+  const t = useT();
+  if (step.kind !== "computer" || step.actions.length < 2) return null;
+  const total = step.actions.length;
+  const done = state === "running" ? Math.min(live, total) : record?.progress?.done;
+  return done === undefined ? null : <span className="shrink-0 text-[11px] tabular-nums text-muted">{t("workflows.computer.progress", { done, total })}</span>;
+}
+function StoppedLine({ stoppedAt }: { stoppedAt: { action: number; why: string } }) {
+  const t = useT();
+  return <p className="ml-5 text-xs text-muted">{t("workflows.computer.stopped", { action: stoppedAt.action, why: stoppedAt.why })}</p>;
+}
+
+function Row({ step, state, record, indent, live = 0 }: { step: Step; state: RowState; record: RunStep | undefined; indent: boolean; live?: number }) {
   const muted = state === "waiting" || state === "skipped" || state === "not-taken";
   return <li className={`py-1 ${indent ? "ml-5" : ""}`}>
     <div className="flex items-center gap-2 text-[13px]">
@@ -46,7 +60,9 @@ function Row({ step, state, record, indent }: { step: Step; state: RowState; rec
       {state === "skipped" && <span className="text-[11px] text-muted">skipped</span>}
       {state === "not-taken" && <span className="text-[11px] text-muted">not this time</span>}
       {step.judgement && <span className="shrink-0 font-mono text-[10px] tracking-[.08em] text-muted">AI</span>}
+      {step.kind === "computer" && <ActionProgress step={step} state={state} record={record} live={live} />}
     </div>
+    {step.kind === "computer" && record?.progress?.stoppedAt && state !== "running" && <StoppedLine stoppedAt={record.progress.stoppedAt} />}
     {record?.error && <p className="ml-5 text-xs text-danger">{record.error}</p>}
     {record?.check && <p className={`ml-5 text-xs ${record.check.passed ? "text-muted" : "text-danger"}`}>{record.check.passed ? "Check passed" : "Check failed"}: {record.check.text}</p>}
     {record?.output && step.kind === "delegate" && <details className="ml-5 text-xs"><summary className="cursor-pointer text-muted">What came back</summary>
@@ -54,13 +70,13 @@ function Row({ step, state, record, indent }: { step: Step; state: RowState; rec
   </li>;
 }
 
-function Steps({ workflow, run, running }: { workflow: Workflow; run: RunRecord; running: boolean }) {
+function Steps({ workflow, run, running, live }: { workflow: Workflow; run: RunRecord; running: boolean; live: number }) {
   const byId = new Map(run.steps.map((step) => [step.id, step]));
   return <ol className="mt-2">
     {workflow.steps.map((step) => {
       const record = byId.get(step.id);
       const state = rowState(record, run, running);
-      if (step.kind !== "decide") return step.when ? null : <Row key={step.id} step={step} state={state} record={record} indent={false} />;
+      if (step.kind !== "decide") return step.when ? null : <Row key={step.id} step={step} state={state} record={record} indent={false} live={live} />;
       const chosen = run.chosen[step.id];
       return <li key={step.id} className="py-1">
         <div className="flex items-center gap-2 text-[13px]"><StateIcon state={state} /><span className="min-w-0 flex-1 truncate">Decide: {step.question}</span></div>
@@ -70,7 +86,7 @@ function Steps({ workflow, run, running }: { workflow: Workflow; run: RunRecord;
           const branch = workflow.steps.filter((entry) => entry.when?.decide === step.id && entry.when.case === item.name);
           if (!branch.length) return null;
           return <div key={item.name} className="ml-5 mt-1"><p className="text-[11px] text-muted">If {item.name}</p>
-            <ol>{branch.map((entry) => <Row key={entry.id} step={entry} state={rowState(byId.get(entry.id), run, running)} record={byId.get(entry.id)} indent />)}</ol></div>;
+            <ol>{branch.map((entry) => <Row key={entry.id} step={entry} state={rowState(byId.get(entry.id), run, running)} record={byId.get(entry.id)} indent live={live} />)}</ol></div>;
         })}
       </li>;
     })}
@@ -124,6 +140,8 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
   };
   // A path for a case nobody saved: the bot's own steps after its last call to the run.
   const lastCall = calls.findIndex((call) => call.id === toolId);
+  // Desktop actions the bot finished since its last call to the run: a working computer step's progress.
+  const live = calls.slice(lastCall + 1).filter((call) => (COMPUTER_ACTION_TOOLS as readonly string[]).includes(call.name) && call.done && !call.error).length;
   const pathSteps = calls.slice(lastCall + 1).flatMap((call) => { const classified = classify(call); return classified && !call.error ? [classified.step] : []; });
 
   return <section className="my-2 max-w-[560px] rounded-[10px] bg-surface-subtle px-4 py-3" aria-label={`Run of ${run.name}`}>
@@ -132,7 +150,7 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
       <span className={`shrink-0 text-xs ${stopped ? "text-danger" : "text-muted"}`}>{pill}</span>
     </div>
     <p className="text-[11px] text-muted">/{run.name} · {status}</p>
-    <Steps workflow={workflow} run={run} running={running} />
+    <Steps workflow={workflow} run={run} running={running} live={live} />
     <div className="mt-2 flex flex-wrap items-center gap-1">
       {stopped && failedStep && !running && <LinkButton onClick={() => view.insert(`Go on with the run from "${failedStep.label}": resume run ${run.token}.`)}>Go on</LinkButton>}
       {run.unsavedCase && !running && !notice && pathSteps.length > 0 && <LinkButton onClick={() => act(() => api.addPath(run.name, run.unsavedCase!.decide, run.unsavedCase!.case, pathSteps), `"${run.unsavedCase!.case}" path added`)}>Add path</LinkButton>}

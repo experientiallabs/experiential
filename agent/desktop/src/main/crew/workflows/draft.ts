@@ -58,6 +58,10 @@ function withInput(step: Step, value: string, name: string): { step: Step; used:
     }
     case "browser": return { step: { ...step, url: swap(step.url) }, used: step.url === value };
     case "file": return { step: { ...step, path: swap(step.path), content: swap(step.content) }, used: step.path === value || step.content === value };
+    case "computer": {
+      const actions = step.actions.map((action) => ({ ...action, args: Object.fromEntries(Object.entries(action.args).map(([key, item]) => [key, swap(item)])) }));
+      return { step: { ...step, actions }, used: step.actions.some((action) => Object.values(action.args).some((item) => item === value)) };
+    }
     default: return { step, used: false };
   }
 }
@@ -68,6 +72,7 @@ const strings = (step: Step): string[] => {
     case "app": return Object.values(step.args).filter((item): item is string => typeof item === "string");
     case "ai": return [step.instruction];
     case "delegate": return step.tasks.map((task) => task.task);
+    case "computer": return step.actions.flatMap((action) => Object.values(action.args).filter((item): item is string => typeof item === "string"));
     default: return [];
   }
 };
@@ -146,6 +151,7 @@ export function renameRefs(step: Step, ids: Map<string, string>, args: Map<strin
     case "browser": return { ...base, url: mapValue(base.url, ids, args) };
     case "file": return { ...base, path: mapValue(base.path, ids, args), content: mapValue(base.content, ids, args) };
     case "ai": return base.input ? { ...base, input: mapValue(base.input, ids, args) as Ref } : base;
+    case "computer": return { ...base, actions: base.actions.map((action) => ({ ...action, args: Object.fromEntries(Object.entries(action.args).map(([key, item]) => [key, mapValue(item, ids, args)])) })) };
     case "decide": return { ...base, cases: base.cases.map((item) => item.rules ? { ...item, rules: item.rules.map((rule) => mapRule(rule, ids)) } : item) };
     default: return base;
   }

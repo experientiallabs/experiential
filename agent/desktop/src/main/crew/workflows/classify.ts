@@ -4,7 +4,7 @@
  */
 import type { RunEvent } from "../../../shared.js";
 import { isReadTool, oneLine, stepLine } from "./format.js";
-import { EDIT_TOOL, RUN_TOOL, type Step } from "./types.js";
+import { COMPUTER_ACTION_TOOLS, EDIT_TOOL, LIMITS, RUN_TOOL, type ComputerActionTool, type Step, type Value } from "./types.js";
 
 /** One tool call of a turn, as it stands. */
 export interface ToolCall { id: string; name: string; args: Record<string, unknown>; output: string; done: boolean; error: boolean }
@@ -24,7 +24,10 @@ export type LooseStep = Step extends infer S ? S extends Step ? Omit<S, "id"> & 
 export interface Classified { step: LooseStep; read: boolean }
 
 /** Exploration of the bot's own folder: never a step. */
-const QUIET_TOOLS = new Set(["read", "grep", "find", "ls", "todo_write", "ask_user", "web_search", RUN_TOOL, EDIT_TOOL]);
+const QUIET_TOOLS = new Set(["read", "grep", "find", "ls", "todo_write", "ask_user", "web_search", RUN_TOOL, EDIT_TOOL,
+  // Looking at the screen and picking a computer: a computer step looks again itself before each action.
+  "computer_screenshot", "computer_view_frame", "computer_select", "computer_request_access"]);
+const isComputerAction = (name: string): name is ComputerActionTool => (COMPUTER_ACTION_TOOLS as readonly string[]).includes(name);
 const MEDIA = new Map([["generate_image", "Make an image"], ["edit_image", "Edit an image"], ["speak", "Make a voice clip"], ["transcribe", "Transcribe a recording"], ["generate_video", "Make a video"]]);
 const NOISE = /^(?:cd|pwd|echo|export|set|true|clear|sleep|source|\.)(?:\s|$)/;
 const READ_COMMANDS = /^(?:ls|cat|head|tail|grep|rg|find|wc|which|tree|stat|file|du|df|env|printenv|date|whoami|uname|less|more|jq|sort|uniq|diff|type|command)(?:\s|$)/;
@@ -81,6 +84,10 @@ export function classify(call: ToolCall): Classified | null {
       }
       return null;
     }
+    case "request_hand_off": {
+      const reason = oneLine(str(args.reason), 200);
+      return labelled({ kind: "ai", label: "Hand the screen to you", judgement: true, instruction: `Ask the user to take the screen with request_hand_off${reason ? `: ${reason}` : ""}.` }, false);
+    }
     case "subagent": {
       const tasks = (Array.isArray(args.tasks) ? args.tasks as Record<string, unknown>[] : [])
         .map((task) => ({ bot: str(task.agent) || str(task.name) || "a teammate", task: str(task.task).slice(0, 8_000) }))
@@ -88,6 +95,11 @@ export function classify(call: ToolCall): Classified | null {
       return tasks.length ? labelled({ kind: "delegate", label: "", judgement: true, tasks }, false) : null;
     }
     default: {
+      if (isComputerAction(name)) {
+        const values: Record<string, Value> = {};
+        for (const [key, value] of Object.entries(args)) values[key] = typeof value === "string" ? value : JSON.stringify(value);
+        return labelled({ kind: "computer", label: "", actions: [{ tool: name, args: values }] }, false);
+      }
       const media = MEDIA.get(name);
       if (media) {
         const prompt = str(args.prompt) || str(args.text) || str(args.path);
@@ -110,7 +122,13 @@ export function runSteps(calls: readonly ToolCall[]): { call: ToolCall; classifi
     if (!classified) continue;
     const key = `${call.name}:${call.name === "bash" ? str(call.args.command).trim().split(/\s+/)[0] : ""}`;
     if (call.done && call.error) { failedTries.set(key, (failedTries.get(key) ?? 0) + 1); continue; }
-    result.push({ call, classified, tries: 1 + (failedTries.get(key) ?? 0) });
+    const previous = result.at(-1);
+    // Desktop actions in a row make one computer step, up to its action limit.
+    if (classified.step.kind === "computer" && previous?.classified.step.kind === "computer" && previous.classified.step.actions.length < LIMITS.computerActions) {
+      const actions = [...previous.classified.step.actions, ...classified.step.actions];
+      const label = stepLine({ id: "s1", kind: "computer", label: "", actions });
+      result[result.length - 1] = { ...previous, classified: { ...previous.classified, step: { ...previous.classified.step, label, actions } }, tries: previous.tries + (failedTries.get(key) ?? 0) };
+    } else result.push({ call, classified, tries: 1 + (failedTries.get(key) ?? 0) });
     failedTries = new Map([...failedTries].filter(([other]) => other !== key));
   }
   return result;

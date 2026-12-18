@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { withDependents } from "../../../main/crew/workflows/draft.js";
-import { INPUT_NAME, slugify } from "../../../main/crew/workflows/format.js";
+import { actionLine, INPUT_NAME, slugify } from "../../../main/crew/workflows/format.js";
 import { LIMITS, timeoutOf, type DraftStep, type Step, type Value, type WorkflowDraft, type WorkflowInput } from "../../../main/crew/workflows/types.js";
 import { JudgementTag, plural } from "./ui.js";
 
@@ -19,6 +19,7 @@ export function stepDetail(step: Step): string {
     case "decide": return `${step.question}\n${step.cases.map((item) => `- ${item.name}`).join("\n")}`;
     case "delegate": return step.tasks.map((task) => `${task.bot}: ${task.task}`).join("\n\n");
     case "program": return `${step.file} (${step.language})\n\n${step.source}`;
+    case "computer": return step.actions.map((action, index) => `${index + 1}. ${actionLine(action)}`).join("\n");
   }
 }
 
