@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-test("navigates Settings tabs and restores the selected appearance on launch", async () => {
+test("navigates Settings tabs, copies connector codes, and restores the selected appearance on launch", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-appearance-e2e-"));
   let application: ElectronApplication | undefined;
   const launch = async () => {
@@ -33,6 +33,36 @@ test("navigates Settings tabs and restores the selected appearance on launch", a
     await expect(connectors.getByRole("button", { name: "Connect GitHub" })).toBeDisabled();
     await expect(connectors.getByRole("button", { name: "Connect Slack" })).toBeDisabled();
     await expect.poll(() => connectors.locator("img").evaluateAll(images => images.every(image => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await application!.evaluate(({ BrowserWindow, clipboard, ipcMain }) => {
+      const code = "DEMO-CODE";
+      ipcMain.removeHandler("desktop:connectors");
+      ipcMain.handle("desktop:connectors", () => [
+        { id: "github", configured: true, pending: { code } },
+        { id: "slack", configured: true, pending: {} },
+      ]);
+      let rejectWrite = true;
+      clipboard.writeText = async text => {
+        if (rejectWrite) {
+          rejectWrite = false;
+          throw new Error("Clipboard unavailable.");
+        }
+        if (text !== code) throw new Error("Only the authorization code should be copied.");
+      };
+      BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "connectors-changed" });
+    });
+    const github = connectors.getByRole("listitem").filter({ hasText: "GitHub" });
+    const slack = connectors.getByRole("listitem").filter({ hasText: "Slack" });
+    const instruction = github.getByRole("status");
+    const copy = github.getByRole("button", { name: "Copy authorization code" });
+    await expect(instruction).toHaveText("Enter DEMO-CODE on GitHub.");
+    const lineHeight = await instruction.evaluate(note => parseFloat(getComputedStyle(note).lineHeight));
+    expect((await instruction.boundingBox())?.height).toBe(lineHeight);
+    await expect(slack.getByRole("button", { name: "Copy authorization code" })).toHaveCount(0);
+    await copy.press("Enter");
+    await expect(instruction).toContainText("Could not copy.");
+    await copy.press("Enter");
+    await expect(instruction).toContainText("Code copied.");
+    await page.getByRole("tab", { name: "Connectors" }).focus();
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByRole("radio", { name: "System" })).toBeChecked();
     const browserAccess = page.getByRole("switch", { name: "Browser access" });
