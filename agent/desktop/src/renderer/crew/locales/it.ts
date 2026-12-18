@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const it: Messages = {
   ...autoChatPacks["it"],
   ...queuePacks["it"],
   ...chatSlotsPacks["it"],
+  ...knowledgePanesPacks["it"],
   "common.back": "Indietro",
   "common.cancel": "Annulla",
   "common.continue": "Continua",
@@ -402,7 +404,6 @@ export const it: Messages = {
   "crew.empty.createCrew": "Crea questa crew",
   "crew.empty.footnote": "I bot girano sul tuo computer, ognuno nella sua cartella, e chiamano i modelli tramite il tuo gateway Experiential. Puoi modificare ogni bot in seguito.",
 
-  "crew.preview.label": "Anteprima di {path}",
   "crew.preview.showInFolder": "Mostra nella cartella",
   "crew.preview.close": "Chiudi anteprima",
   "crew.preview.loading": "Caricamento anteprima...",

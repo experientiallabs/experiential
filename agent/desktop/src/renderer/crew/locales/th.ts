@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const th: Messages = {
   ...autoChatPacks["th"],
   ...queuePacks["th"],
   ...chatSlotsPacks["th"],
+  ...knowledgePanesPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",
@@ -402,7 +404,6 @@ export const th: Messages = {
   "crew.empty.createCrew": "สร้างทีมนี้",
   "crew.empty.footnote": "บอททำงานบนคอมพิวเตอร์ของคุณ แต่ละตัวในโฟลเดอร์ของตัวเอง และเรียกโมเดลผ่านเกตเวย์ Experiential ของคุณ คุณแก้ไขบอททุกตัวได้ภายหลัง",
 
-  "crew.preview.label": "แสดงตัวอย่าง {path}",
   "crew.preview.showInFolder": "แสดงในโฟลเดอร์",
   "crew.preview.close": "ปิดตัวอย่าง",
   "crew.preview.loading": "กำลังโหลดตัวอย่าง...",

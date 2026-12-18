@@ -4,6 +4,6 @@ export { AppliedChangeCard, ConnectorCard, NoticeCard, PendingCards, ProfileChan
 export { ApprovalLevelChip, BotApprovalSettings } from "./ApprovalLevel.js";
 export { TeammateQuestion } from "./TeammateQuestion.js";
 export { TurnFiles } from "./TurnFiles.js";
-export { FilePane } from "./FilePane.js";
-export { closeFilePane, openFilePane, turnFileChanges, useFilePaneTarget, type TurnFileChange } from "./turn-files.js";
+export { FileBody } from "./FilePane.js";
+export { FILE_PANE, openFilePane, turnFileChanges, type FilePanePayload, type TurnFileChange } from "./turn-files.js";
 export { usePendingCards } from "./pending.js";

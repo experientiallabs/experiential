@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const uk: Messages = {
   ...autoChatPacks["uk"],
   ...queuePacks["uk"],
   ...chatSlotsPacks["uk"],
+  ...knowledgePanesPacks["uk"],
   "common.back": "Назад",
   "common.cancel": "Скасувати",
   "common.continue": "Продовжити",
@@ -418,7 +420,6 @@ export const uk: Messages = {
   "crew.empty.createCrew": "Створити цю команду",
   "crew.empty.footnote": "Боти працюють на вашому комп'ютері, кожен у своїй теці, і звертаються до моделей через ваш шлюз Experiential. Будь-якого бота можна змінити пізніше.",
 
-  "crew.preview.label": "Перегляд {path}",
   "crew.preview.showInFolder": "Показати в теці",
   "crew.preview.close": "Закрити перегляд",
   "crew.preview.loading": "Завантаження перегляду...",

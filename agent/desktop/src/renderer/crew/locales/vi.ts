@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const vi: Messages = {
   ...autoChatPacks["vi"],
   ...queuePacks["vi"],
   ...chatSlotsPacks["vi"],
+  ...knowledgePanesPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",
@@ -402,7 +404,6 @@ export const vi: Messages = {
   "crew.empty.createCrew": "Tạo đội này",
   "crew.empty.footnote": "Bot chạy trên máy tính của bạn, mỗi bot trong thư mục riêng, và gọi mô hình qua cổng Experiential của bạn. Bạn có thể sửa từng bot sau.",
 
-  "crew.preview.label": "Xem trước {path}",
   "crew.preview.showInFolder": "Hiện trong thư mục",
   "crew.preview.close": "Đóng xem trước",
   "crew.preview.loading": "Đang tải bản xem trước...",

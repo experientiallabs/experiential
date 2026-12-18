@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const tr: Messages = {
   ...autoChatPacks["tr"],
   ...queuePacks["tr"],
   ...chatSlotsPacks["tr"],
+  ...knowledgePanesPacks["tr"],
   "common.back": "Geri",
   "common.cancel": "İptal",
   "common.continue": "Devam",
@@ -402,7 +404,6 @@ export const tr: Messages = {
   "crew.empty.createCrew": "Bu ekibi oluştur",
   "crew.empty.footnote": "Botlar bilgisayarında, her biri kendi klasöründe çalışır ve modellere Experiential ağ geçidin üzerinden erişir. Her botu sonra düzenleyebilirsin.",
 
-  "crew.preview.label": "{path} önizlemesi",
   "crew.preview.showInFolder": "Klasörde göster",
   "crew.preview.close": "Önizlemeyi kapat",
   "crew.preview.loading": "Önizleme yükleniyor...",

@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const zh: Messages = {
   ...autoChatPacks["zh"],
   ...queuePacks["zh"],
   ...chatSlotsPacks["zh"],
+  ...knowledgePanesPacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",
@@ -402,7 +404,6 @@ export const zh: Messages = {
   "crew.empty.createCrew": "创建这个团队",
   "crew.empty.footnote": "机器人在你的电脑上运行，各自使用自己的文件夹，并通过你的 Experiential 网关调用模型。之后你可以编辑每个机器人。",
 
-  "crew.preview.label": "预览 {path}",
   "crew.preview.showInFolder": "在文件夹中显示",
   "crew.preview.close": "关闭预览",
   "crew.preview.loading": "正在加载预览…",

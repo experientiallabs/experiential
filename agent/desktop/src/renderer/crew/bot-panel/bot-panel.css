@@ -15,11 +15,13 @@
 .crew-bp-link { margin-left: auto; padding: 2px 4px; border-radius: 6px; font-size: 12px; color: var(--color-accent); }
 .crew-bp-link:hover { background: var(--color-hover); }
 
-.crew-bp-tabs { position: sticky; top: -16px; z-index: 1; flex: none; display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--color-line); background: var(--color-background); }
-.crew-bp-tabs button { flex: none; margin-bottom: -1px; padding: 8px; border-bottom: 2px solid transparent; font-size: 12px; color: var(--color-muted); }
-.crew-bp-tabs button:hover { color: var(--color-ink); }
-.crew-bp-tabs button[aria-selected="true"] { border-bottom-color: var(--color-ink); color: var(--color-ink); }
-.crew-bp-tabs button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.crew-bp-tabs.crew-tabs { position: sticky; top: -16px; z-index: 1; flex: none; display: flex; gap: 4px; margin: 0; overflow: hidden; border-bottom: 1px solid var(--color-line); background: var(--color-background); }
+.crew-bp-tabs .crew-tabs-measure > span { padding: 8px; }
+.crew-bp-tabs.crew-tabs .crew-tabs-more { padding: 8px; font-size: 12px; color: var(--color-muted); }
+.crew-bp-tabs.crew-tabs button { flex: none; margin-bottom: -1px; padding: 8px; border-bottom: 2px solid transparent; font-size: 12px; color: var(--color-muted); }
+.crew-bp-tabs.crew-tabs button:hover { color: var(--color-ink); }
+.crew-bp-tabs.crew-tabs button[aria-selected="true"] { border-bottom-color: var(--color-ink); color: var(--color-ink); }
+.crew-bp-tabs.crew-tabs button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .crew-bp-body { min-width: 0; }
 .crew-bp-stack { display: flex; flex-direction: column; gap: 16px; }
 .crew-bp-heading { display: flex; align-items: center; }

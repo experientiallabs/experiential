@@ -3,11 +3,13 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 
 export const ko: Messages = {
   ...autoChatPacks["ko"],
   ...queuePacks["ko"],
   ...chatSlotsPacks["ko"],
+  ...knowledgePanesPacks["ko"],
   "common.back": "뒤로",
   "common.cancel": "취소",
   "common.continue": "계속",
@@ -402,7 +404,6 @@ export const ko: Messages = {
   "crew.empty.createCrew": "이 크루 만들기",
   "crew.empty.footnote": "봇은 내 컴퓨터에서 각자의 폴더로 실행되며, Experiential 게이트웨이를 통해 모델을 호출합니다. 모든 봇은 나중에 편집할 수 있습니다.",
 
-  "crew.preview.label": "{path} 미리 보기",
   "crew.preview.showInFolder": "폴더에서 보기",
   "crew.preview.close": "미리 보기 닫기",
   "crew.preview.loading": "미리 보기 불러오는 중...",
