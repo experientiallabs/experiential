@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "experiential"
-version = "0.7.288"
+version = "0.7.289"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
