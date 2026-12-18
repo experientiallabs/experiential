@@ -8,6 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { openBoard, boardApi } from "../board/state.js";
 import { FormDialog, openKnowledgeDialog, useKnowledgeDialog, type KnowledgeDialog } from "./dialogs.js";
+import { Button, Select } from "../../../ui/index.js";
 
 const automations = crewFeature<AutomationsApi>(AUTOMATIONS_FEATURE);
 const problemOf = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -37,21 +38,17 @@ function WorkDialog({ dialog, roster }: { dialog: Extract<KnowledgeDialog, { kin
     } catch (error) { setProblem(problemOf(error)); } finally { setBusy(false); }
   }
   return <FormDialog label={t("knowledge.work.title")} close={close} submit={() => void submit()} footer={<>
-    <button type="button" className="button" onClick={() => { close(); openBoard(); }}>{t("knowledge.work.openBoard")}</button>
-    <button type="submit" className="button primary" disabled={busy || !titleOf(draft.excerpt)}>{t("knowledge.work.add")}</button>
+    <Button className="mr-auto" onClick={() => { close(); openBoard(); }}>{t("knowledge.work.openBoard")}</Button>
+    <Button type="submit" variant="primary" disabled={busy || !titleOf(draft.excerpt)}>{t("knowledge.work.add")}</Button>
   </>}>
-    <label className="crew-field">{t("knowledge.work.team")}
-      <select value={draft.channelId} onChange={(event) => set({ channelId: event.target.value, ownerId: "" })}>
-        <option value="">{t("knowledge.work.noTeam")}</option>
-        {roster.channels.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-      </select>
-    </label>
-    <label className="crew-field">{t("knowledge.work.owner")}
-      <select value={draft.ownerId} onChange={(event) => set({ ownerId: event.target.value })}>
-        <option value="">{t("knowledge.work.nobody")}</option>
-        {owners.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-      </select>
-    </label>
+    <div className="crew-field"><span>{t("knowledge.work.team")}</span>
+      <Select label={t("knowledge.work.team")} value={draft.channelId} onChange={(value) => set({ channelId: value, ownerId: "" })}
+        options={[{ value: "", label: t("knowledge.work.noTeam") }, ...roster.channels.map((entry) => ({ value: entry.id, label: entry.name }))]} />
+    </div>
+    <div className="crew-field"><span>{t("knowledge.work.owner")}</span>
+      <Select label={t("knowledge.work.owner")} value={draft.ownerId} onChange={(value) => set({ ownerId: value })}
+        options={[{ value: "", label: t("knowledge.work.nobody") }, ...owners.map((bot) => ({ value: bot.id, label: bot.name }))]} />
+    </div>
     <label className="crew-field">{t("knowledge.work.excerpt")}
       <textarea value={draft.excerpt} maxLength={BOARD_LIMITS.detail} autoFocus onChange={(event) => set({ excerpt: event.target.value })} />
       <span className="crew-field-hint">{t("knowledge.work.excerptHint")}</span>
@@ -89,8 +86,8 @@ function ScheduleDialog({ dialog, view }: { dialog: Extract<KnowledgeDialog, { k
     } catch (error) { setProblem(problemOf(error)); } finally { setBusy(false); }
   }
   return <FormDialog label={t("knowledge.schedule.title")} close={close} submit={() => void submit()} footer={<>
-    <button type="button" className="button" onClick={close}>{t("knowledge.cancel")}</button>
-    <button type="submit" className="button primary" disabled={busy || !text.trim()}>{t("knowledge.schedule.save")}</button>
+    <Button onClick={close}>{t("knowledge.cancel")}</Button>
+    <Button type="submit" variant="primary" disabled={busy || !text.trim()}>{t("knowledge.schedule.save")}</Button>
   </>}>
     <label className="crew-field">{t("knowledge.schedule.message", { room })}
       <textarea value={text} autoFocus onChange={(event) => setText(event.target.value)} />

@@ -2,6 +2,7 @@ import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type R
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { FilesPreview, FilesTable } from "../../../../main/crew-features/files-types.js";
 import { Markdown } from "../../../components/Markdown.js";
+import { Tabs } from "../../../ui/index.js";
 import { diffLines, foldUnchanged } from "./diff.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 
@@ -55,11 +56,16 @@ export function TableViewer({ table, sheet, sheets, sheetIndex, selectSheet }: {
       return sort.descending ? -order : order;
     });
   }, [body, query, sort]);
-  const tabs = sheets && sheets.length > 1 && selectSheet && <div className="files-sheets" role="tablist" aria-label={t("knowledge.files.sheets")}>
-    {sheets.map((name, index) => <button key={index} type="button" role="tab" aria-selected={index === (sheetIndex ?? 0)} onClick={() => selectSheet(index)}>{name}</button>)}
+  const tabs = sheets && sheets.length > 1 && selectSheet && <div className="files-sheets">
+    <Tabs label={t("knowledge.files.sheets")} tabs={sheets.map((name, index) => ({ id: String(index), label: name }))} selected={String(sheetIndex ?? 0)} onSelect={(id) => selectSheet(Number(id))} />
   </div>;
   if (!header) return <>{tabs}<p className="files-note">{t("knowledge.files.sheetEmpty")}</p></>;
   const total = Math.max(0, table.totalRows - 1);
+  // A column whose filled cells are all numbers reads right-aligned, header included.
+  const numericColumns = Array.from({ length: table.columns }, (_value, column) => {
+    const filled = body.map((row) => row[column]?.trim() ?? "").filter(Boolean);
+    return filled.length > 0 && filled.every((cell) => /^[-+]?[\d,]*\.?\d+%?$/.test(cell));
+  });
   return <div className="files-table">
     {tabs}
     <div className="files-table-bar">
@@ -71,11 +77,11 @@ export function TableViewer({ table, sheet, sheets, sheetIndex, selectSheet }: {
       <table>
         <thead><tr>{Array.from({ length: table.columns }, (_value, column) => {
           const active = sort?.column === column;
-          return <th key={column} aria-sort={active ? (sort.descending ? "descending" : "ascending") : "none"}>
+          return <th key={column} data-number={numericColumns[column] ? "" : undefined} aria-sort={active ? (sort.descending ? "descending" : "ascending") : "none"}>
             <button type="button" onClick={() => setSort(active && sort.descending ? null : { column, descending: active })}>{header[column] ?? ""}</button>
           </th>;
         })}</tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={index}>{Array.from({ length: table.columns }, (_value, column) => <td key={column}>{row[column] ?? ""}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map((row, index) => <tr key={index}>{Array.from({ length: table.columns }, (_value, column) => <td key={column} data-number={numericColumns[column] ? "" : undefined}>{row[column] ?? ""}</td>)}</tr>)}</tbody>
       </table>
     </div>
   </div>;

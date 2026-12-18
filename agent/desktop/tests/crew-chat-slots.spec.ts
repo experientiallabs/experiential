@@ -55,7 +55,8 @@ test("Crew chat slots: a reply goes to memory, Team files and the board from its
     menu = await messageMenu(page, "user");
     await menu.getByRole("menuitem", { name: /^New work/ }).click();
     const dialog = page.getByRole("dialog", { name: "New work" });
-    await dialog.getByRole("combobox", { name: "Team" }).selectOption({ label: "Launch team" });
+    await dialog.getByRole("button", { name: /^Team:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Launch team" }).click();
     await dialog.getByRole("textbox", { name: "What to do" }).fill("Write the weekly report\nUse the numbers from this week.");
     await shot(page, "new-work-light");
     await dialog.getByRole("button", { name: "Add to board" }).click();
