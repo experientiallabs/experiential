@@ -19,7 +19,7 @@ function environment(root: string, gateway: FakeGateway, extra: Record<string, s
 }
 async function launch(root: string, gateway: FakeGateway, options: { args?: string[]; env?: Record<string, string>; connect?: boolean } = {}): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
-  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), ...options.args ?? []], env: environment(root, gateway, options.env) });
+  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain", ...options.args ?? []], env: environment(root, gateway, options.env) });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
   if (options.connect !== false) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -116,13 +116,13 @@ test("Crew shell: a login launch stays hidden, and so does a second hidden launc
     expect(await visible()).toEqual([false]);
     // A second launch hands over to the first and exits; with --hidden it leaves the window hidden.
     const executable = createRequire(import.meta.url)("electron") as unknown as string;
-    const second = spawn(executable, [resolve("."), "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
+    const second = spawn(executable, [resolve("."), "--use-mock-keychain", "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
     const code = await new Promise<number | null>((done) => second.once("exit", done));
     expect(code).toBe(0);
     await new Promise((done) => setTimeout(done, 500));
     expect(await visible()).toEqual([false]);
     // A plain second launch shows it.
-    const third = spawn(executable, [resolve(".")], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
+    const third = spawn(executable, [resolve("."), "--use-mock-keychain"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
     await new Promise((done) => third.once("exit", done));
     await expect.poll(visible).toEqual([true]);
   } finally {

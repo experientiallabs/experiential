@@ -17,3 +17,17 @@ test("every spec or helper that launches the app passes EXP_CODE_DESKTOP_HEADLES
   }
   assert.deepEqual(missing, []);
 });
+
+// Chromium's own keychain (cookies, safeStorage) must never be the computer's: every Electron the
+// tests start, including second instances, gets --use-mock-keychain on its command line.
+test("every app launch in the specs passes --use-mock-keychain", async () => {
+  const missing = [];
+  for (const name of await readdir(tests)) {
+    if (!name.endsWith(".ts")) continue;
+    const text = await readFile(join(tests, name), "utf8");
+    const launches = (text.match(/electron\.launch\(|spawn\(executable/g) ?? []).length;
+    const flags = (text.match(/--use-mock-keychain/g) ?? []).length;
+    if (flags < launches) missing.push(`${name} (${launches} launches, ${flags} flags)`);
+  }
+  assert.deepEqual(missing, []);
+});

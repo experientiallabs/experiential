@@ -8,6 +8,7 @@ import { firefoxProfiles, firefoxRoot, readFirefoxCookies, type FirefoxProfile }
 import { FULL_DISK_ACCESS, readSafariCookies, safariCookieFile, safariCookieFiles } from "./cookie-safari.js";
 import { ImportProblem, type ImportedCookie } from "./cookie-types.js";
 import { isGoogleSite, siteOf } from "./sites.js";
+import { assertOsSecretsAllowed } from "../../../../../src/auth/os-secrets.js";
 
 /** A Chromium-family browser on macOS: where it keeps profiles, and its keychain entry. */
 export interface BrowserFamily { name: string; folder: string; service: string; account: string }
@@ -87,6 +88,8 @@ export async function pickedKind(folder: string): Promise<PickedFolder | null> {
 /** Reads the browser's cookie key from the macOS keychain (macOS asks the user first). */
 export function keychainPassword(family: BrowserFamily): Promise<string> {
   return new Promise((resolve, reject) => {
+    // Only ever reached from the person's own Import click; a test or headless run fails here instead of prompting.
+    assertOsSecretsAllowed(`read ${family.name}'s cookie key from the keychain`);
     execFile("/usr/bin/security", ["find-generic-password", "-w", "-s", family.service, "-a", family.account], { timeout: 60_000 }, (error, stdout) => {
       if (error) reject(new ImportProblem("keyDenied", `The keychain did not give the app ${family.name}'s cookie key. Allow it when macOS asks.`));
       else resolve(stdout.trim());

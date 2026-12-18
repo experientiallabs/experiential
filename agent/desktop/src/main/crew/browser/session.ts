@@ -35,11 +35,11 @@ interface Tab { id: string; byBot: boolean; title: string; loading: boolean; cdp
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
 const FRAME_INTERVAL_MS = 66;
 
-/** Launch flags: a real Chrome identity (no automation banner, no "HeadlessChrome"), the user's language. */
+/** Launch flags: a real Chrome identity (no automation banner, no "HeadlessChrome"), the user's language. A bot's profile never uses the computer's keychain (mock keychain, basic password store). */
 export function launchOptions(engine: Extract<EngineState, { state: "ready" }>, settings: BrowserSettings, language: string, extensions = false): Record<string, unknown> {
   return {
     executablePath: engine.path, headless: true, viewport: DEFAULT_VIEWPORT, locale: language, acceptDownloads: true,
-    args: ["--disable-blink-features=AutomationControlled", `--lang=${language}`, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,MediaRouter", "--password-store=basic"],
+    args: ["--disable-blink-features=AutomationControlled", `--lang=${language}`, "--no-first-run", "--no-default-browser-check", "--disable-features=Translate,MediaRouter", "--password-store=basic", "--use-mock-keychain"],
     // Extensions in the profile run only when the bots using it turned them on (their pages open from the Extensions menu).
     ignoreDefaultArgs: extensions ? ["--enable-automation", "--disable-extensions"] : ["--enable-automation"],
     ...(settings.proxy ? { proxy: { server: settings.proxy, bypass: "<-loopback>" } } : {}),

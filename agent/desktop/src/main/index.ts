@@ -33,6 +33,7 @@ import { applyStagedRestore } from "./crew/backup-restore.js";
 import { localAppSchemePrivileges, serveLocalAppFrames } from "./crew/local-apps-electron.js";
 import { configureChatApps } from "./crew/local-apps-mcp.js";
 import { transcribe } from "./transcription.js";
+import { osEncryption } from "./os-encryption.js";
 
 const ORIGIN = "exp-code://app";
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
@@ -145,14 +146,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: appTitle, iconPath: icon });
-  const encryption: CredentialEncryption = {
-    // Use the verified OS provider in pinned Electron 45. Recheck this adapter before
-    // upgrading Electron: its replacement async API does not expose Linux's backend.
-    available: async () => safeStorage.isEncryptionAvailable()
-      && (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())),
-    encrypt: async (value) => safeStorage.encryptString(value),
-    decrypt: async (value) => safeStorage.decryptString(value),
-  };
+  const encryption: CredentialEncryption = osEncryption(safeStorage);
   const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), encryption);
   const emit = (event: DesktopEvent) => {
     crewShell?.observe(event);
