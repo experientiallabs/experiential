@@ -65,6 +65,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     {item("Move up", () => reorder(list, index, -1, view.report), { disabled: index === 0 })}
     {item("Move down", () => reorder(list, index, 1, view.report), { disabled: index === list.length - 1 })}
     {item("Mark all as read", markRead, { disabled: !department.botIds.length })}
+    {item(department.paused ? "Resume department" : "Pause department", () => act(async () => { await api.setPaused(department.id, !department.paused); await reload(); }, view.report))}
     <hr />
     {item(department.botIds.length ? "Delete" : "Delete empty department", () => openDialog({ kind: "delete", id: department.id }), { danger: true })}
   </div>;
@@ -105,7 +106,7 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
         const waiting = members.filter((bot) => view.activity({ kind: "bot", id: bot.id }).awaitingApproval).length;
         const unread = members.some((bot) => bot.unread);
         return <div key={department.id} className="crew-row-wrap group relative" onContextMenu={open(department.id)}>
-          <button className="crew-dept-head" aria-expanded={!shut} aria-label={`${department.name}, ${members.length} ${members.length === 1 ? "bot" : "bots"}${waiting ? `, ${waiting} waiting for you` : ""}. Alt+Up or Down reorders it.`}
+          <button className="crew-dept-head" aria-expanded={!shut} aria-label={`${department.name}${department.paused ? ", paused" : ""}, ${members.length} ${members.length === 1 ? "bot" : "bots"}${waiting ? `, ${waiting} waiting for you` : ""}. Alt+Up or Down reorders it.`}
             onClick={() => toggle(department.id)}
             onKeyDown={(event) => {
               if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); void reorder(list, index, event.key === "ArrowUp" ? -1 : 1, view.report); }
@@ -114,6 +115,7 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
             <ChevronRight size={13} className="crew-dept-chevron" aria-hidden="true" />
             {department.color && <span className="crew-dept-dot" data-color={department.color} aria-hidden="true" />}
             <span className="min-w-0 flex-1 truncate">{department.name}</span>
+            {department.paused && <span className="crew-row-tag">Paused</span>}
             {shut && waiting > 0 && <span className="crew-row-tag" data-tone="approval">{waiting} waiting</span>}
             {shut && !waiting && working > 0 && <span className="crew-row-tag">{working} working</span>}
             {shut && !waiting && !working && unread && <span className="crew-unread" aria-hidden="true" />}
@@ -123,7 +125,7 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
           {!shut && <div className="crew-dept-members">
             {members.length ? members.map((bot) => {
               const activity = view.activity({ kind: "bot", id: bot.id });
-              return <button key={bot.id} className="crew-dept-member" aria-current={view.selected?.kind === "bot" && view.selected.id === bot.id ? "page" : undefined}
+              return <button key={bot.id} className="crew-dept-member" data-paused={department.paused ? "" : undefined} aria-current={view.selected?.kind === "bot" && view.selected.id === bot.id ? "page" : undefined}
                 onClick={() => view.select({ kind: "bot", id: bot.id })}>
                 <BotAvatar bot={bot} size={20} state={avatarState(activity)} />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>

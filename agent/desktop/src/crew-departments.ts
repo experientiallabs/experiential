@@ -30,6 +30,13 @@ export interface Department {
   position?: { x: number; y: number };
   /** When the shared instructions were last saved. */
   instructionsSavedAt?: number;
+  /** A paused department's bots take no new work until it is resumed. */
+  paused?: boolean;
+}
+
+/** The bots of every paused department. */
+export function pausedBotIds(departments: readonly Department[]): Set<string> {
+  return new Set(departments.filter((entry) => entry.paused).flatMap((entry) => entry.botIds));
 }
 
 /** The departments feature's renderer-facing actions (`crewFeature<DepartmentsApi>("departments")`). */
@@ -55,6 +62,10 @@ export interface DepartmentsApi {
   /** Arranges bots within a department (visual order only). */
   arrange(id: string, botIds: string[]): Promise<Department>;
   setPosition(id: string, position: { x: number; y: number }): Promise<Department>;
+  /** Pauses or resumes every bot of the department. */
+  setPaused(id: string, paused: boolean): Promise<Department>;
+  /** The ids of bots whose department is paused. */
+  paused(): Promise<string[]>;
   /** Sends one message to each bot's own chat, as if the user typed it there. */
   send(botIds: string[], prompt: string): Promise<number>;
 }

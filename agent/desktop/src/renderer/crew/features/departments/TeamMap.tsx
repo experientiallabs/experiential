@@ -27,7 +27,7 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
 }) {
   const modelName = useModelName();
   const activity = view.activity({ kind: "bot", id: bot.id });
-  const status = activity.awaitingApproval ? { text: "Waiting for you", tone: "approval" } : activity.working ? { text: "Working", tone: "working" } : activity.queued ? { text: "Queued", tone: "" } : null;
+  const status = department?.paused ? { text: "Paused", tone: "paused" } : activity.awaitingApproval ? { text: "Waiting for you", tone: "approval" } : activity.working ? { text: "Working", tone: "working" } : activity.queued ? { text: "Queued", tone: "" } : null;
   return <div className="crew-map-card" data-bot-id={bot.id} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
     tabIndex={0} aria-label={`${bot.name}${chief ? ", Chief of Staff" : ""}${status ? `, ${status.text}` : ""}. Drag to arrange or move. Alt+Up or Down reorders.`}
     onPointerDown={onPointerDown} onClick={open}

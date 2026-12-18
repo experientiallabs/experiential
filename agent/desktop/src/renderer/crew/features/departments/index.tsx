@@ -7,12 +7,18 @@ import { DepartmentDialogs } from "./dialogs.js";
 import { DepartmentsSection } from "./DepartmentsSection.js";
 import { TeamMap } from "./TeamMap.js";
 import { act, api, current, departmentOf, openDialog, reload, useDepartments } from "./store.js";
+import { useCrewFeatureEvent } from "../../view.js";
+import { DEPARTMENTS_FEATURE } from "../../../../crew-departments.js";
 
 /** The map and the open dialog, over the whole window. */
 function DepartmentsOverlay({ view }: { view: CrewView }) {
   const { list, dialog, map } = useDepartments();
   const [live, setLive] = useState("");
   const announce = useCallback((text: string) => setLive(text), []);
+  useCrewFeatureEvent(DEPARTMENTS_FEATURE, "paused", (payload) => {
+    const bot = view.roster.bots.find((entry) => entry.id === (payload as { botId?: string })?.botId);
+    view.report(`${bot?.name ?? "This bot"} is paused with its department. Resume the department to send it work.`);
+  });
   return <>
     {map && <TeamMap view={view} list={list} announce={announce} live={live} />}
     <DepartmentDialogs view={view} list={list} dialog={dialog} announce={announce} />

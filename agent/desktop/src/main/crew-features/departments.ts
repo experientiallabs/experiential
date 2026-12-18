@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { crewColors, type CrewColor } from "../../shared.js";
-import { byteLength, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
+import { byteLength, pausedBotIds, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 const FILE = "departments.json";
@@ -157,11 +157,19 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) throw new Error("Invalid position.");
       return { ...entry, position: { x: Math.round(x), y: Math.round(y) } };
     }),
+    setPaused: (ctx, id, paused) => update(ctx, id, (entry) => {
+      if (typeof paused !== "boolean") throw new Error("Choose pause or resume.");
+      return { ...entry, paused };
+    }),
+    paused: async (ctx) => [...pausedBotIds(await of(ctx).read())],
     send: async (ctx, ids, prompt) => {
       const targets = checkedBots(ctx, ids);
       if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Write a message first.");
       if (!targets.length) throw new Error("Tag a bot with @, a department, or @everyone.");
       // One after another: each start waits for a run slot in the app's own queue.
+      const paused = pausedBotIds(await of(ctx).read());
+      const names = ctx.roster().bots.filter((bot) => targets.includes(bot.id) && paused.has(bot.id)).map((bot) => bot.name);
+      if (names.length) throw new Error(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} paused with ${names.length === 1 ? "its" : "their"} department. Resume the department to send work.`);
       for (const id of targets) await ctx.send({ kind: "bot", id }, prompt.trim());
       return targets.length;
     },
@@ -175,6 +183,12 @@ export const departments = defineCrewFeature<DepartmentsApi>({
     ].join("\n");
   },
   onReady: async (ctx) => { cached.set(ctx, await of(ctx).read()); },
+  // A paused department's bots take no new work in their own chats; channels skip them through the rooms engine.
+  onRunStart: async (run, ctx) => {
+    if (run.chat.kind !== "bot" || !pausedBotIds(cached.get(ctx) ?? []).has(run.chat.id)) return;
+    await ctx.stop(run.conversationId);
+    ctx.emit("paused", { botId: run.chat.id });
+  },
   onRemoved: async (kind, record, ctx) => {
     if (kind !== "bot") return;
     await of(ctx).change((list) => ({ list: without(list, [record.id]), result: null }));

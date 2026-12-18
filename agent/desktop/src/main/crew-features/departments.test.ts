@@ -14,12 +14,13 @@ let roster: CrewRosterStore;
 let handlers: Map<string, (...args: unknown[]) => unknown>;
 let events: DesktopEvent[];
 let sent: { id: string; prompt: string }[];
+let stopped: string[];
 let app: CrewFeatureHost;
 const conversations = new Map<string, Conversation>();
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "crew-departments-"));
-  handlers = new Map(); events = []; sent = [];
+  handlers = new Map(); events = []; sent = []; stopped = [];
   const host: CrewHost = {
     store: {
       newConversation: async () => {
@@ -42,6 +43,7 @@ beforeEach(async () => {
     root: join(root, "crew"), roster, emit: (event) => events.push(event), listen: vi.fn(),
     handle: (channel, action) => { handlers.set(channel, action); },
     send: vi.fn(async (chat, prompt) => { sent.push({ id: chat.id, prompt }); return conversations.values().next().value!; }),
+    stop: async (id) => { stopped.push(id); },
   });
   await app.start();
 });
@@ -99,4 +101,19 @@ it("reorders, arranges, colors, places and sends to each tagged bot's chat", asy
   expect(sent).toEqual([{ id: nova.id, prompt: "Status?" }, { id: orin.id, prompt: "Status?" }]);
   await call("remove", b.id);
   expect((await call<Department[]>("list")).map((entry) => entry.name)).toEqual(["A"]);
+});
+
+it("pauses a department: its bots' own runs stop, the map send refuses them, and resuming lets them work", async () => {
+  const [nova, orin] = [await bot("Nova"), await bot("Orin")];
+  const a = await call<Department>("create", "A", [nova.id]);
+  expect((await call<Department>("setPaused", a.id, true)).paused).toBe(true);
+  expect(await call("paused")).toEqual([nova.id]);
+  await departments.onRunStart!({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, runId: randomUUID() }, app.context(departments));
+  expect(stopped).toEqual([nova.conversationId]);
+  expect(events.some((event) => event.type === "crew-feature" && event.name === "paused")).toBe(true);
+  await departments.onRunStart!({ chat: { kind: "bot", id: orin.id }, conversationId: orin.conversationId, runId: randomUUID() }, app.context(departments));
+  expect(stopped).toHaveLength(1);
+  await expect(call("send", [nova.id, orin.id], "hi")).rejects.toThrow(/Nova is paused/);
+  await call("setPaused", a.id, false);
+  expect(await call("paused")).toEqual([]);
 });
