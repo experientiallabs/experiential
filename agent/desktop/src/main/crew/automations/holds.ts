@@ -20,6 +20,9 @@ export function holdText(hold: RunHold, chatKind: "bot" | "channel", timeZone: s
   }
 }
 
+/** A hold line as a run's detail: "This bot's daily usage cap ... is reached." (the history adds "Skipped"). */
+export const sentenceOf = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
 /** The runs skipped for a hold since the automation last ran: the newest first one tells why. */
 export function heldStreak(runs: readonly AutomationRun[]): AutomationRun[] {
   const streak: AutomationRun[] = [];

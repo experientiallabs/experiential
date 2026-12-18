@@ -82,7 +82,7 @@ describe("holds (A-1124)", () => {
     host.advance(3_600_000); await engine.tick(); await settle();
     expect(host.sent).toHaveLength(0);
     expect(store.runs.map((run) => run.status)).toEqual(["skipped", "skipped"]);
-    expect(store.runs[0]).toMatchObject({ hold: cap, detail: expect.stringContaining("daily usage cap (500 credits) is reached") });
+    expect(store.runs[0]).toMatchObject({ hold: cap, detail: expect.stringMatching(/^This bot's daily usage cap \(500 credits\) is reached\. Runs start again/) });
     expect(engine.pendingFor(automation.id)).toBe(0);
     const snapshot = engine.snapshot({ webhookBase: null, webhookProblem: null });
     expect(heldSummary(snapshot.runs, "UTC", host.now())).toMatch(/^Skipped 2 runs: this bot's daily usage cap \(500 credits\) is reached\. Runs start again/);
@@ -107,7 +107,7 @@ describe("holds (A-1124)", () => {
     held = { reason: "paused" };
     host.busy.clear();
     await engine.runEnded(nova.conversationId, "someone-else", "complete"); await settle();
-    expect(store.runs[0]).toMatchObject({ status: "skipped", detail: "Skipped: this bot is paused." });
+    expect(store.runs[0]).toMatchObject({ status: "skipped", detail: "This bot is paused." });
     expect(host.sent).toHaveLength(0);
     engine.close();
   });

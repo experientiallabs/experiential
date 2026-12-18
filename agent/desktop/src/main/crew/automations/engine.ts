@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
 import type { Conversation, CrewChat, CrewRoster } from "../../../shared.js";
-import { holdText } from "./holds.js";
+import { holdText, sentenceOf } from "./holds.js";
 import { formatInstant, nextOccurrence, occurrences } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
 import { CATCH_UP_WINDOW_MS, UNATTENDED_LIMITS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause, type RunHold } from "./types.js";
@@ -198,7 +198,7 @@ export class AutomationEngine {
   private holdRecord(automation: Automation, cause: RunCause, dueAt: number): AutomationRun | null {
     const hold = this.host.hold?.(automation.chat);
     if (!hold) return null;
-    const run = this.record({ automation, cause, dueAt, status: "skipped", detail: `Skipped: ${holdText(hold, automation.chat.kind, automation.timeZone, this.host.now())}.` });
+    const run = this.record({ automation, cause, dueAt, status: "skipped", detail: sentenceOf(holdText(hold, automation.chat.kind, automation.timeZone, this.host.now())) });
     run.hold = hold;
     return run;
   }
@@ -329,7 +329,7 @@ export class AutomationEngine {
       if (automation && hold) {
         this.launching.delete(conversationId);
         run.status = "skipped"; run.endedAt = this.host.now(); run.hold = hold;
-        run.detail = `Skipped: ${holdText(hold, run.chat.kind, automation.timeZone, this.host.now())}.`;
+        run.detail = sentenceOf(holdText(hold, run.chat.kind, automation.timeZone, this.host.now()));
         delete run.startedAt;
         this.drain(conversationId);
         return;

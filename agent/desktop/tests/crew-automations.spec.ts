@@ -64,9 +64,8 @@ test("Crew automations: a reminder asked for in chat fires on time and posts its
     expect(lastUserText(gateway.completions().at(-1)!)).toContain("Automation \\\"Stretch\\\"");
     await expect(page.getByText("Time to stretch!")).toBeVisible();
     await expect(page.getByRole("region", { name: "Automation run" })).toContainText("Stretch");
-    // The automation's request is a quiet note, not a message from the user.
-    const note = page.getByRole("group", { name: "Automation request" });
-    await expect(note).toContainText("Request from Stretch");
+    // The automation's request is a task bubble that names the routine, not a message from the user.
+    await expect(page.getByRole("region", { name: "Routine · Stretch" })).toContainText("Remind me to stretch.");
     await expect(page.locator(".crew-msg-user .crew-bubble", { hasText: "Remind me to stretch." })).toHaveCount(0);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
@@ -279,10 +278,10 @@ test("Crew automations: start a goal from the message box, see it in the header,
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
     // A slow first turn, so the goal is still working when the test stops it.
     gateway.script([{ text: "Starting.", delayMs: 20_000 }]);
-    await page.getByRole("button", { name: "Work until done" }).click();
-    const starter = page.getByRole("dialog", { name: "Work until done" });
-    await starter.getByRole("textbox").fill("Tidy the notes folder");
-    await starter.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: /Work until done/ }).click();
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Tidy the notes folder"); await input.press("Enter");
     const header = page.getByLabel("Goal").first();
     await expect(header).toContainText("Tidy the notes folder", { timeout: 30_000 });
     await expect.poll(async () => (await snapshot(page)).goals[0]?.status).toBe("working");

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Pause, Pencil, Play, Trash2, X } from "lucide-react";
 import type { AutomationRun, AutomationsSnapshot, WebhookCall } from "../../../main/crew/automations/types.js";
+import { heldSummary } from "../../../main/crew/automations/holds.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import type { CrewView } from "../slots/types.js";
@@ -101,6 +102,8 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   const runs = snapshot.runs.filter((run) => run.automationId === entry.id).sort((a, b) => (b.startedAt ?? b.dueAt) - (a.startedAt ?? a.dueAt));
   const runner = runnerOf(view.roster, entry.chat);
   const health = weekHealth(runs, now);
+  // A-1124: runs the app kept from starting (a paused or capped bot), since the last real run.
+  const held = heldSummary(snapshot.runs.filter((run) => run.automationId === entry.id), timeZone, now);
   const report = (error: unknown) => view.report(problemText(error));
   const waitingReview = statusOf(entry) === "running" && view.reviews.find((review) => review.conversationId === recordOf(view.roster, entry.chat)?.conversationId);
   return <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-l border-line bg-background max-[1000px]:absolute max-[1000px]:inset-y-0 max-[1000px]:right-0 max-[1000px]:z-10 max-[1000px]:shadow-[0_0_40px_rgb(0_0_0/.12)]">
@@ -133,6 +136,7 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
         <div className="mb-1 flex items-baseline gap-2"><h3 className="text-xs font-semibold text-muted">Recent runs</h3>
           {runs.length > 0 && <LinkButton onClick={() => setPage({ view: "runs", runsOf: entry.id, panel: null })}>All runs</LinkButton>}</div>
         {health && <p className="mb-1 text-[11px] text-muted">{health}</p>}
+        {held && <p role="status" className="mb-1 text-[11px] text-danger">{held}</p>}
         {runs.length ? runs.slice(0, shown).map((run) => <RunLine key={run.id} run={run} view={view} timeZone={timeZone} now={now} />) : <p className="text-xs text-muted">No runs yet.</p>}
         {runs.length > shown && <LinkButton onClick={() => setShown(shown + 10)}>More</LinkButton>}
       </section>
