@@ -252,6 +252,30 @@ export class ConversationStore {
       if (added) this.conversations.unshift(added);
     });
   }
+  /**
+   * Points a conversation at a project folder, or back at its private folder (null). The private
+   * folder's files stay where they are and are removed with the conversation, as before.
+   */
+  setWorkspace(id: string, project: string | null): Promise<Conversation> {
+    return this.commit(async () => {
+      const thread = this.get(id);
+      if (thread.archived) throw new Error("Restore this chat to change its folder.");
+      if (project === null) {
+        const marker = join(this.directory(thread.id), "temporary");
+        await writeFile(marker, "", { mode: 0o600, flag: "a" });
+        thread.workspace = await this.temporaryWorkspace(thread.id);
+        thread.temporary = true;
+      } else {
+        const path = await projectDirectory(checkedText(project, 4096, "Folder"));
+        const scratch = await this.temporaryRoot();
+        if (path === scratch || path.startsWith(scratch + sep)) throw new Error("Choose a folder outside the temporary chat folder.");
+        thread.workspace = path;
+        delete thread.temporary;
+      }
+      await writeJson(join(this.root, "index.json"), this.conversations);
+      return thread;
+    });
+  }
   moveConversation(id: string, targetId: string, edge: DropEdge): Promise<string[]> {
     return this.commit(async () => {
       const source = this.get(id);

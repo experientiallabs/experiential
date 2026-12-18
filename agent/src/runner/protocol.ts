@@ -62,6 +62,13 @@ export interface RunSpec {
    * here; the runner never reads agent definition files.
    */
   agents?: RunAgent[] | null;
+  /**
+   * Context the host recalled for this message (relevant memory, for example), or null or absent
+   * for none. The runner puts it before the user's message in the model's input, once, so the
+   * system prompt stays byte-stable for prompt caching; run_start and the transcript show the
+   * user's own prompt only.
+   */
+  context?: string | null;
 }
 
 /** One agent a run may delegate to. */

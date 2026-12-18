@@ -34,7 +34,7 @@ const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chr
  * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
  * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
  */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[] }
+export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[]; /** Recalled context placed before this message only (see RunSpec.context). */ context?: string }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;
@@ -282,6 +282,7 @@ export class DesktopService {
       const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
+        ...(additions?.context?.trim() ? { context: additions.context } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;

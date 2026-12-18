@@ -161,6 +161,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         }
       },
       changed: () => emit({ type: "crew-roster" }),
+      working: (id) => service.isWorking(id),
     });
     await crew.load();
     handle("desktop:crew-roster", () => crew.roster());
@@ -173,6 +174,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-mark-read", (chat: CrewChat) => crew.markRead(chat));
     handle("desktop:crew-speakers", (id: string) => crew.speakers(id));
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
+    handle("desktop:crew-set-folder", (chat: CrewChat, folder: unknown) => crew.setFolder(chat, folder));
     handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     await new CrewFeatureHost(crewFeatures, {

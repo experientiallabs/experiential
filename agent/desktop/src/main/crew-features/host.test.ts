@@ -87,6 +87,20 @@ it("adds a feature's instructions and tools to a run, and its tool saves data on
   expect(roster.roster().bots[0]?.extensions).toEqual({ hello: { waves: 2 } });
 });
 
+it("adds recalled context and per-teammate instructions from features", async () => {
+  const recall = { ...hello, id: "recall", tools: undefined, instructions: undefined,
+    context: async (plan: { speaker: { name: string } }) => `${plan.speaker.name} remembers tea.`,
+    teammateInstructions: (_plan: unknown, teammate: { name: string }) => teammate.name === "Orin" ? "Orin remembers coffee." : undefined };
+  const { app, ready } = start([recall]);
+  await ready;
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const orin = await roster.saveBot(null, bot("Orin"));
+  const wren = await roster.saveBot(null, bot("Wren"));
+  const additions = await app.extend({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, prompt: "hi", speaker: nova, teammates: [orin, wren] });
+  expect(additions.context).toBe("Nova remembers tea.");
+  expect(additions.teammateInstructions).toEqual({ [orin.id]: "Orin remembers coffee." });
+});
+
 it("asks before a first-use tool, and refuses a tool named like exp-code's own", async () => {
   const asking = defineCrewFeature({ id: "asking", title: "Asking", tools: () => [{ name: "ask_twice", description: "d", parameters: { type: "object" }, run: () => "done" }] });
   const { app, ready } = start([asking]);

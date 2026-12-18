@@ -37,6 +37,9 @@ const NO_SERVICES: CrewAppServices = {
   reveal: unavailable("Show in folder"), openPath: unavailable("Open"), pickFiles: async () => [], pickSaveTarget: async () => null, confirm: async () => false,
 };
 
+/** What features add to one run: the service's additions plus instructions per teammate, by bot id. */
+export type CrewRunExtras = RunAdditions & { teammateInstructions?: Record<string, string> };
+
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
 export function checkFeatures(features: readonly CrewFeature[]): void {
   const ids = new Set<string>();
@@ -136,15 +139,23 @@ export class CrewFeatureHost implements CrewHooks {
     }));
   }
 
-  /** The instructions and tools every feature adds to this run. */
-  async extend(plan: CrewRunPlan): Promise<RunAdditions> {
+  /** The instructions, recalled context, teammate instructions and tools every feature adds to this run. */
+  async extend(plan: CrewRunPlan): Promise<CrewRunExtras> {
     const instructions: string[] = [];
+    const context: string[] = [];
+    const teammates: Record<string, string[]> = {};
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
     for (const feature of this.features) {
       const ctx = this.context(feature);
       const text = (await feature.instructions?.(plan, ctx))?.trim();
       if (text) instructions.push(text);
+      const recalled = (await feature.context?.(plan, ctx))?.trim();
+      if (recalled) context.push(recalled);
+      for (const teammate of plan.teammates) {
+        const extra = (await feature.teammateInstructions?.(plan, teammate, ctx))?.trim();
+        if (extra) (teammates[teammate.id] ??= []).push(extra);
+      }
       const offered = feature.tools?.(plan, ctx) ?? [];
       for (const tool of offered) {
         const problem = toolProblem(tool.name) ?? (names.has(tool.name) ? "is offered by two features" : null);
@@ -153,7 +164,13 @@ export class CrewFeatureHost implements CrewHooks {
       }
       if (offered.length) tools.push(toolSession(feature, offered, plan));
     }
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}) };
+    const teammateInstructions = Object.fromEntries(Object.entries(teammates).map(([id, parts]) => [id, parts.join("\n\n")]));
+    return {
+      ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}),
+      ...(context.length ? { context: context.join("\n\n") } : {}),
+      ...(Object.keys(teammateInstructions).length ? { teammateInstructions } : {}),
+      ...(tools.length ? { tools } : {}),
+    };
   }
 }
 

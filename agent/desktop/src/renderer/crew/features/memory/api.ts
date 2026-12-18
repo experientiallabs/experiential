@@ -1,3 +1,4 @@
+import { openProfileTab } from "../../slots/profile-tabs.js";
 import { useEffect, useRef } from "react";
 import type { MemoryApi, MemoryOwner } from "../../../../main/crew-features/memory.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
@@ -35,13 +36,5 @@ export const dayLabel = (value: string): string => day.format(new Date(`${value}
 
 /** Opens a chat's memory tab in the profile panel, showing the panel first when it is hidden. */
 export function openMemoryTab(tab: "memory" | "team-memory"): void {
-  const panel = document.getElementById("workspace-panel");
-  if (panel?.hidden) document.getElementById("workspace-panel-toggle")?.click();
-  let tries = 0;
-  const attempt = () => {
-    const button = document.getElementById(`crew-tab-${tab}`);
-    if (button) { button.click(); button.focus(); return; }
-    if ((tries += 1) < 20) requestAnimationFrame(attempt);
-  };
-  requestAnimationFrame(attempt);
+  openProfileTab(tab);
 }

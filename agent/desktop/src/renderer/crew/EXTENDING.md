@@ -20,6 +20,8 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `handlers` | Renderer-callable actions, `(ctx, ...args) => result`. Arguments are `unknown`: check them. |
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
+| `context(plan, ctx)` | Text recalled for this message (relevant memory, for example). It goes before the user's message in the model's input, for this turn only; the transcript shows the user's own words and the system prompt stays byte-stable for prompt caching. |
+| `teammateInstructions(plan, teammate, ctx)` | Text added to a teammate's instructions when the answering bot can delegate to it (its memory, for example). |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
 
@@ -50,7 +52,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 |---|---|---|
 | `sidebarSections` (`sidebar.ts`) | `render(view)` | Sidebar, below Bots and Channels. `Section` from `CrewSidebar.tsx` gives the same heading. |
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
-| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. |
+| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. | `openProfileTab(id)` from the same file shows the right panel and opens a tab (or `"about"`).
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |
 | `settingsSections` (`settings.ts`) | `label`, `render(view)` | Settings, after the app's own sections. |
@@ -72,6 +74,9 @@ name, listener)` and `extensionOf<T>(record, id)`.
 Feature data does not need a roster migration: it lives in `extensions[<feature id>]` on each bot
 and channel (at most about 200 KB per record) and changes shape through `migrateExtension`.
 Larger or many-record data belongs in the feature's own files under `ctx.dataDir`.
+
+A bot's or channel's working folder changes through `window.desktop.crew.setFolder(chat, folder)`
+(`{ kind: "project", path }` or `{ kind: "private" }`); it is refused while the chat works.
 
 Bots: `name`, `role`, `personality`, `model`, `color`, `avatar` (`initial` or an `image` data
 URL), `pinned`, `hidden`, `unread`, `conversationId`, `extensions`. Voice settings, for example,

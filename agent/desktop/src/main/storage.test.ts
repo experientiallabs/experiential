@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -356,4 +356,23 @@ it("rejects redirected temporary folders and finishes staged cleanup without fol
   await expect(access(staged)).rejects.toMatchObject({ code: "ENOENT" });
   await expect(access(thread.workspace)).rejects.toMatchObject({ code: "ENOENT" });
   expect(await readFile(join(project, "keep.txt"), "utf8")).toBe("keep");
+});
+
+it("points a private chat at a project folder and back, keeping it across a reload", async () => {
+  const root = await directory();
+  await mkdir(join(root, "project"));
+  const project = await realpath(join(root, "project"));
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const chat = await store.create();
+  const scratch = await store.workingDirectory(chat.id);
+  await store.setWorkspace(chat.id, project);
+  expect(await store.workingDirectory(chat.id)).toBe(project);
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect(reopened.get(chat.id)).toMatchObject({ workspace: project });
+  expect(reopened.get(chat.id).temporary).toBeUndefined();
+  await reopened.setWorkspace(chat.id, null);
+  expect(await reopened.workingDirectory(chat.id)).toBe(scratch);
+  await expect(reopened.setWorkspace(chat.id, join(root, "missing"))).rejects.toThrow();
 });

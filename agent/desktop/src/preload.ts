@@ -49,6 +49,7 @@ const api: DesktopApi = {
     markRead: (chat) => ipcRenderer.invoke("desktop:crew-mark-read", chat),
     speakers: (id) => ipcRenderer.invoke("desktop:crew-speakers", id),
     setConnectors: (botId, connectors) => ipcRenderer.invoke("desktop:crew-set-connectors", botId, connectors),
+    setFolder: (chat, folder) => ipcRenderer.invoke("desktop:crew-set-folder", chat, folder),
     send: (chat, prompt, skill) => ipcRenderer.invoke("desktop:crew-send", chat, prompt, skill),
     // One generic door for every feature, so preload never changes per feature. The host registers
     // only the handlers its features declared; any other channel is refused there.

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_ID, CREW_FEATURE_ID, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewRoster, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewRoster, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker } from "./crew-prompts.js";
 import { checkedBot, checkedFolder, ID, isExtensions, MAX_CHANNEL_MEMBERS, migrateRoster, ROSTER_VERSION, text } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
@@ -28,7 +28,11 @@ export interface CrewHost {
     get(id: string): Conversation;
     save(): Promise<void>;
     setConnectors(id: string, connectors: ConnectorSelection[]): Promise<Conversation>;
+    /** Points a conversation at a project folder, or back at its private folder (null). */
+    setWorkspace?(id: string, project: string | null): Promise<Conversation>;
   };
+  /** Whether a conversation is running or waiting for a run slot. */
+  working?(conversationId: string): boolean;
   send(target: string, prompt: string, model: string, skill: SkillRef | undefined, additions: RunAdditions): Promise<Conversation>;
   deleteConversation(id: string): Promise<void>;
   connectedAccounts(): Promise<ConnectorSelection[]>;
@@ -41,8 +45,8 @@ export interface CrewHost {
 
 /** What Crew features add around the roster; set once by the feature host. */
 export interface CrewHooks {
-  /** Instructions and tools features add to one run. */
-  extend(plan: CrewRunPlan): Promise<RunAdditions>;
+  /** Instructions, recalled context, teammate instructions (by bot id) and tools features add to one run. */
+  extend(plan: CrewRunPlan): Promise<RunAdditions & { teammateInstructions?: Record<string, string> }>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
 }
 
@@ -292,6 +296,26 @@ export class CrewRosterStore {
     });
   }
 
+  /**
+   * Where a bot or channel works: a project folder of the user's or its private folder. A channel
+   * changes folder only here, never through its editor. Files already made stay where they are.
+   */
+  setFolder(chat: CrewChat, value: unknown): Promise<CrewFolder> {
+    return this.change(async () => {
+      const folder = checkedFolder(value);
+      const record = chat?.kind === "bot" ? this.bot(checkedId(chat.id)) : chat?.kind === "channel" ? this.channel(checkedId(chat.id)) : null;
+      if (!record) throw new Error("Choose a bot or a channel.");
+      if (!this.host.store.setWorkspace) throw new Error("Changing the folder is not available here.");
+      if (this.host.working?.(record.conversationId)) throw new Error(`${record.name} is working. Wait for it to finish, then change its folder.`);
+      await this.host.store.setWorkspace(record.conversationId, folder.kind === "project" ? folder.path : null);
+      if (chat.kind === "channel") {
+        await this.persist(this.bots, this.channels.map((channel) => channel.id === record.id ? { ...channel, folder } : channel));
+      }
+      this.host.changed?.();
+      return folder;
+    });
+  }
+
   speakers(channelId: string): Record<string, string> {
     return { ...this.speakerLog[this.channel(checkedId(channelId)).conversationId] };
   }
@@ -331,9 +355,15 @@ export class CrewRosterStore {
       await this.host.store.setConnectors(plan.conversationId, [...chosen.values()]);
     }
     const extra = await this.hooks?.extend(plan) ?? {};
+    const byName = new Map(plan.teammates.map((bot) => [agentName(bot), extra.teammateInstructions?.[bot.id]]));
     const additions: RunAdditions = {
       ...base,
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
+      ...(base.agents && extra.teammateInstructions ? { agents: base.agents.map((agent) => {
+        const more = byName.get(agent.name);
+        return more ? { ...agent, systemPrompt: `${agent.systemPrompt}\n\n${more}` } : agent;
+      }) } : {}),
+      ...(extra.context ? { context: extra.context } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
     };
     const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);

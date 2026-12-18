@@ -1,11 +1,11 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { FileText, Pencil, Trash2 } from "lucide-react";
 import type { ConnectorId, ConnectorStatus, Conversation, CrewBot, CrewChannel, CrewChat, SkillRef } from "../../shared.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, ChannelAvatar } from "./Avatar.js";
 import { useModelName } from "../components/ModelPicker.js";
-import { profileTabs } from "./slots/profile-tabs.js";
+import { onOpenProfileTab, profileTabs } from "./slots/profile-tabs.js";
 import { useCrewView } from "./view.js";
 
 const responderText = { lead: "The lead answers every message", mentioned: "A member you @mention answers; otherwise the lead", auto: "A member you @mention answers; otherwise whoever answered last" } as const;
@@ -15,6 +15,9 @@ function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot
   const view = useCrewView();
   const tabs = profileTabs.entries().filter((tab) => tab.appliesTo.includes(chat.kind));
   const [open, setOpen] = useState("about");
+  useEffect(() => onOpenProfileTab((id) => {
+    if (id === "about" || tabs.some((tab) => tab.id === id)) setOpen(id);
+  }), [tabs]);
   const current = tabs.find((tab) => tab.id === open);
   return <div className="workspace-pane crew-profile" aria-label={label}>
     {tabs.length > 0 && <div className="crew-tabs" role="tablist" aria-label="Profile sections">

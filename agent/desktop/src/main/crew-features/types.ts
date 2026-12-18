@@ -100,6 +100,13 @@ export interface CrewFeature {
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
+  /**
+   * Context recalled for this message (relevant memory, for example), placed before the user's
+   * message in the model's input for this turn only. The system prompt stays byte-stable.
+   */
+  context?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
+  /** Text added to a teammate's instructions when the answering bot can delegate to it. */
+  teammateInstructions?(plan: CrewRunPlan, teammate: CrewBot, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */
   migrateExtension?(value: unknown, kind: CrewChatKind): unknown;
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;

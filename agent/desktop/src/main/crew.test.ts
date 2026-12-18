@@ -25,6 +25,7 @@ beforeEach(async () => {
       },
       get: (id) => { const found = conversations.get(id); if (!found) throw new Error("Unknown conversation or turn."); return found; },
       save: async () => {},
+      setWorkspace: async (id, project) => { const updated = { ...conversations.get(id)!, workspace: project ?? "/private" }; conversations.set(id, updated); return updated; },
       setConnectors: async (id, connectors) => { const updated = { ...conversations.get(id)!, connectors }; conversations.set(id, updated); return updated; },
     },
     send: vi.fn(async (target: string) => {
@@ -150,6 +151,32 @@ describe("Crew roster", () => {
     await expect(store.setExtension({ kind: "bot", id: copy.id }, "voice", "x".repeat(300_000))).rejects.toThrow(/too large/);
     await store.migrateExtensions("voice", (value) => ({ ...(value as object), version: 2 }));
     expect(store.roster().bots[0]?.extensions.voice).toEqual({ voice: "alloy", version: 2 });
+  });
+
+  it("adds features' recalled context and teammate instructions to a channel run", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    store.hooks = { extend: async () => ({ context: "Recalled.", teammateInstructions: { [orin.id]: "Orin's memory." } }), removed: async () => {} };
+    const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
+    await store.send({ kind: "channel", id: channel.id }, "Plan");
+    const additions = host.send.mock.lastCall![4];
+    expect(additions.context).toBe("Recalled.");
+    expect(additions.agents[0].systemPrompt).toBe(`${channelAgents(channel, [orin])[0]!.systemPrompt}\n\nOrin's memory.`);
+  });
+
+  it("moves a bot or a channel to another folder, never while it works", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    await store.setFolder({ kind: "bot", id: nova.id }, { kind: "project", path: "/work/site" });
+    expect(conversations.get(nova.conversationId)?.workspace).toBe("/work/site");
+    const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
+    await store.setFolder({ kind: "channel", id: channel.id }, { kind: "project", path: "/work/launch" });
+    expect(store.roster().channels[0]?.folder).toEqual({ kind: "project", path: "/work/launch" });
+    host.working = (id) => id === nova.conversationId;
+    await expect(store.setFolder({ kind: "bot", id: nova.id }, { kind: "private" })).rejects.toThrow(/Nova is working/);
+    delete host.working;
   });
 
   it("keeps a bot that leads a channel, and removes a member from its channels", async () => {
