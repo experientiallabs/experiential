@@ -8,8 +8,8 @@ import { api, messageOf, openLocalApps, reloadApps } from "./store.js";
 import { useT } from "../../locales/use-locale.js";
 
 const WIDTH_KEY = "crew.localapps.previewWidth";
-// Beside the chat the panel leaves the chat at least 480px; as an overlay (narrow windows) it may cover more.
-const clampWidth = (value: number) => Math.round(Math.min(window.innerWidth >= 970 ? window.innerWidth - 480 : window.innerWidth * 0.85, Math.max(320, value)));
+// Beside the chat the panel leaves the sidebar and about 480px of chat; as an overlay (narrow windows) it may cover more.
+const clampWidth = (value: number) => Math.round(Math.min(window.innerWidth >= 970 ? window.innerWidth - 780 : window.innerWidth * 0.85, Math.max(320, value)));
 const rtl = () => document.documentElement.dir === "rtl";
 function savedWidth(): number {
   const saved = Number(localStorage.getItem(WIDTH_KEY));

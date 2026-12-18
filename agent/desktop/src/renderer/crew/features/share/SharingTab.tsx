@@ -80,7 +80,7 @@ export function SharingTab({ bot, channel, view }: { bot?: CrewBot; channel?: Cr
   const target = bot ? { kind: "bot" as const, id: bot.id } : { kind: "channel" as const, id: channel!.id };
   const name = bot?.name ?? channel?.name ?? "";
   const toast = useToast();
-  return <>
+  return <div className="flex flex-col gap-6">
     <section aria-label={t("sharing.tab.share")} className="flex flex-col gap-2">
       <h3>{t("sharing.tab.share")}</h3>
       <p className="text-xs leading-5 text-muted">{bot ? t("sharing.tab.botShort") : t("sharing.tab.channelShort")}</p>
@@ -95,5 +95,5 @@ export function SharingTab({ bot, channel, view }: { bot?: CrewBot; channel?: Cr
     </section>
     {bot && <WaitingSkills bot={bot} view={view} />}
     {bot && <OwnSkills bot={bot} view={view} />}
-  </>;
+  </div>;
 }

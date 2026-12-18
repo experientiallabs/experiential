@@ -10,7 +10,7 @@
 .backup-summary { display: flex; flex-direction: column; gap: 2px; }
 .backup-warning { margin-top: 6px; color: var(--color-ink-soft); font-weight: 500; }
 .storage-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.storage-heading h4 { margin-bottom: 0 !important; }
+.storage-heading h4 { margin: 0; color: var(--color-ink); font-size: 13px; font-weight: 600; }
 .storage-total { margin: 8px 0; font-size: 13px; color: var(--color-muted); }
 .storage-total strong { font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: var(--color-ink); margin-inline-end: 4px; font-variant-numeric: tabular-nums; }
 .storage-bar { display: flex; gap: 2px; height: 6px; margin-bottom: 8px; overflow: hidden; background: var(--color-surface-subtle); }

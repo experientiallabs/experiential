@@ -32,8 +32,8 @@
 .share-card-wrap { position: relative; }
 .share-card-wrap:hover .share-card-remove, .share-card-wrap:focus-within .share-card-remove { opacity: 1; }
 .share-preview { max-height: 220px; overflow: auto; scrollbar-width: thin; border-radius: 6px; background: var(--color-surface-subtle); padding: 8px 12px; font: 12px/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
-.share-code { position: relative; }
-.share-code pre { margin: 0; border-radius: 6px; background: var(--color-surface-subtle); padding: 8px 44px 8px 12px; font: 12px/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
+.share-code { position: relative; border-radius: 6px; background: var(--color-surface-subtle); padding-block: 8px; padding-inline: 12px 40px; }
+.share-code pre { margin: 0; font: 12px/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
 .share-code .ui-icon-button { position: absolute; top: 4px; inset-inline-end: 4px; }
 .share-done { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .share-done strong { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
@@ -57,3 +57,5 @@
 .share-code pre.share-code-line { white-space: pre; overflow-wrap: normal; overflow-x: auto; scrollbar-width: none; }
 .share-code pre.share-code-line::-webkit-scrollbar { display: none; }
 .share-expand[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* Text fields of sharing, backup, storage, tools and saved apps: the one 2px accent focus ring. */
+:is(.share-link input, .share-key-form input, .backup-fields input, .storage-number, .tools-field, .localapp-rename):focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }

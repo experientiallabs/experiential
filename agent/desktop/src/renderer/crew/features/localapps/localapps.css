@@ -20,7 +20,9 @@
    wide the window makes room for it (it sits beside the chat); narrower, it floats over the chat. */
 .localapp-preview { position: fixed; top: 0; inset-inline-end: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; max-width: 85vw; background: var(--color-surface); border-inline-start: 1px solid var(--color-line); box-shadow: var(--shadow-popover); }
 @media (min-width: 970px) {
+  /* The preview takes the bot panel's place while it is open. */
   :root[data-localapp-preview] .crew-window { padding-inline-end: var(--localapp-preview-width, 0px); }
+  :root[data-localapp-preview] .crew-window .workspace-panel { display: none; }
   .localapp-preview { box-shadow: none; }
 }
 .localapp-preview > header { display: flex; align-items: center; gap: 4px; min-height: 48px; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); }

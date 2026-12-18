@@ -89,10 +89,12 @@ export function SharingSettings({ view }: { view: CrewView }) {
   const go = openShareFromSettings;
   return <div className="share-settings">
     <SettingsSection>
-      <SettingsRow title={t("sharing.settings.teams")} description={t("sharing.settings.teamsLine")}>
-        <Button onClick={() => go({ kind: "import" })}>{t("sharing.importAction")}</Button>
-        <Button onClick={() => go({ kind: "gallery" })}>{t("sharing.templates")}</Button>
-        <Button disabled={!view.roster.bots.length} onClick={() => go({ kind: "export", target: { kind: "team" } })}>{t("sharing.settings.exportAll")}</Button>
+      <SettingsRow title={t("sharing.settings.teams")} description={t("sharing.settings.teamsLine")} stack>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => go({ kind: "import" })}>{t("sharing.importAction")}</Button>
+          <Button onClick={() => go({ kind: "gallery" })}>{t("sharing.templates")}</Button>
+          <Button disabled={!view.roster.bots.length} onClick={() => go({ kind: "export", target: { kind: "team" } })}>{t("sharing.settings.exportAll")}</Button>
+        </div>
       </SettingsRow>
     </SettingsSection>
     <SettingsSection title={t("sharing.settings.scripts")} description={info?.running ? t("sharing.settings.scriptsLine") : t("sharing.settings.scriptsOff")}>

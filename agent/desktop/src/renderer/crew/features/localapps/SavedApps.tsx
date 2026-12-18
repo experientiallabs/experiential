@@ -51,7 +51,7 @@ function AppCardView({ app, view, inline, report }: { app: LocalAppCard; view: C
     <button type="button" className="localapp-thumb" aria-label={t("voice.common.openName", { name: app.name })} onClick={() => openLocalApps({ kind: "app", id: app.id })}>
       <AppMark app={app} size={32} />
     </button>
-    <span className="min-w-0 flex-1">
+    <span className="min-w-0 flex-1 cursor-pointer" onClick={() => { if (!renaming) openLocalApps({ kind: "app", id: app.id }); }}>
       {renaming ? <RenameField app={app} done={(problem) => { setRenaming(false); if (problem) report(problem); }} />
         : <strong className="block truncate text-[13px] font-medium">{app.name}</strong>}
       <span className="block truncate text-xs text-muted">{app.chatExists ? byLine(app) : t("voice.apps.byRemoved", { name: app.chatName })}</span>

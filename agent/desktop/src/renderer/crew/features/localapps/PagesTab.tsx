@@ -28,7 +28,7 @@ export function PagesTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
     catch (error) { setProblem(messageOf(error)); }
     finally { setBusy(null); }
   }
-  return <>
+  return <div className="flex flex-col gap-6">
     <section aria-label={t("voice.apps.pages")}>
       <h3>{t("voice.apps.pages")}</h3>
       {pages.length ? pages.map((path) => <div key={path} className="localapp-page">
@@ -40,5 +40,5 @@ export function PagesTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
       {problem && <p role="alert" className="mt-2 text-xs text-danger">{problem}</p>}
     </section>
     {saved.length > 0 && <section aria-label={t("voice.apps.savedHere")}><h3>{t("voice.apps.saved")}</h3><SavedAppsGrid view={view} apps={saved} /></section>}
-  </>;
+  </div>;
 }
