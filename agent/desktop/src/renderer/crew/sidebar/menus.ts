@@ -2,6 +2,7 @@ import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewThreadFolder } f
 import type { MenuAction } from "../ChatMenu.js";
 import type { CrewChatStatus, CrewShell } from "../shell.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
+import { t } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { foldersOf, isSnoozed, metaOf, snoozeFor, snoozeLabels, type SnoozeChoice } from "./folders.js";
 import type { ThreadEntry } from "./model.js";
@@ -47,8 +48,9 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
     { id: "profile", label: "Edit profile", run: () => shell.openSettings(bot.id) },
     { id: "duplicate", label: "Duplicate", run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
     { id: "copy-id", label: "Copy conversation ID", run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
-    { id: "pause", label: bot.paused ? "Resume bot" : "Pause bot", separated: true, run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
-    { id: "pause-all", label: allPaused ? "Resume every bot" : "Pause every bot", run: () => void shell.run(() => crew().pauseAll(!allPaused)) },
+    // The one pause state (the shell's tray, settings and chat controls change the same flags).
+    { id: "pause", label: bot.paused ? t("pause.menuResume") : t("pause.menuPause"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
+    { id: "pause-all", label: allPaused ? t("tray.resumeAll") : t("pause.menuPauseAll"), run: () => void shell.run(() => crew().pauseAll(!allPaused)) },
     ...(status.working ? [{ id: "stop", label: "Stop work", run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
     { id: "hide", label: bot.hidden ? "Show in sidebar" : "Hide from sidebar", run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
     { id: "archive", label: "Archive", run: () => void shell.run(async () => {

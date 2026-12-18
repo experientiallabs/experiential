@@ -8,6 +8,7 @@ import { requestChat } from "../chat/commands-bus.js";
 import { emptyDraft, readDraft, writeDraft, type Draft } from "./drafts.js";
 import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Trigger } from "./keys.js";
 import { AttachmentTray, QueueList, SuggestList, type Suggestion } from "./pieces.js";
+import { useWaitingReason } from "../bot-panel/QueueStrip.js";
 import { builtinCommands, type CommandContext } from "./commands.js";
 import { chatPreferences } from "../chat/preferences.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
@@ -64,6 +65,7 @@ export interface CrewComposerProps {
 export function CrewComposer(props: CrewComposerProps) {
   const { draftKey, conversationId, working, running, blocked, queue } = props;
   const t = useT();
+  const waitingReason = useWaitingReason();
   const chips = props.chips ?? [];
   const extraCommands = props.extraCommands ?? [];
   const chipText = chips.flatMap((chip) => chip.text?.trim() ? [chip.text.trim()] : []);
@@ -304,7 +306,8 @@ export function CrewComposer(props: CrewComposerProps) {
         } }), (error) => setProblem(problemText(error)));
       }}
       steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
-      resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))} />}
+      resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))}
+      reason={waitingReason} retry={(id) => void window.desktop.crew.retryQueued(id).catch((error) => setProblem(problemText(error)))} />}
     {props.above}
     {props.addons?.({ input: field, value: draft.text, setValue: (text) => setText(text) })}
     {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? "Commands" : "Mention a bot"} items={suggestions} index={index} setIndex={setIndex}

@@ -4,6 +4,8 @@ import type { Conversation, CrewBot, CrewChat, CrewQueueItem } from "../../../sh
 export function queueReasonText(item: Pick<CrewQueueItem, "reason" | "problem">, botName: string, limit: number | null, archived = false): string {
   switch (item.reason) {
     case "paused": return `Waiting: ${botName} is ${archived ? "archived" : "paused"}`;
+    case "cap": return `Waiting: ${botName} reached its spend cap`;
+    case "stopped": return "Waiting for you: send a message or choose Send next";
     case "busy": return "Waiting for the current reply";
     case "limit": return limit ? `Waiting for a free slot (${limit} ${limit === 1 ? "thread" : "threads"} at once)` : "Waiting for a free slot";
     case "failed": return `Could not start: ${item.problem?.trim() || "something went wrong"}`;
@@ -12,7 +14,7 @@ export function queueReasonText(item: Pick<CrewQueueItem, "reason" | "problem">,
 
 /** What a waiting message can do: hand it over now (busy, limit), try again (failed). A paused bot's message waits for Resume. */
 export function queueActions(item: Pick<CrewQueueItem, "reason">): { sendNow: boolean; retry: boolean } {
-  return { sendNow: item.reason === "busy" || item.reason === "limit", retry: item.reason === "failed" };
+  return { sendNow: item.reason === "busy" || item.reason === "limit" || item.reason === "stopped", retry: item.reason === "failed" };
 }
 
 /** The message on one line, for labels. */

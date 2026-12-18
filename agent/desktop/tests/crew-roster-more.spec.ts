@@ -69,9 +69,10 @@ test("Crew: message search, the inbox answers a question, and a follow-up steers
     // A follow-up while the bot works goes into the running turn.
     gateway.script([{ text: "Halfway there.", delayMs: 4000 }, { text: "Done, with the chart too." }]);
     await message(page, "Add a summary table");
-    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop", exact: true }).first()).toBeVisible();
     await page.getByRole("textbox", { name: "Message" }).fill("Also add a chart");
-    await expect(page.getByRole("button", { name: "Choose how to send this message" })).toBeVisible();
+    // The chat's one send control: Enter goes into the running turn, More ways to send offers queue and restart.
+    await expect(page.getByRole("button", { name: "More ways to send" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("follow-up-light.png") });
     await page.getByRole("textbox", { name: "Message" }).press("Enter");
     await expect(page.getByText("Done, with the chart too.").first()).toBeVisible({ timeout: 30_000 });

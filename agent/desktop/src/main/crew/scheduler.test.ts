@@ -54,11 +54,12 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 let runs: CrewRuns;
-function finish(conversation: string) {
+function finish(conversation: string, status?: "complete" | "aborted") {
   working.delete(conversation);
-  runs.ended(conversation);
+  runs.ended(conversation, status);
 }
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Lets queued drains and saved writes finish (a few timer turns, so a loaded machine does not race them). */
+const settle = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve, 20)); };
 const bot = (name: string) => ({ name, role: "", personality: "", model: "m", color: "green" as const });
 
 async function setup() {
@@ -192,5 +193,95 @@ describe("Crew run scheduler", () => {
     await store.removeBot(nova.id);
     await store.flushRemovals();
     expect(runs.list()).toEqual([]);
+  });
+
+  it("keeps a capped message waiting with the reason cap, and starts it on wake once the cap lifts", async () => {
+    const store = await setup();
+    const nova = await store.saveBot(null, bot("Nova"));
+    let capped = true;
+    store.hooks = { extend: async () => ({}), removed: async () => {}, capped: () => capped };
+    await store.send({ kind: "bot", id: nova.id }, "over the cap");
+    expect(runs.list()).toMatchObject([{ reason: "cap", prompt: "over the cap" }]);
+    expect(started).toEqual([]);
+    capped = false;
+    runs.wake();
+    await settle();
+    expect(started.map((run) => run.prompt)).toEqual(["over the cap"]);
+  });
+
+  it("stops the queue when the person stops a turn, until the next send or Send next; its own stops do not", async () => {
+    const store = await setup();
+    const nova = await store.saveBot(null, bot("Nova"));
+    const chat = { kind: "bot" as const, id: nova.id };
+    await store.send(chat, "first");
+    await store.send(chat, "second", undefined, { mode: "queue" });
+    finish(nova.conversationId, "aborted");
+    await settle();
+    expect(runs.list()).toMatchObject([{ reason: "stopped", prompt: "second" }]);
+    expect(started).toHaveLength(1);
+    // A restart keeps the queue stopped across reopening, then Send next lets it go.
+    const reopened = new CrewRuns(root, store, runHost);
+    await reopened.load();
+    expect(reopened.list()).toMatchObject([{ reason: "stopped" }]);
+    runs.resume(nova.conversationId);
+    await settle();
+    expect(started.map((run) => run.prompt)).toEqual(["first", "second"]);
+    // The next send after a stop starts what waited first.
+    await store.send(chat, "third", undefined, { mode: "queue" });
+    finish(nova.conversationId, "aborted");
+    await settle();
+    expect(runs.list()).toMatchObject([{ reason: "stopped", prompt: "third" }]);
+    await store.send(chat, "fourth", undefined, { mode: "queue" });
+    await settle();
+    expect(started.map((run) => run.prompt)).toEqual(["first", "second", "third"]);
+    expect(runs.list()).toMatchObject([{ reason: "busy", prompt: "fourth" }]);
+    // Pausing the bot stops its turn without stopping its queue.
+    await store.setFlags(chat, { paused: true });
+    await store.setFlags(chat, { paused: false });
+    await settle();
+    expect(started.at(-1)!.prompt).toBe("fourth");
+  });
+
+  it("tells the sender what happened, and delivers a waiting message's staged files only when it starts", async () => {
+    const store = await setup();
+    const nova = await store.saveBot(null, bot("Nova"));
+    const delivered: string[] = [];
+    const discarded: string[] = [];
+    runHost.deliver = async (_id, files) => { delivered.push(...files.map((file) => file.id)); return files.map((file) => `attachments/${file.name}`); };
+    runHost.discard = (files) => { discarded.push(...files.map((file) => file.id)); };
+    const chat = { kind: "bot" as const, id: nova.id };
+    const heard: unknown[] = [];
+    await store.send(chat, "first", undefined, { outcome: (result) => heard.push(result) });
+    const file = { id: "11111111-1111-4111-8111-111111111111", name: "notes.txt", bytes: 3, mimeType: "text/plain" };
+    await store.send(chat, "with a file", undefined, { mode: "queue", staged: [file], outcome: (result) => heard.push(result) });
+    expect(heard).toMatchObject([{ delivered: "started" }, { delivered: "queued", id: runs.list()[0]!.id }]);
+    expect(delivered).toEqual([]);
+    finish(nova.conversationId);
+    await settle();
+    expect(delivered).toEqual([file.id]);
+    expect(discarded).toEqual([file.id]);
+    // A steered message's files go into the running turn, named in the text.
+    await store.send(chat, "look at this", undefined, { mode: "steer", staged: [{ ...file, id: "22222222-2222-4222-8222-222222222222" }], outcome: (result) => heard.push(result) });
+    expect(steered.at(-1)!.text).toBe("look at this\n\n(Attached files, in the working directory: attachments/notes.txt)");
+    expect(heard.at(-1)).toEqual({ delivered: "steered" });
+  });
+
+  it("takes over another queue's messages, and counts a channel turn toward its member's thread limit", async () => {
+    const store = await setup();
+    const nova = await store.saveBot(null, { ...bot("Nova"), settings: { threadLimit: 1 } });
+    const taken = await runs.adopt([{ id: randomUUID(), chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, botId: nova.id, prompt: "old", reason: "stopped", since: 1 },
+      { id: "not-an-id", chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, botId: nova.id, prompt: "bad", reason: "busy", since: 1 }]);
+    expect(taken).toBe(1);
+    await settle();
+    expect(runs.list()).toMatchObject([{ prompt: "old", reason: "stopped" }]);
+    const room = randomUUID();
+    expect(runs.atLimit(nova.id)).toBe(false);
+    const release = runs.turnStarted(room, nova.id);
+    expect(runs.atLimit(nova.id)).toBe(true);
+    release();
+    expect(runs.atLimit(nova.id)).toBe(false);
+    runs.turnStarted(room, nova.id);
+    runs.ended(room, "complete");
+    expect(runs.atLimit(nova.id)).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowUpRight, ClipboardList, File, FileText, Image, Pencil, Trash2, X } from "lucide-react";
-import type { AttachmentRef, ConversationQueue } from "../../../crew-chat-types.js";
+import type { AttachmentRef, ConversationQueue, QueuedMessage } from "../../../crew-chat-types.js";
+import { useT } from "../locales/use-locale.js";
 import { sizeLabel } from "./keys.js";
 
 /** Staged files above the message field: a chip each, with remove. A long paste can go back into the field. */
@@ -20,11 +21,17 @@ export function AttachmentTray({ attachments, remove, unpaste }: { attachments: 
   </div>;
 }
 
-/** Messages waiting for the bot's current turn, each one editable, removable or sent into the turn now. */
-export function QueueList({ queue, running, edit, remove, steer, resume }: {
+/**
+ * The conversation's waiting messages (the run scheduler's queue), each one editable, removable or sent
+ * into the turn now, with why it waits when the heading does not say it (a paused or capped bot, a full
+ * thread limit, a failed start with Retry).
+ */
+export function QueueList({ queue, running, edit, remove, steer, resume, reason, retry }: {
   queue: ConversationQueue; running: boolean;
   edit(id: string): void; remove(id: string): void; steer(id: string): void; resume(): void;
+  reason(item: QueuedMessage): string | null; retry(id: string): void;
 }) {
+  const t = useT();
   if (!queue.items.length) return null;
   const count = queue.items.length;
   return <section className="crew-queue" aria-label="Queued messages">
@@ -33,13 +40,18 @@ export function QueueList({ queue, running, edit, remove, steer, resume }: {
       {queue.paused && !running && <button type="button" className="crew-quiet ml-auto" onClick={resume}>Send next</button>}
     </div>
     <ol>
-      {queue.items.map((item, index) => <li key={item.id}>
-        <span className="crew-queue-index" aria-hidden="true">{index + 1}</span>
-        <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text || `${item.attachments.length} files`}</span>
-        {running && <button type="button" title="Send into the running turn" aria-label="Steer" onClick={() => steer(item.id)}><ArrowUpRight size={14} /></button>}
-        <button type="button" title="Edit" aria-label="Edit queued message" onClick={() => edit(item.id)}><Pencil size={13} /></button>
-        <button type="button" title="Delete" aria-label="Delete queued message" onClick={() => remove(item.id)}><Trash2 size={13} /></button>
-      </li>)}
+      {queue.items.map((item, index) => {
+        const why = reason(item);
+        return <li key={item.id} data-reason={item.reason}>
+          <span className="crew-queue-index" aria-hidden="true">{index + 1}</span>
+          <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text || `${item.attachments.length} files`}
+            {why && <span className="crew-queue-why">{why}</span>}</span>
+          {item.reason === "failed" && <button type="button" className="crew-queue-retry" onClick={() => retry(item.id)}>{t("queue.retry")}</button>}
+          {running && <button type="button" title="Send into the running turn" aria-label="Steer" onClick={() => steer(item.id)}><ArrowUpRight size={14} /></button>}
+          <button type="button" title="Edit" aria-label="Edit queued message" onClick={() => edit(item.id)}><Pencil size={13} /></button>
+          <button type="button" title="Delete" aria-label="Delete queued message" onClick={() => remove(item.id)}><Trash2 size={13} /></button>
+        </li>;
+      })}
     </ol>
   </section>;
 }

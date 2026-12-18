@@ -20,7 +20,8 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `handlers` | Renderer-callable actions, `(ctx, ...args) => result`. Arguments are `unknown`: check them. |
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
-| `holdSend(plan, ctx)` | Return true to keep a message instead of running it (the shell does this for paused or capped bots); send it later with `ctx.send`. |
+| `holdSend(plan, ctx)` | Return true to keep a message instead of running it; send it later with `ctx.send`. Paused bots need no feature: the run scheduler keeps their messages. |
+| `capped(plan, ctx)` | Return true while a spend cap keeps this message waiting: it waits in the run scheduler's one queue with the reason `cap` and starts once no feature says so (call `ctx.app.queue.wake()` when a cap changes). Synchronous and fast; the shell uses it. |
 | `toolPolicy(plan, ctx)` | Which tools the run may list and call: `{ allow?, deny?, scopes?, maxToolCalls? }` (names or `prefix*`; `src/runner/tool-policy.ts`). Covers the runner's own tools, connectors and every feature's tools. Features merge: allow lists intersect, deny lists add up, the lowest `maxToolCalls` wins; `{ allow: [] }` lists no tools. A thrown error stops the message. |
 | `model(plan, ctx)` | A model for this run instead of the speaker's own (the last feature naming one wins). |
 | `media(plan, ctx)` | Default media models and speech voice for the run's media tools (`RunSpec.media`); later features win per field. |
@@ -32,7 +33,9 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 
 `ctx.app` (`CrewAppServices`): `search(query, { limit, conversationId })` over every conversation's
 message text, `renameConversation`, `setMainThread`, `newThread`, `waitForRun` (the next end of a
-conversation's run and its final answer), `models()` and `postInbox` (an item in the user's inbox).
+conversation's run and its final answer), `models()` and `postInbox` (an item in the user's inbox), `queue` (the run scheduler's one queue of
+waiting messages: `list`, `cancel`, `adopt` for an older queue's messages, `wake`) and `pause` (the
+one pause state: `bot(id, paused)` and `all(paused)`, the roster's flags).
 
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,

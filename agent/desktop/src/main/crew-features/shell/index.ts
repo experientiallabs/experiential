@@ -133,6 +133,8 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     lockBitwarden: () => { shell().vault.managers.lockBitwarden(); },
   },
   instructions: (plan) => {
+    // Called as a run starts: the shell learns who answers its conversation.
+    instance?.planned(plan);
     const name = instance?.settings.userName;
     const lines = [name ? `The person you work for goes by ${name}.` : "", instance?.teammateNotes(plan) ?? ""].filter(Boolean);
     return lines.length ? lines.join("\n") : undefined;
@@ -180,7 +182,8 @@ export const shellFeature = defineCrewFeature<ShellApi>({
       },
     },
   ],
-  holdSend: (plan) => instance ? instance.hold(plan) : false,
+  // A capped bot's messages wait in the run scheduler's one queue (reason "cap"); pausing is the roster's.
+  capped: (plan) => instance?.capped(plan) ?? false,
   onReady: async (ctx: CrewFeatureContext) => {
     if (!hasShellPlatform()) return;
     instance?.stop();

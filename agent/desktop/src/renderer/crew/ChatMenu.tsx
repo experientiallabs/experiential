@@ -25,7 +25,7 @@ export function ChatMenu({ label, at, actions, close }: { label: string; at: { x
   }
   // Keep the menu inside the window.
   const left = Math.min(at.x, window.innerWidth - 200), top = Math.min(at.y, window.innerHeight - 40 - actions.length * 30);
-  return <div ref={menu} role="menu" aria-label={label} className="crew-menu" style={{ left: Math.max(4, left), top: Math.max(4, top) }} onKeyDown={navigate}>
+  return <div ref={menu} role="menu" aria-label={label} className="crew-menu" style={{ left: Math.max(4, left), top: Math.max(4, top), maxHeight: window.innerHeight - Math.max(4, top) - 4 }} onKeyDown={navigate}>
     {actions.map((action) => <div key={action.id}>
       {action.separated && <hr />}
       <button type="button" role="menuitem" data-danger={action.danger ? "" : undefined} onClick={() => { close(); action.run(); }}>{action.label}</button>

@@ -52,7 +52,8 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     else system.notify(title, body, () => ctx.emit("open-chat", chat));
   };
   const engine = new AutomationEngine(store, {
-    now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt), stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
+    now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt),
+    lastRun: (id) => { try { return ctx.app.conversation(id).runs.at(-1); } catch { return undefined; } }, stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind),
     keepAwake: (on) => system.keepAwake(on),
     // A-1124: a bot the Crew shell pauses or caps skips its due runs instead of piling them up.

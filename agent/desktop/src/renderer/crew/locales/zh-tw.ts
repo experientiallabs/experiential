@@ -1,10 +1,12 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
+import { queuePacks } from "./areas/queue.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const zhTw: Messages = {
   ...autoChatPacks["zh-tw"],
+  ...queuePacks["zh-tw"],
   ...chatSlotsPacks["zh-tw"],
   "common.back": "返回",
   "common.cancel": "取消",

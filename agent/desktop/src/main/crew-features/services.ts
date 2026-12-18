@@ -1,4 +1,4 @@
-import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewQueueItem, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
 import type { CrewGateway } from "./types.js";
 import type { CrewRosterStore } from "../crew.js";
 import type { RunListener } from "../service.js";
@@ -118,6 +118,21 @@ export interface CrewRosterServices {
   waitForRun(conversationId: string, signal?: AbortSignal): Promise<{ status: string; text: string }>;
   /** Puts an item in the user's inbox. */
   postInbox(item: Pick<CrewInboxItem, "kind" | "chat" | "conversationId" | "botId" | "headline" | "text"> & { options?: string[] }): Promise<CrewInboxItem>;
+  /** The run scheduler's one queue of waiting messages (main/crew/scheduler.ts). */
+  queue: {
+    list(): CrewQueueItem[];
+    /** Withdraws a waiting message. */
+    cancel(id: string): Promise<void>;
+    /** Takes over messages an older queue kept; resolves to how many it took. */
+    adopt(items: readonly CrewQueueItem[]): Promise<number>;
+    /** Something that keeps messages waiting changed (a cap was raised or reset): start what can start. */
+    wake(): void;
+  };
+  /** The one pause state: a bot's `paused` flag (`setFlags`) and Pause every bot (`pauseAll`). */
+  pause: {
+    bot(botId: string, paused: boolean): Promise<void>;
+    all(paused: boolean): Promise<void>;
+  };
 }
 
 /** Members a feature reads with `?.` to check whether the host has them; a host without services answers undefined for these. */

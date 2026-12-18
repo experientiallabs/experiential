@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type { CrewQueueItem } from "../../../shared.js";
 import { useCrewShell } from "../shell.js";
-import { useCrewView } from "../view.js";
+import { useT } from "../locales/use-locale.js";
+import { CrewViewContext, useCrewView } from "../view.js";
 import { oneLine, queueActions, queueReasonText, threadLimitOf } from "./model.js";
 
 let defaultLimit: Promise<number | null> | null = null;
@@ -10,6 +11,7 @@ export function useDefaultThreadLimit(): number | null {
   const [limit, setLimit] = useState<number | null>(null);
   useEffect(() => {
     let current = true;
+    if (typeof window.desktop?.crew?.settings !== "function") return;
     defaultLimit ??= window.desktop.crew.settings().then((settings) => settings.defaultThreadLimit, () => { defaultLimit = null; return null; });
     void defaultLimit.then((value) => { if (current) setLimit(value); });
     return () => { current = false; };
@@ -39,20 +41,24 @@ export function QueueItemActions({ item }: { item: CrewQueueItem }) {
   </span>;
 }
 
-/** The open conversation's waiting messages, above the message box. Renders nothing when none wait. */
-export function QueueStrip({ conversationId }: { conversationId: string | null }) {
-  const shell = useCrewShell();
-  const reason = useQueueReason();
-  const items = conversationId ? shell.queue.filter((item) => item.conversationId === conversationId) : [];
-  if (!items.length) return null;
-  return <section className="crew-queue-strip" role="region" aria-label="Waiting messages">
-    {items.map((item, index) => <div key={item.id} className="crew-queue-row" data-failed={item.reason === "failed" ? "" : undefined}>
-      <div className="crew-queue-copy">
-        <span className="crew-queue-label">Queued ({index + 1} of {items.length})</span>
-        <span className="crew-queue-text" title={item.prompt}>{oneLine(item.prompt, 200)}</span>
-        <span className="crew-queue-reason">{reason(item)}</span>
-      </div>
-      <QueueItemActions item={item} />
-    </div>)}
-  </section>;
+/**
+ * Why a waiting message of the chat's queue list has not started, in the person's language, or null
+ * when the list's own heading says it (busy: next in line; stopped: waiting for you).
+ */
+export function useWaitingReason(): (item: Pick<CrewQueueItem, "reason" | "botId" | "problem">) => string | null {
+  const t = useT();
+  // The composer also renders outside the Crew window (tests, previews): no roster there, no names.
+  const view = useContext(CrewViewContext);
+  const fallback = useDefaultThreadLimit();
+  return (item) => {
+    const bot = view?.roster.bots.find((entry) => entry.id === item.botId);
+    const name = bot?.name ?? t("crew.app.theBot");
+    switch (item.reason) {
+      case "paused": return bot?.archivedAt != null ? t("queue.archived", { name }) : t("hold.paused", { name });
+      case "cap": return t("hold.cap", { name });
+      case "limit": { const limit = threadLimitOf(bot, fallback); return limit ? t("queue.limit", { count: limit }) : t("queue.limitAny"); }
+      case "failed": return t("queue.failed", { problem: item.problem?.trim() || "?" });
+      case "busy": case "stopped": return null;
+    }
+  };
 }

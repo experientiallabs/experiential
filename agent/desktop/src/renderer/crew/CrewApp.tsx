@@ -194,7 +194,7 @@ export function CrewApp() {
     const ids = chatConversations(roster, chat);
     return {
       working: state.active.some((run) => ids.includes(run.conversationId)),
-      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed"),
+      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped"),
       awaitingApproval: connectors.reviews.some((entry) => ids.includes(entry.conversationId)),
       unread: !chat.thread && recordOf(roster, chat)?.unread === true,
     };

@@ -22,6 +22,7 @@ import { startCrewServices } from "./crew/wiring.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { conversationActions } from "./crew/conversation-actions.js";
 import { HtmlPreviews } from "./crew/chat/web.js";
+import { AttachmentStaging } from "./crew/chat/attachments.js";
 import { audioOnly, microphoneStatus, requestMicrophone } from "./crew-features/microphone.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
@@ -242,14 +243,18 @@ if (ownsLock) void app.whenReady().then(async () => {
       working: (id) => service.isWorking(id),
     });
     await crew.load();
+    // The chat's staged attachments: a waiting message keeps its files there until it starts.
+    const staging = new AttachmentStaging(join(app.getPath("userData"), "crew", "chat", "staging"));
     const runs = new CrewRuns(join(app.getPath("userData"), "crew"), crew, {
       isWorking: (id) => service.isWorking(id), stop: (id) => service.stop(id), steer: (id, text) => service.steer(id, text),
       conversation: (id) => service.store.get(id), changed: (items) => emit({ type: "crew-queue", items }),
       report: (message) => emit({ type: "error", message }),
+      deliver: async (id, files) => staging.deliver(files, await service.store.workingDirectory(id), !service.store.get(id).temporary),
+      discard: (files) => { for (const file of files) void staging.discard(file.id).catch(() => {}); },
     });
     await runs.load();
     crew.scheduler = runs;
-    service.listen({ ended: (run) => runs.ended(run.conversationId) });
+    service.listen({ ended: (run) => runs.ended(run.conversationId, run.status) });
     await installBotApprovals(service.approvals, crew);
     service.listed = (conversation) => crew.chatFor(conversation.id) !== null;
     app.on("before-quit", () => { void crew.flushRemovals(); });
@@ -312,7 +317,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     });
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     // The chat surface's actions need the service itself (steer, branches), so they join the registry here.
-    const chat = conversationActions({ service, crew, root: join(app.getPath("userData"), "crew", "chat"),
+    const chat = conversationActions({ service, crew, runs, staging, root: join(app.getPath("userData"), "crew", "chat"),
       openExternal: async (url) => {
         if (!/^https:\/\//i.test(url)) throw new Error("Only https links open in your browser.");
         await shell.openExternal(url);

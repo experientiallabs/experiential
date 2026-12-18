@@ -62,7 +62,7 @@
 .crew-row-tag[data-tone="approval"] { color: light-dark(#a35d00, #ffd28a); }
 .crew-hidden-toggle { padding: 4px 8px; font-size: 11px; color: var(--color-muted); text-align: left; }
 .crew-hidden-toggle:hover { color: var(--color-ink); }
-.crew-menu { position: fixed; z-index: 50; min-width: 180px; margin: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
+.crew-menu { position: fixed; z-index: 50; min-width: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
 .crew-menu button { display: block; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: left; font-size: 13px; }
 .crew-menu button:hover, .crew-menu button:focus-visible { background: var(--color-hover); outline: none; }
 .crew-menu button[data-danger] { color: var(--color-danger); }
