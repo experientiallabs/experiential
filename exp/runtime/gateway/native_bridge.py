@@ -129,7 +129,6 @@ from exp.runtime.gateway.native_settlement import (
 from exp.runtime.gateway.native_tool_search import NativeToolSearchMixin
 from exp.runtime.gateway.native_videos import NativeVideosMixin
 from exp.runtime.gateway.pdf_text import PDF_TEXT_DISCLOSURE, expand_inline_pdfs
-from exp.runtime.gateway.provider_preferences import reorder_admitted_route as _reorder
 from exp.runtime.gateway.provider_preferences import route_by_provider_preferences
 from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
 from exp.runtime.gateway.recovery import RecoveryHost
@@ -602,9 +601,8 @@ class NativeControlPlane(
                 route, resolved_wires, request, placement
             )
             route, resolved_wires, placement = safeguards_affinity.lead(
-                route, resolved_wires, tuple(p.url for p, _ in resolved_wires), request, placement
+                route, resolved_wires, request, placement, self._components
             )
-            route, resolved_wires = _reorder(route, resolved_wires, request, self._components)
             require_route_authority(authorization, request, route)
             require_unmodified_probability_output(
                 request, bool(guardrails and guardrails.output_policies)
