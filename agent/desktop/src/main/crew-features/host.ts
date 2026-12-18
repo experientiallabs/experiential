@@ -6,7 +6,7 @@ import type { ConnectorSession } from "../connector-tools.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
-import type { CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
+import type { CrewConnectorSession, CrewFeature, CrewFeatureContext, CrewTool } from "./types.js";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
 const DATA_FILE = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/;
@@ -25,6 +25,9 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  stop(conversationId: string): Promise<void>;
+  working(conversationId: string): boolean;
+  connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -77,6 +80,9 @@ export class CrewFeatureHost implements CrewHooks {
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt) => this.app.send(chat, prompt),
+      stop: (id) => this.app.stop(id),
+      working: (id) => this.app.working(id),
+      connectorSessions: (id, signal) => this.app.connectorSessions(id, signal),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -99,6 +105,7 @@ export class CrewFeatureHost implements CrewHooks {
         void this.app.roster.replied(run.conversationId).catch((error: Error) => this.report("Crew", error));
         this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEnd?.({ ...event, status: run.status }, ctx));
       },
+      events: (run, events) => this.runEvent(run.conversationId, run.runId, (feature, event, ctx) => feature.onRunEvents?.(event, events, ctx)),
       deleted: (conversationId) => this.each((feature, ctx) => feature.onConversationDeleted?.(conversationId, ctx)),
     });
     await Promise.all(this.features.map(async (feature) => {

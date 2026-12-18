@@ -39,6 +39,8 @@ export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tool
 export interface RunListener {
   started?(run: ActiveRunRef): void;
   ended?(run: ActiveRunRef & { status: RunEndStatus }): void;
+  /** New events of a run, in order, as the app reads them. */
+  events?(run: ActiveRunRef, events: RunEvent[]): void;
   deleted?(conversationId: string): void;
 }
 /** How many conversations run at once unless `EXP_CODE_DESKTOP_MAX_RUNS` (1 to 32) says otherwise. */
@@ -351,7 +353,10 @@ export class DesktopService {
     run.poll = run.poll.then(async () => {
       const events = await run.tail.read();
       for (const event of events) if (event.type === "run_end") run.status = event.status;
-      if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+      if (events.length) {
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+        this.notify((listener) => listener.events?.({ conversationId: run.conversationId, runId: run.runId }, events));
+      }
     }).catch((error: Error) => {
       this.emit({ type: "error", message: error.message });
       this.kill(run, "SIGTERM");

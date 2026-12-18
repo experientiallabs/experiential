@@ -1,4 +1,5 @@
-import type { RunEndStatus } from "../../../../src/runner/protocol.js";
+import type { RunEndStatus, RunEvent } from "../../../../src/runner/protocol.js";
+import type { ConnectorSession } from "../connector-tools.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
 
@@ -23,7 +24,19 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** Stops a conversation's run, or withdraws it while it waits for a run slot. */
+  stop(conversationId: string): Promise<void>;
+  /** Whether a conversation is running, starting or waiting for a run slot. */
+  working(conversationId: string): boolean;
+  /**
+   * Opens the connectors a conversation may use, one session each. The caller closes them.
+   * A connector that cannot open is left out.
+   */
+  connectorSessions(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
 }
+
+/** One connector's tools, opened for a feature (an app-event poll, for example). */
+export interface CrewConnectorSession { id: string; name: string; session: ConnectorSession }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
 export interface CrewRunEvent { chat: CrewChat; conversationId: string; runId: string }
@@ -74,6 +87,8 @@ export interface CrewFeature {
   onReady?(ctx: CrewFeatureContext): void | Promise<void>;
   onRunStart?(run: CrewRunEvent, ctx: CrewFeatureContext): void | Promise<void>;
   onRunEnd?(run: CrewRunEvent & { status: RunEndStatus }, ctx: CrewFeatureContext): void | Promise<void>;
+  /** New events of a Crew run, in order (tool calls, model turns, the end). Keep it quick. */
+  onRunEvents?(run: CrewRunEvent, events: RunEvent[], ctx: CrewFeatureContext): void | Promise<void>;
   /** A bot or channel was removed; its conversation is already gone. */
   onRemoved?(kind: CrewChatKind, record: CrewBot | CrewChannel, ctx: CrewFeatureContext): void | Promise<void>;
   /** Any conversation was deleted, Crew's or not. */

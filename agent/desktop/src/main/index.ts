@@ -182,6 +182,18 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
         return crew.send(chat, prompt);
       },
+      stop: (id) => service.stop(id),
+      working: (id) => service.isWorking(id),
+      connectorSessions: async (id, signal) => {
+        const names = new Map((await connectors.statuses()).map((status) => [status.id, status.name]));
+        const opened = await Promise.all((service.store.get(id).connectors ?? []).map(async (selection) => {
+          try {
+            const [session] = await connectors.sessions([selection], signal);
+            return session ? [{ id: selection.id, name: names.get(selection.id) ?? selection.id, session }] : [];
+          } catch { return []; }
+        }));
+        return opened.flat();
+      },
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");
