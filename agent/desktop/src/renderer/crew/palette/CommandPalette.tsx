@@ -11,6 +11,7 @@ import { shortcutKeys, type CrewShortcutId } from "./shortcuts.js";
 import { KeyCaps } from "./ShortcutSheet.js";
 import { openHit, useMessageSearch, type SearchShell } from "../search/hits.js";
 import { HitSnippet, useHitRows } from "../search/MessageResults.js";
+import { t, useT } from "../locales/use-locale.js";
 
 interface PaletteItem extends PaletteEntry {
   detail?: string;
@@ -49,7 +50,7 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
       const record = conversation(id);
       if (record?.archived) continue;
       const main = id === bot.conversationId;
-      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: record?.title || (main ? bot.name : "New thread"),
+      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: record?.title || (main ? bot.name : t("shellui.threads.new")),
         detail: bot.name, keywords: [bot.name], recency: record?.updatedAt, avatar: <BotAvatar bot={bot} size={22} />,
         run: open(main ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: id }) });
     }
@@ -64,25 +65,26 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
     items.push({ id: `command:${id}`, group: "Commands", label, run, shortcut, keywords });
   const act = (action: () => Promise<unknown>) => () => void shell.run(action);
   const openBot = view.bot && !view.bot.archivedAt ? view.bot : undefined;
-  command("new-bot", "New bot", shell.newBot, "new-bot", ["create"]);
-  if (openBot) command("new-thread", `New thread with ${openBot.name}`, () => void shell.newThread(openBot.id).catch((error: Error) => view.report(error.message)), "new-thread");
-  command("new-channel", "New channel", shell.newChannel, undefined, ["group", "create"]);
-  command("gallery", "Ready-made bots", shell.openGallery, undefined, ["templates", "gallery"]);
-  command("archived", "Archived bots", shell.openArchived, undefined, ["restore"]);
+  command("new-bot", t("crew.sidebar.newBot"), shell.newBot, "new-bot", ["create"]);
+  if (openBot) command("new-thread", t("shellui.new.threadWith", { name: openBot.name }), () => void shell.newThread(openBot.id).catch((error: Error) => view.report(error.message)), "new-thread");
+  command("new-channel", t("crew.sidebar.newChannel"), shell.newChannel, undefined, ["group", "create"]);
+  command("gallery", t("shellui.gallery.title"), shell.openGallery, undefined, ["templates", "gallery"]);
+  command("archived", t("shellui.archived.title"), shell.openArchived, undefined, ["restore"]);
   if (openBot) {
-    command("bot-settings", `Open settings for ${openBot.name}`, () => shell.openSettings(openBot.id), "bot-settings");
-    command("rename", `Rename ${openBot.name}`, () => shell.setRenaming(openBot.id));
+    command("bot-settings", t("shellui.palette.botSettings", { name: openBot.name }), () => shell.openSettings(openBot.id), "bot-settings");
+    command("rename", t("shellui.threads.renameNamed", { name: openBot.name }), () => shell.setRenaming(openBot.id));
   }
-  if (bots.some((bot) => !bot.paused)) command("pause-all", "Pause every bot", act(() => window.desktop.crew.pauseAll(true)), undefined, ["stop"]);
-  if (bots.some((bot) => bot.paused)) command("resume-all", "Resume every bot", act(() => window.desktop.crew.pauseAll(false)), undefined, ["start"]);
-  command("appearance", "Toggle light/dark", act(toggleAppearance), undefined, ["theme", "appearance", "dark mode"]);
-  command("shortcuts", "Keyboard shortcuts", shell.openShortcuts, "shortcuts", ["help", "keys"]);
-  command("settings", "Settings", () => openSettings("general", returnFocus), "settings", ["preferences", "account"]);
+  if (bots.some((bot) => !bot.paused)) command("pause-all", t("pause.menuPauseAll"), act(() => window.desktop.crew.pauseAll(true)), undefined, ["stop"]);
+  if (bots.some((bot) => bot.paused)) command("resume-all", t("tray.resumeAll"), act(() => window.desktop.crew.pauseAll(false)), undefined, ["start"]);
+  command("appearance", t("shellui.palette.toggleTheme"), act(toggleAppearance), undefined, ["theme", "appearance", "dark mode"]);
+  command("shortcuts", t("shellui.palette.shortcuts"), shell.openShortcuts, "shortcuts", ["help", "keys"]);
+  command("settings", t("shellui.panel.settings"), () => openSettings("general", returnFocus), "settings", ["preferences", "account"]);
   return items;
 }
 
 /** The ⌘K / Ctrl+K switcher over bots, channels, conversations and commands. */
 export function CommandPalette({ close }: { close(): void }) {
+  const t = useT();
   const view = useCrewView();
   const shell = useCrewShell();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -128,22 +130,22 @@ export function CommandPalette({ close }: { close(): void }) {
     else if (event.key === "End" && rows.length) { event.preventDefault(); setActive(rows.length - 1); }
   }
 
-  return <dialog ref={dialog} className="crew-palette" aria-label="Command palette" onKeyDown={onKeyDown}
+  return <dialog ref={dialog} className="crew-palette" aria-label={t("shellui.palette.label")} onKeyDown={onKeyDown}
     onCancel={(event) => { event.preventDefault(); finish(); }}
     onMouseDown={(event) => { if (event.target === dialog.current) finish(); }}>
     <div className="crew-palette-search">
       <Search size={16} aria-hidden="true" />
-      <input autoFocus role="combobox" aria-label="Search bots, conversations and commands" aria-expanded={rows.length > 0}
+      <input autoFocus role="combobox" aria-label={t("shellui.palette.searchLabel")} aria-expanded={rows.length > 0}
         aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={current ? optionId(current) : undefined}
-        placeholder="Search bots, channels, conversations" value={query} spellCheck={false}
+        placeholder={t("shellui.palette.placeholder")} value={query} spellCheck={false}
         onChange={(event) => { setQuery(event.target.value); setActive(0); }} />
-      <kbd aria-hidden="true">esc</kbd>
-      <button type="button" className="icon-button" aria-label="Close" onClick={() => finish()}><X size={16} /></button>
+      <kbd aria-hidden="true">{t("shellui.palette.esc")}</kbd>
+      <button type="button" className="icon-button" aria-label={t("crew.editor.close")} onClick={() => finish()}><X size={16} /></button>
     </div>
-    <div ref={list} id={`${id}-list`} role="listbox" aria-label="Results" className="crew-palette-list"
+    <div ref={list} id={`${id}-list`} role="listbox" aria-label={t("shellui.palette.results")} className="crew-palette-list"
       aria-activedescendant={current ? optionId(current) : undefined}>
       {sections.map((section) => <div key={section.group} role="group" aria-labelledby={`${id}-${section.group}`}>
-        <div id={`${id}-${section.group}`} className="crew-palette-heading">{section.group}</div>
+        <div id={`${id}-${section.group}`} className="crew-palette-heading">{t(`shellui.palette.group.${section.group.toLowerCase()}`)}</div>
         {section.items.map((item) => {
           const index = rows.indexOf(item);
           const keys = item.shortcut ? shortcutKeys(item.shortcut, isMac) : [];
@@ -163,6 +165,6 @@ export function CommandPalette({ close }: { close(): void }) {
         })}
       </div>)}
     </div>
-    {!rows.length && <p className="crew-palette-empty" role="status">{query.trim() ? `No results for “${query.trim()}”` : "Nothing here yet"}</p>}
+    {!rows.length && <p className="crew-palette-empty" role="status">{query.trim() ? t("shellui.palette.noResults", { query: query.trim() }) : t("shellui.palette.empty")}</p>}
   </dialog>;
 }

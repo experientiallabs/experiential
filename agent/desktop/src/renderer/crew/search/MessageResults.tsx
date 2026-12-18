@@ -4,6 +4,7 @@ import type { CrewSearchHit } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar } from "../Avatar.js";
 import { shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
+import { useT } from "../locales/use-locale.js";
 import { hitLabel, hitOwner, openHit, searchable, snippetParts, useMessageSearch, type SearchShell } from "./hits.js";
 
 /** The snippet with its match marked. */
@@ -28,6 +29,7 @@ const SIDEBAR_LIMIT = 40;
 
 /** Message hits under the sidebar list, for a query of 2 or more characters. `onOpen` runs after a hit opens (to clear the search). */
 export function MessageResults({ query, onOpen }: { query: string; onOpen(): void }): JSX.Element | null {
+  const t = useT();
   const view = useCrewView();
   const shell = useCrewShell() as SearchShell;
   const search = useMessageSearch(query, { delay: 250, limit: SIDEBAR_LIMIT });
@@ -48,12 +50,12 @@ export function MessageResults({ query, onOpen }: { query: string; onOpen(): voi
 
   const trimmed = query.trim();
   const answered = search.result && search.answered === trimmed;
-  return <section className="crew-search-results" aria-label="Messages" aria-busy={search.loading}>
-    <h3 className="crew-search-heading">Messages{search.result?.more && <span className="crew-search-count"> · {SIDEBAR_LIMIT}+</span>}</h3>
+  return <section className="crew-search-results" aria-label={t("shellui.search.messages")} aria-busy={search.loading}>
+    <h3 className="crew-search-heading">{t("shellui.search.messages")}{search.result?.more && <span className="crew-search-count"> · {SIDEBAR_LIMIT}+</span>}</h3>
     {search.failed && !search.loading && <p className="crew-search-note">
-      Couldn't search messages. <button type="button" className="crew-search-retry" onClick={search.retry}>Try again</button>
+      {t("shellui.search.failed")} <button type="button" className="crew-search-retry" onClick={search.retry}>{t("shellui.search.retry")}</button>
     </p>}
-    {answered && !rows.length && !search.loading && <p className="crew-search-note">No messages match “{trimmed}”</p>}
+    {answered && !rows.length && !search.loading && <p className="crew-search-note">{t("shellui.search.noMatch", { query: trimmed })}</p>}
     {rows.length > 0 && <ul ref={list} className="crew-search-list" onKeyDown={onKeyDown}>
       {rows.map(({ hit, label, avatar }) => <li key={`${hit.conversationId}:${hit.runId}:${hit.at}:${hit.kind}:${hit.match[0]}`}>
         <button type="button" className="crew-search-hit" onClick={() => open(hit)}>
@@ -61,7 +63,7 @@ export function MessageResults({ query, onOpen }: { query: string; onOpen(): voi
           <span className="crew-search-hit-body">
             <span className="crew-search-hit-top">
               <span className="crew-search-hit-name">{label}</span>
-              {hit.kind === "tool" && <Wrench size={12} className="crew-search-tool" aria-label="Tool activity" />}
+              {hit.kind === "tool" && <Wrench size={12} className="crew-search-tool" aria-label={t("shellui.search.tool")} />}
               <span className="crew-search-hit-time">{shortTime(hit.at)}</span>
             </span>
             <HitSnippet hit={hit} className="crew-search-snippet" />

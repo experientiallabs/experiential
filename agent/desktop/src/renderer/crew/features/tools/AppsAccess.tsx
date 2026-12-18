@@ -2,19 +2,21 @@ import { openSettings } from "../../../components/SettingsDialog.js";
 import { ChevronRight } from "lucide-react";
 import type { ToolsConnector } from "../../../../main/crew-features/tools.js";
 import { connectorPrefix, type AppAccess, type ToolSettings } from "../../../../crew-tools.js";
+import { useT } from "../../locales/use-locale.js";
 
-const ACCESS: { value: AppAccess; label: string }[] = [{ value: "off", label: "Off" }, { value: "read", label: "Read" }, { value: "write", label: "Read and write" }];
+const ACCESS: readonly AppAccess[] = ["off", "read", "write"];
 
 /** One app's tools, from what bots were last offered, each a checkbox; all checked means no list is kept. */
 function AppTools({ app, known, granted, disabled, change }: { app: ToolsConnector; known: string[]; granted: string[] | undefined; disabled: boolean; change: (names: string[] | undefined) => void }) {
-  if (!known.length) return <p className="tools-status pb-2">Its tools appear here after a message that offers them.</p>;
+  const t = useT();
+  if (!known.length) return <p className="tools-status pb-2">{t("shellui.tools.appToolsLater")}</p>;
   const on = new Set(granted ?? known);
   const toggle = (name: string, checked: boolean) => {
     const next = known.filter((entry) => entry === name ? checked : on.has(entry));
     change(next.length === known.length ? undefined : next);
   };
-  return <div className="tools-app-tools" aria-label={`${app.name} tools`}>
-    <label><input type="checkbox" checked={!granted} disabled={disabled} onChange={(event) => change(event.target.checked ? undefined : [])} />All tools</label>
+  return <div className="tools-app-tools" aria-label={t("shellui.tools.appTools", { name: app.name })}>
+    <label><input type="checkbox" checked={!granted} disabled={disabled} onChange={(event) => change(event.target.checked ? undefined : [])} />{t("shellui.tools.allTools")}</label>
     {known.map((name) => <label key={name} title={name}><input type="checkbox" checked={on.has(name)} disabled={disabled} onChange={(event) => toggle(name, event.target.checked)} /><span>{name}</span></label>)}
   </div>;
 }
@@ -27,6 +29,7 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
   name: string; settings: ToolSettings; connectors: ToolsConnector[]; sizes: Record<string, number>;
   disabled: boolean; save: (next: ToolSettings) => Promise<boolean>;
 }) {
+  const t = useT();
   const limited = settings.limitApps === true;
   // Only apps this computer is signed in to; the directory's others are connected in Settings first.
   const apps = connectors.filter((app) => app.connected);
@@ -36,12 +39,12 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
     if (names === undefined) delete appTools[id]; else appTools[id] = names;
     void save({ ...settings, appTools: Object.keys(appTools).length ? appTools : undefined });
   };
-  return <section aria-label="Connected apps" className="flex flex-col">
-    <h3>Connected apps</h3>
+  return <section aria-label={t("shellui.tools.group.apps")} className="flex flex-col">
+    <h3>{t("shellui.tools.group.apps")}</h3>
     <div className="tools-list">
       <label className="tools-row">
-        <span className="tools-row-copy"><strong>Limit to specific apps</strong><span>{limited ? "Each app gets only the access you choose." : `${name} may use every app this chat has turned on.`}</span></span>
-        <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label="Limit to specific apps" checked={limited} disabled={disabled}
+        <span className="tools-row-copy"><strong>{t("shellui.tools.limitApps")}</strong><span>{limited ? t("shellui.tools.limitAppsOn") : t("shellui.tools.limitAppsOff", { name })}</span></span>
+        <input type="checkbox" role="switch" className="browser-access-switch flex-none" aria-label={t("shellui.tools.limitApps")} checked={limited} disabled={disabled}
           onChange={(event) => void save({ ...settings, limitApps: event.target.checked || undefined })} />
       </label>
       {apps.map((app) => {
@@ -50,17 +53,17 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
         return <div key={app.id}>
           <div className="tools-row">
             <span className="tools-row-copy"><strong>{app.name}</strong></span>
-            {limited && <select className="tools-field" aria-label={`${app.name} access`} disabled={disabled} value={settings.apps?.[app.id] ?? "write"} onChange={(event) => setAccess(app.id, event.target.value as AppAccess)}>
-              {ACCESS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            {limited && <select className="tools-field" aria-label={t("shellui.tools.appAccess", { name: app.name })} disabled={disabled} value={settings.apps?.[app.id] ?? "write"} onChange={(event) => setAccess(app.id, event.target.value as AppAccess)}>
+              {ACCESS.map((option) => <option key={option} value={option}>{t(`shellui.tools.access.${option}`)}</option>)}
             </select>}
           </div>
           <details className="tools-disclosure">
-            <summary><ChevronRight size={13} />Tools{settings.appTools?.[app.id] && <span className="tools-status ml-auto font-normal">{settings.appTools[app.id]!.length} chosen</span>}</summary>
+            <summary><ChevronRight size={13} />{t("shellui.tools.title")}{settings.appTools?.[app.id] && <span className="tools-status ml-auto font-normal">{t("shellui.tools.chosen", { count: settings.appTools[app.id]!.length })}</span>}</summary>
             <AppTools app={app} known={known} granted={settings.appTools?.[app.id]} disabled={disabled} change={(names) => setTools(app.id, names)} />
           </details>
         </div>;
       })}
-      {!apps.length && <p className="tools-status py-2">No apps yet. <button type="button" className="underline" onClick={() => openSettings("connectors")}>Connect an app…</button></p>}
+      {!apps.length && <p className="tools-status py-2">{t("shellui.tools.noApps")} <button type="button" className="underline" onClick={() => openSettings("connectors")}>{t("shellui.tools.connectApp")}</button></p>}
     </div>
   </section>;
 }
