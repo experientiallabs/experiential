@@ -1,12 +1,14 @@
 import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { p6MediaPacks } from "./areas/p6-media.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const th: Messages = {
   ...autoChatPacks["th"],
   ...queuePacks["th"],
+  ...p6MediaPacks["th"],
   ...chatSlotsPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",

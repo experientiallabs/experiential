@@ -5,6 +5,7 @@ import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { formatTime, problemOf, shell } from "./api.js";
+import { LoginsSettings } from "./settings-logins.js";
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const OP_REF = /^op:\/\/[^/\u0000-\u001f]+\/[^/\u0000-\u001f]+(\/[^/\u0000-\u001f]+){1,2}(\?attribute=[a-z]+)?$/;
@@ -166,6 +167,7 @@ export function SecretsSettings({ view }: { view: CrewView }) {
         <button type="button" className="crew-shell-link" onClick={() => setEditing(secret)}>{t("common.edit")}</button>
         <button type="button" className="crew-shell-link settings-delete" onClick={() => void shell.removeSecret(secret.name).then(load, (error) => setProblem(problemOf(error)))}>{t("common.remove")}</button>
       </li>)}</ul>)}
+    <LoginsSettings />
     <SettingsGroup title={t("pm.title")}>
       {managers === null ? <SettingsRow title={t("pm.checking")} /> : managers.map((status) => <ManagerRow key={status.id} status={status} reload={reloadManagers} />)}
     </SettingsGroup>
