@@ -241,8 +241,21 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   reconnect waits, marked **Needs you**, and starts once the cause clears. Bots can also **check back**
   once at a chosen time, or **wait until** a URL answers, a file exists, a process ends or a teammate
   finishes (no model call while waiting; 10 open waits per bot, 50 in all, 1 minute to 168 hours).
+  A **goal** ("work until done", started from the message box or set on an automation) keeps one chat
+  working turn after turn until the bot calls `goal_done`, you stop it, or its turn, credit or time
+  budget runs out (defaults 20 turns, 200 credits, 120 minutes). An automation can run a **program**
+  first (a JavaScript function body with the `shell` and `fetch` tools it declares, run locally in a
+  worker in the bot's folder): it decides whether the model runs and what it is told; a program a bot
+  wrote runs only after you approve its exact source. Routines can carry attached files (copied into
+  `automation-files/` before each run). A failed run is retried after 2, 10 and 30 minutes; a run
+  with no news for 15 minutes is stopped and retried; runs cut off when the app closed are retried
+  on the next start. App events that arrive while one waits join its run. **Idle reclaim** finds
+  rebuildable folders (npm packages, Python environments, build caches) in private bot folders
+  unused for 7 days; it reports them by default and deletes them only when set to automatic, and the
+  bot is told on its next run. Project folders are never touched. The page's **Health** report lists
+  what needs attention.
   The bot tools are `trigger`, `trigger_info`, `delete_trigger` (with undo from the chat card),
-  `check_back`, `wait_until`, `list_waits` and `cancel_wait`. Runs started by a webhook or app event
+  `check_back`, `wait_until`, `list_waits`, `cancel_wait`, `goal_progress` and `goal_done`. Runs started by a webhook or app event
   cannot change automations. Data lives in `crew/automations/` (webhook secrets encrypted with the OS
   key store when available). The page can keep the computer awake while automations are due and
   shows system notifications when unattended runs finish or need you.

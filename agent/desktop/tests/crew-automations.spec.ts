@@ -215,3 +215,55 @@ test("Crew automations: the page pauses, runs, edits, deletes with undo, keeps i
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew automations: a goal keeps working turn after turn until the bot says it is done", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-auto-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway); app = launched.app; const page = launched.page;
+    const nova = await makeBot(page, "Nova");
+    gateway.script([
+      { calls: [{ name: "goal_progress", arguments: { note: "First draft written." } }] },
+      { text: "Draft one is in haiku.md." },
+      { calls: [{ name: "goal_done", arguments: { summary: "The haiku is final." } }] },
+      { text: "All done." },
+    ]);
+    await invoke(page, "startGoal", { kind: "bot", id: nova.id }, "Write a haiku about the sea", { maxTurns: 5 });
+    await expect.poll(async () => (await snapshot(page)).goals[0]?.status, { timeout: 30_000 }).toBe("done");
+    const goal = (await snapshot(page)).goals[0]!;
+    expect(goal).toMatchObject({ turns: 2, progress: "The haiku is final." });
+    const requests = gateway.completions();
+    expect(lastUserText(requests[0]!)).toContain("Goal: Write a haiku about the sea");
+    expect(JSON.stringify(requests[0]!.tools)).toContain("goal_done");
+    expect(lastUserText(requests[2]!)).toContain("Turn 2 of 5");
+    expect(lastUserText(requests[2]!)).toContain("First draft written.");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew automations: a program routine runs locally first and skips the model when it finds nothing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-auto-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway); app = launched.app; const page = launched.page;
+    const nova = await makeBot(page, "Nova");
+    const quiet = await invoke<{ id: string }>(page, "save", null, { name: "Quiet check", instructions: "Report.", chat: { kind: "bot", id: nova.id }, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC",
+      script: { source: "const out = await shell('echo 0'); return out.stdout.trim() !== '0';", tools: ["shell"] } });
+    await invoke(page, "runNow", quiet.id);
+    await expect.poll(async () => (await snapshot(page)).runs.at(-1)?.status, { timeout: 30_000 }).toBe("done");
+    expect((await snapshot(page)).runs.at(-1)!.summary).toContain("did not run");
+    expect(gateway.completions()).toHaveLength(0);
+
+    gateway.script([{ text: "Three new files." }]);
+    const busy = await invoke<{ id: string }>(page, "save", null, { name: "Busy check", instructions: "Report.", chat: { kind: "bot", id: nova.id }, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC",
+      script: { source: "return 'Found ' + (await shell('echo 3')).stdout.trim() + ' new files';", tools: ["shell"] } });
+    await invoke(page, "runNow", busy.id);
+    await expect.poll(async () => (await snapshot(page)).runs.at(-1)?.status, { timeout: 30_000 }).toBe("done");
+    expect(lastUserText(gateway.completions().at(-1)!)).toContain("Found 3 new files");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
