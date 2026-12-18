@@ -25,7 +25,7 @@ export function chatTitle(view: CrewView, chat: CrewChat): string {
   return bot?.name ?? t("shell.someone");
 }
 
-export function SenderAvatar({ item, size = 28 }: { item: CrewInboxItem; size?: number }) {
+export function SenderAvatar({ item, size = 32 }: { item: CrewInboxItem; size?: number }) {
   const view = useCrewView();
   const bot = view.roster.bots.find((entry) => entry.id === item.botId);
   return bot ? <BotAvatar bot={bot} size={size} /> : <ChannelAvatar size={size} />;
@@ -43,15 +43,15 @@ export function openInChat(view: CrewView, item: CrewInboxItem): void {
   inboxActions.read(item.id, true);
 }
 
-/** Above an inbox message: who sent it and where, with a link to that conversation (N-275). */
+/** Above an inbox message: who sent it, its conversation when that is not the sender, and when (N-275). */
 export function InboxCaption({ item }: { item: CrewInboxItem }) {
   const t = useT();
   const view = useCrewView();
   const title = chatTitle(view, item.chat);
+  const name = senderName(view, item);
   return <div className="crew-inbox-caption">
     <SenderAvatar item={item} size={24} />
-    <span>{t("shellui.inbox.from", { name: senderName(view, item) })}</span>
-    <button type="button" className="crew-inbox-link" onClick={() => view.select(item.chat)} aria-label={t("shellui.inbox.openNamed", { name: title })}>{t("shellui.inbox.inTitle", { title })}</button>
+    <button type="button" className="crew-inbox-sender" onClick={() => view.select(item.chat)} aria-label={t("shellui.inbox.openNamed", { name: title })}>{title === name ? name : `${name} · ${title}`}</button>
     <span className="crew-inbox-time">{shortTime(item.at)}</span>
   </div>;
 }
@@ -76,7 +76,7 @@ export function QuickActions({ item, reply }: { item: CrewInboxItem; reply: () =
   }
 }
 
-/** One inbox row: sender, reason, time, conversation and headline; quick actions on hover (N-252). */
+/** One inbox row: sender, reason, time, conversation and headline; on hover the quick actions take the time's place (N-252). */
 export function InboxItemRow({ item, open, reply }: { item: CrewInboxItem; open: () => void; reply: () => void }) {
   const t = useT();
   const view = useCrewView();
@@ -86,9 +86,9 @@ export function InboxItemRow({ item, open, reply }: { item: CrewInboxItem; open:
     <button type="button" className="crew-inbox-open" onClick={open} aria-label={t("shellui.inbox.rowLabel", { reason: reasonWord(item.kind), headline: item.headline, name, title })}>
       <SenderAvatar item={item} />
       <span className="crew-inbox-copy">
-        <span className="crew-inbox-meta"><strong>{reasonWord(item.kind)}</strong><span>{name}</span><span className="crew-inbox-time">{shortTime(item.at)}</span></span>
+        <span className="crew-inbox-meta">{!item.read && <i className="crew-inbox-dot" aria-hidden="true" />}<span className="crew-inbox-name">{name}</span><strong>{reasonWord(item.kind)}</strong><span className="crew-inbox-time">{shortTime(item.at)}</span></span>
         <span className="crew-inbox-headline">{item.headline}</span>
-        {item.chat.thread || item.chat.kind === "channel" ? <span className="crew-inbox-where">{t("shellui.inbox.inTitle", { title })}</span> : null}
+        {item.chat.thread || item.chat.kind === "channel" ? <span className="crew-inbox-where">{title}</span> : null}
       </span>
     </button>
     {!item.done && <div className="crew-inbox-actions"><QuickActions item={item} reply={reply} /></div>}

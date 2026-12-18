@@ -1,3 +1,4 @@
+import { describeTool } from "../status.js";
 import { t } from "../locales/use-locale.js";
 import type { Conversation, CrewChat, CrewInboxItem, CrewInboxKind, CrewRoster, ToolApproval } from "../../../shared.js";
 
@@ -51,10 +52,10 @@ export function approvalItems(reviews: readonly ToolApproval[], roster: CrewRost
     if (!chat) continue;
     if (!firstSeen.has(review.id)) firstSeen.set(review.id, now);
     const botId = chat.kind === "bot" ? chat.id : roster.channels.find((entry) => entry.id === chat.id)?.leadId ?? "";
-    const tool = review.tool.replace(/_/g, " ");
     items.push({
       id: `approval:${review.id}`, kind: "approval", chat, conversationId: review.conversationId, botId, reviewId: review.id,
-      headline: review.providerName ? `Use ${review.providerName}: ${tool}` : `Use ${tool}`,
+      // What the bot wants, in words: the app's name, or the tool described (never its raw id).
+      headline: review.providerName ? t("shellui.inbox.wantsTool", { tool: review.providerName }) : describeTool(review.tool, review.arguments),
       text: JSON.stringify(review.arguments, null, 2).slice(0, 4000), at: firstSeen.get(review.id)!, read: false, done: false,
     });
   }

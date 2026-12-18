@@ -6,6 +6,7 @@ import { shortTime, useCrewShell, type CrewChatStatus } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { FINISHED_LIMIT, conversationRows, filterRows, type ConversationRow, type ConversationStatus, type StatusFilter } from "./model.js";
 import { InboxItemRow } from "./parts.js";
+import { Select } from "../../ui/index.js";
 import { t, useT } from "../locales/use-locale.js";
 
 export function statusWord(status: CrewChatStatus): ConversationStatus {
@@ -26,7 +27,7 @@ export function useConversationRows(): ConversationRow[] {
 function RowAvatar({ row }: { row: ConversationRow }) {
   const view = useCrewView();
   const bot = row.chat.kind === "bot" ? view.roster.bots.find((entry) => entry.id === row.chat.id) : undefined;
-  return bot ? <BotAvatar bot={bot} size={22} /> : <ChannelAvatar size={22} />;
+  return bot ? <BotAvatar bot={bot} size={24} /> : <ChannelAvatar size={24} />;
 }
 
 export function ConversationLine({ row, unpin }: { row: ConversationRow; unpin?: () => void }) {
@@ -37,16 +38,16 @@ export function ConversationLine({ row, unpin }: { row: ConversationRow; unpin?:
     <button type="button" className="crew-inbox-convo-open" onClick={() => view.select(row.chat)}>
       <RowAvatar row={row} />
       <span className="crew-inbox-convo-title">{row.title}{subtitle && <span> · {subtitle}</span>}</span>
-      <span className="crew-inbox-convo-status" data-status={row.status}>{statusLabel(row.status)}</span>
+      {row.status !== "read" && <span className="crew-inbox-convo-status" data-status={row.status}>{statusLabel(row.status)}</span>}
       <span className="crew-inbox-time">{shortTime(row.updatedAt)}</span>
     </button>
     {unpin && <button type="button" className="icon-button crew-inbox-convo-unpin" aria-label={t("shellui.inbox.unpinNamed", { name: row.ownerName })} onClick={unpin}><PinOff size={13} /></button>}
   </li>;
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="crew-inbox-section" aria-label={title}>
-    <h3 className="crew-inbox-label">{title}{count !== undefined && <span>{count}</span>}</h3>
+    <h3 className="crew-inbox-label">{title}</h3>
     {children}
   </section>;
 }
@@ -71,21 +72,15 @@ export function InboxThreads({ done, openItem }: { done: CrewInboxItem[]; openIt
       <ul>{pinned.map((row) => <ConversationLine key={row.conversationId} row={row} unpin={unpin(row)} />)}</ul>
     </Section>}
     <div className="crew-inbox-filters">
-      <select aria-label={t("shellui.inbox.botOrChannel")} value={owner} onChange={(event) => setOwner(event.target.value)}>
-        <option value="all">{t("shellui.inbox.allOwners")}</option>
-        {owners.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select>
-      <select aria-label={t("shellui.inbox.statusFilter")} value={status} onChange={(event) => setStatus(event.target.value as StatusFilter)}>
-        <option value="any">{t("shellui.inbox.anyStatus")}</option>
-        <option value="working">{statusLabel("working")}</option>
-        <option value="waiting">{statusLabel("waiting")}</option>
-        <option value="read">{statusLabel("read")}</option>
-      </select>
+      <Select variant="chip" label={t("shellui.inbox.botOrChannel")} value={owner} onChange={setOwner}
+        options={[{ value: "all", label: t("shellui.inbox.allOwners") }, ...owners.map(([key, name]) => ({ value: key, label: name }))]} />
+      <Select<StatusFilter> variant="chip" label={t("shellui.inbox.statusFilter")} value={status} onChange={setStatus}
+        options={[{ value: "any", label: t("shellui.inbox.anyStatus") }, { value: "working", label: statusLabel("working") }, { value: "waiting", label: statusLabel("waiting") }, { value: "read", label: statusLabel("read") }]} />
     </div>
     {filtering && !active.length && !finished.length && <p className="crew-inbox-empty">
       {t("shellui.inbox.noFilterMatch")} <button type="button" className="crew-inbox-link" onClick={() => { setOwner("all"); setStatus("any"); }}>{t("shellui.inbox.clearFilters")}</button>
     </p>}
-    {active.length > 0 && <Section title={t("shellui.inbox.active")} count={active.length}>
+    {active.length > 0 && <Section title={t("shellui.inbox.active")}>
       <ul>{active.map((row) => <ConversationLine key={row.conversationId} row={row} />)}</ul>
     </Section>}
     {finished.length > 0 && <Section title={t("shellui.inbox.finished")}>
@@ -93,7 +88,7 @@ export function InboxThreads({ done, openItem }: { done: CrewInboxItem[]; openIt
     </Section>}
     {done.length > 0 && <div className="crew-inbox-section">
       <button type="button" className="crew-inbox-label crew-inbox-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-        <ChevronRight size={13} data-open={showDone ? "" : undefined} />{t("shellui.common.done")}<span>{done.length}</span>
+        <ChevronRight size={13} data-open={showDone ? "" : undefined} />{t("shellui.common.done")}
       </button>
       {showDone && <ul className="crew-inbox-list">{done.slice(0, 50).map((item) => <InboxItemRow key={item.id} item={item} open={() => openItem(item.id)} reply={() => openItem(item.id)} />)}</ul>}
     </div>}

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Button, Dialog, Select, type SelectOption } from "../ui/index.js";
 import { crewColors, type CrewBot, type CrewBotDraft, type CrewFolder, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
@@ -12,31 +12,26 @@ import { botTemplates, nextFreeName, templateCategories } from "./gallery/templa
 import { categoryLabel, localTemplate } from "./gallery/template-text.js";
 import { AvatarPicker } from "./settings-panel/AvatarPicker.js";
 
-function CrewDialog({ title, close, submit, busy, action, children }: {
-  title: string; close: () => void; submit: () => Promise<void>; busy: boolean; action: string; children: ReactNode;
+/** A Crew form in the shared Dialog: the first field takes focus, a failed save shows its message under the fields. */
+function CrewDialog({ title, close, submit, busy, action, dirty, children }: {
+  title: string; close: () => void; submit: () => Promise<void>; busy: boolean; action: string; dirty: boolean; children: ReactNode;
 }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState("");
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function onSubmit() {
     setProblem("");
     try { await submit(); } catch (error) { setProblem((error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
   }
-  return <dialog ref={dialog} className="crew-dialog" aria-label={title} onClose={close}>
-    <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
-      <div className="crew-fields">
-        {children}
-        {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-      </div>
-      <footer>
-        <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
-        <button type="submit" className="button primary" disabled={busy}>{action}</button>
-      </footer>
-    </form>
-  </dialog>;
+  return <Dialog title={title} onClose={close} onSubmit={() => void onSubmit()} dirty={dirty} closeLabel={t("crew.editor.close")}
+    footer={<>
+      <Button onClick={close}>{t("common.cancel")}</Button>
+      <Button type="submit" variant="primary" disabled={busy}>{action}</Button>
+    </>}>
+    <div className="crew-fields">
+      {children}
+      {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    </div>
+  </Dialog>;
 }
 
 export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, close, saved }: {
@@ -72,6 +67,12 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
       settings: { ...draft.settings, replyStyle: chosen.replyStyle },
     });
   }
+  const startOptions: SelectOption<string>[] = [
+    { value: "", label: t("shellui.editor.blankBot") },
+    ...templateCategories.flatMap((category) => botTemplates.filter((entry) => entry.category === category)
+      .map((entry) => ({ value: `gallery:${entry.name}`, label: entry.name, hint: `${categoryLabel(category)} · ${localTemplate(entry).role}` }))),
+    ...savedPresets.map((entry) => ({ value: `saved:${entry.id}`, label: entry.name, hint: entry.role ? `${t("shellui.editor.saved")} · ${entry.role}` : t("shellui.editor.saved") })),
+  ];
   async function removePreset() {
     if (!savedPreset) return;
     await share.removeTemplate(savedPreset.id);
@@ -86,42 +87,27 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
       saved(created);
     } finally { setBusy(false); }
   }
-  return <CrewDialog title={bot ? t("crew.editor.editNamed", { name: bot.name }) : t("crew.sidebar.newBot")} action={bot ? t("common.save") : t("crew.editor.createBot")} close={close} submit={submit} busy={busy}>
+  return <CrewDialog title={bot ? t("crew.editor.editNamed", { name: bot.name }) : t("crew.sidebar.newBot")} action={bot ? t("common.save") : t("crew.editor.createBot")} close={close} submit={submit} busy={busy} dirty={!!draft.name.trim() || !!draft.role.trim() || !!draft.personality.trim()}>
     {!bot && <div className="crew-field">
-      <label htmlFor="crew-start-from">{t("shellui.editor.startFrom")}</label>
+      <span>{t("shellui.editor.startFrom")}</span>
       <div className="flex items-center gap-2">
-        <select id="crew-start-from" className="min-w-0 flex-1" value={template} onChange={(event) => startFrom(event.target.value)}>
-          <option value="">{t("shellui.editor.blankBot")}</option>
-          {templateCategories.map((category) => <optgroup key={category} label={categoryLabel(category)}>
-            {botTemplates.filter((entry) => entry.category === category).map((entry) => <option key={entry.name} value={`gallery:${entry.name}`}>{entry.name} ({localTemplate(entry).role})</option>)}
-          </optgroup>)}
-          {savedPresets.length > 0 && <optgroup label={t("shellui.editor.saved")}>
-            {savedPresets.map((entry) => <option key={entry.id} value={`saved:${entry.id}`}>{entry.role ? `${entry.role} (${entry.name})` : entry.name}</option>)}
-          </optgroup>}
-        </select>
-        {savedPreset && <button type="button" className="button" onClick={() => void removePreset()}>{t("common.remove")}</button>}
+        <Select id="crew-start-from" className="min-w-0 flex-1" label={t("shellui.editor.startFrom")} value={template} onChange={startFrom} options={startOptions} />
+        {savedPreset && <Button onClick={() => void removePreset()}>{t("common.remove")}</Button>}
       </div>
       {savedPreset && <span className="crew-field-hint">{savedPreset.skills.length ? t("shellui.editor.fillsWithSkills", { count: savedPreset.skills.length, skills: savedPreset.skills.join(", ") }) : t("shellui.editor.fills")}</span>}
     </div>}
     <div className="flex items-center gap-4">
       <AvatarPicker bot={{ name: draft.name, color: draft.color }} value={draft.avatar ?? { kind: "initial" }}
         onChange={(avatar, color) => set(color ? { avatar, color } : { avatar })} />
-      <label className="crew-field flex-1">{t("crew.editor.name")}<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Nova" /></label>
+      <label className="crew-field flex-1">{t("crew.editor.name")}<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.name")} /></label>
     </div>
     <label className="crew-field">{t("crew.editor.role")}<input value={draft.role} maxLength={80} onChange={(event) => set({ role: event.target.value })} placeholder={t("crew.editor.rolePlaceholder")} /></label>
     <label className="crew-field">{t("crew.editor.personality")}
-      <span className="crew-field-hint">{t("crew.editor.personalityHint")}</span>
       <textarea value={draft.personality} maxLength={4000} onChange={(event) => set({ personality: event.target.value })} placeholder={t("crew.editor.personalityPlaceholder")} />
     </label>
     <div className="crew-field">{t("crew.editor.model")}
       <ModelPicker models={models} promotionStatus={promotionStatus} value={draft.model} onChange={(model) => set({ model })} disabled={!models.length} />
     </div>
-    <fieldset className="crew-field"><legend className="mb-1.5">{t("crew.editor.color")}</legend>
-      <div className="crew-colors">{crewColors.map((color) => <label key={color} aria-label={t(`color.${color}`)}>
-        <input type="radio" name="bot-color" value={color} checked={draft.color === color} onChange={() => set({ color })} />
-        <BotAvatar bot={{ name: draft.name || "?", color }} size={26} />
-      </label>)}</div>
-    </fieldset>
   </CrewDialog>;
 }
 
@@ -150,38 +136,32 @@ export function ChannelEditor({ channel, bots, close, saved }: {
     const opened = await window.desktop.chooseWorkspace();
     if (opened) set({ folder: { kind: "project", path: opened.workspace } });
   }
-  const responderHint = responders.find((option) => option.value === draft.responder)?.hint;
-  return <CrewDialog title={channel ? t("crew.editor.editNamed", { name: channel.name }) : t("crew.sidebar.newChannel")} action={channel ? t("common.save") : t("crew.editor.createChannel")} close={close} submit={submit} busy={busy}>
+  return <CrewDialog title={channel ? t("crew.editor.editNamed", { name: channel.name }) : t("crew.sidebar.newChannel")} action={channel ? t("common.save") : t("crew.editor.createChannel")} close={close} submit={submit} busy={busy} dirty={!!draft.name.trim() || !!draft.instructions.trim()}>
     <label className="crew-field">{t("crew.editor.channelName")}<input value={draft.name} maxLength={60} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.channelNamePlaceholder")} /></label>
-    <label className="crew-field">{t("crew.editor.lead")}
-      <span className="crew-field-hint">{t("crew.editor.leadHint")}</span>
-      <select value={draft.leadId} onChange={(event) => set({ leadId: event.target.value })}>
-        {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}{bot.role ? t("crew.editor.roleSuffix", { role: bot.role }) : ""}</option>)}
-      </select>
-    </label>
+    <div className="crew-field">{t("crew.editor.lead")}
+      <Select label={t("crew.editor.lead")} value={draft.leadId} onChange={(leadId) => set({ leadId })}
+        options={bots.map((bot) => ({ value: bot.id, label: bot.name, ...(bot.role ? { hint: bot.role } : {}) }))} />
+    </div>
     <fieldset className="crew-field"><legend className="mb-1.5">{t("crew.profile.members")}</legend>
       <div className="crew-members">{bots.filter((bot) => bot.id !== draft.leadId).map((bot) => <label key={bot.id}>
-        <input type="checkbox" checked={draft.memberIds.includes(bot.id)}
+        <input type="checkbox" className="ui-check-box" checked={draft.memberIds.includes(bot.id)}
           onChange={(event) => set({ memberIds: event.target.checked ? [...draft.memberIds, bot.id] : draft.memberIds.filter((id) => id !== bot.id) })} />
-        <BotAvatar bot={bot} size={24} /><span>{bot.name}</span><span className="text-xs text-muted">{bot.role}</span>
+        <BotAvatar bot={bot} size={24} /><span>{bot.name}</span><span className="text-meta text-muted">{bot.role}</span>
       </label>)}</div>
     </fieldset>
-    <label className="crew-field">{t("crew.editor.whoAnswers")}
-      <select value={draft.responder} onChange={(event) => set({ responder: event.target.value as CrewResponder })}>
-        {responders.map((option) => <option key={option.value} value={option.value}>{t(option.label)}</option>)}
-      </select>
-      <span className="crew-field-hint">{responderHint && t(responderHint)}</span>
-    </label>
+    <div className="crew-field">{t("crew.editor.whoAnswers")}
+      <Select<CrewResponder> label={t("crew.editor.whoAnswers")} value={draft.responder} onChange={(responder) => set({ responder })}
+        options={responders.map((option) => ({ value: option.value, label: t(option.label), hint: t(option.hint) }))} />
+    </div>
     <label className="crew-field">{t("crew.editor.sharedInstructions")}
-      <span className="crew-field-hint">{t("crew.editor.sharedInstructionsHint")}</span>
       <textarea value={draft.instructions} maxLength={4000} onChange={(event) => set({ instructions: event.target.value })} placeholder={t("crew.editor.instructionsPlaceholder")} />
     </label>
     <div className="crew-field">{t("crew.profile.folder")}
       {channel ? <span className="crew-field-hint">{t("crew.editor.folderKept", { folder: draft.folder.kind === "project" ? draft.folder.path : t("crew.privateFolder") })}</span>
         : <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-normal text-muted" title={draft.folder.kind === "project" ? draft.folder.path : undefined}>{draft.folder.kind === "project" ? draft.folder.path : t("crew.privateFolder")}</span>
-          {draft.folder.kind === "project" && <button type="button" className="button" onClick={() => set({ folder: { kind: "private" } })}>{t("crew.editor.usePrivateFolder")}</button>}
-          <button type="button" className="button" onClick={() => void chooseFolder()}>{t("crew.editor.chooseProjectFolder")}</button>
+          {draft.folder.kind === "project" && <Button size="sm" onClick={() => set({ folder: { kind: "private" } })}>{t("crew.editor.usePrivateFolder")}</Button>}
+          <Button size="sm" onClick={() => void chooseFolder()}>{t("crew.editor.chooseProjectFolder")}</Button>
         </div>}
     </div>
   </CrewDialog>;

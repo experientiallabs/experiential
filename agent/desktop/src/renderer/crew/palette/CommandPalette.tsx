@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Search, X } from "lucide-react";
+import { Search } from "lucide-react";
+import { Kbd } from "../../ui/index.js";
 import type { CrewChat } from "../../../shared.js";
 import { openSettings } from "../../components/SettingsDialog.js";
 import { BotAvatar, ChannelAvatar } from "../Avatar.js";
@@ -40,26 +41,26 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
     const ids = [bot.conversationId, ...bot.threads];
     items.push({ id: `bot:${bot.id}`, group: "Bots", label: bot.name, detail: bot.role, keywords: bot.role ? [bot.role] : [], pinned: bot.pinned,
       recency: Math.max(0, ...ids.map((id) => conversation(id)?.updatedAt ?? 0)),
-      avatar: <BotAvatar bot={bot} size={22} />, run: open({ kind: "bot", id: bot.id }) });
+      avatar: <BotAvatar bot={bot} size={24} />, run: open({ kind: "bot", id: bot.id }) });
   }
   for (const channel of roster.channels) {
     items.push({ id: `channel:${channel.id}`, group: "Channels", label: channel.name, pinned: channel.pinned,
-      avatar: <ChannelAvatar size={22} />, run: open({ kind: "channel", id: channel.id }) });
+      avatar: <ChannelAvatar size={24} />, run: open({ kind: "channel", id: channel.id }) });
   }
   for (const bot of bots) {
     for (const id of [bot.conversationId, ...bot.threads]) {
       const record = conversation(id);
       if (record?.archived) continue;
       const main = id === bot.conversationId;
-      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: record?.title || (main ? bot.name : t("shellui.threads.new")),
-        detail: bot.name, keywords: [bot.name], recency: record?.updatedAt, avatar: <BotAvatar bot={bot} size={22} />,
+      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: main ? t("shellui.threads.main") : record?.title || t("shellui.threads.new"),
+        detail: bot.name, keywords: [bot.name, ...(main && record?.title ? [record.title] : [])], recency: record?.updatedAt, avatar: <BotAvatar bot={bot} size={24} />,
         run: open(main ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: id }) });
     }
   }
   for (const channel of roster.channels) {
     const record = conversation(channel.conversationId);
     items.push({ id: `conversation:${channel.conversationId}`, group: "Conversations", queryOnly: true, label: record?.title || channel.name,
-      detail: channel.name, keywords: [channel.name], recency: record?.updatedAt, avatar: <ChannelAvatar size={22} />,
+      detail: channel.name, keywords: [channel.name], recency: record?.updatedAt, avatar: <ChannelAvatar size={24} />,
       run: open({ kind: "channel", id: channel.id }) });
   }
   const command = (id: string, label: string, run: () => void, shortcut?: CrewShortcutId, keywords: string[] = []) =>
@@ -102,7 +103,7 @@ export function CommandPalette({ close }: { close(): void }) {
   const base = useMemo(() => paletteItems(view, shell, returnFocus), [view, shell, returnFocus]);
   const items = useMemo(() => [...base, ...hitRows.map(({ hit, label, avatar }, index): PaletteItem => ({
     id: `message:${index}:${hit.conversationId}:${hit.runId}:${hit.at}`, group: "Messages", label, matched: true, queryOnly: true,
-    avatar: avatar(22), snippet: <HitSnippet hit={hit} className="crew-search-snippet" />, run: () => openHit(hit, view, shell as SearchShell),
+    avatar: avatar(24), snippet: <HitSnippet hit={hit} className="crew-search-snippet" />, run: () => openHit(hit, view, shell as SearchShell),
   }))], [base, hitRows, view, shell]);
   const sections = useMemo(() => rankEntries(items, query), [items, query]);
   const rows = useMemo(() => flatten(sections), [sections]);
@@ -112,6 +113,8 @@ export function CommandPalette({ close }: { close(): void }) {
   useEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
+    // showModal focuses the first focusable element; the search field is where typing goes.
+    element?.querySelector<HTMLInputElement>("input")?.focus();
   }, []);
   useEffect(() => { list.current?.querySelector<HTMLElement>("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest" }); }, [active, rows]);
 
@@ -143,8 +146,7 @@ export function CommandPalette({ close }: { close(): void }) {
         aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={current ? optionId(current) : undefined}
         placeholder={t("shellui.palette.placeholder")} value={query} spellCheck={false}
         onChange={(event) => { setQuery(event.target.value); setActive(0); }} />
-      <kbd aria-hidden="true">{t("shellui.palette.esc")}</kbd>
-      <button type="button" className="icon-button" aria-label={t("crew.editor.close")} onClick={() => finish()}><X size={16} /></button>
+      <button type="button" className="crew-palette-esc" aria-label={t("crew.editor.close")} onClick={() => finish()}><Kbd>{t("shellui.palette.esc")}</Kbd></button>
     </div>
     <div ref={list} id={`${id}-list`} role="listbox" aria-label={t("shellui.palette.results")} className="crew-palette-list"
       aria-activedescendant={current ? optionId(current) : undefined}>
@@ -162,7 +164,7 @@ export function CommandPalette({ close }: { close(): void }) {
               {item.snippet}
             </span> : <>
               <span className="crew-palette-label">{item.label}</span>
-              {item.detail && <span className="crew-palette-detail">{item.detail}</span>}
+              {item.detail && item.detail !== item.label && <span className="crew-palette-detail">{item.detail}</span>}
             </>}
             {keys.length > 0 && <KeyCaps keys={keys.slice(0, 1)} />}
           </div>;

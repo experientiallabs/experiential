@@ -100,6 +100,7 @@
 .crew-dialog form > header h2 { font-size: 16px; font-weight: 600; letter-spacing: -.03em; }
 .crew-dialog form > footer { justify-content: flex-end; border-top: 1px solid var(--color-line); }
 .crew-fields { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
+.ui-dialog-body > .crew-fields { padding: 4px 0 0; }
 .crew-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; }
 .crew-field input, .crew-field textarea, .crew-field select { border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 8px 12px; font: inherit; font-weight: 400; font-size: 13px; color: var(--color-ink); }
 .crew-field textarea { min-height: 120px; resize: vertical; line-height: 1.5; }

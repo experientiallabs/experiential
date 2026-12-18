@@ -1,55 +1,26 @@
-import { useState } from "react";
-import { X } from "lucide-react";
 import type { CrewInboxItem } from "../../../shared.js";
 import { shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
-import { InboxCaption, decide, message, openInChat } from "./parts.js";
+import { SenderAvatar, senderName } from "./parts.js";
 import { reasonWord, waitingItems } from "./model.js";
 import { useConversationRows } from "./InboxThreads.js";
-import { inboxActions, useInbox } from "./store.js";
+import { useInbox } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 
-const HOME_LINE_KEY = "crew.homeLine.inbox.v1";
 function greeting(now = new Date()): string {
   const hour = now.getHours();
   return t(hour < 5 ? "shellui.home.evening" : hour < 12 ? "shellui.home.morning" : hour < 18 ? "shellui.home.afternoon" : "shellui.home.evening");
 }
 
-/** A one-time strip introducing the inbox; the dismissal is remembered on this computer (N-274). */
-export function HomeLine() {
-  const t = useT();
-  const [shown, setShown] = useState(() => { try { return localStorage.getItem(HOME_LINE_KEY) !== "dismissed"; } catch { return true; } });
-  if (!shown) return null;
-  const dismiss = () => { setShown(false); try { localStorage.setItem(HOME_LINE_KEY, "dismissed"); } catch { /* Shown again next time. */ } };
-  return <div className="crew-home-line" role="note">
-    <span>{t("shellui.home.inboxLine")}</span>
-    <button type="button" className="icon-button" aria-label={t("shellui.toast.dismiss")} onClick={dismiss}><X size={14} /></button>
-  </div>;
-}
-
-/** A waiting item with its answer inline: up to three choices, or an approval's two buttons. */
-function NeedsYou({ item }: { item: CrewInboxItem }) {
-  const t = useT();
+/** A waiting item as one line that opens it in the Inbox; the Inbox is where it is answered. */
+function NeedsYou({ item, openInbox }: { item: CrewInboxItem; openInbox(): void }) {
   const view = useCrewView();
-  const [sending, setSending] = useState(false);
-  async function answer(option: string) {
-    setSending(true);
-    try { await window.desktop.crew.send(item.chat, option); inboxActions.done(item.id); }
-    catch (error) { view.report(message(error)); }
-    finally { setSending(false); }
-  }
-  const options = item.kind === "asked" && item.options && item.options.length <= 3 ? item.options : null;
-  return <li className="crew-home-item">
-    <InboxCaption item={item} />
-    <p className="crew-home-headline"><strong>{reasonWord(item.kind)}</strong> {item.headline}</p>
-    <div className="crew-inbox-buttons">
-      {options?.map((option) => <button key={option} type="button" className="button" disabled={sending} onClick={() => void answer(option)}>{option}</button>)}
-      {item.kind === "approval" && <>
-        <button type="button" className="button primary" onClick={() => decide(view, item, "allow-once")}>{t("shellui.inbox.approve")}</button>
-        <button type="button" className="button" onClick={() => decide(view, item, "deny")}>{t("shellui.inbox.decline")}</button>
-      </>}
-      {!options && item.kind !== "approval" && <button type="button" className="button" onClick={() => openInChat(view, item)}>{item.kind === "asked" ? t("shellui.inbox.reply") : t("shellui.inbox.openInChat")}</button>}
-    </div>
+  return <li>
+    <button type="button" className="crew-home-row" onClick={openInbox}>
+      <SenderAvatar item={item} size={24} />
+      <span className="crew-home-row-title">{item.headline}<span> · {senderName(view, item)}</span></span>
+      <span className="crew-home-row-meta" data-tone="waiting">{reasonWord(item.kind)}</span>
+    </button>
   </li>;
 }
 
@@ -65,13 +36,12 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
   const line = waiting.length === 0 ? t("shellui.home.nothing") : waiting.length === 1 ? t("shellui.home.oneThing") : t("shellui.home.needsYouCount", { count: waiting.length });
   return <section className="crew-home" aria-label={t("shellui.home.label")}>
     <div className="crew-home-inner">
-      <HomeLine />
       <h1 className="crew-home-greeting">{greeting()}</h1>
       <p className="crew-home-sub">{line}</p>
 
       {waiting.length > 0 && <div className="crew-home-block">
         <div className="crew-home-blockhead"><h2>{t("shellui.home.needsYou")}</h2><button type="button" className="crew-inbox-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button></div>
-        <ul>{waiting.slice(0, 3).map((item) => <NeedsYou key={item.id} item={item} />)}</ul>
+        <ul>{waiting.slice(0, 3).map((item) => <NeedsYou key={item.id} item={item} openInbox={openInbox} />)}</ul>
       </div>}
 
       {working.length > 0 && <div className="crew-home-block">

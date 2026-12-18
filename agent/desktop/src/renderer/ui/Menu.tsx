@@ -43,6 +43,8 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
 }) {
   const list = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
+  // Inside a modal dialog everything outside it is inert and below the top layer: render the menu in that dialog.
+  const [host] = useState<Element | null>(() => opener.current?.closest?.("dialog[open]") ?? (typeof document === "undefined" ? null : document.body));
   const typed = useRef({ text: "", at: 0 });
   const [sub, setSub] = useState<{ id: string; anchor: Anchor } | null>(null);
   const placement = useFloatingPosition(list, anchor, { side, align });
@@ -122,7 +124,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
     })}
     {sub && subEntries && <Menu entries={subEntries} anchor={sub.anchor} label={label} side="right"
       close={() => { setSub(null); list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(sub.id)}"]`)?.focus(); }} parentClose={closeAll} />}
-  </div>, document.body);
+  </div>, host ?? document.body);
 }
 
 /** Open/close state for a menu anchored to its trigger or to a pointer position. */

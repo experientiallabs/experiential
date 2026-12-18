@@ -29,6 +29,17 @@ describe("Menu", () => {
     expect(run).toHaveBeenCalled();
   });
 
+  it("renders inside the open modal dialog it was opened from, so it is not inert behind it", () => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    const trigger = document.createElement("button");
+    dialog.append(trigger);
+    document.body.append(dialog);
+    trigger.focus();
+    mount(<Menu entries={[{ id: "a", label: "One", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={() => {}} />);
+    expect(dialog.querySelector(".ui-menu")).not.toBeNull();
+  });
+
   it("closes on Escape and on a press outside", () => {
     const close = vi.fn();
     mount(<Menu entries={[{ id: "a", label: "One", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={close} />);

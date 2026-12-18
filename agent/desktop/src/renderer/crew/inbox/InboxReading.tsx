@@ -4,7 +4,8 @@ import type { CrewInboxItem } from "../../../shared.js";
 import { ChatMenu } from "../ChatMenu.js";
 import { useCrewView } from "../view.js";
 import { READ_AFTER_MS, answerText } from "./model.js";
-import { InboxCaption, decide, message, openInChat } from "./parts.js";
+import { InboxCaption, decide, message, openInChat, senderName } from "./parts.js";
+import { ApprovalCard } from "../../ui/index.js";
 import { inboxActions } from "./store.js";
 import { useT } from "../locales/use-locale.js";
 
@@ -77,7 +78,7 @@ export function InboxReading({ item, index, total, back, go, settled }: {
 }) {
   const t = useT();
   const view = useCrewView();
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const [marked, setMarked] = useState(false);
   useEffect(() => setMarked(false), [item.id]);
   useReadAfter(item, () => setMarked(true));
@@ -91,23 +92,21 @@ export function InboxReading({ item, index, total, back, go, settled }: {
       <button type="button" className="icon-button" aria-label={t("shellui.inbox.previous")} disabled={index <= 0} onClick={() => go(-1)}><ChevronUp size={15} /></button>
       <button type="button" className="icon-button" aria-label={t("shellui.inbox.next")} disabled={index >= total - 1} onClick={() => go(1)}><ChevronDown size={15} /></button>
       <button type="button" className="icon-button" aria-label={t("shellui.profile.more")} aria-haspopup="menu" onClick={(event) => {
-        const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 180, y: box.bottom + 4 });
+        const box = event.currentTarget.getBoundingClientRect(); setMenu({ left: box.left, top: box.top, right: box.right, bottom: box.bottom });
       }}><MoreHorizontal size={15} /></button>
     </div>
-    {menu && <ChatMenu label={t("shellui.inbox.itemActions")} at={menu} close={() => setMenu(null)} actions={[
+    {menu && <ChatMenu label={t("shellui.inbox.itemActions")} at={menu} align="end" close={() => setMenu(null)} actions={[
       { id: "open", label: t("shellui.inbox.openInChat"), run: () => openInChat(view, item) },
       ...(item.kind === "approval" || item.done ? [] : [{ id: "done", label: t("shellui.common.done"), run: finish }]),
     ]} />}
     <div className="crew-inbox-readbody">
       <InboxCaption item={item} />
       <h3 ref={heading} tabIndex={-1} className="crew-inbox-readhead">{item.headline}</h3>
-      {item.text && item.text !== item.headline && (item.kind === "approval"
-        ? <pre className="crew-inbox-args">{item.text}</pre>
-        : <p className="crew-inbox-text">{item.text}</p>)}
+      {item.text && item.text !== item.headline && item.kind !== "approval" && <p className="crew-inbox-text">{item.text}</p>}
       {item.kind === "asked" && !item.done && <QuestionAnswer key={item.id} item={item} settled={settled} />}
-      {item.kind === "approval" && <div className="crew-inbox-buttons">
-        <button type="button" className="button primary" onClick={() => { decide(view, item, "allow-once"); settled(); }}>{t("shellui.inbox.approve")}</button>
-        <button type="button" className="button" onClick={() => { decide(view, item, "deny"); settled(); }}>{t("shellui.inbox.decline")}</button>
+      {item.kind === "approval" && <div className="crew-inbox-approval">
+        <ApprovalCard title={item.headline} summary={senderName(view, item)} details={item.text ? <pre className="crew-inbox-args">{item.text}</pre> : undefined}
+          onDecide={(decision) => { decide(view, item, decision); settled(); }} />
       </div>}
       {item.kind !== "asked" && item.kind !== "approval" && <div className="crew-inbox-buttons">
         <button type="button" className="button" onClick={() => openInChat(view, item)}>{t("shellui.inbox.openInChat")}</button>
