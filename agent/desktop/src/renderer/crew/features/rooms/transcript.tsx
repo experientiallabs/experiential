@@ -5,6 +5,7 @@ import { BotAvatar } from "../../Avatar.js";
 import type { CrewView, TurnProps } from "../../slots/types.js";
 import { goalStatusText, relayed, relayLine } from "./model.js";
 import { openThread, reloadChannel, roomsApi, useRoomState, viewRoom } from "./store.js";
+import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const botOf = (view: CrewView, id: string | undefined): CrewBot | undefined => view.roster.bots.find((bot) => bot.id === id);
@@ -15,21 +16,23 @@ export function runMeta(props: TurnProps): RoomRunMeta | undefined {
 }
 
 function RelayLine({ view, runId }: { view: CrewView; runId: string }) {
+  const t = useT();
   const meta = useRoomState(view.channel?.id, openThread(view))?.runs[runId];
   if (!relayed(meta)) return null;
   const from = botOf(view, meta!.fromId);
   return <p className="crew-room-line">
     {from && <BotAvatar bot={from} size={16} />}
-    <span>{relayLine(meta!, (id) => botOf(view, id)?.name ?? "A bot")}</span>
+    <span>{relayLine(meta!, (id) => botOf(view, id)?.name ?? t("shell.someone"))}</span>
   </p>;
 }
 
 function AfterTurn({ props }: { props: TurnProps }) {
+  const t = useT();
   const meta = useRoomState(props.view.channel?.id, openThread(props.view))?.runs[props.turn.id];
   const names = (meta?.addressees ?? []).map((id) => botOf(props.view, id)?.name).filter(Boolean);
   const parts: ReactNode[] = [];
-  if (meta?.routed) parts.push(<span key="routed" title="Who answers was picked by a small model">Picked automatically · {Math.round(meta.routed.probability * 100)}%</span>);
-  if (names.length) parts.push(<span key="to">→ {names.join(", ")}</span>);
+  if (meta?.routed) parts.push(<span key="routed" title={t("teams.transcript.routedHint")}>{t("teams.transcript.routed", { percent: Math.round(meta.routed.probability * 100) })}</span>);
+  if (names.length) parts.push(<span key="to">→ {new Intl.ListFormat(currentLocale(), { style: "narrow", type: "unit" }).format(names as string[])}</span>);
   if (!parts.length) return null;
   return <p className="crew-room-line crew-room-after">{parts.flatMap((part, index) => index ? [<span key={`dot-${index}`} aria-hidden="true">·</span>, part] : [part])}</p>;
 }
@@ -38,37 +41,40 @@ export const relayAbove = (props: TurnProps) => props.view.channel ? <RelayLine 
 export const afterTurn = (props: TurnProps) => props.view.channel ? <AfterTurn props={props} /> : null;
 
 function Row({ view, row }: { view: CrewView; row: RoomRow }) {
+  const t = useT();
   if (row.kind === "message") return <div className="crew-msg crew-msg-user"><div className="crew-bubble">{row.text}</div></div>;
   const bot = botOf(view, row.botId);
   const channel = view.channel;
   const fresh = row.kind === "context" && channel ? <button type="button" className="crew-room-link" onClick={() => {
     const from = openThread(view) ?? channel.conversationId;
     void roomsApi.continueFresh(channel.id, from).then((made) => { reloadChannel(channel.id); view.select({ kind: "channel", id: channel.id, thread: made.conversationId }); }, (error: Error) => view.report(error.message));
-  }}>Continue in a fresh thread</button> : null;
+  }}>{t("teams.transcript.fresh")}</button> : null;
   return <p className="crew-room-line" data-kind={row.kind}>{bot && <BotAvatar bot={bot} size={16} />}<span>{row.text}</span>{fresh}<time>{time.format(row.at)}</time></p>;
 }
 
 function Queued({ view, channelId, entry }: { view: CrewView; channelId: string; entry: RoomQueued }) {
+  const t = useT();
   const thread = openThread(view);
   return <div className="crew-room-queued">
-    <span className="crew-room-queued-label">Queued</span>
+    <span className="crew-room-queued-label">{t("crew.sidebar.lineQueued")}</span>
     <span className="min-w-0 flex-1 truncate" title={entry.text}>{entry.text}</span>
-    {entry.count > 1 && <span className="text-muted">({entry.count} messages)</span>}
-    <button className="crew-room-link" aria-label={`Remove queued message: ${entry.text.slice(0, 40)}`}
-      onClick={() => void roomsApi.unqueue(channelId, entry.id, thread).then(() => reloadChannel(channelId), (error: Error) => view.report(error.message))}>Remove</button>
+    {entry.count > 1 && <span className="text-muted">{t("teams.transcript.messages", { count: entry.count })}</span>}
+    <button className="crew-room-link" aria-label={t("teams.transcript.removeQueued", { text: entry.text.slice(0, 40) })}
+      onClick={() => void roomsApi.unqueue(channelId, entry.id, thread).then(() => reloadChannel(channelId), (error: Error) => view.report(error.message))}>{t("common.remove")}</button>
   </div>;
 }
 
 export function GoalCard({ view, goal }: { view: CrewView; goal: GoalRun }) {
+  const t = useT();
   const coordinator = botOf(view, goal.coordinatorId);
-  return <section className="crew-goal-card" data-status={goal.status} aria-label="Finish together">
+  return <section className="crew-goal-card" data-status={goal.status} aria-label={t("teams.rooms.finishTogether")}>
     <div className="flex items-baseline gap-2">
-      <strong>Finish together</strong>
+      <strong>{t("teams.rooms.finishTogether")}</strong>
       <span className="crew-goal-status">{goalStatusText[goal.status]}</span>
-      <span className="ml-auto text-[11px] text-muted">Turn {goal.turn} of {goal.max || MAX_GOAL_TURNS}</span>
+      <span className="ml-auto text-[11px] text-muted">{t("teams.transcript.turnOf", { turn: goal.turn, total: goal.max || MAX_GOAL_TURNS })}</span>
     </div>
     <p className="crew-goal-text">{goal.goal}</p>
-    <p className="text-[11px] text-muted">{coordinator ? `${coordinator.name} coordinates · ` : ""}Started {time.format(goal.startedAt)}{goal.endedAt ? ` · ended ${time.format(goal.endedAt)}` : ""}</p>
+    <p className="text-[11px] text-muted">{[...coordinator ? [t("teams.rooms.coordinates", { name: coordinator.name })] : [], t("teams.transcript.started", { when: time.format(goal.startedAt) }), ...goal.endedAt ? [t("teams.transcript.ended", { when: time.format(goal.endedAt) })] : []].join(" · ")}</p>
     {goal.detail && <p className="mt-1 text-[12px]">{goal.detail}</p>}
   </section>;
 }
@@ -94,7 +100,7 @@ export function roomRows(view: CrewView): { key: string; at: number; node: React
   return [
     ...room.rows.map((row) => ({ key: `room-row-${row.id}`, at: row.at, node: <Row view={view} row={row} /> })),
     ...room.goals.map((goal) => ({ key: `room-goal-${goal.id}`, at: goal.startedAt, node: <GoalCard view={view} goal={goal} /> })),
-    ...(room.queue.length ? [{ key: "room-queue", at: Number.MAX_SAFE_INTEGER - 1, node: <div className="crew-room-queue" role="list" aria-label="Queued messages">
+    ...(room.queue.length ? [{ key: "room-queue", at: Number.MAX_SAFE_INTEGER - 1, node: <div className="crew-room-queue" role="list" aria-label={translate("teams.transcript.queuedMessages")}>
       {room.queue.map((entry) => <div role="listitem" key={entry.id}><Queued view={view} channelId={channel.id} entry={entry} /></div>)}</div> }] : []),
     watch,
   ];

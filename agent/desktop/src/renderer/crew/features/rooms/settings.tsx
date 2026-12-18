@@ -4,21 +4,23 @@ import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections
 import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
 import { roomsApi } from "./store.js";
+import { useT } from "../../locales/use-locale.js";
 
 /** Settings → Channels: whether "Pick automatically" channels route with a small model, and which. */
 export function RoutingSection({ view }: { view: CrewView }) {
+  const t = useT();
   const modelName = useModelName();
   const [routing, setRouting] = useState<RoutingSettings | null>(null);
   useEffect(() => { void roomsApi.routing().then(setRouting, () => setRouting(null)); }, []);
   const save = (change: Partial<RoutingSettings>) => void roomsApi.setRouting(change).then(setRouting, (error: Error) => view.report(error.message));
-  if (!routing) return <SettingsGroup title="Channels"><SettingsRow title="Pick who answers automatically" description="Unavailable right now." /></SettingsGroup>;
+  if (!routing) return <SettingsGroup title={t("crew.sidebar.channels")}><SettingsRow title={t("teams.routing.auto")} description={t("teams.routing.unavailable")} /></SettingsGroup>;
   const models = view.state.models.some((model) => model.id === routing.model) ? view.state.models : [{ id: routing.model }, ...view.state.models];
-  return <SettingsGroup title="Channels">
-    <SettingsRow title="Pick who answers automatically" description="In channels set to Pick automatically, a small model reads each message and picks the best-fit bot. Off: the lead answers.">
-      <input type="checkbox" role="switch" className="browser-access-switch" aria-label="Pick who answers automatically" checked={routing.enabled} onChange={(event) => save({ enabled: event.target.checked })} />
+  return <SettingsGroup title={t("crew.sidebar.channels")}>
+    <SettingsRow title={t("teams.routing.auto")} description={t("teams.routing.autoHint")}>
+      <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("teams.routing.auto")} checked={routing.enabled} onChange={(event) => save({ enabled: event.target.checked })} />
     </SettingsRow>
-    <SettingsRow title="Routing model" description="Called once per message, with a short time limit.">
-      <select className="crew-room-select" aria-label="Routing model" value={routing.model} disabled={!routing.enabled} onChange={(event) => save({ model: event.target.value })}>
+    <SettingsRow title={t("teams.routing.model")} description={t("teams.routing.modelHint")}>
+      <select className="crew-room-select" aria-label={t("teams.routing.model")} value={routing.model} disabled={!routing.enabled} onChange={(event) => save({ model: event.target.value })}>
         {models.map((model) => <option key={model.id} value={model.id}>{modelName(model.id)}</option>)}
       </select>
     </SettingsRow>

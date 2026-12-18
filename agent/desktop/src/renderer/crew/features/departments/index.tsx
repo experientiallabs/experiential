@@ -9,6 +9,7 @@ import { TeamMap } from "./TeamMap.js";
 import { act, api, current, departmentOf, openDialog, reload, useDepartments } from "./store.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { DEPARTMENTS_FEATURE } from "../../../../crew-departments.js";
+import { t } from "../../locales/use-locale.js";
 
 /** The map and the open dialog, over the whole window. */
 function DepartmentsOverlay({ view }: { view: CrewView }) {
@@ -17,7 +18,7 @@ function DepartmentsOverlay({ view }: { view: CrewView }) {
   const announce = useCallback((text: string) => setLive(text), []);
   useCrewFeatureEvent(DEPARTMENTS_FEATURE, "paused", (payload) => {
     const bot = view.roster.bots.find((entry) => entry.id === (payload as { botId?: string })?.botId);
-    view.report(`${bot?.name ?? "This bot"} is paused with its department. Resume the department to send it work.`);
+    view.report(t("teams.dept.botPaused", { name: bot?.name ?? t("teams.dept.thisBot") }));
   });
   return <>
     {map && <TeamMap view={view} list={list} announce={announce} live={live} />}
@@ -27,9 +28,9 @@ function DepartmentsOverlay({ view }: { view: CrewView }) {
 
 sidebarSections.register({ id: "departments", order: 20, render: (view) => <DepartmentsSection key="departments" view={view} /> });
 overlays.register({ id: "departments", render: (view) => <DepartmentsOverlay key="departments" view={view} /> });
-chatMenuItems.register({ id: "department-move", label: "Move to department…", run: (record) => openDialog({ kind: "move-bot", botId: record.id }) });
+chatMenuItems.register({ id: "department-move", get label() { return t("teams.dept.moveTo"); }, run: (record) => openDialog({ kind: "move-bot", botId: record.id }) });
 chatMenuItems.register({
-  id: "department-chief", label: "Make department chief",
+  id: "department-chief", get label() { return t("teams.dept.makeChief"); },
   hidden: (record) => { const department = departmentOf(current().list, record.id); return !department || department.chiefId === record.id; },
   run: (record, view) => {
     const department = departmentOf(current().list, record.id);
@@ -37,7 +38,7 @@ chatMenuItems.register({
   },
 });
 chatMenuItems.register({
-  id: "department-unchief", label: "Remove as department chief",
+  id: "department-unchief", get label() { return t("teams.dept.removeChief"); },
   hidden: (record) => departmentOf(current().list, record.id)?.chiefId !== record.id,
   run: (record, view) => {
     const department = departmentOf(current().list, record.id);
