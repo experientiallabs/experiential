@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -171,7 +171,7 @@ it("lets the person upload, organize, preview, download and delete team files", 
   expect(services.pickSaveTarget).toHaveBeenLastCalledWith({ title: "Save a copy", defaultName: "run.sh.txt" });
   await expect(call("open", "team", "run.sh")).rejects.toThrow(/could run a program/);
   await call("reveal", "team", "upload.csv");
-  expect(services.reveal).toHaveBeenCalledWith(join(team(), "upload.csv"));
+  expect(services.reveal).toHaveBeenCalledWith(join(await realpath(team()), "upload.csv"));
 
   vi.mocked(services.confirm).mockResolvedValueOnce(false);
   expect(await call("remove", "Plans")).toBe(false);
