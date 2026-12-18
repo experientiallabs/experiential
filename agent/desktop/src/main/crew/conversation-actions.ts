@@ -35,6 +35,8 @@ export interface ChatActionsDeps extends WebDeps, CardDeps, ActivityDeps {
   savePath(defaultName: string): Promise<string | null>;
   /** Asks for files to attach. */
   openPaths(): Promise<string[]>;
+  /** Receives the chat's compaction, so keep-warm's warm summary (RJ-014) uses it instead of a summarizer of its own. */
+  exposeCompact?(compact: (conversationId: string) => Promise<void>): void;
 }
 
 type Pending = { parent: string | null; base?: string | null; kind?: RunLink["kind"] };
@@ -72,6 +74,34 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     }
     return record.conversationId;
   };
+  /** Summarizes a chat so its next message starts from the summary (the Compact action, and keep-warm's warm summary). */
+  const compact = async (chat: CrewChat) => {
+    const id = conversationOf(chat);
+    idle(id);
+    const { turns, path } = await history(id);
+    const shown = new Set(path);
+    const words = turns.filter((turn) => shown.has(turn.id)).map(runWords);
+    const transcript = words.map((entry) => `User: ${entry.user}\n\nAssistant: ${entry.bot}`).join("\n\n---\n\n");
+    if (!transcript.trim()) throw new Error("Nothing to compact yet.");
+    const roster = crew.roster();
+    const model = chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id)?.model
+      : roster.bots.find((bot) => bot.id === roster.channels.find((channel) => channel.id === chat.id)?.leadId)?.model;
+    const gateway = await service.gatewayConnection();
+    const summary = await gatewayText(gateway, model ?? "experiential-large", [
+      { role: "system", content: "Summarize this conversation so the assistant can continue it. Keep decisions, facts, names, file paths, open tasks and the user's preferences. Write plain prose and short lists, under 400 words." },
+      { role: "user", content: transcript.slice(-200_000) },
+    ]);
+    if (!summary) throw new Error("The model returned an empty summary. Try again.");
+    return metas.change(id, async (saved) => {
+      saved.meta.next = { summary, base: await continueFrom(directory(id), null, summary) };
+      return saved.meta;
+    });
+  };
+  deps.exposeCompact?.(async (conversationId) => {
+    const chat = crew.chatFor(conversationId);
+    if (chat) await compact(chat);
+  });
+
   const idle = (id: string) => {
     if (service.isWorking(id)) throw new Error("Wait for the bot to finish, or stop it first.");
   };
@@ -218,29 +248,8 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
         return saved.meta;
       });
     },
-    compact: async (_ctx, chatValue) => {
-      const chat = chatValue as CrewChat;
-      const id = conversationOf(chat);
-      idle(id);
-      const { turns, path } = await history(id);
-      const shown = new Set(path);
-      const words = turns.filter((turn) => shown.has(turn.id)).map(runWords);
-      const transcript = words.map((entry) => `User: ${entry.user}\n\nAssistant: ${entry.bot}`).join("\n\n---\n\n");
-      if (!transcript.trim()) throw new Error("Nothing to compact yet.");
-      const roster = crew.roster();
-      const model = chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id)?.model
-        : roster.bots.find((bot) => bot.id === roster.channels.find((channel) => channel.id === chat.id)?.leadId)?.model;
-      const gateway = await service.gatewayConnection();
-      const summary = await gatewayText(gateway, model ?? "experiential-large", [
-        { role: "system", content: "Summarize this conversation so the assistant can continue it. Keep decisions, facts, names, file paths, open tasks and the user's preferences. Write plain prose and short lists, under 400 words." },
-        { role: "user", content: transcript.slice(-200_000) },
-      ]);
-      if (!summary) throw new Error("The model returned an empty summary. Try again.");
-      return metas.change(id, async (saved) => {
-        saved.meta.next = { summary, base: await continueFrom(directory(id), null, summary) };
-        return saved.meta;
-      });
-    },
+    compact: async (_ctx, chatValue) => compact(chatValue as CrewChat),
+
     pin: async (_ctx, idValue, target) => {
       const id = checkedId(idValue);
       const value = target as { runId?: unknown; side?: unknown } | null;

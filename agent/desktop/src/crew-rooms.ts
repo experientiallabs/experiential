@@ -110,8 +110,6 @@ export interface RoomThread {
   /** A bot asked to close it; it closes when that turn ends. */
   closing?: string;
   unread: boolean;
-  /** This thread's turn time limit in minutes, instead of the channel's. */
-  timeoutMinutes?: number;
   /** Lines the thread started with (a fresh thread carrying a busy one's recent messages). */
   seed?: string[];
 }
@@ -168,7 +166,7 @@ export interface RoomsApi {
   threads(channelId: string): Promise<ThreadSummary[]>;
   /** A new thread; with text, the channel's responders answer it at once. */
   newThread(channelId: string, text?: string): Promise<{ conversationId: string }>;
-  updateThread(channelId: string, conversationId: string, change: { title?: string; pinned?: boolean; archived?: boolean; closed?: boolean; timeoutMinutes?: number | null }): Promise<void>;
+  updateThread(channelId: string, conversationId: string, change: { title?: string; pinned?: boolean; archived?: boolean; closed?: boolean }): Promise<void>;
   /** A copy of a thread up to and including one run (all of it when absent). */
   forkThread(channelId: string, conversationId: string, upToRunId?: string): Promise<{ conversationId: string }>;
   /** Deletes threads (never the main one); the renderer confirms first. */

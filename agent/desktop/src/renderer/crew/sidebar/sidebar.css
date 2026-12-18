@@ -56,6 +56,9 @@
 /* Thread folders: a header row, its threads indented under it. */
 .crew-sb-folder { display: flex; align-items: center; border-radius: 6px; }
 .crew-sb-folder[data-over] { background: var(--color-accent-soft); }
+.crew-sb-folder[data-drop]::after { content: ""; position: absolute; left: 8px; right: 8px; height: 2px; background: var(--color-accent); pointer-events: none; }
+.crew-sb-folder[data-drop="before"]::after { top: -2px; }
+.crew-sb-folder[data-drop="after"]::after { bottom: -2px; }
 .crew-sb-folder-button { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 12px; font-weight: 600; color: var(--color-ink-soft); }
 .crew-sb-folder-button:hover { background: var(--color-hover); }
 .crew-sb-folder-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }

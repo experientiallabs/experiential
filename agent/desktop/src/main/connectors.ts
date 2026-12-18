@@ -18,6 +18,8 @@ interface Options {
   open: OpenSignIn;
   changed: () => void;
   fetch?: typeof fetch;
+  /** N-614: the app's connector call time limit (Crew's setting); a custom server's own limit wins. Absent: each connector's default. */
+  callTimeoutMs?: () => number | undefined;
 }
 const builtins: Record<BuiltinConnectorId, { name: string; description: string }> = {
   github: { name: "GitHub", description: "Work on issues, commit code to branches, and open and review pull requests." },
@@ -601,7 +603,7 @@ export class DesktopConnectors {
     if (!config || (custom && config.enabled === false) || stored.signedOut) return null;
     named(config.name);
     const ref = { namespace: slot ? `${id}-${slot}` : id, label: stored.label, connectionId: stored.connectionId, configHash: configHash(id, slot, custom ? config : undefined),
-      timeoutMs: config.timeoutMs, resultLimit: config.resultLimit };
+      timeoutMs: config.timeoutMs ?? this.options.callTimeoutMs?.(), resultLimit: config.resultLimit };
     if (config.transport === "stdio") return openStdioSession({ ...ref, id, name: config.name, secrets: Object.values(config.env ?? {}) }, specOf(config), active, lifetime.authorization.signal);
     return openRemoteSession(this.remoteServer(id, config), ref, this.remoteStore(account, id, slot, stored.connectionId), active, this.options.fetch, lifetime.authorization.signal);
   }
@@ -615,7 +617,7 @@ export class DesktopConnectors {
       authorized.throwIfAborted();
       return current.accessToken;
     };
-    return openConnectorSession(id, { ...grant, slot: slot || undefined, configHash: configHash(id, slot) }, token, active, this.options.fetch, lifetime.authorization.signal);
+    return openConnectorSession(id, { ...grant, slot: slot || undefined, configHash: configHash(id, slot) }, token, active, this.options.fetch, lifetime.authorization.signal, this.options.callTimeoutMs?.());
   }
   /** A server that asks to sign in again shows as signed out until the person reconnects. */
   private async markSignedOut(account: string, id: ConnectorId, connectionId: string) {

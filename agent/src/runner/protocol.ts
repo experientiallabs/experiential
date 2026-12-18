@@ -121,6 +121,8 @@ export interface RunAgent {
   model?: string;
   /** The agent's own instructions, added to its system prompt. */
   systemPrompt: string;
+  /** Tools of the run this agent may not use (a teammate without its own permission for one). */
+  excludeTools?: string[];
 }
 
 export type TodoStatus = "pending" | "in_progress" | "completed";

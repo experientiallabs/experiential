@@ -25,6 +25,8 @@ export interface RoomHost {
   /** Departments by name and the bots in each, for @Department mentions. */
   departments(): Promise<{ name: string; botIds: string[] }[]>;
   saveSettings(channelId: string, settings: RoomSettings): Promise<void>;
+  /** A conversation's own turn limit in minutes (the roster's one per-conversation setting), or undefined for the channel's. */
+  turnLimit?(conversationId: string): number | undefined;
   /** A thread's log, by its conversation. */
   load(conversationId: string): Promise<RoomLog | null>;
   save(conversationId: string, log: RoomLog): Promise<void>;
@@ -524,7 +526,7 @@ export class RoomEngine {
     };
     this.persist(room);
     const thread = (await this.threads.list(channel)).find((entry) => entry.conversationId === room.conversationId);
-    const limit = thread?.timeoutMinutes ?? this.settings(channel).timeoutMinutes;
+    const limit = this.host.turnLimit?.(room.conversationId) ?? this.settings(channel).timeoutMinutes;
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; void this.host.stop(room.conversationId).catch(() => {}); }, limit * 60_000);
     const status = await this.waitEnd(runId);

@@ -6,14 +6,14 @@ import { t as translate, useT } from "../locales/use-locale.js";
 
 const MINUTES = /^\d{1,4}$/;
 
-function MinutesField({ label, hint, value, save }: { label: string; hint: string; value: number; save(minutes: number): Promise<void> }) {
+function MinutesField({ label, hint, value, save, max = 1440 }: { label: string; hint: string; value: number; save(minutes: number): Promise<void>; max?: number }) {
   const t = useT();
   const [text, setText] = useState(String(value));
   const [problem, setProblem] = useState("");
   useEffect(() => setText(String(value)), [value]);
   async function commit() {
     const minutes = Number(text);
-    if (!MINUTES.test(text) || minutes < 1 || minutes > 1440) { setProblem(t("teams.turns.invalid")); return; }
+    if (!MINUTES.test(text) || minutes < 1 || minutes > max) { setProblem(max === 1440 ? t("teams.turns.invalid") : t("rosterCross.minutesRange", { max })); return; }
     setProblem("");
     if (minutes !== value) await save(minutes).catch((error: Error) => setProblem(error.message));
   }
@@ -32,13 +32,15 @@ function TurnSettings() {
   const shell = useCrewShell();
   const settings = shell.crewSettings;
   if (!settings) return <p className="text-xs text-muted">{t("teams.turns.loading")}</p>;
-  const save = async (change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm">>) => {
+  const save = async (change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm" | "connectorCallMinutes">>) => {
     await window.desktop.crew.saveCrewSettings(change);
     await shell.refreshSettings();
   };
   return <div className="crew-fields !p-0">
     <MinutesField label={t("teams.turns.group")} hint={t("teams.turns.groupHint")} value={settings.groupTurnMinutes} save={(groupTurnMinutes) => save({ groupTurnMinutes })} />
     <MinutesField label={t("teams.turns.silent")} hint={t("teams.turns.silentHint")} value={settings.stallMinutes} save={(stallMinutes) => save({ stallMinutes })} />
+    <MinutesField label={t("rosterCross.connectorCall")} hint={t("rosterCross.connectorCallHint")} max={60}
+      value={settings.connectorCallMinutes} save={(connectorCallMinutes) => save({ connectorCallMinutes })} />
     <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={settings.keepWarm} onChange={(event) => void save({ keepWarm: event.target.checked })} />
       {t("teams.turns.keepWarm")}</label>
   </div>;

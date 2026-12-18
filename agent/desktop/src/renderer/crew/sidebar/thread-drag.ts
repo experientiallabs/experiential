@@ -19,3 +19,22 @@ export function endThreadDrag(): void { current = null; }
 export function threadDropAccepts(source: ThreadDrag | null, botId: string, folder: string | null): boolean {
   return !!source && source.botId === botId && source.folder !== folder;
 }
+
+/** A folder row being dragged to a new place among its bot's folders (N-152). */
+export interface FolderDrag { botId: string; folderId: string }
+let folderDrag: FolderDrag | null = null;
+export const draggingFolder = (): FolderDrag | null => folderDrag;
+export function startFolderDrag(event: DragEvent, source: FolderDrag): void {
+  folderDrag = source;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", source.folderId);
+}
+export function endFolderDrag(): void { folderDrag = null; }
+
+/** How many places a folder moves when dropped before or after another (0: it stays). */
+export function folderMoveBy(order: readonly string[], folderId: string, targetId: string, edge: "before" | "after"): number {
+  const from = order.indexOf(folderId), target = order.indexOf(targetId);
+  if (from < 0 || target < 0 || from === target) return 0;
+  const to = edge === "before" ? (target > from ? target - 1 : target) : (target > from ? target : target + 1);
+  return to - from;
+}

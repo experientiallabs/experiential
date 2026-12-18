@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import type { CrewBot } from "../../../shared.js";
 import { sameChat, shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { botThreads, oneLine, recentThreads } from "./model.js";
 import { QueueItemActions, useQueueReason } from "./QueueStrip.js";
+import { activityCards } from "../slots/activity-cards.js";
 
 /** What the bot is doing now, what waits for it, and what it finished last. */
 export function ActivityTab({ bot }: { bot: CrewBot }) {
@@ -44,5 +46,6 @@ export function ActivityTab({ bot }: { bot: CrewBot }) {
         </button>
       </li>)}</ul>
     </section>}
+    {activityCards.entries().map((card) => <Fragment key={card.id}>{card.render({ bot, view })}</Fragment>)}
   </div>;
 }

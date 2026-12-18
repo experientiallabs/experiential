@@ -128,6 +128,8 @@ export interface CrewSettings {
   keepWarm: boolean;
   /** Per-conversation turn limits in minutes, overriding `groupTurnMinutes`. */
   turnLimits: Record<string, number>;
+  /** N-614: how long one connector tool call may run, in minutes (1 to 60; default 10), unless a custom server sets its own. */
+  connectorCallMinutes: number;
 }
 export const MAX_SOUL_BYTES = 24_000;
 /** A bot's standing instructions as a file: `SOUL.md`, mirrored both ways. */
@@ -332,7 +334,8 @@ export interface CrewApi {
   search(query: string, options?: { limit?: number; conversationId?: string }): Promise<CrewSearchResult>;
   saveFolder(botId: string, folder: { id?: string; name: string; icon: string }): Promise<CrewThreadFolder>;
   removeFolder(botId: string, folderId: string): Promise<void>;
-  moveFolder(botId: string, folderId: string, by: -1 | 1): Promise<void>;
+  /** Moves a folder `by` places (negative: up), clamped to the bot's folder list. */
+  moveFolder(botId: string, folderId: string, by: number): Promise<void>;
   /** Files a thread in a folder (null: no folder) and snoozes it (null: stop snoozing). */
   setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null }): Promise<void>;
   archiveThreads(chats: CrewChat[]): Promise<number>;

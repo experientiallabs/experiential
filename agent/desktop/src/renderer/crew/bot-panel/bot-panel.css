@@ -93,3 +93,11 @@
 .crew-bp-pick input { flex: none; accent-color: var(--color-accent); }
 .crew-bp-pick[data-disabled] { cursor: default; }
 .crew-bp-pick[data-disabled] .crew-bp-row-title { color: var(--color-muted); }
+/* Activity cards (slots/activity-cards.ts). */
+.crew-bp-card-row { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
+.crew-bp-card-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.crew-bp-card-copy .crew-bp-row-meta { max-width: none; }
+.crew-bp-more { align-self: flex-start; margin: 4px 0 0 -4px; }
+.crew-bp-empty[data-tone="danger"] { color: var(--color-danger); }
+.crew-bp-computer-thumb { display: grid; flex: none; width: 44px; height: 28px; place-items: center; overflow: hidden; border-radius: 6px; background: var(--color-hover); }
+.crew-bp-computer-thumb img { width: 100%; height: 100%; object-fit: cover; }

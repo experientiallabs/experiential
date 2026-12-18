@@ -34,3 +34,4 @@ import "./attachments/index.js";
 import "./computer.js";
 import "./bot-browser.js";
 import "./sandbox-desktop.js";
+import "./activity-cards/index.js";

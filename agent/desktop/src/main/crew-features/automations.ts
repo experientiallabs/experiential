@@ -61,6 +61,15 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
       const hold = crewHoldFor(chat);
       return hold ? { reason: hold.reason, ...(hold.cap ? { credits: hold.cap.credits, period: hold.cap.period, resetsAt: hold.cap.resetsAt } : {}) } : null;
     },
+    withdrawHeld: async (conversationId, prompt) => {
+      const item = ctx.app.queue.list().findLast((entry) => entry.conversationId === conversationId && entry.prompt === prompt);
+      if (!item || (item.reason !== "cap" && item.reason !== "paused")) return null;
+      await ctx.app.queue.cancel(item.id);
+      // The shell's caps (P9) say which cap and when it resets; the queue reason alone when the shell has none.
+      const hold = crewHoldFor({ kind: "bot", id: item.botId });
+      if (hold) return { reason: hold.reason, ...(hold.cap ? { credits: hold.cap.credits, period: hold.cap.period, resetsAt: hold.cap.resetsAt } : {}) };
+      return { reason: item.reason };
+    },
     prepare: async (automation, run, conversationId) => prepareRun(ctx.dataDir, automation, run, (await ctx.workspace(conversationId)).path),
     startGoal: async (automation, run, prompt) => {
       await goals.start(automation.chat, automation.instructions, automation.goal, { automationId: automation.id, runId: run.id, prompt });

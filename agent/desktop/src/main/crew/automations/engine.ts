@@ -4,7 +4,8 @@ import type { Conversation, CrewChat, CrewRoster } from "../../../shared.js";
 import { holdText, sentenceOf } from "./holds.js";
 import { formatInstant, nextOccurrence, occurrences } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
-import { CATCH_UP_WINDOW_MS, UNATTENDED_LIMITS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause, type RunHold } from "./types.js";
+import { CATCH_UP_WINDOW_MS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause, type RunHold } from "./types.js";
+import { LOST_TURN_MS, UNATTENDED_LIMITS, countEvent, countStop, emptyTally, lostStop, outOfTime, type UnattendedTally } from "./unattended.js";
 
 /** What the engine drives. Injected so it can be tested with a fake clock and no Electron. */
 export interface EngineHost {
@@ -33,6 +34,12 @@ export interface EngineHost {
    * or null. A run due then is recorded as skipped instead of waiting silently behind the hold.
    */
   hold?(chat: CrewChat): RunHold | null;
+  /**
+   * A-1124: a send the run scheduler kept waiting because of a spend cap or a pause (its queue
+   * reason `cap` or `paused`). Withdraws that waiting message and says why, or null when the
+   * message is not held for one of those (busy or at its thread limit: it starts later).
+   */
+  withdrawHeld?(conversationId: string, prompt: string): Promise<RunHold | null>;
 }
 
 /** How a run the engine watched ended, for whoever queued it. */
@@ -42,9 +49,9 @@ export interface RunBudget { maxCredits?: number; maxMinutes?: number }
 
 /** A due run waiting for its bot or channel to be free. */
 interface Pending { run: AutomationRun; prompt: string; onEnd?: (outcome: RunOutcome) => void; budget?: RunBudget }
-/** An unattended run the engine watches, with its limits. */
-interface Watched {
-  run: AutomationRun; requests: number; denials: number; reply: string; credits: number; lastEventAt: number;
+/** An unattended run the engine watches; its tally and limits come from the one unattended-limits module. */
+interface Watched extends UnattendedTally {
+  run: AutomationRun; reply: string;
   limit?: string; lost?: boolean; timer?: ReturnType<typeof setTimeout>; onEnd?: (outcome: RunOutcome) => void; budget?: RunBudget;
 }
 
@@ -54,8 +61,7 @@ export const PAYLOAD_TEXT = 4000;
 const LATE_MS = 2 * 60_000;
 const NOTHING_NEW = "NOTHING NEW";
 const MAX_PENDING = 20;
-/** A watched run with no new event for this long is treated as lost and stopped. */
-export const LOST_TURN_MS = 15 * 60_000;
+export { LOST_TURN_MS };
 /** Minutes before each retry after a failed run; after the last one the automation needs the user. */
 export const RETRY_BACKOFF_MINUTES = [2, 10, 30] as const;
 
@@ -166,7 +172,8 @@ export class AutomationEngine {
     if (missed) this.store.missed += missed;
     // A run with no news for a long time is lost: stop it, and its automation retries.
     for (const watched of this.watched.values()) {
-      if (now - watched.lastEventAt >= LOST_TURN_MS && !watched.limit) { watched.lost = true; this.limit(watched, `No progress for ${LOST_TURN_MS / 60_000} minutes; stopped.`); }
+      const lost = watched.limit ? null : lostStop(watched, now);
+      if (lost) { watched.lost = true; this.limit(watched, lost.detail); }
     }
     // Held runs try again; past the catch-up window they are given up.
     for (const entry of this.held.splice(0)) {
@@ -318,7 +325,7 @@ export class AutomationEngine {
   private async launch(conversationId: string, pending: Pending): Promise<void> {
     const { run, onEnd, budget } = pending;
     let { prompt } = pending;
-    const watched: Watched = { run, requests: 0, denials: 0, reply: "", credits: 0, lastEventAt: this.host.now(), ...(onEnd ? { onEnd } : {}), ...(budget ? { budget } : {}) };
+    const watched: Watched = { run, ...emptyTally(this.host.now()), reply: "", ...(onEnd ? { onEnd } : {}), ...(budget ? { budget } : {}) };
     this.launching.set(conversationId, watched);
     const automation = this.store.automations.find((entry) => entry.id === run.automationId);
     run.status = "running";
@@ -354,8 +361,20 @@ export class AutomationEngine {
       const runId = conversation.runs.at(-1);
       // A send the run scheduler queued returns the conversation as it was: the run is claimed when it starts (runStarted).
       if (runId && runId !== before && !run.runId) this.adopt(conversationId, runId);
+      else if (automation && !onEnd && this.launching.get(conversationId) === watched) {
+        // Queued behind a cap or a pause the fire-time check did not see (a channel member over its cap): skipped, never run late.
+        const held = await this.host.withdrawHeld?.(conversationId, prompt);
+        if (held && this.launching.get(conversationId) === watched) {
+          this.launching.delete(conversationId);
+          run.status = "skipped"; run.endedAt = this.host.now(); run.hold = held;
+          run.detail = sentenceOf(holdText(held, run.chat.kind, automation.timeZone, this.host.now()));
+          delete run.startedAt;
+          this.drain(conversationId);
+          return;
+        }
+      }
       const minutes = Math.min(automation?.timeoutMinutes ?? 60, budget?.maxMinutes ?? Infinity, UNATTENDED_LIMITS.maxMinutes);
-      watched.timer = setTimeout(() => this.limit(watched, `Stopped after ${minutes} minutes, its run limit.`), minutes * 60_000);
+      watched.timer = setTimeout(() => this.limit(watched, outOfTime(minutes)), minutes * 60_000);
       watched.timer.unref?.();
     } catch (error) {
       this.launching.delete(conversationId);
@@ -419,16 +438,15 @@ export class AutomationEngine {
     if (!this.watched.has(runId)) this.runStarted(conversationId, runId);
     const watched = this.watched.get(runId);
     if (!watched) return;
-    watched.lastEventAt = this.host.now();
     for (const event of events) {
-      if (event.type === "turn") { watched.requests += 1; watched.credits += (event.costUsd ?? 0) * 100; }
-      if (event.type === "tool_end" && event.isError && /declined/i.test(event.output)) watched.denials += 1;
+      countEvent(watched, event);
       if (event.type === "tool_start") watched.reply = "";
       if (event.type === "text") watched.reply = (watched.reply + event.delta).slice(-4000);
     }
-    if (watched.denials >= UNATTENDED_LIMITS.maxDenials) this.limit(watched, `Stopped after ${watched.denials} tool requests were declined.`);
-    else if (watched.budget?.maxCredits !== undefined && watched.credits >= watched.budget.maxCredits) this.limit(watched, `Stopped at its budget of ${Math.round(watched.budget.maxCredits)} credits.`);
-    else if (watched.requests >= UNATTENDED_LIMITS.maxRequests) this.limit(watched, `Stopped after ${watched.requests} model requests, the limit for a run nobody watches.`);
+    // Progress is judged on this app's clock, not the events' own timestamps.
+    watched.lastEventAt = this.host.now();
+    const stop = countStop(watched, watched.budget?.maxCredits);
+    if (stop) this.limit(watched, stop.detail);
   }
 
   private limit(watched: Watched, detail: string): void {

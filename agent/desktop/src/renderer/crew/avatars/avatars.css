@@ -48,3 +48,5 @@
 .crew-crop[data-shape="rounded"] { border-radius: 22%; }
 .crew-crop[data-shape="square"] { border-radius: 0; }
 .crew-crop > img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; pointer-events: none; }
+.crew-look .crew-avatar-direction { width: 100%; height: 56px; min-height: 0; resize: none; font: inherit; font-size: 12px; line-height: 18px; }
+.crew-avatar-direction-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

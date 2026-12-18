@@ -18,4 +18,5 @@ import { browserEn } from "./browser.js";
 import { voiceEn } from "./voice.js";
 import { sharingEn } from "./sharing.js";
 import { teamsEn } from "./teams.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn, ...teamsEn } as const;
+import { rosterCrossEn } from "./roster-cross.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn } as const;

@@ -5,13 +5,8 @@ import type { BoardStore, SettingsStore } from "./board-store.js";
 import { BOARD_LIMITS, addComment, column, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
 import { shortId } from "./board-tools.js";
 import { pauseFor, type CapsReader } from "./board-caps.js";
+import { unattendedStop } from "../crew/automations/unattended.js";
 
-/**
- * Limits for a run nobody watches. The same numbers as the automations package's unattended runs
- * (4 hours, 400 model requests, 5 declined tools, 15 minutes without progress); at integration
- * this should read that package's module instead of a copy.
- */
-export const UNATTENDED_LIMITS = { maxMinutes: 240, maxRequests: 400, maxDenials: 5, lostMinutes: 15 } as const;
 export const DISPATCH = {
   /** No automatic start (or lease check) in the first two minutes after launch, except for cards assigned since. */
   graceMs: 2 * 60_000,
@@ -23,19 +18,9 @@ export const DISPATCH = {
 } as const;
 const APP: BoardActor = { kind: "app" };
 
-/** Why an unattended run should stop now, or null. Pure, so it is tested without runs. */
+/** Why an unattended board run should stop now, or null: the automations package's one implementation. */
 export function unattendedLimit(events: readonly RunEvent[], startedAt: number, now: number): string | null {
-  let requests = 0, denials = 0, last = startedAt;
-  for (const event of events) {
-    last = Math.max(last, event.ts);
-    if (event.type === "turn") requests += 1;
-    if (event.type === "tool_end" && event.isError && /declined/i.test(event.output)) denials += 1;
-  }
-  if (denials >= UNATTENDED_LIMITS.maxDenials) return `Stopped after ${denials} tool requests were declined.`;
-  if (requests >= UNATTENDED_LIMITS.maxRequests) return `Stopped after ${requests} model requests, the limit for work nobody watches.`;
-  if (now - startedAt >= UNATTENDED_LIMITS.maxMinutes * 60_000) return `Stopped after ${UNATTENDED_LIMITS.maxMinutes / 60} hours, the limit for work nobody watches.`;
-  if (now - last >= UNATTENDED_LIMITS.lostMinutes * 60_000) return `No progress for ${UNATTENDED_LIMITS.lostMinutes} minutes; stopped.`;
-  return null;
+  return unattendedStop(events, startedAt, now)?.detail ?? null;
 }
 
 /** The message a bot gets for a card: the card itself, its due date and latest comments. */

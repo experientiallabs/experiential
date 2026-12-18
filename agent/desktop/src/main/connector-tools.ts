@@ -41,7 +41,9 @@ export interface ConnectorSession {
 }
 /** How a run serves its tools: where long results go, and whether the bot chose its tools by name. */
 export interface ServeOptions { spillDir?: string; explicitToolSelection?: boolean; gate?: ToolGate }
-export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[]; slot?: string; configHash?: string }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
+/** How long a built-in connector's tool call may take when the app sets no limit. */
+export const BUILTIN_CALL_TIMEOUT_MS = 30_000;
+export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[]; slot?: string; configHash?: string }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal, callTimeoutMs?: number): Promise<ConnectorSession> {
   const provider = providers[id];
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 15_000 });
   const transport = new StreamableHttpTransport({ url: provider.url, authProvider: { token },
@@ -67,7 +69,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       const name = (id === "github" ? "github_" + tool.name : tool.name) + (grant.slot ? "__" + grant.slot : "");
       const description = (grant.slot ? `[${grant.label}] ` : "") + (tool.description ?? tool.name);
       remote.set(name, { wireName: tool.name, readOnly });
-      tools.push({ name, description, schema: tool.inputSchema, readOnly });
+      tools.push({ name, description, schema: tool.inputSchema, readOnly, ...(callTimeoutMs ? { timeoutMs: callTimeoutMs } : {}) });
     }
     if (!tools.some(t => t.readOnly) || !tools.some(t => !t.readOnly)) throw new Error("The provider did not grant both read and write tools. Check the app permissions and reconnect.");
     return { tools, close: () => client.close(), async call(name, args, callSignal, confirm, context) {
@@ -82,7 +84,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       const approved = await confirm({ provider: id, providerName: id === "github" ? "GitHub" : "Slack", account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId, ...(grant.configHash ? { configHash: grant.configHash } : {}) }, approval);
       approval.throwIfAborted();
       if (!approved) throw new Error("The user declined this tool request.");
-      const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: 30_000 }).catch(error => {
+      const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: callTimeoutMs ?? BUILTIN_CALL_TIMEOUT_MS }).catch(error => {
         if (error instanceof SlackIdentityError) throw error;
         if (id === "github" && !tool.readOnly && error instanceof McpHttpError && error.status === 403) throw new Error("GitHub denied this write. " + githubWriteAccessHelp);
         if (error instanceof McpHttpError) throw new Error("The connector returned HTTP " + error.status + ". Check your access in Settings before retrying.");

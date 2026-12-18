@@ -1,3 +1,4 @@
+import type { StarterSet } from "../../../crew-starters.js";
 import { crewAgentName, type CrewBot, type CrewColor, type CrewReplyStyle } from "../../../shared.js";
 
 export const templateCategories = ["Everyday", "Work", "Writing", "Personal", "Design", "Sales"] as const;
@@ -19,11 +20,13 @@ export interface BotTemplate {
   description: string;
   personality: string;
   replyStyle: CrewReplyStyle;
+  /** N-1020: the example asks its Activity tab offers ("Try asking"); only the general helper has a set. */
+  asks?: StarterSet;
 }
 
 export const botTemplates: readonly BotTemplate[] = [
   {
-    name: "Juniper", role: "General helper", category: "Everyday", color: "green", replyStyle: "default",
+    name: "Juniper", role: "General helper", category: "Everyday", color: "green", replyStyle: "default", asks: "helper",
     description: "Answers questions, drafts quick messages and sorts out whatever you hand it.",
     personality: "You help with whatever the person brings: questions, quick drafts, lists and small decisions. Ask one short question when a request is truly ambiguous; otherwise make a sensible choice and say what you assumed. Lead with the answer, then add detail only if it helps. When a task has several steps, do them in order and say which are done.",
   },

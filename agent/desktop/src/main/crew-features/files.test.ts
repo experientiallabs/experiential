@@ -145,6 +145,21 @@ it("gives every bot read-only team tools, and the write tool only when its setti
   expect(log.map((entry) => [entry.path, entry.action, entry.by.name])).toEqual([["notes/today.md", "changed", "Nova"], ["notes/today.md", "created", "Nova"]]);
 });
 
+it("never lends the lead's team_files_write to a teammate whose own setting is off", async () => {
+  const app = await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const orin = await roster.saveBot(null, bot("Orin"));
+  const wren = await roster.saveBot(null, bot("Wren"));
+  await call("setCanEditTeam", nova.id, true);
+  await call("setCanEditTeam", wren.id, true);
+  const byId = (id: string) => roster.roster().bots.find((entry) => entry.id === id)!;
+  const additions = await app.extend({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: byId(nova.id), teammates: [byId(orin.id), byId(wren.id)] });
+  expect(additions.tools![0]!.tools.map((tool) => tool.name)).toContain("team_files_write");
+  expect(additions.teammateExcludedTools).toEqual({ [orin.id]: ["team_files_write"] });
+  expect(additions.teammateInstructions?.[orin.id]).toContain("read-only for you");
+  expect(additions.teammateInstructions?.[wren.id] ?? "").not.toContain("read-only");
+});
+
 it("lets the person upload, organize, preview, download and delete team files", async () => {
   await start();
   const source = join(root, "upload.csv");

@@ -5,6 +5,7 @@ import { defaultShapeAvatar, type ShapeAvatarValue } from "../avatars/shapes.js"
 import type { CrewView } from "../slots/types.js";
 import { CrewViewContext } from "../view.js";
 import { AvatarCrop } from "../avatars/AvatarCrop.js";
+import { AvatarGenerate } from "./AvatarGenerate.js";
 
 const ACCEPT = "image/png,image/jpeg,image/webp";
 
@@ -167,6 +168,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
           </div>
           <Segmented name={`${title}-ink`} legend="Ink" options={crewInks} value={shaped ? look.ink : null} pick={(ink) => shape({ ink })} />
           <Segmented name={`${title}-finish`} legend="Finish" options={crewFinishes} value={shaped ? look.finish : null} pick={(finish) => shape({ finish })} />
+          {bot.id && <AvatarGenerate botId={bot.id} name={bot.name} use={(dataUrl) => { choose({ kind: "image", dataUrl }); dismiss(); }} />}
           <div className="crew-look-footer">
             <div className="crew-avatar-options">
               <button type="button" className="crew-avatar-option" aria-pressed={value.kind === "initial"} onClick={() => choose({ kind: "initial" })}>

@@ -45,3 +45,16 @@ describe("snooze", () => {
     expect(snoozeFor("activity", now)).toEqual({ untilActivity: true, since: now });
   });
 });
+
+describe("folder drag (N-152)", () => {
+  it("moves a dropped folder before or after its target", async () => {
+    const { folderMoveBy } = await import("./thread-drag.js");
+    const order = ["a", "b", "c", "d"];
+    expect(folderMoveBy(order, "a", "c", "before")).toBe(1);
+    expect(folderMoveBy(order, "a", "c", "after")).toBe(2);
+    expect(folderMoveBy(order, "d", "b", "before")).toBe(-2);
+    expect(folderMoveBy(order, "d", "b", "after")).toBe(-1);
+    expect(folderMoveBy(order, "b", "a", "after")).toBe(0);
+    expect(folderMoveBy(order, "b", "b", "before")).toBe(0);
+  });
+});

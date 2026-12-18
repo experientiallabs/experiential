@@ -62,6 +62,8 @@ let window: BrowserWindow | null = null;
 const htmlPreviews = new HtmlPreviews();
 let service: DesktopService;
 let connectors: DesktopConnectors;
+/** N-614: Crew's connector call time limit in minutes, set once the roster exists. */
+let connectorCallMinutes: (() => number) | null = null;
 let stopConnectorHealth: () => void = () => {};
 let loginController: AbortController | null = null;
 let quitting = false;
@@ -158,6 +160,8 @@ if (ownsLock) void app.whenReady().then(async () => {
     directory: join(app.getPath("userData"), "connectors"), encryption, open: url => shell.openExternal(url),
     clientIds: { github: process.env.EXP_CODE_GITHUB_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.github, slack: process.env.EXP_CODE_SLACK_CLIENT_ID || __CONNECTOR_CLIENT_IDS__.slack },
     changed: () => emit({ type: "connectors-changed" }),
+    // N-614: Crew's connector call time limit, once the roster is up (the classic app keeps each connector's default).
+    callTimeoutMs: () => { const minutes = connectorCallMinutes?.(); return minutes ? minutes * 60_000 : undefined; },
     account: async () => {
       const saved = await credentials.read();
       return saved && desktopGateway(process.env, saved) ? saved.catalogId : null;
@@ -242,6 +246,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       changed: () => { service.approvals.refresh(); emit({ type: "crew-roster" }); },
       working: (id) => service.isWorking(id),
     });
+    connectorCallMinutes = () => crew.settings().connectorCallMinutes;
     await crew.load();
     // The chat's staged attachments: a waiting message keeps its files there until it starts.
     const staging = new AttachmentStaging(join(app.getPath("userData"), "crew", "chat", "staging"));
@@ -293,8 +298,11 @@ if (ownsLock) void app.whenReady().then(async () => {
       await Promise.all(crew.conversationsOf(bot).map((conversation) => service.stop(conversation)));
     });
     // The roster's own services: search, inbox, places, holds, threads, soul, check before done, keep-warm, watchdog.
+    // RJ-014: keep-warm's warm summary uses the chat's own compaction, which the chat surface hands over below.
+    let compactChat: ((conversationId: string) => Promise<void>) | null = null;
     const rosterServices = await startCrewServices({
       root: join(app.getPath("userData"), "crew"), crew, runs, service, emit, handle,
+      compact: async (conversationId) => { if (!compactChat) throw new Error("The chat is not ready yet."); await compactChat(conversationId); },
       confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
       reveal: (path) => shell.showItemInFolder(path),
       chooseFolder: async () => {
@@ -318,6 +326,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     // Each feature registers its own handlers (`desktop:crew-<feature>:<name>`), data folder and hooks.
     // The chat surface's actions need the service itself (steer, branches), so they join the registry here.
     const chat = conversationActions({ service, crew, runs, staging, root: join(app.getPath("userData"), "crew", "chat"),
+      exposeCompact: (compact) => { compactChat = compact; },
       openExternal: async (url) => {
         if (!/^https:\/\//i.test(url)) throw new Error("Only https links open in your browser.");
         await shell.openExternal(url);
@@ -443,6 +452,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         },
         runSlots: () => service.slots(),
         isWorking: (id) => service.isWorking(id),
+        turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
       },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill) => {

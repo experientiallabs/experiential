@@ -179,6 +179,16 @@ describe("subagent", () => {
     expect((gateway.completions()[0] as { tools?: unknown[] }).tools ?? []).toEqual([]);
   });
 
+  it("keeps a host agent's excluded tools from it even though the parent has them", async () => {
+    const hostAgents = [{ name: "ada", description: "Plans", systemPrompt: "You are Ada.", excludeTools: ["bash"] }];
+    gateway.script([{ text: "planned" }]);
+    const outcome = await run({ tasks: [{ task: "x", agent: "ada" }] }, { extra: { hostAgents, userAgentsDir: undefined, projectAgents: false } });
+    expect(outcome.details.results[0]).toMatchObject({ status: "done" });
+    const names = ((gateway.completions()[0] as { tools?: { function?: { name?: string } }[] }).tools ?? []).map((entry) => entry.function?.name);
+    expect(names).toContain("read");
+    expect(names).not.toContain("bash");
+  });
+
   it("refuses an unknown agent definition, and a project one in an untrusted project without a UI", async () => {
     expect(text(await run({ tasks: [{ task: "x", agent: "nobody" }] }))).toMatch(/Task 1: no agent definition "nobody"\. Available: none\./);
     const project = join(cwd, PROJECT_AGENTS_DIR);

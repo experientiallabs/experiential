@@ -297,6 +297,11 @@ export const files = defineCrewFeature<FilesApi>({
     return `Team files: ${teamFilesDir(ctx)} is one folder shared by everyone on the team. Read it with team_files_list and team_files_read. `
       + (canEdit ? "You may add or change files there with team_files_write; files in templates/ stay read-only." : "It is read-only for you: if something there should change, tell the person.");
   },
+  // A teammate runs with the lead's tools but never inherits the lead's permission to edit team
+  // files: it writes only when its own setting allows it (and the lead's run carries the tool).
+  teammateExcludedTools: (plan, teammate) => (canEditTeam(teammate.extensions) ? undefined : ["team_files_write"]),
+  teammateInstructions: (plan, teammate) => (canEditTeam(plan.speaker.extensions) && !canEditTeam(teammate.extensions)
+    ? "The team files are read-only for you: if something there should change, say so in your answer." : undefined),
   tools: (plan, ctx) => {
     speakers.set(plan.conversationId, { id: plan.speaker.id, name: plan.speaker.name });
     return teamTools(ctx, canEditTeam(plan.speaker.extensions), async (path, action, before) => {

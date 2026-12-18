@@ -32,6 +32,8 @@ export interface AgentDefinition {
   model?: string;
   /** The tools the agent may use (intersected with the parent's); all of the parent's when unset. */
   tools?: string[];
+  /** Tools the agent may never use, even when the parent has them (a host's per-teammate setting). */
+  excludeTools?: string[];
   /** The agent's own instructions, appended to the system prompt. */
   systemPrompt: string;
   /** `host`: supplied by the program running the session (a desktop teammate), not read from a file. */
@@ -45,6 +47,7 @@ export interface HostAgent {
   description: string;
   model?: string;
   tools?: string[];
+  excludeTools?: string[];
   systemPrompt: string;
 }
 
@@ -59,6 +62,7 @@ export function hostAgentDefinitions(agents: readonly HostAgent[]): AgentDefinit
       description: agent.description.trim(),
       model: agent.model?.trim() || undefined,
       tools: agent.tools,
+      ...(agent.excludeTools?.length ? { excludeTools: [...agent.excludeTools] } : {}),
       systemPrompt: agent.systemPrompt.trim(),
       source: "host",
       filePath: "(host)"

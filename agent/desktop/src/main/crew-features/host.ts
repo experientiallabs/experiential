@@ -53,7 +53,7 @@ export interface CrewFeatureApp {
 
 
 /** What features add to one run: the service's additions plus instructions per teammate, by bot id. */
-export type CrewRunExtras = RunAdditions & { teammateInstructions?: Record<string, string> };
+export type CrewRunExtras = RunAdditions & { teammateInstructions?: Record<string, string>; teammateExcludedTools?: Record<string, string[]> };
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
 export function checkFeatures(features: readonly CrewFeature[]): void {
@@ -224,6 +224,7 @@ export class CrewFeatureHost implements CrewHooks {
     const instructions: string[] = [];
     const context: string[] = [];
     const teammates: Record<string, string[]> = {};
+    const withheld: Record<string, string[]> = {};
     const tools: ConnectorSession[] = [];
     const names = new Set<string>();
     const policies: ToolPolicy[] = [];
@@ -241,6 +242,7 @@ export class CrewFeatureHost implements CrewHooks {
       for (const teammate of plan.teammates) {
         const extra = (await feature.teammateInstructions?.(plan, teammate, ctx))?.trim();
         if (extra) (teammates[teammate.id] ??= []).push(extra);
+        for (const name of feature.teammateExcludedTools?.(plan, teammate, ctx) ?? []) (withheld[teammate.id] ??= []).push(name);
       }
       const offered = feature.tools?.(plan, ctx) ?? [];
       for (const tool of offered) {
@@ -264,6 +266,7 @@ export class CrewFeatureHost implements CrewHooks {
       ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}),
       ...(context.length ? { context: context.join("\n\n") } : {}),
       ...(Object.keys(teammateInstructions).length ? { teammateInstructions } : {}),
+      ...(Object.keys(withheld).length ? { teammateExcludedTools: withheld } : {}),
       ...(tools.length ? { tools } : {}),
       ...(toolPolicy ? { toolPolicy } : {}), ...(media ? { media } : {}), ...(model ? { model } : {}),
       ...(gate ? { gate } : {}),

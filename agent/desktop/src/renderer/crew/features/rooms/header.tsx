@@ -8,7 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { setFeed, useFeed } from "./feed-state.js";
 import { channelMembers, faces, isDm, responderOptions, threadName, tokensLabel } from "./model.js";
 import { openThread, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
-import { threadActions } from "./thread-actions.js";
+import { threadActions, useTurnLimit } from "./thread-actions.js";
 import { FindToggle } from "./head-tools.js";
 import { currentLocale, useT } from "../../locales/use-locale.js";
 
@@ -48,6 +48,7 @@ function ThreadPicker({ view, channel }: { view: CrewView; channel: CrewChannel 
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [actionsAt, setActionsAt] = useState<{ x: number; y: number } | null>(null);
   const room = useRoomState(channel.id, openThread(view));
+  const turnLimit = useTurnLimit();
   const list = Array.isArray(threads) ? threads.filter((thread) => !thread.archivedAt) : [];
   if (list.length < 2) return null;
   const open = openThread(view);
@@ -66,7 +67,7 @@ function ThreadPicker({ view, channel }: { view: CrewView; channel: CrewChannel 
     {current && <button type="button" className="icon-button" aria-label={t("teams.rooms.threadActions")} aria-haspopup="menu"
       onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setActionsAt({ x: box.right - 200, y: box.bottom + 4 }); }}><MoreHorizontal size={15} /></button>}
     {actionsAt && current && <ChatMenu label={t("teams.rooms.threadActions")} at={actionsAt} close={() => setActionsAt(null)}
-      actions={threadActions(view, channel, current, { defaultMinutes: room?.settings.timeoutMinutes ?? 20 })} />}
+      actions={threadActions(view, channel, current, { defaultMinutes: room?.settings.timeoutMinutes ?? 20, turnLimit })} />}
   </>;
 }
 

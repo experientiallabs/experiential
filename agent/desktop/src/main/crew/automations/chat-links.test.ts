@@ -7,6 +7,7 @@ import { heldSummary, holdText } from "./holds.js";
 import { AutomationStore } from "./store.js";
 import { bot, fakeHost, memoryFiles } from "./test-support.js";
 import type { RunHold } from "./types.js";
+import type { Conversation } from "../../../shared.js";
 
 /** Cross-package links: task bubbles' payloads (C-080), picked-up runs (C-086), holds (A-1124), app accounts (A-1082). */
 const nova = bot("Nova");
@@ -109,6 +110,20 @@ describe("holds (A-1124)", () => {
     await engine.runEnded(nova.conversationId, "someone-else", "complete"); await settle();
     expect(store.runs[0]).toMatchObject({ status: "skipped", detail: "This bot is paused." });
     expect(host.sent).toHaveLength(0);
+    engine.close();
+  });
+
+  it("reports a run the run scheduler queued behind a cap as skipped by the cap, and withdraws it", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Daily", instructions: "Brief.", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    // The scheduler kept the message (queue reason "cap"): the send adds no run.
+    host.send = vi.fn(async () => ({ id: nova.conversationId, runs: [] }) as unknown as Conversation);
+    const withdrawn: string[] = [];
+    Object.assign(host, { withdrawHeld: vi.fn(async (conversationId: string) => { withdrawn.push(conversationId); return cap; }) });
+    await engine.fire(automation, "manual", host.now()); await settle();
+    expect(withdrawn).toEqual([nova.conversationId]);
+    expect(store.runs[0]).toMatchObject({ status: "skipped", hold: cap, detail: expect.stringMatching(/^This bot's daily usage cap \(500 credits\) is reached/) });
+    expect(heldSummary(store.runs, "UTC", host.now())).toMatch(/^Skipped 1 run: /);
     engine.close();
   });
 });
