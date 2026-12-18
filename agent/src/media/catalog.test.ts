@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GatewayConfig } from "../gateway/config.js";
-import { MediaCatalog, mediaOrigin, parseMediaListing, rankForKind, servesKind } from "./catalog.js";
+import { MediaCatalog, mediaOrigin, parseMediaListing, parseVideoSecondRates, rankForKind, servesKind, videoSecondUsd } from "./catalog.js";
 
 const hosted: GatewayConfig = { kind: "hosted", baseUrl: "https://api.example/v1", apiKey: "xpl_k" };
 
@@ -96,5 +96,27 @@ describe("media catalog", () => {
     await expect(first).rejects.toThrow(/cancelled/);
     answer(Response.json(LISTING));
     expect((await second).length).toBe(LISTING.data.length);
+  });
+
+  it("reads a video model's published per-second price and caches it", async () => {
+    const card = { providers: [{ provider: "x" }, { unit_prices: { kind: "video_second", rates: { "": 400_000_000, "1080p": 500_000_000, bad: 1.5 } } }] };
+    const rates = parseVideoSecondRates(card);
+    expect(rates).toEqual({ "": 400_000_000, "1080p": 500_000_000 });
+    expect(videoSecondUsd(rates, "1920x1080")).toBe(0.5);
+    expect(videoSecondUsd(rates, "720x1280")).toBe(0.4);
+    expect(videoSecondUsd({ "1280x720": 100_000_000 }, "1280x720")).toBe(0.1);
+    expect(videoSecondUsd({ "1080p": 1 }, "1280x720")).toBeUndefined();
+    expect(parseVideoSecondRates({ providers: [{ unit_prices: { kind: "image", rates: { "": 1 } } }] })).toBeNull();
+    const calls: string[] = [];
+    const fetch = (async (url: string, init: RequestInit) => {
+      calls.push(`${url} ${(init.headers as Record<string, string>).authorization}`);
+      return Response.json(card);
+    }) as unknown as typeof globalThis.fetch;
+    const catalog = new MediaCatalog(hosted, { fetch });
+    expect(await catalog.videoSecondRates("veo-3.1")).toEqual(rates);
+    expect(await catalog.videoSecondRates("veo-3.1")).toEqual(rates);
+    expect(calls).toEqual(["https://api.example/api/models/veo-3.1/providers Bearer xpl_k"]);
+    const down = new MediaCatalog(hosted, { fetch: (async () => new Response("no", { status: 500 })) as unknown as typeof globalThis.fetch });
+    expect(await down.videoSecondRates("veo-3.1")).toBeNull();
   });
 });

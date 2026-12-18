@@ -12,15 +12,33 @@ export const MEDIA_CALL_TIMEOUT_MS = 180_000;
 /** The most bytes one media answer is read to (a long video clip). */
 export const MAX_MEDIA_ANSWER_BYTES = 100 * 1024 * 1024;
 
+/** What else a failed call says beyond its status. */
+export interface MediaCallErrorFacts {
+  /** The wait the gateway asked for (a 429 or 503 `Retry-After`), in milliseconds. */
+  retryAfterMs?: number;
+  /** The request may have reached the gateway but its answer was lost (a timeout or a dropped connection). */
+  answerLost?: boolean;
+}
+
 /** A refused or failed media call, with a message safe to show the model. */
 export class MediaCallError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    readonly facts: MediaCallErrorFacts = {}
   ) {
     super(message);
     this.name = "MediaCallError";
   }
+}
+
+/** A `Retry-After` header (seconds or an HTTP date) in milliseconds, or undefined. */
+export function retryAfterMs(value: string | null, now = Date.now()): number | undefined {
+  if (value === null || value.trim() === "") return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 /** Replace anything shaped like an Experiential key, so a message can never echo one. */
@@ -79,12 +97,15 @@ export class MediaGateway {
       });
     } catch (error) {
       if (signal?.aborted === true) throw new MediaCallError("The request was cancelled.", 0);
-      if (timeout.aborted) throw new MediaCallError(`The gateway did not answer within ${Math.round((this.options.timeoutMs ?? MEDIA_CALL_TIMEOUT_MS) / 1000)} s.`, 0);
-      throw new MediaCallError(`Could not reach the gateway: ${redact((error as Error).message)}`, 0);
+      if (timeout.aborted) {
+        throw new MediaCallError(`The gateway did not answer within ${Math.round((this.options.timeoutMs ?? MEDIA_CALL_TIMEOUT_MS) / 1000)} s.`, 0, { answerLost: true });
+      }
+      throw new MediaCallError(`Could not reach the gateway: ${redact((error as Error).message)}`, 0, { answerLost: true });
     }
     if (!response.ok) {
       const said = errorText(await response.text().catch(() => ""));
-      throw new MediaCallError(`The gateway refused the request (${response.status})${said === "" ? "" : `: ${said}`}`, response.status);
+      const wait = retryAfterMs(response.headers.get("retry-after"));
+      throw new MediaCallError(`The gateway refused the request (${response.status})${said === "" ? "" : `: ${said}`}`, response.status, wait === undefined ? {} : { retryAfterMs: wait });
     }
     return response;
   }
