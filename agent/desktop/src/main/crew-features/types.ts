@@ -41,7 +41,7 @@ export interface CrewAppServices {
   /** The signed-in gateway, or null when the user is signed out. */
   gateway(): Promise<CrewGateway | null>;
   /** The skill libraries (per conversation, app-wide and built in). */
-  skills: Pick<DesktopSkills, "list" | "read" | "save" | "remove">;
+  skills: Pick<DesktopSkills, "list" | "read" | "save" | "remove" | "excludeAppSkills">;
   /** Shows a file or folder in the system file manager. */
   reveal(path: string): Promise<void>;
   /** Opens a file with its default app (a PDF in the system viewer, for example). */
