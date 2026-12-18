@@ -3,7 +3,7 @@ import { Braces, ChevronDown, ListTree, Copy, Download, Eraser, Pencil, Pin, Pin
 import { messageKey } from "../../../crew-chat-branches.js";
 import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
-import { creditsLabel } from "../../components/TurnView.js";
+import { creditsFromUsd, creditsLabel, useUiText } from "../../ui/index.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
 import { delegations } from "../crew-events.js";
@@ -23,6 +23,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
   bot?: CrewBot; channel?: CrewChannel; lead?: CrewBot; turns: Turn[]; editProfile(): void;
 }) {
   const t = useT();
+  const words = useUiText();
   const view = useCrewView();
   const modelName = useModelName();
   const conversationId = view.conversationId;
@@ -60,7 +61,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
       run: () => void chatApi.markdown(conversationId!).then((text) => window.desktop.copyText(text)).then(() => requestChat({ type: "toast", text: t("chatui.heading.copiedMarkdown") }), () => view.report(t("chatui.heading.copyFailed"))) },
     { id: "download", label: t("chatui.heading.download"), icon: <Download size={15} />, disabled: !turns.length, run: () => void chatApi.saveMarkdown(conversationId!).catch(report) },
     { kind: "separator", id: "s2" },
-    { id: "usage", label: t("chatui.heading.usage", { credits: creditsLabel(credits) }), hint: t("chatui.heading.usageHint"), icon: <Coins size={15} />, run: () => void window.desktop.openCredits().catch(report) },
+    { id: "usage", label: t("chatui.heading.usage", { credits: creditsLabel(creditsFromUsd(credits), undefined, words) }), hint: t("chatui.heading.usageHint"), icon: <Coins size={15} />, run: () => void window.desktop.openCredits().catch(report) },
     ...(bot ? [{ id: "rename", label: t("chatui.heading.rename"), icon: <Pencil size={15} />, run: () => { setName(bot.name); setRenaming(true); } }] : []),
     { id: "edit", label: bot ? t("chatui.heading.editProfile") : t("chatui.heading.editChannel"), icon: <Settings2 size={15} />, run: editProfile },
     { kind: "separator", id: "s3" },

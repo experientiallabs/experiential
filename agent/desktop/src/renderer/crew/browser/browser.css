@@ -50,18 +50,16 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; font-size: 12px; line-height: 1.5; text-align: center; color: var(--color-muted); }
 .bb-empty strong { font-size: 13px; font-weight: 600; color: var(--color-ink); }
 .bb-empty span { max-width: 100%; overflow-wrap: anywhere; }
-.bb-empty .button { margin-top: 4px; padding: 6px 10px; }
+.bb-empty .button { margin-top: 4px; }
 
 /* Cards: what the page asks for, on top of the page (under it in the narrow panel) */
-.bb-card { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: 0 8px 28px rgb(0 0 0 / .14); font-size: 12px; }
+.bb-card { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; }
 .bb-live[data-mode="panel"] .bb-card { position: static; max-height: none; box-shadow: none; }
 .bb-card form { display: flex; flex-direction: column; gap: 8px; }
 .bb-card-title { font-size: 13px; font-weight: 600; }
 .bb-card-text { color: var(--color-ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bb-card-row { display: flex; align-items: center; gap: 8px; }
 .bb-card-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.bb-card-actions .button, .bb-card-row .button { padding: 5px 10px; }
-.bb-card-actions .button.primary { font-size: 12px; }
 .bb-card-fields { display: flex; flex-direction: column; gap: 4px; }
 .bb-card-close { flex: none; padding: 4px; }
 .bb-card-more { align-self: flex-end; font-size: 11px; color: var(--color-muted); }
@@ -78,15 +76,12 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-control-status { min-width: 96px; flex: 1; font-size: 12px; line-height: 1.4; color: var(--color-ink-soft); }
 .bb-control .button { white-space: nowrap; }
 .bb-control[data-state="user"] .bb-control-status { color: var(--color-ink); font-weight: 500; }
-.bb-control .button { padding: 5px 10px; }
-.bb-control .button.primary { font-size: 12px; }
 .bb-request { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; line-height: 1.5; }
 .bb-request-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.bb-request .button { padding: 5px 10px; }
 
 /* Menus and popovers */
 .bb-popover-anchor { position: relative; display: inline-flex; flex: none; }
-.bb-menu { position: fixed; z-index: 70; display: flex; flex-direction: column; width: 232px; max-height: min(480px, 70vh); overflow: auto; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
+.bb-menu { position: fixed; z-index: 70; display: flex; flex-direction: column; width: 232px; max-height: min(480px, 70vh); overflow: auto; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .bb-menu [role="menuitem"]:not(.icon-button):not(.bb-zoom-value), .bb-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 12px; }
 .bb-menu [role^="menuitem"]:hover:not(:disabled), .bb-menu [role^="menuitem"]:focus-visible { background: var(--color-hover); outline: none; }
 .bb-menu [role^="menuitem"]:disabled { color: var(--color-muted-2); }
@@ -111,19 +106,17 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-details > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 6px; }
 .bb-profiles { display: flex; flex-direction: column; gap: 8px; }
 .bb-new-profile { display: flex; gap: 8px; }
-.bb-new-profile .button { padding: 6px 10px; white-space: nowrap; }
+.bb-new-profile .button { white-space: nowrap; }
 
 /* Dialogs */
-.bb-dialog { margin: auto; width: min(440px, calc(100vw - 48px)); padding: 16px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 20px 72px rgb(0 0 0 / .2); }
-.bb-dialog::backdrop { background: rgb(20 22 20 / .5); }
+.bb-dialog { margin: auto; width: min(440px, calc(100vw - 48px)); padding: 16px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-overlay); }
+.bb-dialog::backdrop { background: var(--color-scrim); }
 .bb-dialog form { display: flex; flex-direction: column; gap: 12px; }
 .bb-dialog h2 { font-size: 14px; font-weight: 600; }
 .bb-dialog-line { font-size: 13px; line-height: 1.5; color: var(--color-ink-soft); }
 .bb-dialog > .bb-dialog-line, .bb-dialog > .bb-problem { margin-top: 8px; }
 .bb-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .bb-dialog > .bb-dialog-actions { margin-top: 16px; }
-.bb-dialog .button { padding: 6px 12px; }
-.bb-dialog .button.primary { font-size: 12px; }
 .bb-dialog .button.primary[data-danger] { background: var(--color-danger); border-color: var(--color-danger); }
 .bb-form { display: flex; flex-direction: column; gap: 8px; }
 .bb-form label { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--color-muted); }

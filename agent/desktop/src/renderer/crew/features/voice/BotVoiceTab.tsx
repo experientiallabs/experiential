@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ImagePlus, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { PLAYBACK_RATES, voiceLabel, type BotVoice } from "../../../../crew-media.js";
 import type { CrewAvatar, CrewAvatarShape, CrewBot } from "../../../../shared.js";
-import { AvatarCrop, SHAPES } from "../../avatars/AvatarCrop.js";
+import { AvatarCrop } from "../../avatars/AvatarCrop.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
@@ -43,13 +43,7 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
       <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" aria-label={t("voice.avatar.uploadLabel")}
         onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ""; if (picked && picked.size > 10 * 1024 * 1024) setProblem(t("voice.avatar.tooLarge")); else if (picked) setCropping(picked); }} />
     </div>
-    {bot.avatar.kind === "image" && <div className="appearance-options mt-3" role="radiogroup" aria-label={t("voice.avatar.shape")}>
-      {SHAPES.map((option) => <label key={option.value} className="appearance-choice">
-        <input type="radio" name={`shape-${bot.id}`} checked={shape === option.value} onChange={() => { if (bot.avatar.kind === "image") void setAvatar(bot, picture(bot.avatar.dataUrl, option.value)).then(() => view.refresh(), (error) => setProblem(problemText(error))); }} />
-        <span>{option.label}</span>
-      </label>)}
-    </div>}
-    {cropping && <AvatarCrop file={cropping} shape={shape} close={() => setCropping(null)}
+    {cropping && <AvatarCrop file={cropping} close={() => setCropping(null)}
       save={async (png, next) => { await done(() => voiceApi.avatarFromImage(png), "uploading", next); setCropping(null); }} />}
     <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (direction.trim()) void done(() => voiceApi.generateAvatar(bot.id, direction), "generating").catch(() => {}); }}>
       <input className="crew-input min-w-0 flex-1" aria-label={t("voice.avatar.describe")} placeholder={t("voice.avatar.describePlaceholder")} maxLength={500} value={direction} onChange={(event) => setDirection(event.target.value)} />

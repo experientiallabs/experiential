@@ -4,13 +4,10 @@ import { turnView } from "../events.js";
 import { Markdown } from "./Markdown.js";
 import { BrandMark } from "./BrandMark.js";
 import { requestTarget } from "./Connectors.js";
+import { creditsFromUsd, creditsLabel as uiCreditsLabel } from "../ui/index.js";
 
-/** 1 credit = 1 cent, the unit the platform shows customers. */
-export function creditsLabel(costUsd: number) {
-  const credits = costUsd * 100;
-  if (credits < 0.01) return "<0.01 credits";
-  return `${credits.toLocaleString("en-US", { maximumFractionDigits: credits < 10 ? 2 : 1 })} credits`;
-}
+/** 1 credit = 1 cent, the unit the platform shows customers; never dollars. */
+export function creditsLabel(costUsd: number): string { return uiCreditsLabel(creditsFromUsd(costUsd)); }
 
 export function TurnView({ turn, running, awaitingApproval = false, answer, modelName = (id) => id }: {
   turn: Turn; running: boolean; awaitingApproval?: boolean; answer: (value: string) => void; modelName?: (id: string) => string;
@@ -36,7 +33,7 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
       {view.question && <div className="rounded-[10px] border border-line p-4"><p>{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
       {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
       {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}
-      {!running && view.cost > 0 && <p className="text-xs text-muted" title={`$${view.cost.toFixed(4)}`}>Used {creditsLabel(view.cost)}</p>}
+      {!running && view.cost > 0 && <p className="text-xs text-muted">Used {creditsLabel(view.cost)}</p>}
     </div>
   </article>;
 }

@@ -10,6 +10,7 @@ import { rosterCrossPacks } from "./areas/roster-cross.js";
 import { chatuiPacks } from "./areas/chatui.js";
 import { computerCrossPacks } from "./areas/computer-cross.js";
 import { shelluiPacks } from "./areas/shellui-packs.js";
+import { uiPacks } from "./areas/ui.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -29,6 +30,7 @@ export const fr: Messages = {
   ...chatuiPacks["fr"],
   ...computerCrossPacks["fr"],
   ...shelluiPacks["fr"],
+  ...uiPacks["fr"],
   ...chatSlotsPacks["fr"],
   ...dedupePacks["fr"],
   ...knowledgePanesPacks["fr"],

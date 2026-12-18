@@ -32,9 +32,7 @@ export function BotAvatar({ bot, size = 32, state }: { bot: Pick<CrewBot, "name"
     </span>;
   }
   const image = avatar?.kind === "image" ? avatar.dataUrl : null;
-  // A picture is cropped to the shape the person chose (circle, rounded or square).
-  const crop = avatar?.kind === "image" ? avatar.shape : undefined;
-  return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} data-crop={crop} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}>
+  return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}>
     {image ? <img src={image} alt="" /> : initials(bot.name)}
     <Status state={state} />
   </span>;

@@ -101,13 +101,11 @@
 
 .meetings-card[data-compact] { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 16px; }
 .meetings-card[data-compact] > header { flex: 1; min-width: 0; }
-.meetings-card[data-compact] .button { padding: 4px 10px; }
 
 /* The channel plan tab. */
 .meetings-plan { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
 .meetings-plan-bar { display: flex; align-items: center; gap: 8px; }
 .meetings-plan-bar .meetings-meta { margin: 0; }
-.meetings-plan .button { padding: 4px 10px; }
 .meetings-plan .button[data-primary] { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); }
 .meetings-plan-problem { font-size: 12px; color: var(--color-danger); }
 .meetings-plan-text { line-height: 1.6; overflow-wrap: anywhere; }

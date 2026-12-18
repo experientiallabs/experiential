@@ -32,7 +32,6 @@
 .data-tab-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
 .data-tab-row span { font-size: 12px; color: var(--color-muted); }
 .data-tab-bar { display: flex; align-items: center; gap: 8px; }
-.data-tab-bar .button { padding: 4px 10px; }
 .data-tab-name { display: flex; align-items: baseline; gap: 8px; }
 .data-tab-name strong { font-family: var(--font-mono); font-size: 12px; font-weight: 600; }
 .data-tab .data-table th { background: var(--color-background); }

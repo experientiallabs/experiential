@@ -96,7 +96,7 @@ function Toast() {
   const t = useT();
   const current = useToast();
   if (!current) return null;
-  return <div role="status" className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[10px] bg-ink px-4 py-2.5 text-xs text-on-ink shadow-[0_8px_30px_rgb(0_0_0/.18)]">
+  return <div role="status" className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[10px] bg-ink px-4 py-2.5 text-xs text-on-ink shadow-popover">
     <span>{current.text}</span>
     {current.undo && <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={() => {
       const undo = current.undo!;

@@ -28,7 +28,7 @@
 .md-hovercard {
   position: absolute; z-index: 30; inset-inline-start: 0; top: calc(100% + 4px); display: flex; flex-direction: column; gap: 2px;
   width: max-content; max-width: 320px; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: 10px;
-  background: var(--color-surface); box-shadow: 0 8px 24px rgb(0 0 0 / .12); font-size: 12px; line-height: 1.4; color: var(--color-ink-soft);
+  background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; line-height: 1.4; color: var(--color-ink-soft);
   animation: md-fade 160ms cubic-bezier(.22,1,.36,1);
 }
 .md-hovercard-title { font-size: 13px; font-weight: 600; color: var(--color-ink); }
@@ -96,7 +96,7 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 .md-empty { padding: 12px; font-size: 12px; color: var(--color-muted); }
 
 .md-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / .32); animation: md-fade 160ms cubic-bezier(.22,1,.36,1); }
-.md-dialog { display: flex; flex-direction: column; width: min(1100px, 100%); max-height: 100%; overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); box-shadow: 0 16px 48px rgb(0 0 0 / .24); }
+.md-dialog { display: flex; flex-direction: column; width: min(1100px, 100%); max-height: 100%; overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); }
 .md-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; font-weight: 600; }
 
 /* Diagrams (mermaid, drawn as an image) and HTML previews (sandboxed frame). */

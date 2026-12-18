@@ -5,7 +5,7 @@ import type { CrewBot } from "../../../../shared.js";
 import { ModelPicker } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import { BotEditor } from "../../Editors.js";
-import { ConfirmDialog } from "../../ConfirmDialog.js";
+import { ConfirmDialog } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { useT } from "../../locales/use-locale.js";
 import { api, departmentOf, message, openDialog, reload, type DepartmentDialog } from "./store.js";

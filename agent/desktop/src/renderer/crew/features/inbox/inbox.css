@@ -19,10 +19,9 @@
 .inbox-tour-hole { position: fixed; border-radius: 10px; box-shadow: 0 0 0 200vmax light-dark(rgb(10 12 10 / .45), rgb(0 0 0 / .66)); pointer-events: none;
   transition: top 200ms ease, left 200ms ease, width 200ms ease, height 200ms ease; }
 .inbox-callout { position: fixed; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid var(--color-line);
-  border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .16); }
+  border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .inbox-callout p { font-size: 13px; line-height: 1.5; }
 .inbox-callout-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.inbox-callout-actions .button { padding: 4px 12px; }
 .inbox-callout-count { margin-right: auto; font-size: 11px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .inbox-primary { background: var(--color-ink); color: var(--color-on-ink); border-color: var(--color-ink); }
 .inbox-primary:hover { background: var(--color-ink); opacity: .88; }

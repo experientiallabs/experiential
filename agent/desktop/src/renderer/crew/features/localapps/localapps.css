@@ -17,18 +17,18 @@
 .localapp-empty span { font-size: 12px; color: var(--color-muted); }
 .localapp-note { padding: 8px 16px; font-size: 12px; color: var(--color-muted); border-bottom: 1px solid var(--color-line); }
 .localapp-toast { position: fixed; bottom: 20px; left: 50%; z-index: 60; display: flex; align-items: center; gap: 12px; width: min(360px, calc(100% - 32px)); transform: translateX(-50%);
-  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 8px 8px 8px 14px; font-size: 13px; color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
+  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 8px 8px 8px 14px; font-size: 13px; color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .localapp-page { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 /* The app view: the whole window, one surface. */
 .localapp-view { width: calc(100% - 48px); max-width: none; height: calc(100% - 48px); max-height: none; margin: auto; padding: 0; display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); }
 .localapp-view:not([open]) { display: none; }
-.localapp-view::backdrop { background: rgb(0 0 0 / .32); }
+.localapp-view::backdrop { background: var(--color-scrim); }
 .localapp-view > header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--color-line); min-width: 0; }
 .localapp-view-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
 .localapp-versions { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; width: 260px; max-height: 360px; overflow: auto; padding: 4px;
-  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
+  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); }
 .localapp-versions button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: left; }
 .localapp-versions button:hover, .localapp-versions button:focus-visible { background: var(--color-hover); outline: none; }
 .localapp-versions strong { display: block; font-size: 13px; font-weight: 500; }
@@ -36,7 +36,7 @@
 .localapp-versions hr { margin: 4px 0; border: 0; border-top: 1px solid var(--color-line); }
 
 /* The live preview: a full-height panel on the window's right edge, resized from its left edge. */
-.localapp-preview { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; max-width: 75vw; background: var(--color-surface); border-left: 1px solid var(--color-line); box-shadow: -12px 0 40px rgb(0 0 0 / .08); }
+.localapp-preview { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; max-width: 75vw; background: var(--color-surface); border-left: 1px solid var(--color-line); box-shadow: var(--shadow-popover); }
 .localapp-preview > header { display: flex; align-items: center; gap: 6px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--color-line); }
 .localapp-preview-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
 .localapp-preview[data-dragging] .localapp-preview-frame { pointer-events: none; }

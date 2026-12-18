@@ -26,7 +26,6 @@ import { BotGallery } from "./gallery/BotGallery.js";
 import { BotPanel } from "./bot-panel/BotPanel.js";
 import { CrewShellContext, type CrewChatStatus, type CrewPanelTab, type CrewShell } from "./shell.js";
 import { chatConversations, lastTurnFailed, openConversation, workingStep } from "./status.js";
-import { Toasts, useToasts } from "./Toasts.js";
 import { CrewPlaceProvider, PlacesRail } from "./places/index.js";
 import { InboxPanel } from "./inbox/InboxPanel.js";
 import { CrewHome } from "./inbox/CrewHome.js";
@@ -38,7 +37,8 @@ import { onOpenProfileTab } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
-import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";
+import { ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
+import { useCrewUiWords } from "./ui-words.js";
 import { composerAccessories } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
@@ -68,7 +68,12 @@ function channelHint(channel: CrewChannel | undefined, lead: CrewBot | undefined
   }
 }
 
+/** Crew with the shared ui layer's words in the window's language and the one toast stack. */
 export function CrewApp() {
+  return <UiText.Provider value={useCrewUiWords()}><ToastProvider><CrewWindow /></ToastProvider></UiText.Provider>;
+}
+
+function CrewWindow() {
   const t = useT();
   const [state, setState] = useState<DesktopState>(emptyState);
   const [roster, setRoster] = useState<CrewRoster>(emptyRoster);
@@ -84,9 +89,10 @@ export function CrewApp() {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
   const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
-  const toasts = useToasts();
+  const toasts = useToast();
+  const toast = useCallback((text: string, undo?: () => void | Promise<unknown>) => { toasts.push(text, undo ? { undo } : {}); }, [toasts]);
   // Chat toasts (requestChat "toast") go to the window's one toast stack, once however many chats are open.
-  useChatRequests((request) => { if (request.type === "toast") toasts.push(request.text, request.undo); });
+  useChatRequests((request) => { if (request.type === "toast") toast(request.text, request.undo); });
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; answer: (confirmed: boolean) => void } | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */
@@ -249,10 +255,10 @@ export function CrewApp() {
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     removeBot: (target) => void run(async () => {
       if (!await window.desktop.crew.removeBot(target.id)) return;
-      toasts.push(`Deleted ${target.name}`, () => run(async () => { if (await window.desktop.crew.restoreBot(target.id)) setSelected({ kind: "bot", id: target.id }); }));
+      toast(t("ui.deleted", { name: target.name }), () => run(async () => { if (await window.desktop.crew.restoreBot(target.id)) setSelected({ kind: "bot", id: target.id }); }));
     }),
     removeChannel: (target) => void run(() => window.desktop.crew.removeChannel(target.id)),
-    toast: toasts.push, run,
+    toast, run,
     toggleSidebar: () => document.getElementById("conversation-sidebar-toggle")?.click(),
     focusComposer: () => composer.current?.focus(),
     reveal: (hit) => {
@@ -354,7 +360,6 @@ export function CrewApp() {
       {dialog === "gallery" && <BotGallery close={() => setDialog(null)} />}
       {dialog === "archived" && <ArchivedBots close={() => setDialog(null)} />}
       <CrewShortcuts />
-      <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
       {overlays.entries().map((overlay) => <Fragment key={overlay.id}>{overlay.render(view)}</Fragment>)}
     </CrewPlaceProvider></CrewShellContext.Provider></CrewViewContext.Provider>
   </ModelNames.Provider>;

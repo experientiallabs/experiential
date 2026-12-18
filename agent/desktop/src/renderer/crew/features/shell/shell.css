@@ -9,7 +9,7 @@
 .crew-cap-problem { flex-basis: 100%; color: var(--color-danger); font-size: 12px; }
 .crew-cap-bar { display: inline-block; flex: none; width: 64px; height: 4px; overflow: hidden; background: var(--color-surface-subtle); }
 .crew-cap-bar > i { display: block; height: 100%; background: var(--color-accent); transition: width .2s cubic-bezier(.22, 1, .36, 1); }
-.crew-cap-bar[data-state="near"] > i { background: light-dark(#a35d00, #ffd28a); }
+.crew-cap-bar[data-state="near"] > i { background: var(--color-warning); }
 .crew-cap-bar[data-state="reached"] > i { background: var(--color-danger); }
 
 .crew-shell-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
@@ -17,7 +17,7 @@
 .crew-shell-actions { display: flex; align-items: center; gap: 12px; }
 .crew-shell-link { color: var(--color-muted); font-size: 12px; }
 .crew-shell-link:hover, .crew-shell-link:focus-visible { color: var(--color-ink); }
-.crew-shell-warn { color: light-dark(#a35d00, #ffd28a); }
+.crew-shell-warn { color: var(--color-warning); }
 
 .crew-shell-chat-row { justify-content: flex-start; gap: 12px; min-height: 48px; }
 .crew-shell-chat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
@@ -69,7 +69,7 @@
 .crew-shell-tab .crew-cap input { width: 80px; }
 
 .crew-shell-held { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: 11px; }
-.crew-shell-held-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: light-dark(#a35d00, #ffd28a); }
+.crew-shell-held-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-warning); }
 .crew-shell-held .crew-shell-link { flex: none; font-size: 11px; }
 
 .crew-onboarding { width: min(520px, calc(100% - 48px)); }

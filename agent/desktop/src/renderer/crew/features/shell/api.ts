@@ -24,11 +24,8 @@ export function useShellStatus(): { status: ShellStatus | null; reload: () => vo
   return { status, reload };
 }
 
-/** Credits as people read them: two decimals below ten, one below a thousand, whole above. */
-export function formatCredits(value: number): string {
-  const digits = value < 10 ? 2 : value < 1000 ? 1 : 0;
-  return new Intl.NumberFormat(currentLocale() === "pt-br" ? "pt-BR" : currentLocale(), { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(Math.round(value * 100) / 100);
-}
+/** Credits as people read them: the ui layer's one formatter. */
+export { formatCredits } from "../../../ui/index.js";
 export function formatTime(at: number): string {
   const locale = currentLocale() === "pt-br" ? "pt-BR" : currentLocale();
   const date = new Date(at), now = new Date();

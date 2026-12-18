@@ -4,7 +4,6 @@
 .assignment-reply { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .assignment-reply input { flex: 1 1 180px; min-width: 0; padding: 7px 10px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font-size: 13px; }
 .assignment-reply input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.assignment-reply .button { padding: 7px 12px; }
 .assignment-card { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; border-radius: 10px; background: var(--color-surface-subtle); padding: 12px 16px; }
 .assignment-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
 .assignment-card-head svg { flex: none; color: var(--color-muted); }

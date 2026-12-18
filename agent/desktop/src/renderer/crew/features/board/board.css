@@ -8,7 +8,6 @@
 .board-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .board-pause { margin: 0; padding: 8px 24px; border-bottom: 1px solid var(--color-line); background: var(--color-hover); font-size: 12px; color: var(--color-ink); }
 .board-filters select, .board-column-pick select { max-width: 160px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 6px 8px; font-size: 12px; color: var(--color-ink); }
-.board-new.button.primary { padding: 7px 12px; font-size: 12px; }
 
 /* Columns share the page width; Done and Later fold to strips on narrower pages; tiny pages stack. */
 .board-columns { display: flex; flex: 1; min-height: 0; gap: 8px; overflow: hidden; padding: 16px 24px 24px; }

@@ -8,8 +8,6 @@ const OUT = 512;
 /** A picture kept on the bot itself (a data URL) is 256 px and under the host's limit (about 300 KB). */
 const INLINE = 256;
 const MAX_DATA_URL = 400_000;
-/** The crop shapes, each labelled in the window's language when read. */
-export const SHAPES: { value: CrewAvatarShape; label: string }[] = (["circle", "rounded", "square"] as const).map((value) => ({ value, get label() { return t(`shellui.crop.shape.${value}`); } }));
 
 /** The square as a WebP (JPEG where WebP is unavailable) data URL under the host's size limit. */
 function inlinePicture(source: HTMLCanvasElement): string {
@@ -28,12 +26,12 @@ function inlinePicture(source: HTMLCanvasElement): string {
 
 /**
  * The window's one picture cropper (the avatar picker's Upload picture and the Voice tab's): drag
- * or the arrow keys to move the picture, the slider, the scroll wheel or + and - to zoom, and a
- * shape for how it is drawn. `save` gets a 512 px PNG of the visible square and the same square as
+ * or the arrow keys to move the picture, the slider, the scroll wheel or + and - to zoom. Avatars are
+ * always circles. `save` gets a 512 px PNG of the visible square and the same square as
  * a small data URL for a bot's own record.
  */
-export function AvatarCrop({ file, shape: initialShape, close, save }: {
-  file: File; shape: CrewAvatarShape; close: () => void; save: (png: Uint8Array, shape: CrewAvatarShape, dataUrl: string) => Promise<void> | void;
+export function AvatarCrop({ file, close, save }: {
+  file: File; close: () => void; save: (png: Uint8Array, shape: CrewAvatarShape, dataUrl: string) => Promise<void> | void;
 }) {
   const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,7 +39,8 @@ export function AvatarCrop({ file, shape: initialShape, close, save }: {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState<{ x: number; y: number } | null>(null);
-  const [shape, setShape] = useState<CrewAvatarShape>(initialShape);
+  // Every avatar is a circle; the picture is cropped to one.
+  const shape: CrewAvatarShape = "circle";
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
@@ -94,18 +93,13 @@ export function AvatarCrop({ file, shape: initialShape, close, save }: {
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void done(); }}>
       <header><h2>{t("shellui.crop.title")}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
       <div className="crew-fields items-center">
-        <div className="crew-crop" data-shape={shape} style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label={t("shellui.crop.framing")}
+        <div className="crew-crop" style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label={t("shellui.crop.framing")}
           aria-describedby="crew-crop-hint" onKeyDown={key}
           onWheel={(event) => zoomTo(zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08))} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={() => { drag.current = null; }}>
           {image && <img src={url} alt={t("shellui.crop.alt")} draggable={false} style={{ width, height, transform: `translate(${position.x}px, ${position.y}px)` }} />}
         </div>
         <p id="crew-crop-hint" className="text-[11px] text-muted">{t("shellui.crop.hint")}</p>
         <label className="crew-field w-full">{t("shellui.crop.zoom")}<input type="range" min={1} max={4} step={0.01} value={zoom} aria-label={t("shellui.crop.zoom")} onChange={(event) => zoomTo(Number(event.target.value))} /></label>
-        <div className="appearance-options w-full" role="radiogroup" aria-label={t("shellui.look.shape")}>
-          {SHAPES.map((option) => <label key={option.value} className="appearance-choice">
-            <input type="radio" name="avatar-shape" checked={shape === option.value} onChange={() => setShape(option.value)} /><span>{option.label}</span>
-          </label>)}
-        </div>
         {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
       </div>
       <footer><button type="button" className="button" onClick={close}>{t("common.cancel")}</button><button type="submit" className="button primary" disabled={!image || saving}>{saving ? t("shellui.settings.saving") : t("shellui.crop.use")}</button></footer>

@@ -76,7 +76,7 @@
 .crew-avatar-picker { position: relative; }
 .crew-avatar-trigger { display: block; border-radius: 999px; }
 .crew-avatar-trigger:hover .crew-avatar { filter: brightness(.95); }
-.crew-avatar-popover { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; gap: 10px; width: 232px; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); padding: 12px; box-shadow: 0 12px 38px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .04); }
+.crew-avatar-popover { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; gap: 10px; width: 232px; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); padding: 12px; box-shadow: var(--shadow-popover); }
 .crew-avatar-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .crew-avatar-swatches label { cursor: pointer; }
 .crew-avatar-swatches input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -89,7 +89,6 @@
 .crew-avatar-option[aria-pressed="true"] { background: var(--color-accent-soft); }
 .crew-avatar-option[data-danger] { color: var(--color-danger); }
 .crew-avatar-actions { display: flex; justify-content: flex-end; gap: 6px; width: 100%; }
-.crew-avatar-actions .button { padding: 5px 10px; }
 
 /* Standing instructions (SOUL.md) */
 .crew-settings textarea.crew-soul-text, .crew-instructions-dialog textarea.crew-soul-text { font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }

@@ -1,7 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopState, RunEvent, RunEventType, ToolApproval, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
-import type { ConfirmRequest } from "../ConfirmDialog.js";
+import type { ConfirmRequest } from "../../ui/index.js";
 
 export type { ConfirmRequest };
 

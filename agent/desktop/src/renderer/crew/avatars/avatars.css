@@ -21,8 +21,8 @@
 }
 
 /* The picker: a popover pinned to its trigger and kept inside the window (positioned in AvatarPicker). */
-.crew-look { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 12px; width: 256px; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); padding: 12px; box-shadow: 0 12px 38px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .04); }
-.crew-look[data-centered] { box-shadow: 0 24px 64px rgb(0 0 0 / .24); }
+.crew-look { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 12px; width: 256px; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); padding: 12px; box-shadow: var(--shadow-popover); }
+.crew-look[data-centered] { box-shadow: var(--shadow-popover); }
 .crew-look-scrim { position: fixed; inset: 0; z-index: 39; background: rgb(0 0 0 / .24); }
 .crew-look-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
 .crew-look-label { font-size: 11px; font-weight: 500; color: var(--color-muted); }
@@ -39,14 +39,11 @@
 .crew-look-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--color-line); }
 .crew-look-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .crew-look-confirm p { flex: 1 0 100%; }
-.crew-look-confirm .button { padding: 5px 10px; }
 
 /* The picture cropper (AvatarCrop): the square takes the shape the picture is drawn in. */
 .crew-crop { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: var(--color-surface-subtle); border-radius: 999px; }
 .crew-crop:active { cursor: grabbing; }
 .crew-crop:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.crew-crop[data-shape="rounded"] { border-radius: 22%; }
-.crew-crop[data-shape="square"] { border-radius: 0; }
 .crew-crop > img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; pointer-events: none; }
 .crew-look .crew-avatar-direction { width: 100%; height: 56px; min-height: 0; resize: none; font: inherit; font-size: 12px; line-height: 18px; }
 .crew-avatar-direction-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

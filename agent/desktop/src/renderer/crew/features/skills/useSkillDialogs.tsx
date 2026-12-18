@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { problemText, proposalWords, skillsApi, type SkillItem } from "./api.js";
 import { NewSkillDialog, PluginDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
-import { ConfirmDialog } from "../../ConfirmDialog.js";
+import { ConfirmDialog } from "../../../ui/index.js";
 import type { ImportOutcome } from "../../../../main/crew-features/skills-importer.js";
 import type { ChangeResult } from "../../../../main/crew-features/skills-service.js";
 import { t } from "../../locales/use-locale.js";

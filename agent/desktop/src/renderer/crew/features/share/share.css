@@ -14,7 +14,7 @@
 .share-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .share-row-copy strong { font-size: 13px; font-weight: 600; }
 .share-row-copy span { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
-.share-row-copy .share-attention { color: light-dark(#a35d00, #ffd28a); }
+.share-row-copy .share-attention { color: var(--color-warning); }
 .share-row-aside { flex: none; font-size: 11px; color: var(--color-muted); padding-top: 2px; }
 .share-source { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border-radius: 6px; text-align: left; }
 .share-source:hover, .share-source:focus-visible { background: var(--color-hover); outline: none; }

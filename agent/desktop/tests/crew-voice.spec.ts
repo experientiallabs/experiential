@@ -374,16 +374,15 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await expect(page.getByText("Works: the clips service answered and veo-3 is available. No clip was made.")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // An uploaded picture is cropped and drawn in the chosen shape everywhere.
+    // An uploaded picture is cropped to a circle and drawn everywhere.
     await openProfileTab(page, "Voice");
     await page.locator(".crew-voice-tab").getByLabel("Upload a picture").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: png(200, [30, 160, 90]) });
     const crop = page.getByRole("dialog", { name: "Crop the picture" });
     await crop.getByRole("slider", { name: "Zoom" }).fill("2");
-    await crop.getByRole("radio", { name: "Rounded" }).check();
     await page.screenshot({ path: testInfo.outputPath("avatar-crop-light.png") });
     await crop.getByRole("button", { name: "Use picture" }).click();
     await expect(crop).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "Crew" }).locator('.crew-avatar[data-crop="rounded"] img').first()).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Crew" }).locator(".crew-avatar img").first()).toBeVisible();
 
     // A call shows in the sidebar while it is on, and the latency probe records its turn.
     await feedMicrophone(page, clip);

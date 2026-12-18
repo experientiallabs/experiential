@@ -1,6 +1,6 @@
 /* Crew: palette styles. */
-.crew-palette, .crew-shortcuts { padding: 0; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 20px 72px rgb(0 0 0 / .16); }
-.crew-palette::backdrop, .crew-shortcuts::backdrop { background: rgb(20 22 20 / .22); }
+.crew-palette, .crew-shortcuts { padding: 0; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-overlay); }
+.crew-palette::backdrop, .crew-shortcuts::backdrop { background: var(--color-scrim); }
 
 .crew-palette { margin: 14dvh auto auto; width: min(560px, calc(100% - 32px)); max-height: min(480px, 75dvh); overflow: hidden; }
 .crew-palette[open] { display: flex; flex-direction: column; }

@@ -2,8 +2,7 @@ import { useState, type ReactNode } from "react";
 import { GitFork, LoaderCircle, Pin } from "lucide-react";
 import type { CrewBot } from "../../../shared.js";
 import { BotAvatar } from "../Avatar.js";
-import { useModelName } from "../../components/ModelPicker.js";
-import { creditsLabel } from "../../components/TurnView.js";
+import { Credits } from "../../ui/index.js";
 import { MessageActions, Reactions } from "./MessageActions.js";
 import type { MenuEntry } from "./Menu.js";
 import { BranchNav, MenuAtPointer } from "./UserMessage.js";
@@ -39,7 +38,6 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
   openFork(fork: { conversationId: string; title: string }): void;
 }) {
   const t = useT();
-  const modelName = useModelName();
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const hasText = segments.some((segment) => segment.kind === "text");
   const lastText = segments.findLastIndex((segment) => segment.kind === "text");
@@ -54,7 +52,6 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
       <div className="crew-msg-head">
         <strong>{speaker?.name ?? t("crew.thread.bot")}</strong>
         {ts !== null && <span>{timeLabel(ts)}</span>}
-        {model && <span title={model}>{modelName(model)}</span>}
         {running && <LoaderCircle size={12} className="animate-spin text-muted" aria-label={t("crew.thread.workingLabel")} />}
         {pinned && <Pin size={12} className="crew-pin-mark" aria-label={t("chatui.message.pinned")} />}
       </div>
@@ -70,7 +67,7 @@ export function BotMessage({ runId, speaker, ts, model, running, segments, raw, 
         <GitFork size={12} className="mr-1 inline" aria-hidden="true" />{t("chatui.message.openFork", { title: fork.title })}</button>)}</div>}
       {!running && (hasText || cost > 0 || versions) && <div className="crew-msg-meta">
         {versions && <BranchNav {...versions} />}
-        {cost > 0 && <span title={`$${cost.toFixed(4)}`}>{creditsLabel(cost)}</span>}
+        {cost > 0 && <Credits usd={cost} />}
         {hasText && <MessageActions copy={copy} reply={reply} react={react} menu={menu} />}
       </div>}
     </div>

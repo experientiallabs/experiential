@@ -111,7 +111,7 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   const held = heldSummary(snapshot.runs.filter((run) => run.automationId === entry.id), timeZone, now);
   const report = (error: unknown) => view.report(problemText(error));
   const waitingReview = statusOf(entry) === "running" && view.reviews.find((review) => review.conversationId === recordOf(view.roster, entry.chat)?.conversationId);
-  return <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-l border-line bg-background max-[1000px]:absolute max-[1000px]:inset-y-0 max-[1000px]:right-0 max-[1000px]:z-10 max-[1000px]:shadow-[0_0_40px_rgb(0_0_0/.12)]">
+  return <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-l border-line bg-background max-[1000px]:absolute max-[1000px]:inset-y-0 max-[1000px]:right-0 max-[1000px]:z-10 max-[1000px]:shadow-overlay">
     <header className="flex items-start gap-2 border-b border-line px-5 py-4">
       <h2 className="min-w-0 flex-1 text-[15px] font-semibold leading-snug tracking-[-0.02em]">{sentence(entry, view.roster, timeZone)}</h2>
       <button type="button" className="icon-button -mr-2 -mt-1" aria-label={t("automations.panel.closeDetails")} onClick={() => setPage({ panel: null })}><X size={16} /></button>

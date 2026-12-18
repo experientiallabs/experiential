@@ -77,7 +77,7 @@ export function GoalsButton({ view }: { view: CrewView }) {
     <button type="button" className="icon-button flex! items-center gap-1" aria-haspopup="dialog" aria-expanded={open} aria-label={t("autoChat.goals")} title={t("autoChat.goals")} onClick={() => setOpen(!open)}>
       <Target size={14} aria-hidden="true" /><span className="text-[11px]">{shown.length}</span></button>
     {open && <div role="dialog" aria-label={t("autoChat.goals")}
-      className="absolute right-0 top-full z-30 mt-1 flex max-h-[min(70vh,560px)] w-[min(380px,calc(100vw-32px))] flex-col gap-2 overflow-auto rounded-[10px] border border-line-strong bg-surface p-3 shadow-[0_12px_38px_rgb(0_0_0/.12)]">
+      className="absolute right-0 top-full z-30 mt-1 flex max-h-[min(70vh,560px)] w-[min(380px,calc(100vw-32px))] flex-col gap-2 overflow-auto rounded-[10px] border border-line-strong bg-surface p-3 shadow-popover">
       <span className="flex items-center justify-between text-xs">
         <span className="font-semibold text-ink">{showDismissed ? t("autoChat.dismissedGoals") : t("autoChat.goals")}</span>
         {(dismissed.length > 0 || showDismissed) && <LinkButton onClick={() => setShowDismissed(!showDismissed)}>{showDismissed ? t("autoChat.backToGoals") : t("autoChat.showDismissed", { count: dismissed.length })}</LinkButton>}

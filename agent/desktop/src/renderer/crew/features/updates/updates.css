@@ -33,7 +33,7 @@
 .crew-updates-row :is(button):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; border-radius: 4px; }
 
 .crew-updates-banner { position: fixed; z-index: 40; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
-  width: min(560px, calc(100% - 32px)); padding: 12px 12px 12px 16px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .14); }
+  width: min(560px, calc(100% - 32px)); padding: 12px 12px 12px 16px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .crew-updates-banner-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; font-size: 13px; }
 .crew-updates-banner-copy strong { font-weight: 600; color: var(--color-danger); }
 .crew-updates-banner-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-size: 12px; }

@@ -38,12 +38,12 @@ button.crew-media-frame:disabled { cursor: default; }
 /* The viewer: full window, dark stage in either theme so pictures read true. */
 .crew-viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--color-surface); color: var(--color-ink); }
 .crew-viewer[open] { display: flex; flex-direction: column; }
-.crew-viewer::backdrop { background: rgb(0 0 0 / .5); }
+.crew-viewer::backdrop { background: var(--color-scrim-media); }
 .crew-viewer-bar { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 20px; border-bottom: 1px solid var(--color-line); }
 .crew-viewer-stage { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; overflow: hidden; background: var(--color-background); }
 .crew-viewer-stage > img, .crew-viewer-stage > video { max-width: calc(100% - 112px); max-height: calc(100% - 32px); object-fit: contain; transition: transform .12s ease-out; user-select: none; }
 .crew-viewer-stage > img[data-zoomed] { cursor: grab; transition: none; }
-.crew-viewer-step { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 2px 12px rgb(0 0 0 / .12); }
+.crew-viewer-step { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-overlay); }
 .crew-viewer-step[data-side="left"] { left: 16px; }
 .crew-viewer-step[data-side="right"] { right: 16px; }
 .crew-viewer-step:hover { background: var(--color-hover); }
@@ -109,7 +109,6 @@ ul.crew-sheet-list { list-style: disc; }
 .crew-voice-tab .crew-select { max-width: 150px; }
 .crew-voice-setting > .min-w-0 > div { white-space: nowrap; }
 .crew-avatar-actions { display: flex; gap: 6px; }
-.crew-avatar-actions .button { padding: 6px 10px; }
 .crew-media-notice { margin: 6px 4px 0; font-size: 12px; color: var(--color-muted); }
 .crew-working { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .crew-working-row { display: flex; flex-wrap: wrap; gap: 6px; }

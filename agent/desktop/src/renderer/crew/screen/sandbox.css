@@ -6,8 +6,7 @@
 .sandbox-step + .sandbox-step { border-top: 1px solid var(--color-line); }
 .sandbox-step[data-next], .sandbox-step[data-done] { color: var(--color-ink); }
 .sandbox-step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
-.sandbox-step .button { flex: none; padding: 6px 10px; font-size: 12px; }
-.sandbox-step .button.primary { padding: 6px 12px; }
+.sandbox-step .button { flex: none; }
 .sandbox-step-mark { margin-top: 0; display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--color-surface); color: var(--color-muted); font-size: 11px; font-weight: 500; }
 .sandbox-step[data-next] .sandbox-step-mark { background: var(--color-ink); color: var(--color-on-ink); }
 .sandbox-step[data-done] .sandbox-step-mark { background: var(--color-accent-soft); color: var(--color-accent); }
@@ -23,7 +22,6 @@
 .sandbox-dot:is([data-state="needs-attention"], [data-state="not-managed"]) { background: var(--color-danger); }
 .sandbox-thumb { cursor: default; }
 .sandbox-confirm { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); }
-.sandbox-confirm .button { padding: 6px 10px; }
 .sandbox-confirm .button[data-danger] { color: var(--color-danger); }
 
 .sandbox-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
@@ -43,7 +41,5 @@
 .sandbox-inventory { display: flex; flex-direction: column; }
 .sandbox-inventory-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--color-line); }
 .sandbox-inventory-row:last-child { border-bottom: 0; }
-.sandbox-inventory-row .button { padding: 6px 10px; }
 .sandbox-inventory-row .button[data-danger] { color: var(--color-danger); }
 .sandbox-two { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--color-line); }
-.sandbox-two .button { padding: 6px 10px; }

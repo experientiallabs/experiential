@@ -189,7 +189,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
             onChange={(event) => { picked(event.target.files?.[0]); event.target.value = ""; }} />
         </>
     </div>}
-    {cropping && <AvatarCrop file={cropping} shape={value.kind === "image" ? value.shape ?? "circle" : "circle"} close={() => { setCropping(null); trigger.current?.focus(); }}
+    {cropping && <AvatarCrop file={cropping} close={() => { setCropping(null); trigger.current?.focus(); }}
       save={(_png, shape, dataUrl) => { choose(shape === "circle" ? { kind: "image", dataUrl } : { kind: "image", dataUrl, shape }); setCropping(null); trigger.current?.focus(); }} />}
   </div>;
 }
