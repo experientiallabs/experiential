@@ -132,7 +132,7 @@ export interface CrewSoulHooks {
 /** What Crew features add around the roster; set once by the feature host. */
 export interface CrewHooks {
   /** Instructions, recalled context, teammate instructions (by bot id) and tools features add to one run. */
-  extend(plan: CrewRunPlan): Promise<RunAdditions & { teammateInstructions?: Record<string, string> }>;
+  extend(plan: CrewRunPlan): Promise<RunAdditions & { teammateInstructions?: Record<string, string>; teammateExcludedTools?: Record<string, string[]> }>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
   /** True when a feature keeps this message instead of running it now. */
   hold?(plan: CrewRunPlan): Promise<boolean>;
@@ -832,14 +832,15 @@ export class CrewRosterStore {
       await this.host.store.setConnectors(plan.conversationId, [...chosen.values()]);
     }
     const extra = await this.hooks?.extend(plan) ?? {};
-    const byName = new Map(plan.teammates.map((bot) => [agentName(bot), extra.teammateInstructions?.[bot.id]]));
+    const byName = new Map(plan.teammates.map((bot) => [agentName(bot), { more: extra.teammateInstructions?.[bot.id], withheld: extra.teammateExcludedTools?.[bot.id] }]));
     const additions: RunAdditions = {
       ...base,
       ...(options.attachments?.length ? { attachments: options.attachments } : {}),
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
-      ...(base.agents && extra.teammateInstructions ? { agents: base.agents.map((agent) => {
-        const more = byName.get(agent.name);
-        return more ? { ...agent, systemPrompt: `${agent.systemPrompt}\n\n${more}` } : agent;
+      ...(base.agents && (extra.teammateInstructions || extra.teammateExcludedTools) ? { agents: base.agents.map((agent) => {
+        // A teammate gets its own instructions and never a tool its own settings withhold.
+        const { more, withheld } = byName.get(agent.name) ?? {};
+        return { ...agent, ...(more ? { systemPrompt: `${agent.systemPrompt}\n\n${more}` } : {}), ...(withheld?.length ? { excludeTools: withheld } : {}) };
       }) } : {}),
       ...(extra.context ? { context: extra.context } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),

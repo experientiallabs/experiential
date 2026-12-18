@@ -148,7 +148,8 @@ function planTask(
   }
   const model = listed.find((entry) => entry.id === resolution.id)!;
   const allowed = activeTools.filter((name) => !SUBAGENT_EXCLUDED_TOOLS.includes(name));
-  const tools = agent?.tools === undefined ? allowed : allowed.filter((name) => agent!.tools!.includes(name));
+  const offered = agent?.tools === undefined ? allowed : allowed.filter((name) => agent!.tools!.includes(name));
+  const tools = agent?.excludeTools?.length ? offered.filter((name) => !agent!.excludeTools!.includes(name)) : offered;
   const label = input.name?.trim() || agent?.name || `task ${index + 1}`;
   return {
     ok: true,

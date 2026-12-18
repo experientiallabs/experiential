@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorSelection, Conversation } from "../shared.js";
 import { CrewRosterStore, type CrewHost } from "./crew.js";
-import { botInstructions, channelAgents, channelInstructions, mentions } from "./crew-prompts.js";
+import { agentName, botInstructions, channelAgents, channelInstructions, mentions } from "./crew-prompts.js";
 
 let root: string;
 let conversations: Map<string, Conversation>;
@@ -164,6 +164,19 @@ describe("Crew roster", () => {
     const additions = host.send.mock.lastCall![4];
     expect(additions.context).toBe("Recalled.");
     expect(additions.agents[0].systemPrompt).toBe(`${channelAgents(channel, [orin], nova)[0]!.systemPrompt}\n\nOrin's memory.`);
+  });
+
+  it("withholds the tools a feature withholds from a teammate, by its own settings", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    const wren = await store.saveBot(null, bot("Wren"));
+    store.hooks = { extend: async () => ({ teammateExcludedTools: { [orin.id]: ["team_files_write"] } }), removed: async () => {} };
+    const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id, wren.id] });
+    await store.send({ kind: "channel", id: channel.id }, "Plan");
+    const agents = host.send.mock.lastCall![4].agents as { name: string; excludeTools?: string[] }[];
+    expect(agents.find((agent) => agent.name === agentName(orin))?.excludeTools).toEqual(["team_files_write"]);
+    expect(agents.find((agent) => agent.name === agentName(wren))?.excludeTools).toBeUndefined();
   });
 
   it("moves a bot or a channel to another folder, never while it works", async () => {

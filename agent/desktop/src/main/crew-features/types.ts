@@ -143,6 +143,12 @@ export interface CrewFeature {
   /** Text added to a teammate's instructions when the answering bot can delegate to it. */
   teammateInstructions?(plan: CrewRunPlan, teammate: CrewBot, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /**
+   * Tools of this run a teammate may not use when the answering bot delegates to it. A teammate runs
+   * with the lead's tools, so a per-bot permission (editing team files, for example) is withheld here
+   * from a teammate whose own setting is off.
+   */
+  teammateExcludedTools?(plan: CrewRunPlan, teammate: CrewBot, ctx: CrewFeatureContext): readonly string[] | undefined;
+  /**
    * Called before a message runs. Return true to keep the message instead (the feature sends it later
    * with `ctx.send`). The send then returns the unchanged conversation. A paused bot needs no feature:
    * the run scheduler keeps its messages; a spend cap answers `capped` instead.

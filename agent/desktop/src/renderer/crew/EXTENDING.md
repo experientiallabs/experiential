@@ -27,6 +27,7 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `media(plan, ctx)` | Default media models and speech voice for the run's media tools (`RunSpec.media`); later features win per field. |
 | `context(plan, ctx)` | Text recalled for this message (relevant memory, for example). It goes before the user's message in the model's input, for this turn only; the transcript shows the user's own words and the system prompt stays byte-stable for prompt caching. |
 | `teammateInstructions(plan, teammate, ctx)` | Text added to a teammate's instructions when the answering bot can delegate to it (its memory, for example). |
+| `teammateExcludedTools(plan, teammate, ctx)` | Tools of the run a teammate may not use. Teammates run with the lead's tools, so a per-bot permission (editing team files) is withheld here from a teammate whose own setting is off. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
