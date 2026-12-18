@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { FolderClosed, History } from "lucide-react";
 import type { FilesApi } from "../../../../main/crew-features/files-types.js";
 import { Section } from "../../CrewSidebar.js";
 import { overlays } from "../../slots/overlays.js";
@@ -21,10 +20,10 @@ const api = crewFeature<FilesApi>("files");
 function FilesNav() {
   const { open, place } = useFilesPage();
   return <Section title="Files">
-    <button type="button" className="files-side-row" aria-current={open && place.root === "team" ? "page" : undefined} onClick={() => filesPage.open("team")}>
-      <FolderClosed size={15} aria-hidden="true" /><span>Team files</span></button>
-    <button type="button" className="files-side-row" aria-current={open && place.root === "activity" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
-      <History size={15} aria-hidden="true" /><span>Recent changes</span></button>
+    <button type="button" className="crew-row" aria-label="Team files" aria-current={open && place.root === "team" ? "page" : undefined} onClick={() => filesPage.open("team")}>
+      <span className="crew-row-copy"><strong>Team files</strong><span>Shared with every bot</span></span></button>
+    <button type="button" className="crew-row" aria-label="Recent changes" aria-current={open && place.root === "activity" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
+      <span className="crew-row-copy"><strong>Recent changes</strong><span>Who changed which file</span></span></button>
   </Section>;
 }
 
@@ -47,7 +46,7 @@ function FilesOverlay({ view }: { view: CrewView }) {
   return open ? <FilesPage view={view} /> : null;
 }
 
-sidebarSections.register({ id: "files", order: 60, render: () => <FilesNav key="files" /> });
+sidebarSections.register({ id: "files", order: 70, render: () => <FilesNav key="files" /> });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
 profileTabs.register({ id: "files", label: "Library", appliesTo: ["bot"], render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
 profileTabs.register({ id: "files-channel", label: "Files", appliesTo: ["channel"], render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });

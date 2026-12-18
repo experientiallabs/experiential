@@ -1,11 +1,5 @@
 /* Crew files: styles for renderer/crew/features/files/. Tokens from style.css only; 6px controls, 10px surfaces. */
 
-/* Sidebar entries */
-.files-side-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px; font-size: 13px; color: var(--color-ink-soft); text-align: left; }
-.files-side-row svg { flex: none; color: var(--color-muted); }
-.files-side-row:hover { background: var(--color-hover); }
-.files-side-row[aria-current="page"] { background: var(--color-accent-soft); color: var(--color-ink); }
-
 /* Shared bits */
 .files-meta { font-size: 12px; color: var(--color-muted); }
 .files-note { padding: 8px 0; font-size: 12px; line-height: 1.5; color: var(--color-muted); }
