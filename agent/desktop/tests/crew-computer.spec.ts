@@ -256,3 +256,31 @@ test("Computer use: missing permissions show as not granted, with a way to grant
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Local apps: a server the bot's shell started is listed in its Screen tab and stops from there", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-computer-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  const port = 40_000 + Math.floor(Math.random() * 20_000);
+  try {
+    const launched = await launch(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    await page.getByRole("tab", { name: "Screen" }).click();
+    gateway.script([
+      { calls: [{ name: "bash", arguments: { command: `nohup node -e "require('http').createServer((q, r) => r.end('hi')).listen(${port})" > /dev/null 2>&1 &\nsleep 1` } }] },
+      { text: "The server is running." },
+    ]);
+    await send(page, "Start a small server");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    await expect(page.getByText("The server is running.")).toBeVisible({ timeout: 30_000 });
+    const apps = page.getByRole("region", { name: "Local apps" });
+    await expect(apps).toContainText(`localhost:${port}`, { timeout: 15_000 });
+    await apps.getByRole("button", { name: `Stop the server on localhost:${port}` }).click();
+    await expect(apps).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(async () => fetch(`http://127.0.0.1:${port}`).then(() => "up", () => "down"), { timeout: 10_000 }).toBe("down");
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});

@@ -11,6 +11,7 @@ import type { RunInput } from "../../../src/runner/runner.js";
 import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
+import { localApps, stopLocalApp, type LocalApp } from "./local-apps.js";
 import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
@@ -98,6 +99,11 @@ export class DesktopService {
     this.limit = runLimit(env);
   }
   listen(listener: RunListener): void { this.listeners.push(listener); }
+  /** Where a conversation's shell commands register their process groups. */
+  processLog(conversationId: string): string { return join(this.store.directory(conversationId), "processes.log"); }
+  /** Servers a conversation's shell commands started that still listen on this computer. */
+  localApps(conversationId: string): Promise<LocalApp[]> { return localApps(this.processLog(this.store.get(conversationId).id)); }
+  stopLocalApp(conversationId: string, group: number): Promise<void> { return stopLocalApp(this.processLog(this.store.get(conversationId).id), group); }
   /** The models of the last catalog read, for hosts that decide per model (does it see pictures?). */
   knownModels(): DesktopModel[] { return this.catalog.known; }
   private notify(action: (listener: RunListener) => void): void {
@@ -300,6 +306,8 @@ export class DesktopService {
         await this.store.save();
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
+        // The shell registers its commands' process groups, so the app can list and stop servers a chat started.
+        env.EXP_CODE_PROCESS_LOG = this.processLog(id);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
         const args = [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace];
         if (platformToolsEnabled(this.env)) args.push("--platform-tools");

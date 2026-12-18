@@ -4,6 +4,7 @@ import type { CrewBot } from "../../../shared.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { extensionOf, useCrewFeatureEvent, useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
+import { LocalApps } from "./LocalApps.js";
 import { SandboxPanel } from "./SandboxPanel.js";
 import { placeWords, usePin } from "./PlaceChip.js";
 import { SavedStepsList } from "./SavedSteps.js";
@@ -82,6 +83,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
     {(place === "sandbox" || place === "auto") && <SandboxPanel botId={bot.id} botName={bot.name} />}
     {(place === "mac" || place === "auto" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
       chat={{ kind: "bot", id: bot.id }} canPoint={current.settings.enabled} displayId={extensionOf<ComputerExtension>(bot, COMPUTER)?.display ?? null} report={report} />}
+    <LocalApps botId={bot.id} report={report} />
     <section aria-label="Access">
       <h3>Access</h3>
       <label className="screen-switch-row">

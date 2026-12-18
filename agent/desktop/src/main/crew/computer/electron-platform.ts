@@ -73,6 +73,7 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
       if (on && blocker === null) blocker = powerSaveBlocker.start("prevent-display-sleep");
       else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
     },
+    openExternal: (url) => shell.openExternal(url),
     openPath: async (path) => { const problem = await shell.openPath(path); if (problem) throw new Error("Could not open that folder."); },
     relaunch: () => { app.relaunch(); app.exit(0); },
     indicator: (menu) => {

@@ -18,6 +18,8 @@ export interface ComputerPlatform {
   /** Keeps the display awake while a bot uses the screen. */
   keepAwake(on: boolean): void;
   openPath(path: string): Promise<void>;
+  /** Opens a web address in the user's default browser. */
+  openExternal(url: string): Promise<void>;
   /** Restarts the app: macOS applies a new Screen Recording grant only to a fresh process. */
   relaunch(): void;
   /** Cuts a part out of a picture (point and ask sends the part the user meant). */
@@ -75,7 +77,7 @@ export function memoryPlatform(driver: ComputerDriver, helper: NativeHelper | nu
     showPointer: (at, label) => { pointers.push({ at, label }); },
     registerShortcut: (accelerator, action) => { shortcuts.set(accelerator, action); return true; },
     unregisterShortcut: (accelerator) => { shortcuts.delete(accelerator); },
-    keepAwake: () => {}, openPath: async () => {}, relaunch: () => {},
+    keepAwake: () => {}, openPath: async () => {}, openExternal: async () => {}, relaunch: () => {},
     // The simulated screen has no real pixels to cut: a plain picture of the part's size stands in.
     crop: async (frame, rect) => {
       const width = Math.max(1, Math.round(rect.width)), height = Math.max(1, Math.round(rect.height));

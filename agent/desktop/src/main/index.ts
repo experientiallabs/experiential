@@ -184,6 +184,8 @@ if (ownsLock) void app.whenReady().then(async () => {
       },
       stop: (conversationId) => service.stop(conversationId),
       models: () => service.knownModels(),
+      localApps: (conversationId) => service.localApps(conversationId),
+      stopLocalApp: (conversationId, group) => service.stopLocalApp(conversationId, group),
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

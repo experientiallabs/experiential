@@ -1,6 +1,7 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
 import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopModel } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
+import type { LocalApp } from "../local-apps.js";
 
 export type { CrewRunPlan };
 
@@ -27,6 +28,9 @@ export interface CrewFeatureContext {
   stop(conversationId: string): Promise<void>;
   /** A model of the last catalog read (its capabilities, such as `vision`), or undefined when unknown. */
   model(id: string): DesktopModel | undefined;
+  /** Servers a conversation's shell commands started that still listen (local apps), and stopping one. */
+  localApps(conversationId: string): Promise<LocalApp[]>;
+  stopLocalApp(conversationId: string, group: number): Promise<void>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

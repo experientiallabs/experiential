@@ -362,6 +362,17 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
           botId: bot.id, name: bot.name, place: placeOf(bot), working: control.activeConversations().includes(bot.conversationId), frame: await store.latest(bot.conversationId),
         })));
       },
+      localApps: async (ctx, botId) => ctx.localApps(botOf(ctx, botId).conversationId),
+      async stopLocalApp(ctx, botId, group) {
+        const bot = botOf(ctx, botId);
+        if (typeof group !== "number") throw new Error("Choose a server.");
+        await ctx.stopLocalApp(bot.conversationId, group);
+        return ctx.localApps(bot.conversationId);
+      },
+      async openLocalApp(_ctx, url) {
+        if (typeof url !== "string" || !/^http:\/\/localhost:\d{1,5}$/.test(url)) throw new Error("Only a local app's address opens here.");
+        await need().platform.openExternal(url);
+      },
       openSettingsFile: async (ctx) => { await ctx.writeJson("settings.json", settings); await need().platform.openPath(join(ctx.dataDir, "settings.json")); },
       async setDisplay(ctx, botId, displayId) {
         const bot = botOf(ctx, botId);

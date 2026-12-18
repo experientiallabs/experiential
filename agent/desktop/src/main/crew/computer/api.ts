@@ -1,4 +1,5 @@
 import type { CrewChat } from "../../../shared.js";
+import type { LocalApp } from "../../local-apps.js";
 import type { HelperState } from "../native/helper.js";
 import type { Pin } from "./places.js";
 import type { SavedSteps } from "./steps.js";
@@ -57,6 +58,10 @@ export interface ComputerApi {
   setShell(botId: string, allowed: boolean): Promise<void>;
   /** Every bot's computer, its state and its latest picture, for Settings. */
   computers(): Promise<{ botId: string; name: string; place: ComputerPlace; working: boolean; frame: FrameRecord | null }[]>;
+  /** Servers this bot's shell started that still listen on this computer. */
+  localApps(botId: string): Promise<LocalApp[]>;
+  stopLocalApp(botId: string, group: number): Promise<LocalApp[]>;
+  openLocalApp(url: string): Promise<void>;
   /** Opens the computer settings file in the default editor. */
   openSettingsFile(): Promise<void>;
   /** This chat's pin: where it works regardless of the bot's setting (null: follow the bot). */
@@ -95,4 +100,4 @@ export interface ComputerApi {
 
 /** Events the host module emits to the renderer. */
 export type ComputerEvent = "control" | "frame" | "settings" | "recording" | "problem" | "steps" | "pins";
-export type { HelperState, Pin, SavedSteps };
+export type { HelperState, LocalApp, Pin, SavedSteps };

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
 import { CREW_FEATURE_ID, CREW_HANDLER_NAME, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type DesktopEvent, type DesktopModel } from "../../shared.js";
 import type { ConnectorSession } from "../connector-tools.js";
+import type { LocalApp } from "../local-apps.js";
 import type { CrewHooks, CrewRosterStore, CrewRunPlan } from "../crew.js";
 import type { RunAdditions, RunListener } from "../service.js";
 import { writeJson } from "../storage.js";
@@ -28,6 +29,8 @@ export interface CrewFeatureApp {
   stop(conversationId: string): Promise<void>;
   /** The last catalog's models, without waiting. */
   models?(): DesktopModel[];
+  localApps?(conversationId: string): Promise<LocalApp[]>;
+  stopLocalApp?(conversationId: string, group: number): Promise<void>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -82,6 +85,8 @@ export class CrewFeatureHost implements CrewHooks {
       send: (chat, prompt) => this.app.send(chat, prompt),
       stop: (conversationId) => this.app.stop(conversationId),
       model: (id) => this.app.models?.().find((entry) => entry.id === id),
+      localApps: async (conversationId) => this.app.localApps?.(conversationId) ?? [],
+      stopLocalApp: async (conversationId, group) => { if (!this.app.stopLocalApp) throw new Error("Local apps are unavailable."); await this.app.stopLocalApp(conversationId, group); },
     };
     this.contexts.set(feature.id, context);
     return context;
