@@ -6,6 +6,7 @@ import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } fr
 import { MemoryJournal } from "./MemoryJournal.js";
 
 const number = new Intl.NumberFormat();
+const TEAM_FILES = { "MEMORY.md": "team memory", "archive.md": "the team archive" };
 
 function TeamNote({ entry, owner, act }: { entry: MemoryEntry; owner: MemoryOwner; act: (action: () => Promise<unknown>) => Promise<void> }) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -55,7 +56,7 @@ export function TeamMemoryTab({ channel }: { channel: CrewChannel }) {
     <section aria-label="Team memory">
       <h3>Team memory</h3>
       <form onSubmit={add} className="memory-add">
-        <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Tell the team something to remember" aria-label="New team note" maxLength={1000} />
+        <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Something the team should know" aria-label="New team note" maxLength={1000} />
         <button type="submit" className="button memory-small" disabled={!note.trim()}>Add</button>
       </form>
       {problem && <p role="alert" className="memory-problem">{problem}</p>}
@@ -68,7 +69,7 @@ export function TeamMemoryTab({ channel }: { channel: CrewChannel }) {
     </section>
     <section aria-label="Changes">
       <h3>Changes</h3>
-      <MemoryJournal owner={owner} />
+      <MemoryJournal owner={owner} threads={TEAM_FILES} />
     </section>
   </div>;
 }

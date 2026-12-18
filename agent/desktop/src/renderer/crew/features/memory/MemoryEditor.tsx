@@ -7,8 +7,8 @@ import { memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.
  * One memory file as text: Save writes it only if nobody changed it since it was read. On a
  * conflict the person picks Reload (their draft stays below, so nothing is lost) or Overwrite.
  */
-export function MemoryEditor({ owner, path, title, readOnly, placeholder, back }: {
-  owner: MemoryOwner; path: string; title: string; readOnly?: boolean; placeholder: string; back?: () => void;
+export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, showTitle = true }: {
+  owner: MemoryOwner; path: string; title: string; readOnly?: boolean; placeholder: string; back?: () => void; showTitle?: boolean;
 }) {
   const [file, setFile] = useState<FileRead | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -21,11 +21,14 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back }
   const dirty = draft !== null && draft !== file?.text;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const baseHash = useRef<string | null>(null);
+  baseHash.current = file?.hash ?? null;
 
   const load = useCallback(() => {
     void memoryApi.read(owner, path).then((next) => {
-      setFile(next);
-      if (!dirtyRef.current) setDraft(null);
+      // While the person has unsaved edits, a newer version on disk is a conflict to resolve, never a silent base swap.
+      if (dirtyRef.current) setConflict((current) => (next.hash === baseHash.current ? null : next.hash === current?.hash ? current : next));
+      else { setFile(next); setDraft(null); }
       setProblem(null);
     }, (error) => setProblem(problemOf(error)));
   }, [owner.kind, owner.kind === "person" ? "" : owner.id, path]);
@@ -50,10 +53,10 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back }
 
   const value = draft ?? file?.text ?? "";
   return <section className="memory-editor" aria-label={title}>
-    <div className="memory-editor-head">
+    {showTitle && <div className="memory-editor-head">
       {back && <button type="button" className="memory-back" onClick={back} aria-label="Back to memory"><ChevronLeft size={14} />Back</button>}
       <h3 className="memory-editor-title">{title}</h3>
-    </div>
+    </div>}
     {conflict && <div role="alert" className="memory-notice">
       <p>{title} changed while you were editing.</p>
       <div className="flex gap-2">
@@ -70,8 +73,8 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back }
       <span className="memory-meta ml-auto" role="status">{saved ? "Saved" : dirty ? "Unsaved" : ""}</span>
     </div>}
     {kept !== null && <div className="memory-kept">
-      <div className="flex items-center"><p className="memory-meta">Your draft, kept so nothing is lost</p>
-        <button type="button" className="memory-link ml-auto" onClick={() => setKept(null)}>Dismiss</button></div>
+      <div className="flex items-center justify-between gap-2"><p className="memory-meta">Your draft, kept so nothing is lost</p>
+        <button type="button" className="memory-link" onClick={() => setKept(null)}>Dismiss</button></div>
       <pre>{kept}</pre>
     </div>}
     {problem && <p role="alert" className="memory-problem">{problem}</p>}

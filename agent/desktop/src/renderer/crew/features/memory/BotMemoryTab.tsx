@@ -26,8 +26,8 @@ function Bar({ label, value, max, over }: { label: string; value: number; max: n
 export function MemoryGauge({ capacity }: { capacity: MemoryCapacity }) {
   const over = capacity.cutLines > 0;
   return <div className="memory-gauge">
-    <Bar label="Lines" value={capacity.lines} max={capacity.maxLines} over={over} />
-    <Bar label="Size" value={capacity.chars} max={capacity.maxChars} over={over} />
+    <Bar label="Lines" value={capacity.lines} max={capacity.maxLines} over={over && capacity.lines > capacity.maxLines} />
+    <Bar label="Size" value={capacity.chars} max={capacity.maxChars} over={over && capacity.chars > capacity.maxChars} />
     <p className="memory-meta">{number.format(capacity.lines)} / {capacity.maxLines} lines · {number.format(capacity.chars)} / {number.format(capacity.maxChars)} characters</p>
     {over && <p role="alert" className="memory-problem">{capacity.cutLines} {capacity.cutLines === 1 ? "line doesn't" : "lines don't"} load. Trim MEMORY.md or move notes into a topic.</p>}
   </div>;
@@ -36,8 +36,8 @@ export function MemoryGauge({ capacity }: { capacity: MemoryCapacity }) {
 function Row({ title, meta, open, remove, removeLabel }: { title: string; meta?: string; open: () => void; remove?: () => void; removeLabel?: string }) {
   return <div className="memory-row">
     <button type="button" className="memory-row-open" onClick={open}>
-      <span className="truncate">{title}</span>
-      {meta && <span className="memory-meta ml-auto shrink-0">{meta}</span>}
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      {meta && <span className="memory-meta shrink-0">{meta}</span>}
       <ChevronRight size={13} className="shrink-0 text-muted" />
     </button>
     {remove && <button type="button" className="memory-icon" aria-label={removeLabel} onClick={remove}><Trash2 size={13} /></button>}
@@ -98,7 +98,7 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     <section aria-label="Remembers">
       <h3>Remembers</h3>
       <form onSubmit={add} className="memory-add">
-        <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={`Tell ${bot.name} something to remember`} aria-label="New note" maxLength={1000} />
+        <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Something to remember" aria-label="New note" maxLength={1000} />
         <button type="submit" className="button memory-small" disabled={!note.trim()}>Add</button>
       </form>
       {data.entries.length ? <ul className="memory-notes" aria-label="Notes">
@@ -122,8 +122,8 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       <MemoryGauge capacity={data.capacity} />
       <div className="memory-actions">
         <button type="button" className="button memory-small" disabled={tidying} onClick={() => { setTidying(true); void act(() => memoryApi.tidy(bot.id)).finally(() => setTidying(false)); }}>{tidying ? "Tidying..." : "Tidy up now"}</button>
-        <span className="memory-meta min-w-0">{data.tidy.at ? `${when(data.tidy.at)}: ${data.tidy.text}` : data.tidy.text}</span>
       </div>
+      <p className="memory-meta">{data.tidy.at ? `Last tidy-up ${when(data.tidy.at)}: ${data.tidy.text}` : data.tidy.text}</p>
     </section>
 
     <section aria-label="Topics">

@@ -66,7 +66,7 @@ function counts(lines: readonly string[]): Map<string, number> {
   return map;
 }
 /** Lines in `a` beyond their count in `b`, in `a`'s order, with their index in `a`. */
-function extra(a: readonly string[], b: readonly string[]): { line: string; index: number }[] {
+export function extra(a: readonly string[], b: readonly string[]): { line: string; index: number }[] {
   const remaining = counts(b);
   return a.flatMap((line, index) => {
     const left = remaining.get(line) ?? 0;

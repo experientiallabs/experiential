@@ -22,11 +22,11 @@ export function useMemoryChanged(owner: MemoryOwner, reload: () => void): void {
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-/** "Just now", "12 minutes ago", "3:40 PM", "Dec 2": short, in the viewer's own time zone. */
+/** "just now", "12 minutes ago", "3:40 PM", "Dec 2": short, in the viewer's own time zone. */
 export function when(iso: string, now = Date.now()): string {
   const at = Date.parse(iso);
   const minutes = Math.round((now - at) / 60_000);
-  if (minutes < 1) return "Just now";
+  if (minutes < 1) return "just now";
   if (minutes < 60) return relative.format(-minutes, "minute");
   return new Date(at).toDateString() === new Date(now).toDateString() ? clock.format(at) : day.format(at);
 }

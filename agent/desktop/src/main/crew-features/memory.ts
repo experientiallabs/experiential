@@ -4,7 +4,7 @@ import type { CrewBot } from "../../shared.js";
 import { localDay, writeTextAtomic } from "./knowledge-io.js";
 import { MEMORY_MAX_CHARS, MEMORY_MAX_LINES, TEAM_MAX_CHARS, isDay, linesOf, loadable, parseEntry, type MemoryEntry } from "./memory-entries.js";
 import { MEMORY_FILE, addEntry, capacityOf, editLine, entryList, forgetLine, tidyFile, tidyText, type TidySummary } from "./memory-ops.js";
-import { MemoryConflict, MemoryStore, ownerKey, topicSlug, type FileRead, type JournalRow, type MemoryOwner } from "./memory-store.js";
+import { MemoryConflict, MemoryStore, extra, ownerKey, topicSlug, type FileRead, type JournalRow, type MemoryOwner } from "./memory-store.js";
 import { ABOUT_FILE, memoryInstructions, memoryTools } from "./memory-tools.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
@@ -194,7 +194,7 @@ export const memory = defineCrewFeature<MemoryApi>({
     },
     journal: async (ctx, owner) => (await storeOf(ctx).journal(ownerOf(ctx, owner))).map(({ before, after, ...row }) => {
       const a = linesOf(before ?? ""), b = linesOf(after ?? "");
-      return { ...row, change: !row.undoable ? "edited" as const : before === null ? "created" as const : after === null ? "deleted" as const : "edited" as const, addedLines: b.filter((line) => !a.includes(line)).slice(0, 20), removedLines: a.filter((line) => !b.includes(line)).slice(0, 20) };
+      return { ...row, change: !row.undoable ? "edited" as const : before === null ? "created" as const : after === null ? "deleted" as const : "edited" as const, addedLines: extra(b, a).slice(0, 20).map((entry) => entry.line), removedLines: extra(a, b).slice(0, 20).map((entry) => entry.line) };
     }),
     undo: async (ctx, ownerValue, id) => {
       const owner = ownerOf(ctx, ownerValue);

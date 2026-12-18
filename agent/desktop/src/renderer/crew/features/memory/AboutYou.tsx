@@ -13,7 +13,7 @@ export function AboutYou() {
   const load = useCallback(() => void memoryApi.about().then(setData, (error) => setProblem(problemOf(error))), []);
   useMemoryChanged(PERSON, load);
   return <div className="memory-tab memory-about">
-    <MemoryEditor owner={PERSON} path="ABOUT.md" title="About you" placeholder="Your name, your work, how you like answers. Every bot with memory reads this." />
+    <MemoryEditor owner={PERSON} path="ABOUT.md" title="About you" showTitle={false} placeholder="Your name, your work, how you like answers. Every bot with memory reads this." />
     <section aria-label="Added by your bots">
       <h3>Added by your bots</h3>
       {data?.learned.length ? <ul className="memory-notes">

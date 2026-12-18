@@ -6,6 +6,7 @@ const SOURCE: Record<JournalView["source"], string> = { panel: "in Memory", chat
 
 /** A memory file's name as a person reads it. */
 export function fileLabel(path: string, threads: Record<string, string> = {}): string {
+  if (threads[path] && !path.startsWith("threads/")) return threads[path]!;
   if (path === "MEMORY.md") return "MEMORY.md";
   if (path === "archive.md") return "the archive";
   if (path === "ABOUT.md") return "About you";
@@ -14,6 +15,7 @@ export function fileLabel(path: string, threads: Record<string, string> = {}): s
   return path;
 }
 
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const lines = (count: number) => `${count} ${count === 1 ? "line" : "lines"}`;
 export function journalText(row: JournalView, threads?: Record<string, string>): string {
   const name = fileLabel(row.path, threads);
@@ -44,9 +46,9 @@ export function MemoryJournal({ owner, threads, limit = 6 }: { owner: MemoryOwne
     {(all ? rows : rows.slice(0, limit)).map((row) => <div key={row.id} className="memory-change">
       <div className="memory-change-main">
         <p className="memory-change-text">{journalText(row, threads)}</p>
-        <p className="memory-meta">{when(row.at)} · {SOURCE[row.source]}{row.undone ? " · undone" : ""}</p>
+        <p className="memory-meta">{capital(when(row.at))} · {SOURCE[row.source]}{row.undone ? " · undone" : ""}</p>
         {(row.addedLines.length > 0 || row.removedLines.length > 0) && <details className="memory-diff">
-          <summary>+{row.added} -{row.removed} · show what changed</summary>
+          <summary>{[row.added ? `+${row.added}` : "", row.removed ? `-${row.removed}` : ""].filter(Boolean).join(" ")} · show what changed</summary>
           {row.removedLines.map((line, index) => <p key={`r${index}`} data-kind="removed">{line || " "}</p>)}
           {row.addedLines.map((line, index) => <p key={`a${index}`} data-kind="added">{line || " "}</p>)}
         </details>}
