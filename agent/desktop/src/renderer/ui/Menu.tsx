@@ -118,7 +118,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
           <span className="ui-menu-label">{entry.label}</span>
           {entry.hint && <span className="ui-menu-hint">{entry.hint}</span>}
         </span>
-        {entry.shortcut && <kbd className="ui-menu-shortcut">{entry.shortcut}</kbd>}
+        {entry.shortcut && <kbd className="ui-menu-shortcut" aria-hidden="true">{entry.shortcut}</kbd>}
         {entry.submenu && <ChevronRight className="ui-menu-chevron" size={14} aria-hidden="true" />}
       </button>;
     })}

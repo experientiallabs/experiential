@@ -159,14 +159,16 @@ test("Crew: two bots work at the same time, each waiting on its own approval", a
     await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
     expect(await page.evaluate(async () => (await window.desktop.state()).active.length)).toBe(2);
     expect(await page.evaluate(async () => (await window.desktop.toolReviews()).length)).toBe(2);
-    await expect(page.getByRole("button", { name: "Nova is waiting for your approval" })).toBeVisible();
+    // The other bot's request is shown in its own sidebar row, not as a line above this chat's composer.
+    await expect(sidebar.getByRole("button", { name: "Nova, waiting for your approval" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Nova is waiting for your approval" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("crew-two-approvals-light.png") });
 
     // Orin's approval answers only Orin; Nova keeps waiting.
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Saved notes.md.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(sidebar.getByRole("button", { name: "Nova, waiting for your approval" })).toBeVisible();
-    await page.getByRole("button", { name: "Nova is waiting for your approval" }).click();
+    await sidebar.getByRole("button", { name: "Nova, waiting for your approval" }).click();
     await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toHaveCount(0);
     await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
     await review.getByRole("button", { name: "Allow for this chat" }).click();

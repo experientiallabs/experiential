@@ -67,6 +67,11 @@ describe("Menu", () => {
     expect(close).toHaveBeenCalled();
   });
 
+  it("names a row by its label only; the shortcut is shown, not read into the name", () => {
+    mount(<Menu entries={[{ id: "a", label: "Pause bot", shortcut: "⌘⇧P", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={() => {}} />);
+    expect(document.querySelector(".ui-menu-shortcut")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("marks the checked row with a check and reserves the gutter on every row", () => {
     mount(<Menu label="Time" close={() => {}} anchor={{ x: 0, y: 0 }} entries={[
       { id: "1", label: "1 minute", checked: false, run: () => {} }, { id: "5", label: "5 minutes", checked: true, run: () => {} },

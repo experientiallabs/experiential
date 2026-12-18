@@ -174,7 +174,7 @@ test("Crew: thread folders and snooze, bulk delete, a local place and a shape av
     await page.getByRole("checkbox", { name: "Thread 3" }).check();
     await page.getByRole("checkbox", { name: "Thread 1" }).check();
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as never; });
-    await page.getByRole("button", { name: "Delete 2" }).click();
+    await page.getByRole("toolbar", { name: "Selected threads" }).getByRole("button", { name: "Delete", exact: true }).click();
     await expect.poll(async () => (await roster(page)).bots.find((bot) => bot.id === nova)!.threads.length).toBe(1);
 
     // A local place: a project folder on this computer, with its own tile.

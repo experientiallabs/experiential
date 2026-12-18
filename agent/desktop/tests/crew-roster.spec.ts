@@ -14,7 +14,10 @@ async function message(page: Page, text: string) {
 }
 async function menu(page: Page, bot: string, item: string) {
   await row(page, bot).click({ button: "right" });
-  await page.getByRole("menu", { name: `${bot.replace(/, .*$/, "")} actions` }).getByRole("menuitem", { name: item, exact: true }).click();
+  const list = page.getByRole("menu", { name: `${bot.replace(/, .*$/, "")} actions` });
+  // Rename, Duplicate and Copy conversation ID sit in the bot menu's More submenu.
+  if (["Rename", "Duplicate", "Copy conversation ID"].includes(item)) await list.first().getByRole("menuitem", { name: "More", exact: true }).click();
+  await list.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 test.describe.configure({ timeout: 180_000 });
@@ -70,8 +73,9 @@ test("Crew: bots run in parallel, a bot at its thread limit queues, and a paused
     await page.waitForTimeout(1500);
     expect(gateway.completions()).toHaveLength(before);
     await page.screenshot({ path: testInfo.outputPath("queued-paused-light.png") });
-    await expect(row(page, "Wren, queued")).toBeVisible();
-    await menu(page, "Wren, queued", "Resume bot");
+    // Pause is the one state the row says while messages wait for it.
+    await expect(row(page, "Wren, paused")).toBeVisible();
+    await menu(page, "Wren, paused", "Resume bot");
     await expect(page.getByText("Wren is back.")).toBeVisible({ timeout: 30_000 });
     expect(gateway.completions()).toHaveLength(before + 1);
     expect(errors).toEqual([]);
@@ -332,7 +336,7 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await page.keyboard.press("ControlOrMeta+Shift+N");
         await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!.threads.length)).toBe(before + 1);
       },
-      "bot-settings": async () => { await row(page, "Nova").click(); await page.keyboard.press("ControlOrMeta+Shift+E"); await expect(page.getByLabel("Nova settings")).toBeVisible(); await page.getByRole("button", { name: "Back" }).click(); },
+      "bot-settings": async () => { await row(page, "Nova").click(); await page.keyboard.press("ControlOrMeta+Shift+E"); await expect(page.getByLabel("Nova settings")).toBeVisible(); await page.getByRole("button", { name: "Back", exact: true }).click(); },
       "pause-bot": async () => {
         await row(page, "Nova").click();
         await page.keyboard.press("ControlOrMeta+Shift+P"); await expect(row(page, "Nova, paused")).toBeVisible();
