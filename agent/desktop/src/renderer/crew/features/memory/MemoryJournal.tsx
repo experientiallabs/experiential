@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { JournalView } from "../../../../main/crew-features/memory.js";
 import { memoryApi, problemOf, useMemoryChanged, when, type MemoryOwner } from "./api.js";
 
-const SOURCE: Record<JournalView["source"], string> = { panel: "in Memory", chat: "in chat", tidy: "tidy-up", undo: "undo" };
+const SOURCE: Record<JournalView["source"], string> = { panel: "in Memory", chat: "in chat", tidy: "tidy-up", undo: "undo", noticed: "noticed in a chat", organized: "filed into topics", accepted: "accepted by you" };
 
 /** A memory file's name as a person reads it. */
 export function fileLabel(path: string, threads: Record<string, string> = {}): string {

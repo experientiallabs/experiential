@@ -46,3 +46,24 @@ describe("memory entries", () => {
     expect(revert({ before: "x\n", after: null }, null)).toEqual({ text: "x\n" });
   });
 });
+
+describe("memory upkeep and recall rules", async () => {
+  const { factProblem, describeFailure } = await import("./memory-upkeep.js");
+  const { archiveCandidates, rankNotes } = await import("./memory-context.js");
+  it("checks a noticed fact against the user's own words", () => {
+    const said = "We ship from /srv/app on port 8080, see https://example.com/doc";
+    expect(factProblem({ text: "Ships from /srv/app", quote: "ship from /srv/app" }, said)).toBeNull();
+    expect(factProblem({ text: "Uses port 9090", quote: "on port 8080" }, said)).toMatch(/9090/);
+    expect(factProblem({ text: "Ships", quote: "we ship by boat" }, said)).toBe("quote not found");
+    expect(factProblem({ text: "Token sk-proj-ABCDEFGHIJKLMNOPQRSTUV", quote: "We ship" }, said)).toBe("secret");
+    expect(describeFailure(new Error("The model refused the request (402): no credits"))).toMatch(/Out of credits/);
+  });
+  it("recalls at most two archived notes, never superseded ones, newest of a kind", () => {
+    const archive = ["- 2026-01-01 · Deploys go out Tuesdays", "- 2026-02-01 · Deploys go out Thursdays", "- 2026-01-05 · Old deploy host · superseded 2026-02-01",
+      "- 2026-01-06 · Deploy freeze in August", "- 2026-01-07 · Deploy reviews need two people"].join("\n");
+    const candidates = archiveCandidates(archive, "2026-12-01");
+    expect(candidates.map((entry) => entry.line)).not.toContain("Deploys go out Tuesdays");
+    expect(candidates.some((entry) => entry.line.includes("superseded") || entry.line.includes("Old deploy host"))).toBe(false);
+    expect(rankNotes(candidates, "deploy schedule").length).toBeLessThanOrEqual(2);
+  });
+});

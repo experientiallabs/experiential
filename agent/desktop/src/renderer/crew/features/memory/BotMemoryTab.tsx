@@ -3,9 +3,11 @@ import { ChevronRight, FolderOpen, Trash2, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import type { MemoryCapacity, MemoryOverview } from "../../../../main/crew-features/memory.js";
 import { useCrewView } from "../../view.js";
-import { dayLabel, memoryApi, problemOf, useMemoryChanged, when, type MemoryOwner } from "./api.js";
+import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.js";
 import { MemoryEditor } from "./MemoryEditor.js";
 import { MemoryJournal } from "./MemoryJournal.js";
+import { InstructionHistory, UpkeepSection } from "./MemoryUpkeep.js";
+import { WaitingProposals } from "./Proposals.js";
 
 type Open = { path: string; title: string; readOnly?: boolean; placeholder: string };
 const NOTES_SHOWN = 8;
@@ -54,7 +56,6 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
   const [note, setNote] = useState("");
   const [topic, setTopic] = useState("");
   const [allNotes, setAllNotes] = useState(false);
-  const [tidying, setTidying] = useState(false);
   const busy = view.activity({ kind: "bot", id: bot.id }).working;
   const load = useCallback(() => void memoryApi.overview(bot.id).then((next) => { setData(next); }, (error) => setProblem(problemOf(error))), [bot.id]);
   useMemoryChanged(owner, load);
@@ -104,8 +105,8 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       {data.entries.length ? <ul className="memory-notes" aria-label="Notes">
         {notes.map((entry) => <li key={entry.line} className="memory-note">
           <div className="min-w-0 flex-1">
-            <p className="memory-note-text">{entry.text}</p>
-            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}</p>
+            <p className="memory-note-text">{entry.text.replace(/ \(noticed\)$/, "")}</p>
+            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}{entry.text.endsWith(" (noticed)") ? " · noticed in a chat" : ""}</p>
           </div>
           <button type="button" className="memory-icon" aria-label={`Forget: ${entry.text}`} title="Forget" onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
         </li>)}
@@ -117,14 +118,15 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       </div>
     </section>
 
+    <WaitingProposals filter={{ target: "about", botId: bot.id }} title="Waiting for you" />
+
     <section aria-label="Loads each turn">
       <h3>Loads each turn</h3>
       <MemoryGauge capacity={data.capacity} />
-      <div className="memory-actions">
-        <button type="button" className="button memory-small" disabled={tidying} onClick={() => { setTidying(true); void act(() => memoryApi.tidy(bot.id)).finally(() => setTidying(false)); }}>{tidying ? "Tidying..." : "Tidy up now"}</button>
-      </div>
-      <p className="memory-meta">{data.tidy.at ? `Last tidy-up ${when(data.tidy.at)}: ${data.tidy.text}` : data.tidy.text}</p>
+      {data.heavy && <p className="memory-meta">This bot loads a lot every turn. A tidy-up files detail into topics.</p>}
     </section>
+
+    <UpkeepSection bot={bot} data={data} act={act} />
 
     <section aria-label="Topics">
       <h3>Topics</h3>
@@ -159,6 +161,8 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       <h3>Changes</h3>
       <MemoryJournal owner={owner} threads={threadLabels} />
     </section>
+
+    <InstructionHistory bot={bot} history={data.history} act={act} />
 
     <button type="button" className="memory-link memory-folder" onClick={() => void act(() => memoryApi.reveal(owner))}><FolderOpen size={13} />Show in folder</button>
   </div>;

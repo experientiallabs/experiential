@@ -1,6 +1,6 @@
 import { localDay } from "./knowledge-io.js";
 import {
-  MEMORY_MAX_CHARS, MEMORY_MAX_LINES, cleanText, entriesOf, formatEntry, isDay, isExpired, joinLines, linesOf, loadable, matching, parseEntry, tidy, words,
+  MEMORY_MAX_CHARS, MEMORY_MAX_LINES, cleanText, type MemoryEntry, entriesOf, formatEntry, isDay, isExpired, joinLines, linesOf, loadable, matching, parseEntry, tidy, words,
   type LoadResult,
 } from "./memory-entries.js";
 import type { ChangeBy, JournalRow, MemoryOwner, MemoryStore } from "./memory-store.js";
@@ -9,6 +9,7 @@ import type { ChangeBy, JournalRow, MemoryOwner, MemoryStore } from "./memory-st
 
 export const MEMORY_FILE = "MEMORY.md";
 export const ARCHIVE_FILE = "archive.md";
+export const ABOUT_FILE = "ABOUT.md";
 
 export const capacityOf = (text: string, today = localDay()): LoadResult => loadable(text, today, { maxChars: MEMORY_MAX_CHARS, maxLines: MEMORY_MAX_LINES });
 
@@ -18,13 +19,13 @@ export interface AddResult { row: JournalRow | null; line: string; moved: string
  * Adds one dated fact. When MEMORY.md would no longer load whole, the oldest dated entries (never
  * pinned ones or the new one) move to the archive first, so the newest facts always load.
  */
-export async function addEntry(store: MemoryStore, owner: MemoryOwner, rel: string, fact: { text: string; until?: string; by?: string; pinned?: boolean }, by: ChangeBy): Promise<AddResult> {
+export async function addEntry(store: MemoryStore, owner: MemoryOwner, rel: string, fact: { text: string; until?: string; by?: string; pinned?: boolean; kind?: MemoryEntry["kind"] }, by: ChangeBy): Promise<AddResult> {
   const text = cleanText(fact.text);
   if (!text) throw new Error("Say what to remember.");
   if (fact.until !== undefined && !isDay(fact.until)) throw new Error("until is a date like 2026-12-31.");
   const today = localDay();
   if (fact.until && fact.until < today) throw new Error("That until date has already passed.");
-  const line = formatEntry({ date: today, text, ...(fact.until ? { until: fact.until } : {}), ...(fact.by ? { by: fact.by } : {}), ...(fact.pinned ? { pinned: true } : {}) });
+  const line = formatEntry({ date: today, text, ...(fact.until ? { until: fact.until } : {}), ...(fact.kind ? { kind: fact.kind } : {}), ...(fact.by ? { by: fact.by } : {}), ...(fact.pinned ? { pinned: true } : {}) });
   let moved: string[] = [];
   const { row } = await store.update(owner, rel, by, (current) => {
     const lines = linesOf(current ?? "");
@@ -71,7 +72,7 @@ export async function replaceEntry(store: MemoryStore, owner: MemoryOwner, rel: 
     if (found.length === 0) throw new Error(`No entry matches "${oldText}". Use memory_recall to find the exact words.`);
     if (found.length > 1) throw new Error(`${found.length} entries match "${oldText}"; quote more of the one to replace.`);
     const old = parseEntry(lines[found[0]!]!);
-    const line = formatEntry({ date: localDay(), text, ...(fact.until ? { until: fact.until } : {}), ...(fact.by ? { by: fact.by } : {}), ...(old?.pinned ? { pinned: true } : {}) });
+    const line = formatEntry({ date: localDay(), text, ...(fact.until ? { until: fact.until } : {}), ...(old?.kind ? { kind: old.kind } : {}), ...(fact.by ? { by: fact.by } : {}), ...(old?.pinned ? { pinned: true } : {}) });
     const before = lines[found[0]!]!;
     lines[found[0]!] = line;
     return { text: joinLines(lines), result: { before, line } };
@@ -107,6 +108,11 @@ export async function forgetLine(store: MemoryStore, owner: MemoryOwner, rel: st
 
 /** Rewrites one exact line with a new text (and the same date, until and pin), or pins it. */
 export async function editLine(store: MemoryStore, owner: MemoryOwner, rel: string, line: string, change: { text?: string; pinned?: boolean }, by: ChangeBy): Promise<JournalRow | null> {
+  return (await editLineTo(store, owner, rel, line, change, by)).row;
+}
+/** Like `editLine`, also returning the line as it now reads. */
+export async function editLineTo(store: MemoryStore, owner: MemoryOwner, rel: string, line: string, change: { text?: string; pinned?: boolean }, by: ChangeBy): Promise<{ row: JournalRow | null; line: string }> {
+  let next = line;
   const { row } = await store.update(owner, rel, by, (current) => {
     const lines = linesOf(current ?? "");
     const index = lines.indexOf(line);
@@ -115,13 +121,14 @@ export async function editLine(store: MemoryStore, owner: MemoryOwner, rel: stri
     const text = change.text === undefined ? entry.text : cleanText(change.text);
     if (!text) throw new Error("A note needs some text. Use Forget to remove it.");
     const pinned = change.pinned ?? entry.pinned;
-    lines[index] = formatEntry({ date: change.text === undefined ? entry.date : localDay(), text, ...(entry.until ? { until: entry.until } : {}), ...(entry.by ? { by: entry.by } : {}), ...(pinned ? { pinned: true } : {}) });
+    next = formatEntry({ date: change.text === undefined ? entry.date : localDay(), text, ...(entry.until ? { until: entry.until } : {}), ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.by ? { by: entry.by } : {}), ...(pinned ? { pinned: true } : {}) });
+    lines[index] = next;
     return joinLines(lines);
   });
-  return row;
+  return { row, line: next };
 }
 
-export interface TidySummary { at: string; archived: number; merged: number }
+export interface TidySummary { at: string; archived: number; merged: number; crossed?: number; filed?: number }
 
 /** Archives expired entries and merges exact duplicates in one memory file. */
 export async function tidyFile(store: MemoryStore, owner: MemoryOwner, rel: string, who: string): Promise<{ archived: number; merged: number }> {
@@ -138,7 +145,8 @@ export async function tidyFile(store: MemoryStore, owner: MemoryOwner, rel: stri
 
 export function tidyText(summary: TidySummary | null): string {
   if (!summary) return "Not tidied yet.";
-  const parts = [summary.archived ? `archived ${summary.archived} expired` : "", summary.merged ? `merged ${summary.merged} duplicate${summary.merged === 1 ? "" : "s"}` : ""].filter(Boolean);
+  const parts = [summary.archived ? `archived ${summary.archived} expired` : "", summary.merged ? `merged ${summary.merged} duplicate${summary.merged === 1 ? "" : "s"}` : "",
+    summary.crossed ? `crossed out ${summary.crossed} outdated` : "", summary.filed ? `filed ${summary.filed} into topics` : ""].filter(Boolean);
   return parts.length ? `${parts.join(", ")[0]!.toUpperCase()}${parts.join(", ").slice(1)}.` : "Nothing to tidy.";
 }
 
