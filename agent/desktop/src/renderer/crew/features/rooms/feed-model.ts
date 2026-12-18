@@ -1,4 +1,5 @@
 import type { ThreadSummary } from "../../../../crew-rooms.js";
+import { currentLocale, t } from "../../locales/use-locale.js";
 
 /** A feed item: a thread, or a fold of closed threads with nothing pending. */
 export type FeedItem = { kind: "thread"; thread: ThreadSummary } | { kind: "closed"; threads: ThreadSummary[] };
@@ -17,14 +18,14 @@ export function feedItems(threads: readonly ThreadSummary[], showArchived: boole
   return items;
 }
 
-export const repliesLabel = (count: number) => count === 0 ? "No replies yet" : count === 1 ? "1 reply" : `${count} replies`;
-export const closedLabel = (count: number) => count === 1 ? "1 closed thread" : `${count} closed threads`;
+export const repliesLabel = (count: number) => count === 0 ? t("teams.feed.noReplies") : t("teams.feed.replies", { count });
+export const closedLabel = (count: number) => t("teams.feed.closedThreads", { count });
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 /** "just now", "5 minutes ago", "yesterday". */
 export function whenLabel(at: number, now = Date.now()): string {
   const seconds = Math.round((at - now) / 1000);
-  if (Math.abs(seconds) < 45) return "just now";
+  if (Math.abs(seconds) < 45) return t("teams.feed.justNow");
+  const relative = new Intl.RelativeTimeFormat(currentLocale(), { numeric: "auto" });
   const minutes = Math.round(seconds / 60);
   if (Math.abs(minutes) < 60) return relative.format(minutes, "minute");
   const hours = Math.round(minutes / 60);

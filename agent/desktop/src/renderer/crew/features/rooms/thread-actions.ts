@@ -4,6 +4,7 @@ import type { MenuAction } from "../../ChatMenu.js";
 import type { CrewView } from "../../slots/types.js";
 import { threadName } from "./model.js";
 import { reloadChannel, roomsApi } from "./store.js";
+import { t } from "../../locales/use-locale.js";
 
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -18,7 +19,7 @@ export function change(view: CrewView, channel: CrewChannel, action: () => Promi
 }
 
 const LIMITS: { label: string; minutes: number | null }[] = [
-  { label: "Default", minutes: null }, { label: "30 min", minutes: 30 }, { label: "1 hour", minutes: 60 }, { label: "2 hours", minutes: 120 },
+  { label: "teams.thread.limitDefault", minutes: null }, { label: "teams.thread.limit30", minutes: 30 }, { label: "teams.thread.limit60", minutes: 60 }, { label: "teams.thread.limit120", minutes: 120 },
 ];
 
 /**
@@ -32,19 +33,19 @@ export function threadActions(view: CrewView, channel: CrewChannel, thread: Room
   const update = (next: Parameters<typeof roomsApi.updateThread>[2]) => void change(view, channel, () => roomsApi.updateThread(channel.id, id, next));
   const main = thread.main ?? id === channel.conversationId;
   return [
-    { id: "pin", label: thread.pinned ? "Unpin" : "Pin", run: () => update({ pinned: !thread.pinned }) },
-    ...(options.rename ? [{ id: "rename", label: "Rename", run: options.rename }] : []),
-    { id: "close", label: thread.closedAt ? "Reopen" : "Close thread", run: () => update({ closed: !thread.closedAt }) },
+    { id: "pin", label: thread.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), run: () => update({ pinned: !thread.pinned }) },
+    ...(options.rename ? [{ id: "rename", label: t("teams.dept.menu.rename"), run: options.rename }] : []),
+    { id: "close", label: thread.closedAt ? t("teams.thread.reopen") : t("teams.thread.close"), run: () => update({ closed: !thread.closedAt }) },
     ...LIMITS.map((limit, index): MenuAction => ({
       id: `limit-${limit.minutes ?? "default"}`, separated: index === 0,
-      label: `Time per turn: ${limit.minutes === null ? `Default (${options.defaultMinutes} min)` : limit.label}${(thread.timeoutMinutes ?? null) === limit.minutes ? " (current)" : ""}`,
+      label: t((thread.timeoutMinutes ?? null) === limit.minutes ? "teams.thread.limitCurrent" : "teams.thread.limit", { value: t(limit.label, { count: options.defaultMinutes }) }),
       run: () => update({ timeoutMinutes: limit.minutes }),
     })),
-    { id: "fork", label: "Fork thread", separated: true, run: () => void roomsApi.forkThread(channel.id, id).then((copy) => { reloadChannel(channel.id); (options.opened ?? ((next) => openThreadOf(view, channel, next)))(copy.conversationId); }, (error) => view.report(problem(error))) },
+    { id: "fork", label: t("teams.thread.fork"), separated: true, run: () => void roomsApi.forkThread(channel.id, id).then((copy) => { reloadChannel(channel.id); (options.opened ?? ((next) => openThreadOf(view, channel, next)))(copy.conversationId); }, (error) => view.report(problem(error))) },
     ...(main ? [] : [
-      { id: "archive", label: thread.archivedAt ? "Unarchive" : "Archive", run: () => update({ archived: !thread.archivedAt }) },
-      { id: "delete", label: "Delete thread", danger: true, separated: true, run: () => void view.confirm({
-        title: `Delete “${threadName(thread)}”?`, body: "This permanently deletes the thread and its messages. The channel and its other threads are kept.", action: "Delete thread", danger: true,
+      { id: "archive", label: thread.archivedAt ? t("teams.thread.unarchive") : t("teams.thread.archive"), run: () => update({ archived: !thread.archivedAt }) },
+      { id: "delete", label: t("teams.thread.delete"), danger: true, separated: true, run: () => void view.confirm({
+        title: t("teams.thread.deleteTitle", { name: threadName(thread) }), body: t("teams.thread.deleteBody"), action: t("teams.thread.delete"), danger: true,
       }).then((yes) => { if (yes) void change(view, channel, async () => {
         await roomsApi.deleteThreads(channel.id, [id]);
         if (view.selected?.thread === id) openThreadOf(view, channel, channel.conversationId);

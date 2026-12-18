@@ -17,4 +17,5 @@ import { knowledgeEn } from "./knowledge.js";
 import { browserEn } from "./browser.js";
 import { voiceEn } from "./voice.js";
 import { sharingEn } from "./sharing.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn } as const;
+import { teamsEn } from "./teams.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn, ...teamsEn } as const;

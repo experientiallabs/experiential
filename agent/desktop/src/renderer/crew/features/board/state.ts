@@ -1,9 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { BoardApi } from "../../../../main/crew-features/board.js";
-import type { BoardCard } from "../../../../main/crew-features/board-model.js";
+import type { BoardCard, BoardStatus } from "../../../../main/crew-features/board-model.js";
 import type { Problem } from "../../../../main/crew-features/board-problems.js";
 import type { BoardSettings } from "../../../../main/crew-features/board-store.js";
 import { crewFeature } from "../../view.js";
+import { currentLocale, t } from "../../locales/use-locale.js";
 
 export const boardApi = crewFeature<BoardApi>("board");
 /** Errors from the host arrive wrapped by Electron's invoke; show only the message, without the code. */
@@ -65,8 +66,11 @@ export function cardByShortId(list: readonly BoardCard[] | null, output: string)
   return id ? list?.find((card) => card.id.startsWith(id)) : undefined;
 }
 
+/** A column's name in the window's language. */
+export const statusLabel = (status: BoardStatus) => t(`teams.board.status.${status}`);
+
 /** "Dec 18", or "Dec 18, 2027" in another year. */
 export function shortDate(at: number): string {
   const date = new Date(at);
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(date.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  return date.toLocaleDateString(currentLocale(), { month: "short", day: "numeric", ...(date.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
 }

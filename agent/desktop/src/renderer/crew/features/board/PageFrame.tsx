@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
+import { useT } from "../../locales/use-locale.js";
 import { closeBoard } from "./state.js";
 
 export interface ChatArea { left: number; top: number; width: number; height: number }
@@ -25,6 +26,7 @@ function useChatArea(): ChatArea | null {
  * is, unless a menu or dialog of the page (`layered`) takes it first.
  */
 export function PageFrame({ label, actions, layered, children }: { label: string; actions?: ReactNode; layered: boolean; children: (area: ChatArea) => ReactNode }) {
+  const t = useT();
   const area = useChatArea();
   const page = useRef<HTMLElement>(null);
   const covered = useRef(layered);
@@ -41,7 +43,7 @@ export function PageFrame({ label, actions, layered, children }: { label: string
   if (!area) return null;
   return <section ref={page} className="board-page" aria-label={label} style={area}>
     <header className="board-header">
-      <button type="button" className="button" onClick={closeBoard}><ArrowLeft size={14} />Back to chat</button>
+      <button type="button" className="button" onClick={closeBoard}><ArrowLeft size={14} />{t("teams.board.backToChat")}</button>
       <h1 tabIndex={-1}>{label}</h1>
       {actions && <div className="board-filters">{actions}</div>}
     </header>

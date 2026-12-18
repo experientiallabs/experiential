@@ -1,5 +1,6 @@
 import { crewAgentName, type CrewBot, type CrewChannel, type CrewResponder } from "../../../../shared.js";
 import { GOAL_BLOCK, type GoalRun, type RoomRunMeta, type RoomState } from "../../../../crew-rooms.js";
+import { t } from "../../locales/use-locale.js";
 
 /** A channel's members, lead first. */
 export function channelMembers(channel: CrewChannel, bots: readonly CrewBot[]): CrewBot[] {
@@ -15,29 +16,29 @@ export function faces(members: readonly CrewBot[], room: RoomState | null): Face
   const waiting = room?.waiting ?? [];
   const rank = (bot: CrewBot) => bot.id === room?.current ? 0 : waiting.includes(bot.id) ? 1 + waiting.indexOf(bot.id) / 100 : held.has(bot.id) ? 2 : 3;
   return [...members].map((bot, index) => ({ bot, index })).sort((a, b) => rank(a.bot) - rank(b.bot) || a.index - b.index).map(({ bot }) => {
-    if (bot.id === room?.current) return { bot, state: "working", title: `${bot.name}: working…` };
-    if (waiting.includes(bot.id)) return { bot, state: "queued", title: `${bot.name}: queued, ${waiting.indexOf(bot.id) + 1} of ${waiting.length}` };
-    if (held.has(bot.id)) return { bot, state: "held", title: `${bot.name}: held (stopped by you)` };
+    if (bot.id === room?.current) return { bot, state: "working", title: t("teams.rooms.faceWorking", { name: bot.name }) };
+    if (waiting.includes(bot.id)) return { bot, state: "queued", title: t("teams.rooms.faceQueued", { name: bot.name, position: waiting.indexOf(bot.id) + 1, total: waiting.length }) };
+    if (held.has(bot.id)) return { bot, state: "held", title: t("teams.rooms.faceHeld", { name: bot.name }) };
     return { bot, state: undefined, title: bot.name };
   });
 }
 
 /** The message box's placeholder for a channel, by who answers. */
 export function placeholder(channel: CrewChannel, lead: CrewBot | undefined): string {
-  if ((channel.extensions.rooms as { dm?: boolean } | undefined)?.dm) return "Reply here to continue the bot-to-bot conversation";
+  if ((channel.extensions.rooms as { dm?: boolean } | undefined)?.dm) return t("teams.rooms.placeholder.dm");
   switch (channel.responder) {
-    case "everyone": return "Message everyone · @ to choose";
-    case "mentioned": return "@ to bring a bot in";
-    case "auto": return "A small model picks who responds · @ to choose";
-    default: return `${lead?.name ?? "The lead"} responds · @ to choose someone else`;
+    case "everyone": return t("teams.rooms.placeholder.everyone");
+    case "mentioned": return t("teams.rooms.placeholder.mentioned");
+    case "auto": return t("teams.rooms.placeholder.auto");
+    default: return t("teams.rooms.placeholder.lead", { name: lead?.name ?? t("crew.app.theLead") });
   }
 }
 
 export const responderOptions: { value: CrewResponder; label: (lead: string) => string; hint: string }[] = [
-  { value: "lead", label: (lead) => `Lead: ${lead}`, hint: "Plain messages go to the lead, who hands work to the others." },
-  { value: "everyone", label: () => "Everyone", hint: "Every member answers in turn." },
-  { value: "mentioned", label: () => "Only who I @mention", hint: "A message that mentions no one wakes nobody." },
-  { value: "auto", label: () => "Pick automatically", hint: "A small model picks the best-fit member for each message." },
+  { value: "lead", label: (lead) => t("teams.rooms.responder.lead", { name: lead }), get hint() { return t("teams.rooms.responder.leadHint"); } },
+  { value: "everyone", label: () => t("crew.editor.responder.everyone"), get hint() { return t("teams.rooms.responder.everyoneHint"); } },
+  { value: "mentioned", label: () => t("crew.editor.responder.mentioned"), get hint() { return t("teams.rooms.responder.mentionedHint"); } },
+  { value: "auto", label: () => t("crew.editor.responder.auto"), get hint() { return t("teams.rooms.responder.autoHint"); } },
 ];
 
 /** A run no person typed: another bot, a round or a goal woke this member. */
@@ -47,10 +48,10 @@ export const relayed = (meta: RoomRunMeta | undefined) => !!meta && meta.origin 
 export function relayLine(meta: RoomRunMeta, name: (id: string | undefined) => string): string {
   const who = name(meta.botId);
   switch (meta.origin) {
-    case "mention": return `${name(meta.fromId)} → ${who} · mentioned${meta.hop ? ` (hop ${meta.hop})` : ""}`;
-    case "round": return meta.turn && meta.of ? `${who} · turn ${meta.turn} of ${meta.of}${meta.turn === meta.of && meta.of > 1 ? ", final" : ""}` : `${who} · next in this round`;
-    case "goal": return meta.fromId && meta.fromId !== meta.botId ? `Goal step · ${name(meta.fromId)} → ${who}` : `Goal step · ${who}`;
-    case "post": return `${name(meta.fromId)} posted here · ${who} answers`;
+    case "mention": return meta.hop ? t("teams.rooms.relay.mentionHop", { from: name(meta.fromId), to: who, hop: meta.hop }) : t("teams.rooms.relay.mention", { from: name(meta.fromId), to: who });
+    case "round": return meta.turn && meta.of ? t(meta.turn === meta.of && meta.of > 1 ? "teams.rooms.relay.roundFinal" : "teams.rooms.relay.round", { name: who, turn: meta.turn, total: meta.of }) : t("teams.rooms.relay.roundNext", { name: who });
+    case "goal": return meta.fromId && meta.fromId !== meta.botId ? t("teams.rooms.relay.goalFrom", { from: name(meta.fromId), to: who }) : t("teams.rooms.relay.goal", { name: who });
+    case "post": return t("teams.rooms.relay.post", { from: name(meta.fromId), to: who });
     default: return "";
   }
 }
@@ -72,8 +73,9 @@ export function toggleGoal(value: string): string {
 
 /** Status words for a goal run's card. */
 export const goalStatusText: Record<GoalRun["status"], string> = {
-  working: "Working", completed: "Completed", "needs-input": "Needs your input", blocked: "Blocked",
-  "limit-reached": "Paused at the turn limit", stopped: "Stopped", failed: "Failed",
+  get working() { return t("run.running"); }, get completed() { return t("teams.rooms.goal.completed"); }, get "needs-input"() { return t("teams.rooms.goal.needsInput"); },
+  get blocked() { return t("teams.rooms.goal.blocked"); }, get "limit-reached"() { return t("teams.rooms.goal.limit"); }, get stopped() { return t("run.aborted"); },
+  get failed() { return t("teams.map.failed"); },
 };
 
 /** A bot's mention spellings: its name and its agent name. */
@@ -85,9 +87,9 @@ export const tokensLabel = (tokens: number) => tokens >= 1000 ? `${Math.round(to
 /** A thread's name in menus: its title, else its first line, else "Main" for the channel's own. */
 export function threadName(thread: { title: string; firstLine?: string; main?: boolean }): string {
   if (thread.title.trim()) return thread.title.trim();
-  if (thread.main) return "Main";
+  if (thread.main) return t("teams.rooms.main");
   const line = (thread.firstLine ?? "").replace(/\s+/g, " ").trim();
-  return line ? (line.length > 48 ? `${line.slice(0, 47)}…` : line) : "New thread";
+  return line ? (line.length > 48 ? `${line.slice(0, 47)}…` : line) : t("teams.rooms.newThread");
 }
 
 /** Whether a channel is a bot-to-bot conversation. */

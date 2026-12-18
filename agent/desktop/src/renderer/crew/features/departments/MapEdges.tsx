@@ -5,6 +5,7 @@ import type { CrewBot } from "../../../../shared.js";
 import { delegations } from "../../crew-events.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
+import { t as translate, useT } from "../../locales/use-locale.js";
 import { api, setMap } from "./store.js";
 
 /** Who handed work to whom: a hand-off, or a channel lead's delegation running now. */
@@ -45,6 +46,7 @@ export function useHandOffs(): HandOff[] {
 type Point = { x: number; y: number };
 /** Lines between bot cards, in the plane's own coordinates, so they pan and zoom with it. */
 export function EdgeLines({ edges, plane, zoom, list, revision }: { edges: MapEdge[]; plane: RefObject<HTMLDivElement | null>; zoom: number; list: Department[]; revision: unknown }) {
+  const t = useT();
   const [centers, setCenters] = useState<Record<string, Point & { h: number; w: number }>>({});
   useLayoutEffect(() => {
     const root = plane.current;
@@ -69,10 +71,10 @@ export function EdgeLines({ edges, plane, zoom, list, revision }: { edges: MapEd
       const end = across ? { x: b.x + (right ? -b.w : b.w), y: b.y } : { x: b.x, y: b.y + (down ? -b.h : b.h) };
       const midX = (start.x + end.x) / 2, mid = (start.y + end.y) / 2;
       const path = across ? `M ${start.x} ${start.y} C ${midX} ${start.y}, ${midX} ${end.y}, ${end.x} ${end.y}` : `M ${start.x} ${start.y} C ${start.x} ${mid}, ${end.x} ${mid}, ${end.x} ${end.y}`;
-      const working = edge.state === "working" ? "Working" : "";
+      const working = edge.state === "working" ? t("run.running") : "";
       const cross = home(edge.fromId)?.id !== home(edge.toId)?.id;
       // A label that does not fit between the cards is left out; the footer lists every hand-off.
-      const label = working && cross ? `${home(edge.fromId)?.name ?? "General"} → ${home(edge.toId)?.name ?? "General"} · ${working}` : working;
+      const label = working && cross ? t("teams.map.crossLabel", { from: home(edge.fromId)?.name ?? t("teams.map.general"), to: home(edge.toId)?.name ?? t("teams.map.general"), state: working }) : working;
       return <g key={edge.key} data-state={edge.state}>
         <path className="crew-map-line" data-state={edge.state} d={path} />
         {label && (!across || Math.abs(end.x - start.x) > label.length * 6.5 + 16) && <text className="crew-map-line-label" x={midX} y={across ? Math.min(start.y, end.y) - 10 : mid - 6} textAnchor="middle">
@@ -82,22 +84,23 @@ export function EdgeLines({ edges, plane, zoom, list, revision }: { edges: MapEd
   </svg>;
 }
 
-const STATE_WORDS = { working: "Working", done: "Done", failed: "Failed" } as const;
+const stateWord = (state: MapEdge["state"]) => state === "working" ? translate("run.running") : state === "done" ? translate("run.complete") : translate("teams.map.failed");
 
 /** "Who hands work to whom": the latest edges, newest first; a row opens the receiving bot's chat. */
 export function HandOffFooter({ edges, bots, view }: { edges: MapEdge[]; bots: readonly CrewBot[]; view: CrewView }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   if (!edges.length) return null;
-  const name = (id: string) => bots.find((bot) => bot.id === id)?.name ?? "A bot";
-  return <section className="crew-map-flows" aria-label="Who hands work to whom">
+  const name = (id: string) => bots.find((bot) => bot.id === id)?.name ?? t("shell.someone");
+  return <section className="crew-map-flows" aria-label={t("teams.map.flows")}>
     <button type="button" className="crew-map-flows-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-      Who hands work to whom · {edges.length}<ChevronDown size={13} className={open ? "rotate-180" : ""} aria-hidden="true" />
+      {t("teams.map.flowsCount", { count: edges.length })}<ChevronDown size={13} className={open ? "rotate-180" : ""} aria-hidden="true" />
     </button>
     {open && <ul>
       {edges.slice(0, 12).map((edge) => <li key={edge.key}>
         <button type="button" onClick={() => { view.select({ kind: "bot", id: edge.toId }); setMap(false); }} title={edge.task}>
           <span className="min-w-0 flex-1 truncate"><strong>{name(edge.fromId)} → {name(edge.toId)}</strong> {edge.task}</span>
-          <span className="crew-map-flow-state" data-state={edge.state}>{edge.state === "working" ? STATE_WORDS.working : `${STATE_WORDS[edge.state]} ${time.format(edge.at)}`}</span>
+          <span className="crew-map-flow-state" data-state={edge.state}>{edge.state === "working" ? stateWord("working") : t("teams.map.stateAt", { state: stateWord(edge.state), time: time.format(edge.at) })}</span>
         </button>
       </li>)}
     </ul>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { ChevronLeft, ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import type { CrewRoster } from "../../../../shared.js";
-import { BOARD_STATUS_LABELS, BOARD_STATUSES, canMove, column, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
+import { BOARD_STATUSES, canMove, column, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
 import { BotAvatar } from "../../Avatar.js";
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import type { CrewView } from "../../slots/types.js";
@@ -9,7 +9,8 @@ import { CardDialog, NewCardDialog } from "./CardDialog.js";
 import { CatchUpDialog } from "./CatchUpDialog.js";
 import { PageFrame } from "./PageFrame.js";
 import { DispatchPauseNote } from "./DispatchPause.js";
-import { boardApi, problemText, shortDate, useBoardCards, useBoardPage } from "./state.js";
+import { useT } from "../../locales/use-locale.js";
+import { boardApi, problemText, shortDate, statusLabel, useBoardCards, useBoardPage } from "./state.js";
 
 const DRAG_TYPE = "application/x-crew-board-card";
 /** Below this page width, Done and Later fold into narrow strips unless opened. */
@@ -25,14 +26,15 @@ function savedFolds(): Partial<Record<BoardStatus, boolean>> {
 
 /** The line under a card: owner, channel, due date, and what is happening to it. */
 function CardMeta({ card, roster, now }: { card: BoardCard; roster: CrewRoster; now: number }) {
+  const t = useT();
   const owner = roster.bots.find((bot) => bot.id === card.ownerId);
   const channel = roster.channels.find((entry) => entry.id === card.channelId);
-  const note = card.run ? { text: "Working", tone: "working" }
-    : card.retryAt && card.retryAt > now && card.status === "todo" ? { text: "Trying again soon", tone: "muted" }
-    : card.status === "later" && card.laterUntil ? { text: `Back ${shortDate(card.laterUntil)}`, tone: "muted" }
-    : card.dueAt && card.status !== "done" ? { text: `Due ${shortDate(card.dueAt)}`, tone: card.dueAt < now ? "problem" : "muted" } : null;
+  const note = card.run ? { text: t("run.running"), tone: "working" }
+    : card.retryAt && card.retryAt > now && card.status === "todo" ? { text: t("teams.board.retrySoon"), tone: "muted" }
+    : card.status === "later" && card.laterUntil ? { text: t("teams.board.back", { date: shortDate(card.laterUntil) }), tone: "muted" }
+    : card.dueAt && card.status !== "done" ? { text: t("teams.board.due", { date: shortDate(card.dueAt) }), tone: card.dueAt < now ? "problem" : "muted" } : null;
   return <span className="board-card-meta">
-    {owner ? <><BotAvatar bot={owner} size={18} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>No owner</span>}
+    {owner ? <><BotAvatar bot={owner} size={18} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>{t("teams.board.noOwner")}</span>}
     {channel && <span className="truncate">#{channel.name}</span>}
     {note && <span className="ml-auto shrink-0" data-tone={note.tone}>{note.text}</span>}
   </span>;
@@ -40,6 +42,7 @@ function CardMeta({ card, roster, now }: { card: BoardCard; roster: CrewRoster; 
 
 /** The Board page over the chat area: columns of cards, filters, drag and drop and keyboard moves. */
 export function BoardPage({ view }: { view: CrewView }) {
+  const t = useT();
   const at = useBoardPage();
   const cards = useBoardCards();
   const { roster } = view;
@@ -78,7 +81,7 @@ export function BoardPage({ view }: { view: CrewView }) {
   };
 
   async function move(card: BoardCard, status: BoardStatus, index?: number, keyboard = false) {
-    if (!canMove(card.status, status)) { view.report(`A card in ${BOARD_STATUS_LABELS[card.status]} cannot move to ${BOARD_STATUS_LABELS[status]}.`); return; }
+    if (!canMove(card.status, status)) { view.report(t("teams.board.badMove", { from: statusLabel(card.status), to: statusLabel(status) })); return; }
     // The host counts positions among all of the column's cards; the page may show only some.
     const shown = column(visible, status).filter((entry) => entry.id !== card.id);
     const all = column(cards ?? [], status).filter((entry) => entry.id !== card.id);
@@ -86,7 +89,7 @@ export function BoardPage({ view }: { view: CrewView }) {
     if (keyboard) refocus.current = card.id;
     try {
       await boardApi.move(card.id, status, target);
-      setAnnouncement(`${card.title} moved to ${BOARD_STATUS_LABELS[status]}${index !== undefined ? `, position ${index + 1}` : ""}.`);
+      setAnnouncement(index !== undefined ? t("teams.board.movedAt", { title: card.title, status: statusLabel(status), position: index + 1 }) : t("teams.board.moved", { title: card.title, status: statusLabel(status) }));
     } catch (error) { view.report(problemText(error)); }
   }
   /** Alt with an arrow moves the focused card; plain arrows move the focus; Enter opens it. */
@@ -127,12 +130,12 @@ export function BoardPage({ view }: { view: CrewView }) {
     const owner = roster.bots.find((bot) => bot.id === card.ownerId);
     const list = column(visible, card.status), row = list.findIndex((entry) => entry.id === card.id);
     return [
-      { id: "open", label: "Open", run: () => setOpenCard(card.id) },
-      ...(owner && !card.run && card.status !== "done" ? [{ id: "work", label: `Ask ${owner.name} to work on it`, run: () => void boardApi.work(card.id).catch((error) => view.report(problemText(error))) }] : []),
-      ...(row > 0 ? [{ id: "up", label: "Move up", separated: true, run: () => void move(card, card.status, row - 1, true) }] : []),
-      ...(row < list.length - 1 ? [{ id: "down", label: "Move down", separated: row === 0, run: () => void move(card, card.status, row + 1, true) }] : []),
+      { id: "open", label: t("teams.board.open"), run: () => setOpenCard(card.id) },
+      ...(owner && !card.run && card.status !== "done" ? [{ id: "work", label: t("teams.board.askWork", { name: owner.name }), run: () => void boardApi.work(card.id).catch((error) => view.report(problemText(error))) }] : []),
+      ...(row > 0 ? [{ id: "up", label: t("teams.dept.menu.moveUp"), separated: true, run: () => void move(card, card.status, row - 1, true) }] : []),
+      ...(row < list.length - 1 ? [{ id: "down", label: t("teams.dept.menu.moveDown"), separated: row === 0, run: () => void move(card, card.status, row + 1, true) }] : []),
       ...BOARD_STATUSES.filter((status) => status !== card.status && canMove(card.status, status)).map((status, index): MenuAction =>
-        ({ id: `to-${status}`, label: `Move to ${BOARD_STATUS_LABELS[status]}`, separated: index === 0, run: () => void move(card, status, undefined, true) })),
+        ({ id: `to-${status}`, label: t("teams.board.moveTo", { status: statusLabel(status) }), separated: index === 0, run: () => void move(card, status, undefined, true) })),
     ];
   }
 
@@ -159,19 +162,19 @@ export function BoardPage({ view }: { view: CrewView }) {
   }
 
   const actions = <>
-    <select aria-label="Filter by bot" value={ownerFilter} onChange={(event) => setOwnerFilter(event.target.value)}>
-      <option value="">All bots</option>
+    <select aria-label={t("teams.board.filterBot")} value={ownerFilter} onChange={(event) => setOwnerFilter(event.target.value)}>
+      <option value="">{t("teams.board.allBots")}</option>
       {roster.bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-      <option value="none">No owner</option>
+      <option value="none">{t("teams.board.noOwner")}</option>
     </select>
-    <select aria-label="Filter by channel" value={channelFilter} onChange={(event) => setChannelFilter(event.target.value)}>
-      <option value="">All channels</option>
+    <select aria-label={t("teams.board.filterChannel")} value={channelFilter} onChange={(event) => setChannelFilter(event.target.value)}>
+      <option value="">{t("teams.board.allChannels")}</option>
       {roster.channels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
     </select>
-    <button type="button" className="button" onClick={() => setCatchingUp(true)}>Catch up</button>
-    <button type="button" className="button primary board-new" onClick={() => setAdding("todo")}><Plus size={14} />New card</button>
+    <button type="button" className="button" onClick={() => setCatchingUp(true)}>{t("teams.board.catchUp")}</button>
+    <button type="button" className="button primary board-new" onClick={() => setAdding("todo")}><Plus size={14} />{t("teams.board.newCard")}</button>
   </>;
-  return <PageFrame label="Board" actions={actions} layered={!!(menu || current || adding || catchingUp)}>{(area) => {
+  return <PageFrame label={t("teams.board.title")} actions={actions} layered={!!(menu || current || adding || catchingUp)}>{(area) => {
     const stacked = area.width < STACK_BELOW;
     const folded = (status: BoardStatus) => FOLDABLE.includes(status) && !stacked && (folds[status] ?? area.width < FOLD_BELOW);
     return <>
@@ -186,18 +189,18 @@ export function BoardPage({ view }: { view: CrewView }) {
             onDragLeave: (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDrop(null); },
           };
           if (isFolded) {
-            return <section key={status} className="board-column" data-folded="" aria-label={BOARD_STATUS_LABELS[status]} data-status={status}
+            return <section key={status} className="board-column" data-folded="" aria-label={statusLabel(status)} data-status={status}
               data-blocked={blocked ? "" : undefined} data-drop={drop?.status === status ? "" : undefined} {...dropHandlers}>
-              <button type="button" className="board-fold" aria-expanded="false" aria-label={`Show ${BOARD_STATUS_LABELS[status]}, ${list.length} cards`} onClick={() => toggleFold(status, true)}>
-                <ChevronLeft size={14} aria-hidden="true" /><span>{BOARD_STATUS_LABELS[status]}</span><span className="board-count">{list.length}</span>
+              <button type="button" className="board-fold" aria-expanded="false" aria-label={t("teams.board.showColumn", { status: statusLabel(status), count: list.length })} onClick={() => toggleFold(status, true)}>
+                <ChevronLeft size={14} aria-hidden="true" /><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
               </button>
             </section>;
           }
-          return <section key={status} className="board-column" aria-label={BOARD_STATUS_LABELS[status]} data-status={status} data-blocked={blocked ? "" : undefined} {...dropHandlers}>
-            <h2><span>{BOARD_STATUS_LABELS[status]}</span><span className="board-count">{list.length}</span>
+          return <section key={status} className="board-column" aria-label={statusLabel(status)} data-status={status} data-blocked={blocked ? "" : undefined} {...dropHandlers}>
+            <h2><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
               <span className="ml-auto flex items-center">
-                {FOLDABLE.includes(status) && !stacked && <button type="button" className="icon-button" aria-label={`Fold ${BOARD_STATUS_LABELS[status]}`} onClick={() => toggleFold(status, false)}><ChevronRight size={14} /></button>}
-                <button type="button" className="icon-button" aria-label={`New card in ${BOARD_STATUS_LABELS[status]}`} onClick={() => setAdding(status)}><Plus size={14} /></button>
+                {FOLDABLE.includes(status) && !stacked && <button type="button" className="icon-button" aria-label={t("teams.board.fold", { status: statusLabel(status) })} onClick={() => toggleFold(status, false)}><ChevronRight size={14} /></button>}
+                <button type="button" className="icon-button" aria-label={t("teams.board.newCardIn", { status: statusLabel(status) })} onClick={() => setAdding(status)}><Plus size={14} /></button>
               </span>
             </h2>
             <ol className="board-cards">
@@ -215,7 +218,7 @@ export function BoardPage({ view }: { view: CrewView }) {
                   <span className="board-card-title">{card.title}</span>
                   {card.detail && <span className="board-card-detail">{card.detail}</span>}
                   <CardMeta card={card} roster={roster} now={now} />
-                  <button type="button" className="icon-button board-card-more" aria-label={`${card.title} actions`} aria-haspopup="menu" tabIndex={-1}
+                  <button type="button" className="icon-button board-card-more" aria-label={t("teams.board.cardActions", { title: card.title })} aria-haspopup="menu" tabIndex={-1}
                     onClick={(event) => { event.stopPropagation(); openMenu(event, card); }}><MoreHorizontal size={14} /></button>
                 </div>
               </li>)}
@@ -224,9 +227,9 @@ export function BoardPage({ view }: { view: CrewView }) {
           </section>;
         })}
       </div>
-      <p id="board-hint" className="sr-only">Enter opens the card. Alt with the arrow keys moves it. Shift F10 lists more moves.</p>
-      {cards?.length === 0 && <p className="board-empty">No cards yet. Add one, or ask a bot to put its work on the board.</p>}
-      {menu && <ChatMenu label={`${menu.card.title} actions`} at={menu.at} actions={menuActions(menu.card)} close={closeMenu} />}
+      <p id="board-hint" className="sr-only">{t("teams.board.hint")}</p>
+      {cards?.length === 0 && <p className="board-empty">{t("teams.board.empty")}</p>}
+      {menu && <ChatMenu label={t("teams.board.cardActions", { title: menu.card.title })} at={menu.at} actions={menuActions(menu.card)} close={closeMenu} />}
       {current && <CardDialog key={current.id} card={current} roster={roster} close={() => setOpenCard(null)} />}
       {adding && <NewCardDialog roster={roster} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}
       {catchingUp && <CatchUpDialog close={() => setCatchingUp(false)} />}

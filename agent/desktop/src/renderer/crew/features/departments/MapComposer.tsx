@@ -4,6 +4,7 @@ import { crewAgentName, type CrewBot } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { mentionMatches, mentionQuery, parseMentions, type MentionTarget } from "../../../../crew-mentions.js";
 import { BotAvatar } from "../../Avatar.js";
+import { useT } from "../../locales/use-locale.js";
 import { api, message } from "./store.js";
 
 type Target = MentionTarget & { bot?: CrewBot; department?: Department };
@@ -22,6 +23,7 @@ export function mapRecipients(text: string, bots: readonly CrewBot[], department
 export function MapComposer({ bots, departments, tagged, sent, report }: {
   bots: CrewBot[]; departments: Department[]; tagged: (ids: string[]) => void; sent: (ids: string[]) => void; report: (problem: string) => void;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
@@ -56,16 +58,16 @@ export function MapComposer({ bots, departments, tagged, sent, report }: {
     } catch (error) { report(message(error)); } finally { setBusy(false); }
   }
   return <form className="crew-map-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-    {options.length > 0 && <div className="crew-map-mentions" role="listbox" aria-label="Mention">
+    {options.length > 0 && <div className="crew-map-mentions" role="listbox" aria-label={t("teams.map.mention")}>
       {options.map((option, index) => <button key={option.id} type="button" role="option" aria-selected={index === active}
         onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)} onMouseEnter={() => setActive(index)}>
         {option.bot ? <BotAvatar bot={option.bot} size={22} /> : <span className="crew-dept-dot" data-color={option.department?.color ?? undefined} aria-hidden="true" />}
         <span className="min-w-0 flex-1 truncate"><strong>{option.bot ? option.name : option.department ? option.name : "@everyone"}</strong>
-          <span>{option.bot ? option.bot.role : option.department ? `${option.department.botIds.length} ${option.department.botIds.length === 1 ? "bot" : "bots"}` : "Every bot"}</span></span>
+          <span>{option.bot ? option.bot.role : option.department ? t("crew.profile.botCount", { count: option.department.botIds.length }) : t("teams.map.everyBot")}</span></span>
       </button>)}
     </div>}
     <div className="crew-map-box">
-      <textarea ref={input} rows={1} aria-label="Message your bots" value={text} placeholder="Message your bots: tag one with @, a department, or @everyone"
+      <textarea ref={input} rows={1} aria-label={t("teams.map.message")} value={text} placeholder={t("teams.map.placeholder")}
         onChange={(event) => change(event.target.value, event.target.selectionStart)}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={(event) => {
@@ -76,9 +78,9 @@ export function MapComposer({ bots, departments, tagged, sent, report }: {
           }
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
-      <button type="submit" aria-label="Send to tagged bots" className="crew-map-send" disabled={!text.trim() || !recipients.length || busy}><ArrowUp size={16} strokeWidth={2.2} /></button>
+      <button type="submit" aria-label={t("teams.map.send")} className="crew-map-send" disabled={!text.trim() || !recipients.length || busy}><ArrowUp size={16} strokeWidth={2.2} /></button>
     </div>
-    <p className="crew-map-summary" role="status" hidden={options.length > 0}>{!text.trim() ? "" : !recipients.length ? "Tag a bot, a department or @everyone."
-      : recipients.length === 1 ? `Goes to ${names[0]}, in its own chat.` : `Goes to ${recipients.length} tagged bots, each in its own chat.`}</p>
+    <p className="crew-map-summary" role="status" hidden={options.length > 0}>{!text.trim() ? "" : !recipients.length ? t("teams.map.tagHint")
+      : recipients.length === 1 ? t("teams.map.goesToOne", { name: names[0] ?? "" }) : t("teams.map.goesToMany", { count: recipients.length })}</p>
   </form>;
 }

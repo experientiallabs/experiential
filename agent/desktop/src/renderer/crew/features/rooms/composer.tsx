@@ -5,6 +5,7 @@ import { BotAvatar } from "../../Avatar.js";
 import type { ComposerAddonProps } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { aliases, channelMembers, isDm, isGoalDraft, toggleGoal } from "./model.js";
+import { t as translate, useT } from "../../locales/use-locale.js";
 
 interface Department { id: string; name: string; botIds: string[] }
 type Option = MentionTarget & { kind: "bot" | "everyone" | "department"; bot?: CrewBot; detail: string };
@@ -31,17 +32,18 @@ export function channelTargets(channel: CrewChannel, bots: readonly CrewBot[], d
   const members = channelMembers(channel, bots);
   const ids = new Set(members.map((bot) => bot.id));
   return [
-    ...members.map((bot): Option => ({ kind: "bot", id: bot.id, name: bot.name, aliases: aliases(bot), bot, detail: bot.role || (bot.id === channel.leadId ? "Lead" : "") })),
-    { kind: "everyone", id: "everyone", name: "everyone", aliases: ["all"], botIds: [...ids], detail: "Every member answers in turn" },
+    ...members.map((bot): Option => ({ kind: "bot", id: bot.id, name: bot.name, aliases: aliases(bot), bot, detail: bot.role || (bot.id === channel.leadId ? translate("crew.profile.lead") : "") })),
+    { kind: "everyone", id: "everyone", name: "everyone", aliases: ["all"], botIds: [...ids], detail: translate("teams.rooms.everyoneDetail") },
     ...departments.flatMap((department): Option[] => {
       const here = department.botIds.filter((id) => ids.has(id));
-      return here.length ? [{ kind: "department", id: `department:${department.id}`, name: department.name, botIds: here, detail: `Department · ${here.length} ${here.length === 1 ? "bot" : "bots"} here` }] : [];
+      return here.length ? [{ kind: "department", id: `department:${department.id}`, name: department.name, botIds: here, detail: translate("teams.rooms.departmentDetail", { count: here.length }) }] : [];
     }),
   ];
 }
 
 /** The @ menu over the message box: members, @everyone and departments; arrows, Enter or Tab pick, Escape closes. */
 export function MentionMenu({ chat, view, input, value, setValue }: ComposerAddonProps) {
+  const t = useT();
   const channel = chat.kind === "channel" ? view.roster.channels.find((entry) => entry.id === chat.id) : undefined;
   const departments = useDepartments();
   const [caret, setCaret] = useState(0);
@@ -85,7 +87,7 @@ export function MentionMenu({ chat, view, input, value, setValue }: ComposerAddo
   });
 
   if (!open) return null;
-  return <div className="crew-mention-anchor"><div className="crew-mention-menu" role="listbox" aria-label="Mention a bot">
+  return <div className="crew-mention-anchor"><div className="crew-mention-menu" role="listbox" aria-label={t("teams.rooms.mentionBot")}>
     {options.map((option, index) => <button type="button" key={option.id} role="option" aria-selected={index === active}
       onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => pick(option)}>
       {option.bot ? <BotAvatar bot={option.bot} size={24} /> : <span className="crew-mention-group" aria-hidden="true">@</span>}
@@ -96,18 +98,19 @@ export function MentionMenu({ chat, view, input, value, setValue }: ComposerAddo
 
 /** "Finish together": a draft that starts with /goal runs as a goal the members finish together. */
 export function GoalToggle({ chat, view, value, setValue, input }: ComposerAddonProps) {
+  const t = useT();
   const channel = chat.kind === "channel" ? view.roster.channels.find((entry) => entry.id === chat.id) : undefined;
   // A bot-to-bot conversation has no goal runs.
   if (!channel || isDm(channel)) return null;
   const on = isGoalDraft(value);
   const toggle = () => { setValue(toggleGoal(value)); requestAnimationFrame(() => input.current?.focus()); };
-  if (!on) return <div className="crew-goal-toggle"><button type="button" className="crew-room-link" aria-pressed="false" onClick={toggle}>Finish together</button></div>;
+  if (!on) return <div className="crew-goal-toggle"><button type="button" className="crew-room-link" aria-pressed="false" onClick={toggle}>{t("teams.rooms.finishTogether")}</button></div>;
   const members = channelMembers(channel, view.roster.bots);
   const named = parseMentions(value, members.map((bot) => ({ id: bot.id, name: bot.name, aliases: aliases(bot) }))).botIds[0];
   const coordinator = members.find((bot) => bot.id === named) ?? members.find((bot) => bot.id === channel.leadId);
   const empty = !value.replace(/^\/goal\s*/i, "").trim();
   return <div className="crew-goal-toggle" data-on="">
-    <span><strong>Finish together</strong> · {empty ? `Describe what ${channel.name} should finish together` : `${coordinator?.name ?? "The lead"} coordinates`}</span>
-    <button type="button" className="crew-room-link" aria-pressed="true" onClick={toggle}>Turn off</button>
+    <span><strong>{t("teams.rooms.finishTogether")}</strong> · {empty ? t("teams.rooms.goalDescribe", { name: channel.name }) : t("teams.rooms.coordinates", { name: coordinator?.name ?? t("crew.app.theLead") })}</span>
+    <button type="button" className="crew-room-link" aria-pressed="true" onClick={toggle}>{t("teams.rooms.turnOff")}</button>
   </div>;
 }

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { DEPARTMENTS_FEATURE, type Department, type DepartmentsApi } from "../../../../crew-departments.js";
 import type { CrewBot } from "../../../../shared.js";
 import { crewFeature } from "../../view.js";
+import { t } from "../../locales/use-locale.js";
 
 export const api = crewFeature<DepartmentsApi>(DEPARTMENTS_FEATURE);
 /** Errors from the host arrive wrapped by Electron's invoke; show only the message. */
@@ -74,5 +75,5 @@ export async function openGroupChat(key: string, view: { refresh(): Promise<void
   await view.refresh();
   view.select({ kind: "channel", id: result.channelId });
   setMap(false);
-  if (result.left) view.report(`A group chat holds 8 bots at most, so ${result.left} ${result.left === 1 ? "bot was" : "bots were"} left out.`);
+  if (result.left) view.report(t("teams.dept.leftOut", { count: result.left }));
 }

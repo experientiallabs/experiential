@@ -1,5 +1,6 @@
 import type { RunEvent } from "../../../../shared.js";
 import type { Delegation } from "../../crew-events.js";
+import { t } from "../../locales/use-locale.js";
 
 /** `waiting`: the lead's call waits for your approval. `asking` / `answer`: the teammate asked a question (the lead decides, or it waits for your answer). */
 export type HandoffState = "queued" | "working" | "waiting" | "asking" | "answer" | "done" | "failed" | "stopped";
@@ -24,14 +25,14 @@ export function handoffState(item: Delegation, running: boolean, approvalPending
 }
 export function chipText(state: HandoffState, problem?: string): string {
   switch (state) {
-    case "queued": return "queued";
-    case "working": return "working";
-    case "waiting": return "waiting on you";
-    case "asking": return "has a question";
-    case "answer": return "waiting for you";
-    case "done": return "done";
-    case "failed": return problem ? `failed: ${problem.replace(/^\d{3} \([^)]*\):\s*/, "")}` : "could not finish";
-    case "stopped": return "stopped";
+    case "queued": return t("teams.handoff.queued");
+    case "working": return t("crew.thread.working");
+    case "waiting": return t("teams.handoff.waiting");
+    case "asking": return t("teams.handoff.asking");
+    case "answer": return t("teams.handoff.answer");
+    case "done": return t("crew.thread.done");
+    case "failed": return problem ? t("teams.handoff.failed", { problem: problem.replace(/^\d{3} \([^)]*\):\s*/, "") }) : t("crew.thread.couldNotFinish");
+    case "stopped": return t("crew.thread.stopped");
   }
 }
 
@@ -53,12 +54,12 @@ export function callDuration(events: readonly RunEvent[], callId: string): numbe
 }
 export function durationLabel(ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return seconds < 60 ? t("teams.handoff.seconds", { seconds }) : t("teams.handoff.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }
 
 /** The live line above the message box while a teammate works on a hand-off. */
 export function exchangeLine(lead: string, teammate: string, item: Delegation, events: readonly RunEvent[]): string {
-  if (item.status === "done") { const ms = callDuration(events, item.callId); return `${teammate} answered${ms !== undefined ? ` in ${durationLabel(ms)}` : ""}`; }
-  if (item.status === "failed") return /time/i.test(item.problem ?? "") ? `${teammate} ran out of time` : `${teammate} could not finish`;
-  return item.answer ? `${teammate} is working on it…` : `${lead} is asking ${teammate}…`;
+  if (item.status === "done") { const ms = callDuration(events, item.callId); return ms !== undefined ? t("teams.handoff.answeredIn", { name: teammate, duration: durationLabel(ms) }) : t("teams.handoff.answered", { name: teammate }); }
+  if (item.status === "failed") return /time/i.test(item.problem ?? "") ? t("teams.handoff.outOfTime", { name: teammate }) : t("teams.handoff.couldNotFinish", { name: teammate });
+  return item.answer ? t("teams.handoff.workingOn", { name: teammate }) : t("teams.handoff.asking2", { lead, name: teammate });
 }
