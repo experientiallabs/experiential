@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from exp.common.traces.ingest.langfuse import LANGFUSE_SOURCE
 
 
@@ -30,8 +32,14 @@ def _trace(observations: list[dict[str, object]] | None = None) -> dict[str, obj
     }
 
 
-def _observations() -> list[dict[str, object]]:
-    """Return the shared Langfuse observation fixtures in source order."""
+def _observations(
+    *, extra_tool_calls: tuple[dict[str, object], ...] = ()
+) -> list[dict[str, object]]:
+    """Return the shared Langfuse observation fixtures in source order.
+
+    Args:
+        extra_tool_calls: Additional calls requested by the first generation.
+    """
     return [
         {
             "id": "obs-1",
@@ -52,7 +60,8 @@ def _observations() -> list[dict[str, object]]:
                             "name": "lookup_order",
                             "arguments": '{"order": "A1"}',
                         },
-                    }
+                    },
+                    *extra_tool_calls,
                 ],
             },
             "usage": {"input": 42, "output": 7},
@@ -97,6 +106,50 @@ def test_load_langfuse_file_keeps_completion_and_customer_identity(tmp_path: Pat
     answer = result.traces[0].spans[2]
     assert answer.attributes["gen_ai.completion"] == "It ships tomorrow."
     assert answer.attributes["exp.customer.id"] == "customer-3"
+
+
+@pytest.mark.parametrize("metered", [True, False])
+def test_parallel_tool_calls_keep_one_usage_per_generation(tmp_path: Path, metered: bool) -> None:
+    """Keep ordered tool evidence without copying the generation's token counts per tool."""
+    observations = _observations(
+        extra_tool_calls=(
+            {"id": "call-2", "function": {"name": "lookup_route", "arguments": "{}"}},
+        ),
+    )
+    observations.insert(
+        2,
+        {
+            **observations[1],
+            "id": "obs-parallel",
+            "name": "lookup_route",
+            "input": {},
+            "output": "route two",
+        },
+    )
+    if metered:
+        observations[-1]["usage"] = observations[0]["usage"]
+    else:
+        del observations[0]["usage"]
+    path = tmp_path / "parallel.json"
+    path.write_text(json.dumps(_trace(observations)), encoding="utf-8")
+
+    result = LANGFUSE_SOURCE.load(path)
+
+    assert not result.issues
+    first, parallel, first_reply, parallel_reply, finish = result.traces[0].spans
+    assert [span.attributes["gen_ai.tool.call.id"] for span in (first, parallel)] == [
+        "call-1",
+        "call-2",
+    ]
+    assert first_reply.parent_span_id == first.span_id
+    assert parallel_reply.parent_span_id == parallel.span_id
+    assert first.model is not None and first.model == parallel.model
+    assert parallel.usage is None
+    if metered:
+        assert first.usage is not None and first.usage == finish.usage
+        assert (first.usage.input_tokens, first.usage.output_tokens) == (42, 7)
+    else:
+        assert first.usage is None and finish.usage is None
 
 
 def test_load_langfuse_file_accepts_bare_observations(tmp_path: Path) -> None:
