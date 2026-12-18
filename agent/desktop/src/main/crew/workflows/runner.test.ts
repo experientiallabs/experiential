@@ -83,6 +83,34 @@ describe("workflow runner", () => {
     expect(await runner.resume(token, '{"steps":[{"id":"s2","ok":true}]}')).toContain("15-minute limit");
     await expect(runner.resume(token, "x")).rejects.toThrow(/expired/);
   });
+  it("fails a step that took longer than its limit, by the clock or by its own report", async () => {
+    const { runner, store, ready, tick } = setup([
+      { id: "s1", label: "Build", kind: "shell", command: "make", timeoutSeconds: 30 },
+      { id: "s2", label: "Ship", kind: "shell", command: "make ship" },
+      { id: "s3", label: "Think", kind: "ai", instruction: "Summarize" },
+    ]);
+    await ready;
+    const first = await runner.start("triage", {}, call);
+    expect(first).toContain("Give up after 30 s");
+    expect(first).toContain("Give up after 300 s");
+    expect(first).not.toMatch(/\[s3\][^\n]*\n[^\n]*Give up/);
+    const token = tokenOf(first);
+    tick(31_000);
+    expect(await runner.resume(token, '{"steps":[{"id":"s1","ok":true}]}')).toContain("Took longer than 30 s");
+    expect((await store.run(token))!.steps[0]).toMatchObject({ state: "failed", error: "Took longer than 30 s" });
+    // Going on after a stop is not late; a reported duration over the limit still is.
+    tick(3_600_000);
+    expect(await runner.resume(token, '{"steps":[{"id":"s1","ok":true,"seconds":12}]}')).toContain("[s2]");
+    expect(await runner.resume(token, '{"steps":[{"id":"s2","ok":true,"seconds":301}]}')).toContain("Took longer than 300 s");
+  });
+  it("hands a program step: write it to the bot's folder, then run it with the inputs", async () => {
+    const { runner, ready } = setup([{ id: "s1", label: "Report", kind: "program", language: "python", file: "report.py", source: "print(1)" }], [{ name: "team", default: "core" }]);
+    await ready;
+    const text = await runner.start("triage", {}, call);
+    expect(text).toContain("Write this program to .workflows/triage/report.py");
+    expect(text).toContain("export team='core'; python3 '.workflows/triage/report.py' Give up after 600 s");
+    expect(text).toContain("print(1)");
+  });
   it("evaluates rules", () => {
     const outputs = new Map([["s1", '{"n": 5, "items": ["a"]}']]);
     expect(ruleHolds({ step: "s1", path: "n", op: "lt", value: 6 }, outputs)).toBe(true);

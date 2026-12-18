@@ -61,6 +61,16 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     const dialog = page.getByRole("dialog", { name: "Save as workflow" });
     await expect(dialog.getByRole("checkbox", { name: 'Keep "Write notes.md"' })).toBeChecked();
     await shot(page, "draft-review-light");
+    // The name is derived from the summary; it sits behind Advanced. Each exact step shows its time limit.
+    await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Advanced" }).click();
+    await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveAttribute("placeholder", "write-the-weekly-notes");
+    await dialog.getByRole("button", { name: /Write plan\.md/ }).click();
+    await expect(dialog.getByRole("spinbutton", { name: 'Time limit of "Write plan.md" in seconds' })).toHaveValue("60");
+    await shot(page, "draft-advanced-light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot(page, "draft-advanced-dark");
+    await page.emulateMedia({ colorScheme: "light" });
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(page, "draft-review-dark");
     await page.emulateMedia({ colorScheme: "light" });
@@ -76,13 +86,15 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     await input.fill("/write-the-weekly-notes");
     await input.press("Enter");
     await expect(page.getByText("I have the steps.")).toBeVisible({ timeout: 30_000 });
+    // The host told the bot directly to call the tool for this /name.
+    expect(JSON.stringify(gateway.completions().at(-2))).toContain('The user ran /write-the-weekly-notes. Call run_workflow now');
     expect(JSON.stringify(gateway.completions().at(-2))).toContain("- write-the-weekly-notes: Write the weekly notes");
     const token = await page.evaluate(async () => (await window.desktop.crew.invoke("workflows", "runs", "write-the-weekly-notes") as { token: string }[])[0]!.token);
     const card = page.getByRole("region", { name: "Run of write-the-weekly-notes" });
     await expect(card).toContainText("Waiting to go on");
 
     gateway.script([
-      { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s1", ok: true }, { id: "s2", ok: false, error: "disk full" }] }) } }] },
+      { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s1", ok: true }, { id: "s2", ok: true, seconds: 999 }] }) } }] },
       { text: "The second step failed." },
     ]);
     await input.fill("Go");
@@ -90,13 +102,13 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     await expect(page.getByText("The second step failed.")).toBeVisible({ timeout: 30_000 });
     const stopped = card.last();
     await expect(stopped).toContainText("Stopped at a failed step");
-    await expect(stopped).toContainText("disk full");
+    await expect(stopped).toContainText("Took longer than 60 s");
     await shot(page, "run-stopped-light");
     await stopped.getByRole("button", { name: "Go on" }).click();
     await expect(input).toHaveValue(new RegExp(`resume run ${token}`));
 
     gateway.script([
-      { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s2", ok: true }] }) } }] },
+      { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s2", ok: true, seconds: 2 }] }) } }] },
       { text: "All done now." },
     ]);
     await input.press("Enter");

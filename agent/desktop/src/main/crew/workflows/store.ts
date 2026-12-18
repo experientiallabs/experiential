@@ -4,6 +4,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { checkWorkflow, uniqueName, WORKFLOW_NAME } from "./format.js";
+import { scrubValue } from "./scrub.js";
 import { LIMITS, type RunRecord, type Workflow, type WorkflowSettings, type WorkflowSummary } from "./types.js";
 
 /** The part of the feature context the store needs. */
@@ -87,7 +88,7 @@ export class WorkflowStore {
       const list = await this.all();
       const taken = new Set(list.map((item) => item.name));
       if (chosenName && taken.has(workflow.name)) throw new Error(`A workflow named ${workflow.name} already exists. Choose another name.`);
-      const saved = checkWorkflow({ ...workflow, name: chosenName ? workflow.name : uniqueName(workflow.name, taken) });
+      const saved = checkWorkflow({ ...scrubValue(workflow), name: chosenName ? workflow.name : uniqueName(workflow.name, taken) });
       const undo = await this.commit([{ name: saved.name, next: saved }], `Removed ${saved.name}.`, list);
       return { workflow: saved, undo };
     });
@@ -99,7 +100,7 @@ export class WorkflowStore {
       const list = await this.all();
       const current = list.find((item) => item.name === name);
       if (!current) throw new Error(`There is no saved workflow named ${name}.`);
-      const next = checkWorkflow({ ...change(structuredClone(current)), name, createdAt: current.createdAt, updatedAt: this.now() });
+      const next = checkWorkflow({ ...scrubValue(change(structuredClone(current))), name, createdAt: current.createdAt, updatedAt: this.now() });
       const undo = await this.commit([{ name, next }], typeof label === "string" ? label : label(), list);
       return { workflow: next, undo };
     });

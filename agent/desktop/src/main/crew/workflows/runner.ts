@@ -8,7 +8,7 @@ import { stepNeeds } from "./format.js";
 import { scrubText } from "./scrub.js";
 import type { WorkflowStore } from "./store.js";
 import { token } from "./store.js";
-import { LIMITS, RUN_TOOL, type Ref, type Rule, type RunRecord, type RunStep, type Step, type Value, type Workflow } from "./types.js";
+import { LIMITS, RUN_TOOL, timeoutOf, type Ref, type Rule, type RunRecord, type RunStep, type Step, type Value, type Workflow } from "./types.js";
 
 export interface RunnerDeps {
   store: WorkflowStore;
@@ -17,8 +17,9 @@ export interface RunnerDeps {
   changed(run: RunRecord): void;
 }
 export interface RunCall { conversationId: string; botId: string }
-interface StepResult { id: string; ok: boolean; output?: string; error?: string; fix?: { command?: string; instruction?: string } }
+interface StepResult { id: string; ok: boolean; output?: string; error?: string; seconds?: number; fix?: { command?: string; instruction?: string } }
 
+const PROGRAM_RUNNERS = { bash: "bash", python: "python3", node: "node" } as const;
 const FINAL = new Set<RunStep["state"]>(["done", "skipped", "not-taken"]);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const trimError = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, LIMITS.errorChars);
@@ -67,19 +68,26 @@ function resolve(value: Value, run: RunRecord): string {
 /** One step, written out for the bot to do exactly. */
 function handOff(step: Step, run: RunRecord, index: number): string {
   const head = `${index}. [${step.id}] ${step.label}`;
+  const limit = timeoutOf(step);
+  const within = limit ? ` Give up after ${limit} s and report it failed.` : "";
   const check = step.check ? `\n   Done when: ${[step.check.words, step.check.rule ? ruleText(step.check.rule) : ""].filter(Boolean).join("; ")}` : "";
   switch (step.kind) {
     case "shell": {
       const env = Object.entries(run.args).filter(([name]) => new RegExp(`\\$\\{?${name}\\b`).test(step.command)).map(([name, value]) => `export ${name}=${quote(value)}; `).join("");
       const command = `${step.cwd ? `cd ${quote(step.cwd)} && ` : ""}${env}${step.command}`;
-      return `${head}\n   Run with bash, exactly (stop it after ${LIMITS.stepTimeoutSeconds} s):\n   ${command.replace(/\n/g, "\n   ")}${check}`;
+      return `${head}\n   Run with bash, exactly.${within}\n   ${command.replace(/\n/g, "\n   ")}${check}`;
     }
     case "app": {
       const args = Object.fromEntries(Object.entries(step.args).map(([key, item]) => [key, resolve(item, run)]));
-      return `${head}\n   Call the tool ${step.tool} with exactly these arguments: ${JSON.stringify(args)}${check}`;
+      return `${head}\n   Call the tool ${step.tool} with exactly these arguments: ${JSON.stringify(args)}.${within}${check}`;
     }
-    case "browser": return `${head}\n   Open ${resolve(step.url, run)} (web_fetch, or the browser when the user shared one).${check}`;
-    case "file": return `${head}\n   Write this to ${resolve(step.path, run)} with the write tool, exactly:\n${resolve(step.content, run)}${check}`;
+    case "browser": return `${head}\n   Open ${resolve(step.url, run)} (web_fetch, or the browser when the user shared one).${within}${check}`;
+    case "file": return `${head}\n   Write this to ${resolve(step.path, run)} with the write tool, exactly.${within}\n${resolve(step.content, run)}${check}`;
+    case "program": {
+      const path = `.workflows/${run.name}/${step.file}`;
+      const env = Object.entries(run.args).map(([name, value]) => `export ${name}=${quote(value)}; `).join("");
+      return `${head}\n   Write this program to ${path} with the write tool, exactly, then run it with bash: ${env}${PROGRAM_RUNNERS[step.language]} ${quote(path)}${within}\n${step.source}${check}`;
+    }
     case "ai": {
       const input = step.input ? `\n   Input:\n${resolve(step.input as Ref, run).slice(0, 8_000)}` : "";
       return `${head}\n   Use your own judgement: ${step.instruction}${input}${check}`;
@@ -110,7 +118,7 @@ function take(run: RunRecord, workflow: Workflow, decide: Extract<Step, { kind: 
 }
 
 /** Hands out the next steps, up to a decision the bot must make or a step that needs an output not reported yet. */
-function advance(run: RunRecord, workflow: Workflow): string {
+function advance(run: RunRecord, workflow: Workflow, now: number): string {
   const batch: Step[] = [];
   for (const step of workflow.steps) {
     const state = run.steps.find((item) => item.id === step.id);
@@ -125,11 +133,11 @@ function advance(run: RunRecord, workflow: Workflow): string {
       if (batch.length) break;
       const chosen = decideByRules(step, run);
       if (chosen !== null) { take(run, workflow, step, chosen); continue; }
-      state.state = "handed";
+      Object.assign(state, { state: "handed", handedAt: now });
       batch.push(step);
       break;
     }
-    state.state = "handed";
+    Object.assign(state, { state: "handed", handedAt: now });
     batch.push(step);
   }
   const header = `Run ${run.token} of "${run.name}"`;
@@ -142,7 +150,7 @@ function advance(run: RunRecord, workflow: Workflow): string {
   const inputs = Object.entries(run.args).map(([name, value]) => `${name}=${JSON.stringify(value)}`).join(", ");
   const reply = deciding
     ? `{"case":"<one case>"}`
-    : `{"steps":[${batch.map((step) => `{"id":"${step.id}","ok":true,"output":"<what came back, short>"}`).join(",")}]}`;
+    : `{"steps":[${batch.map((step) => `{"id":"${step.id}","ok":true,"seconds":<how long it took>,"output":"<what came back, short>"}`).join(",")}]}`;
   return [
     `${header}${inputs ? ` with ${inputs}` : ""}. ${deciding ? "Make this decision" : "Do these steps in order with your own tools, exactly as written"}:`,
     batch.map((step, index) => handOff(step, run, index + 1)).join("\n\n"),
@@ -160,6 +168,7 @@ function parseResponse(text: string, handed: Step[]): { results: StepResult[]; c
       id: item.id, ok: item.ok !== false,
       ...(item.output !== undefined ? { output: typeof item.output === "string" ? item.output : JSON.stringify(item.output) } : {}),
       ...(typeof item.error === "string" ? { error: item.error } : {}),
+      ...(typeof item.seconds === "number" && Number.isFinite(item.seconds) ? { seconds: item.seconds } : {}),
       ...(isRecord(item.fix) ? { fix: { ...(typeof item.fix.command === "string" ? { command: item.fix.command } : {}), ...(typeof item.fix.instruction === "string" ? { instruction: item.fix.instruction } : {}) } } : {}),
     }] : []);
     return { results, ...(typeof parsed.case === "string" ? { chosen: parsed.case.trim() } : {}) };
@@ -211,7 +220,7 @@ export class WorkflowRunner {
       status: "running", startedAt: now, updatedAt: now, activeMs: 0, args, savedInputs,
       steps: workflow.steps.map((step) => ({ id: step.id, state: "waiting" })), chosen: {},
     };
-    const text = advance(run, workflow);
+    const text = advance(run, workflow, now);
     await this.save(run);
     return text;
   }
@@ -234,8 +243,12 @@ export class WorkflowRunner {
     const { results, chosen } = parseResponse(response, handed);
     run.status = "running";
     delete run.stoppedAt;
+    // Steps of one hand-off run one after another, so each may take its own limit plus those before it.
+    let budget = 0;
     for (const step of handed) {
       const state = run.steps.find((item) => item.id === step.id)!;
+      const limit = timeoutOf(step);
+      budget = limit === undefined ? Infinity : budget + limit;
       if (step.kind === "decide") {
         if (!chosen) return `${this.header(run)}: choose one case of ${step.id} and call ${RUN_TOOL} again with response {"case":"<one case>"}.`;
         take(run, workflow, step, step.cases.find((item) => item.name.toLowerCase() === chosen.toLowerCase())?.name ?? chosen.slice(0, 40));
@@ -246,6 +259,9 @@ export class WorkflowRunner {
       const wasFailed = state.state === "failed";
       record(run, state, result.output);
       let failure = result.ok ? undefined : trimError(result.error ?? result.output ?? "The step failed.");
+      const late = limit !== undefined && ((result.seconds ?? 0) > limit
+        || (!wasFailed && state.handedAt !== undefined && Number.isFinite(budget) && now - state.handedAt > budget * 1_000));
+      if (!failure && late) failure = `Took longer than ${limit} s`;
       const rule = step.check?.rule;
       if (!failure && rule) {
         const holds = ruleHolds({ ...rule, step: rule.step || step.id }, new Map([...outputsOf(run), [step.id, state.output ?? ""]]));
@@ -264,7 +280,7 @@ export class WorkflowRunner {
       delete state.error;
       if (wasFailed) run.recovered = { step: step.id, ...(result.fix && (result.fix.command || result.fix.instruction) ? { fix: result.fix } : {}) };
     }
-    const text = advance(run, workflow);
+    const text = advance(run, workflow, now);
     await this.save(run);
     return text;
   }

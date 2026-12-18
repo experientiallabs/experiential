@@ -13,7 +13,7 @@ function context() {
   const ctx: CrewFeatureContext = {
     id: "workflows", dataDir: "/tmp/none", ...files, roster: () => roster,
     chatFor: (id) => id === "c1" ? { kind: "bot", id: "b1" } : null,
-    setExtension: async () => {}, stop: async () => {}, working: () => false, connectorSessions: async () => [], emit: (name) => { events.push(name); }, send: async () => { throw new Error("no"); },
+    setExtension: async () => {}, stop: async () => {}, working: () => false, connectorSessions: async () => [], workspace: async () => ({ path: "/tmp", private: true, updatedAt: 0 }), emit: (name) => { events.push(name); }, send: async () => { throw new Error("no"); },
   };
   return { ctx, events };
 }
@@ -35,6 +35,12 @@ describe("workflows feature", () => {
     expect(events).toContain("changed");
     expect(workflows.instructions!(plan, ctx)).toContain("- build-and-publish: Build and publish");
 
+
+    // "/name key=value" makes the bot call the tool with those inputs.
+    const slashPlan = { ...plan, prompt: "/build-and-publish" } as CrewRunPlan;
+    expect(workflows.instructions!(slashPlan, ctx)).toContain('The user ran /build-and-publish. Call run_workflow now with name "build-and-publish" and args {}');
+    expect(workflows.instructions!({ ...plan, prompt: "Go on: resume run wr-abcdef12." } as CrewRunPlan, ctx)).toContain('call run_workflow with resume "wr-abcdef12"');
+    expect(workflows.instructions!({ ...plan, prompt: "/unknown" } as CrewRunPlan, ctx)).not.toContain("The user ran");
     const [run, edit] = workflows.tools!(plan, ctx);
     const signal = new AbortController().signal;
     const first = await run!.run({ name: "/build-and-publish" }, { plan, signal });

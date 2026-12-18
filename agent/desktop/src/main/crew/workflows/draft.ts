@@ -161,12 +161,15 @@ export function workflowFrom(choices: SaveChoices, now = Date.now()): Workflow {
   const ids = new Map(kept.map((item, index) => [item.step.id, `s${index + 1}`]));
   const chosen = choices.inputs ?? draft.inputs;
   const args = new Map(draft.inputs.map((input, index) => [input.name, chosen[index]?.name ?? input.name]));
-  const steps = kept.map((item) => renameRefs(item.step, ids, args));
+  const steps = kept.map((item) => {
+    const limit = choices.timeouts?.[item.step.id];
+    return renameRefs(limit === undefined ? item.step : { ...item.step, timeoutSeconds: limit }, ids, args);
+  });
   const inputs = draft.inputs.map((input, index) => ({ ...input, ...chosen[index] }))
     .filter((input) => steps.some((step) => JSON.stringify(step).includes(`"$arg":"${input.name}"`) || (step.kind === "shell" && usesEnv(step.command, input.name))));
   const summary = (choices.summary ?? draft.summary).trim() || draft.summary;
   return checkWorkflow(scrubValue({
-    version: 1, name: slugify(choices.name?.trim() || draft.name) || "workflow", summary, inputs, steps,
+    version: 1, name: slugify(choices.name?.trim() || summary.split(" ").slice(0, 5).join(" ")) || draft.name || "workflow", summary, inputs, steps,
     ...(draft.madeBy ? { madeBy: draft.madeBy } : {}), createdAt: now, updatedAt: now,
   }));
 }

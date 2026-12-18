@@ -1,10 +1,10 @@
 /** Small shared pieces: step marks, the state icon of a step row, text buttons. */
 import type { ReactNode } from "react";
-import { Check, FileText, Globe, LoaderCircle, Sparkles, Split, SquareTerminal, Users, X } from "lucide-react";
+import { Check, FileCode, FileText, Globe, LoaderCircle, Sparkles, Split, SquareTerminal, Users, X } from "lucide-react";
 import type { StepKind } from "../../../main/crew/workflows/types.js";
 import { ConnectorMark } from "../../components/Connectors.js";
 
-const KIND_ICONS = { shell: SquareTerminal, browser: Globe, file: FileText, ai: Sparkles, decide: Split, delegate: Users } as const;
+const KIND_ICONS = { shell: SquareTerminal, program: FileCode, browser: Globe, file: FileText, ai: Sparkles, decide: Split, delegate: Users } as const;
 export interface Mark { kind: StepKind; app?: string }
 
 /** One round mark: an app's logo, or the step kind's icon. */

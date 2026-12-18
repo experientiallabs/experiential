@@ -12,6 +12,7 @@ import { buildDraft, localSummary, workflowFrom } from "../crew/workflows/draft.
 import { applyEdit, EDIT_ACTIONS, keepFix, addCase, type EditAction } from "../crew/workflows/edit.js";
 import { oneLine } from "../crew/workflows/format.js";
 import { WorkflowRunner } from "../crew/workflows/runner.js";
+import { parseSlash, resumeToken, slashInstruction } from "../crew/workflows/slash.js";
 import { shaOf, summarize, WorkflowStore } from "../crew/workflows/store.js";
 import { EDIT_TOOL, LIMITS, RUN_TOOL, WORKFLOWS_FEATURE, type SaveChoices, type WorkflowSummary, type WorkflowsApi } from "../crew/workflows/types.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
@@ -203,7 +204,13 @@ export const workflows = defineCrewFeature<WorkflowsApi>({
   },
   instructions: (plan, ctx) => {
     const state = stateOf(ctx);
-    return state.offer ? workflowInstructions(state.list, plan.speaker.id) : undefined;
+    if (!state.offer) return undefined;
+    const ran = parseSlash(plan.prompt, state.list);
+    const resume = ran ? null : resumeToken(plan.prompt);
+    return [
+      workflowInstructions(state.list, plan.speaker.id),
+      ran ? slashInstruction(ran) : resume ? `The user asked to go on with run ${resume}: call ${RUN_TOOL} with resume "${resume}" and the result of the step it stopped at.` : "",
+    ].filter(Boolean).join("\n\n") || undefined;
   },
   tools,
   onReady: async (ctx) => {

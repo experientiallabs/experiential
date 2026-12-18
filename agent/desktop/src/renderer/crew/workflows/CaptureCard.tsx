@@ -66,7 +66,7 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
     setDraft(value);
     return value;
   }
-  async function save(choices?: { summary: string; name?: string; skip: string[]; inputs: WorkflowInput[] }) {
+  async function save(choices?: { summary: string; name?: string; skip: string[]; inputs: WorkflowInput[]; timeouts: Record<string, number> }) {
     setProblem("");
     setStatus("");
     setBusy(true);

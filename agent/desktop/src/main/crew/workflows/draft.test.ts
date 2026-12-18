@@ -49,6 +49,13 @@ describe("drafts", () => {
     expect(workflow.steps[0]).toMatchObject({ args: { text: { $arg: "greeting" } } });
     expect(JSON.stringify(workflow)).not.toContain("abcdefghijklmnop");
   });
+  it("keeps time limits from the review and names the workflow after an edited summary", () => {
+    const draft = buildDraft(turnEvents("Do it", [{ name: "bash", args: { command: "make" } }, { name: "bash", args: { command: "make ship" } }]), people);
+    const workflow = workflowFrom({ draft, summary: "Ship the build", timeouts: { s2: 45 } });
+    expect(workflow.name).toBe("ship-the-build");
+    expect(workflow.steps.map((step) => step.timeoutSeconds)).toEqual([undefined, 45]);
+    expect(() => workflowFrom({ draft, timeouts: { s1: 9_000 } })).toThrow(/5 to 3600/);
+  });
   it("summarizes locally", () => {
     expect(localSummary("please check the build. Then post.", [])).toBe("Check the build");
     expect(localSummary("", ["Run tests", "Write notes.md"])).toBe("Run tests, then Write notes.md");

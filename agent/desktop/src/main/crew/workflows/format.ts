@@ -2,7 +2,7 @@
  * The saved-workflow format: checking a workflow read from disk, the renderer or a bot, names,
  * and the one plain line each step shows. Pure; shared with the renderer.
  */
-import { LIMITS, type Check, type DecideCase, type DelegateTask, type Ref, type Rule, type RuleOp, type Step, type Value, type Workflow, type WorkflowInput } from "./types.js";
+import { LIMITS, PROGRAM_LANGUAGES, type Check, type ProgramLanguage, type DecideCase, type DelegateTask, type Ref, type Rule, type RuleOp, type Step, type Value, type Workflow, type WorkflowInput } from "./types.js";
 
 export const WORKFLOW_NAME = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 export const INPUT_NAME = /^[a-z][a-z0-9_]{0,39}$/;
@@ -71,6 +71,14 @@ function check(value: unknown, id: string): Check | undefined {
   return { ...(words ? { words } : {}), ...(value.rule !== undefined ? { rule: rule(value.rule, `The check rule of ${id}`) } : {}) };
 }
 
+const PROGRAM_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+function timeout(value: unknown, id: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < LIMITS.minTimeoutSeconds || value > LIMITS.maxTimeoutSeconds) {
+    return fail(`The time limit of ${id} is a whole number of seconds from ${LIMITS.minTimeoutSeconds} to ${LIMITS.maxTimeoutSeconds}.`);
+  }
+  return value;
+}
+
 /** Checks one step's shape. Ids and references are checked by `checkWorkflow`. */
 export function checkStep(value: unknown): Step {
   if (!isRecord(value)) return fail("A step must be an object.");
@@ -82,6 +90,7 @@ export function checkStep(value: unknown): Step {
     ...(value.when !== undefined ? { when: isRecord(value.when) ? { decide: text(value.when.decide, `The decide of ${id}`, 8), case: text(value.when.case, `The case of ${id}`, 40) } : fail(`The "when" of ${id} must be { decide, case }.`) } : {}),
     ...(value.check !== undefined ? { check: check(value.check, id) } : {}),
     ...(value.judgement === true ? { judgement: true } : {}),
+    ...(value.timeoutSeconds !== undefined ? { timeoutSeconds: timeout(value.timeoutSeconds, id) } : {}),
   };
   switch (value.kind) {
     case "shell": {
@@ -120,6 +129,12 @@ export function checkStep(value: unknown): Step {
         return { bot: text(item.bot, `The teammate of task ${index + 1} of ${id}`, 60), task: text(item.task, `Task ${index + 1} of ${id}`, 8_000), ...(doneWhen ? { doneWhen } : {}) };
       });
       return { ...base, kind: "delegate", judgement: true, tasks };
+    }
+    case "program": {
+      if (!PROGRAM_LANGUAGES.includes(value.language as ProgramLanguage)) return fail(`The language of ${id} is one of ${PROGRAM_LANGUAGES.join(", ")}.`);
+      const file = text(value.file, `The file of ${id}`, 80);
+      if (!PROGRAM_FILE.test(file)) fail(`The file of ${id} is a plain file name, like report.py.`);
+      return { ...base, kind: "program", language: value.language as ProgramLanguage, file, source: text(value.source, `The program of ${id}`, LIMITS.programBytes) || fail(`${id} needs a program.`) };
     }
     default: return fail(`${id} has an unknown kind.`);
   }
@@ -227,6 +242,7 @@ export function stepLine(step: Step): string {
     case "file": return `Write ${base(step.path)}`;
     case "ai": return oneLine(step.instruction, 80);
     case "decide": return `Decide: ${oneLine(step.question, 70)}`;
+    case "program": return `Run program ${step.file}`;
     case "delegate": return `Ask ${step.tasks.map((task) => task.bot).join(", ")}`;
   }
 }

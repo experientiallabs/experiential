@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkWorkflow, slugify, stepLine, uniqueName } from "./format.js";
 import { scrubText, scrubValue } from "./scrub.js";
+import { timeoutOf } from "./types.js";
 
 const base = { version: 1, name: "ship-it", summary: "Ship it", inputs: [{ name: "branch", default: "main" }], createdAt: 1, updatedAt: 1 };
 
@@ -24,6 +25,15 @@ describe("workflow format", () => {
   it("marks ai and delegate steps as judgement", () => {
     const workflow = checkWorkflow({ ...base, steps: [{ id: "s1", label: "x", kind: "ai", instruction: "x" }] });
     expect(workflow.steps[0]!.judgement).toBe(true);
+  });
+  it("checks time limits and program steps", () => {
+    expect(() => checkWorkflow({ ...base, steps: [{ id: "s1", label: "x", kind: "shell", command: "a", timeoutSeconds: 4 }] })).toThrow(/5 to 3600/);
+    expect(checkWorkflow({ ...base, steps: [{ id: "s1", label: "x", kind: "shell", command: "a", timeoutSeconds: 90 }] }).steps[0]!.timeoutSeconds).toBe(90);
+    expect(() => checkWorkflow({ ...base, steps: [{ id: "s1", label: "x", kind: "program", language: "ruby", file: "a.rb", source: "p 1" }] })).toThrow(/bash, python, node/);
+    expect(() => checkWorkflow({ ...base, steps: [{ id: "s1", label: "x", kind: "program", language: "node", file: "../a.js", source: "1" }] })).toThrow(/plain file name/);
+    expect(stepLine({ id: "s1", label: "", kind: "program", language: "node", file: "a.js", source: "1" })).toBe("Run program a.js");
+    expect(timeoutOf({ kind: "app" })).toBe(120);
+    expect(timeoutOf({ kind: "ai", judgement: true })).toBeUndefined();
   });
   it("makes names and step lines", () => {
     expect(slugify("Review the PR, then post!")).toBe("review-the-pr-then-post");

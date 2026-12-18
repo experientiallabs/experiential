@@ -26,7 +26,10 @@ export const LIMITS = {
   /** Characters of one step's output a run keeps. */
   stepOutput: 8_000,
   errorChars: 400,
-  stepTimeoutSeconds: 60,
+  /** A step's own time limit, in seconds: 5 to 3600; defaults by kind in `DEFAULT_TIMEOUTS`. */
+  minTimeoutSeconds: 5,
+  maxTimeoutSeconds: 3_600,
+  programBytes: 64 * 1024,
   /** A run may work for this long, not counting the time it waits stopped at a failed step. */
   runMinutes: 15,
   /** A stopped or waiting run can be resumed for this long. */
@@ -61,6 +64,8 @@ interface StepBase {
   check?: Check;
   /** The bot redoes this with its own judgement rather than exactly. */
   judgement?: boolean;
+  /** Seconds the step may take before the run counts it as failed (steps done by judgement have none). */
+  timeoutSeconds?: number;
 }
 export type Step = StepBase & (
   /** Inputs reach the command as environment variables of the same name. */
@@ -71,8 +76,20 @@ export type Step = StepBase & (
   | { kind: "ai"; instruction: string; input?: Ref }
   | { kind: "decide"; question: string; cases: DecideCase[]; otherwise?: string }
   | { kind: "delegate"; tasks: DelegateTask[] }
+  /** A program saved with the workflow: the bot writes `source` to `file` in its folder and runs it. */
+  | { kind: "program"; language: ProgramLanguage; file: string; source: string }
 );
+export const PROGRAM_LANGUAGES = ["bash", "python", "node"] as const;
+export type ProgramLanguage = typeof PROGRAM_LANGUAGES[number];
 export type StepKind = Step["kind"];
+
+/** Time limits by kind, in seconds; judgement steps (ai, decide, delegate) have none. */
+export const DEFAULT_TIMEOUTS: Partial<Record<StepKind, number>> = { shell: 300, program: 600, app: 120, browser: 120, file: 60 };
+/** A step's time limit: its own, else its kind's default; undefined for judgement steps. */
+export function timeoutOf(step: Pick<Step, "kind" | "timeoutSeconds" | "judgement">): number | undefined {
+  if (step.judgement) return undefined;
+  return step.timeoutSeconds ?? DEFAULT_TIMEOUTS[step.kind];
+}
 
 export interface WorkflowInput { name: string; description?: string; default?: string }
 
@@ -142,10 +159,20 @@ export interface SaveChoices {
   /** Step ids left out. */
   skip?: string[];
   inputs?: WorkflowInput[];
+  /** Time limits changed in the review, by step id. */
+  timeouts?: Record<string, number>;
 }
 
 export type RunStepState = "waiting" | "handed" | "done" | "failed" | "skipped" | "not-taken";
-export interface RunStep { id: string; state: RunStepState; error?: string; output?: string; check?: { passed: boolean; text: string } }
+export interface RunStep {
+  id: string;
+  state: RunStepState;
+  error?: string;
+  output?: string;
+  check?: { passed: boolean; text: string };
+  /** When the step was last handed to the bot. */
+  handedAt?: number;
+}
 export type RunStatus = "running" | "stopped" | "finished" | "expired";
 
 /** One run of a saved workflow (`runs.json`, 12 per workflow). */
