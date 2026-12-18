@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 
 from exp.common.core.artifacts import JsonObject
-from exp.runtime.gateway import signature_affinity
+from exp.runtime.gateway import safeguards_affinity, signature_affinity
 from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
 from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
 from exp.runtime.gateway.class_throttles import tier_authorization
@@ -600,6 +600,13 @@ class NativeControlPlane(
             rung_authorization = tier_authorization(authorization, provider_request)
             route, resolved_wires, placement = signature_affinity.lead(
                 route, resolved_wires, request, placement
+            )
+            route, resolved_wires, placement = safeguards_affinity.lead(
+                route,
+                resolved_wires,
+                tuple(profile.url for profile, _client in resolved_wires),
+                request,
+                placement,
             )
             route, resolved_wires = _reorder(route, resolved_wires, request, self._components)
             require_route_authority(authorization, request, route)
