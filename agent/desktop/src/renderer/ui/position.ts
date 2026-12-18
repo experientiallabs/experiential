@@ -13,6 +13,17 @@ export function anchorRect(anchor: Anchor): Rect {
   return "x" in anchor ? { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y } : anchor;
 }
 
+/**
+ * Where a floating element is portalled: the topmost open modal dialog when there is one (a modal is in
+ * the top layer, so anything in the body sits under it and cannot be clicked), else the body.
+ */
+export function portalRoot(doc: Document = document): HTMLElement {
+  const modal = [...doc.querySelectorAll<HTMLDialogElement>("dialog[open]")].filter((dialog) => {
+    try { return dialog.matches(":modal"); } catch { return false; }
+  }).at(-1);
+  return modal ?? doc.body;
+}
+
 const opposite: Record<Side, Side> = { below: "above", above: "below", right: "left", left: "right" };
 
 /**
