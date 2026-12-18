@@ -5,6 +5,7 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature, extensionOf, useCrewFeatureEvent } from "../../view.js";
 import { baseName, NOT_SHARED_HINT, rowMeta } from "./format.js";
 import { WorkingFolder } from "./WorkingFolder.js";
+import { ChangedHere } from "./ChangedHere.js";
 import { filesPage } from "./state.js";
 import { openFileBeside } from "../knowledge-slots/panes.js";
 
@@ -49,6 +50,7 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
       <input type="checkbox" role="switch" className="browser-access-switch" checked={canEdit} onChange={(event) => void api.setCanEditTeam(bot.id, event.target.checked)
         .then(() => view.refresh()).catch((error: Error) => view.report(error.message))} />
     </label>}
+    {bot && <ChangedHere bot={bot} view={view} />}
     <div className="files-lib-head">
       <h3>{bot ? "Library" : "Files"}</h3>
       {root && <button type="button" className="files-link" onClick={() => filesPage.open(root)}>Open in Files</button>}
