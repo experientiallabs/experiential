@@ -78,7 +78,7 @@ export function MapComposer({ bots, departments, tagged, sent, report }: {
         }} />
       <button type="submit" aria-label="Send to tagged bots" className="crew-map-send" disabled={!text.trim() || !recipients.length || busy}><ArrowUp size={16} strokeWidth={2.2} /></button>
     </div>
-    <p className="crew-map-summary" role="status">{!text.trim() ? "" : !recipients.length ? "Tag a bot, a department or @everyone."
+    <p className="crew-map-summary" role="status" hidden={options.length > 0}>{!text.trim() ? "" : !recipients.length ? "Tag a bot, a department or @everyone."
       : recipients.length === 1 ? `Goes to ${names[0]}, in its own chat.` : `Goes to ${recipients.length} tagged bots, each in its own chat.`}</p>
   </form>;
 }
