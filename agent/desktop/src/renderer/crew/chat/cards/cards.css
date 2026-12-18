@@ -81,3 +81,4 @@
 
 .crew-teammate-question { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-teammate-question .crew-card-meta { display: flex; align-items: center; gap: 4px; }
+.crew-side-pane { max-width: 50%; }
