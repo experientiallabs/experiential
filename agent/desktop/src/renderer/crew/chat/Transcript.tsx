@@ -49,6 +49,8 @@ export interface TranscriptProps {
   markdown(text: string, streaming: boolean): ReactNode;
   empty: ReactNode;
   after?: ReactNode;
+  /** A fork beside the chat: no edits, regenerations or forks (its runs are shared with the chat's). */
+  limited?: boolean;
 }
 
 /** The reply as drawn: progress messages fold into the activity unless the user steered mid-turn. */
@@ -85,7 +87,7 @@ export function Transcript(props: TranscriptProps) {
   const lastUser = [...shown].reverse().find((turn) => promptOf(turn).text.trim());
   useImperativeHandle(props.ref, () => ({
     editLast: () => {
-      if (busy || !lastUser || promptOf(lastUser).attachments.length) return false;
+      if (busy || props.limited || !lastUser || promptOf(lastUser).attachments.length) return false;
       setEditing(lastUser.id);
       return true;
     },
@@ -168,7 +170,7 @@ export function Transcript(props: TranscriptProps) {
         const unread = props.seenBefore !== null && shown[position - 1]?.id === props.seenBefore && !running;
         const userMenu: MenuEntry[] = [
           { id: "copy", label: "Copy message", icon: <Copy size={15} />, run: () => act(() => copy(prompt.text)) },
-          ...(!busy && prompt.text.trim() ? [{ id: "edit", label: "Edit message", hint: "Creates a new version", icon: <SquarePen size={15} />, run: () => setEditing(runId) }] : []),
+          ...(!busy && !props.limited && prompt.text.trim() ? [{ id: "edit", label: "Edit message", hint: "Creates a new version", icon: <SquarePen size={15} />, run: () => setEditing(runId) }] : []),
           pinEntry(userKey, runId, "user"),
           { kind: "separator", id: "sep" },
           { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(userKey)) },
@@ -177,10 +179,10 @@ export function Transcript(props: TranscriptProps) {
           { id: "raw", label: raw.has(runId) ? "Show rendered" : "Show Markdown source", icon: <FileCode size={15} />,
             run: () => setRaw((current) => { const next = new Set(current); if (!next.delete(runId)) next.add(runId); return next; }) },
           { id: "download", label: "Download as .md", icon: <Download size={15} />, run: () => act(() => chatApi.saveMarkdown(conversationId, runId)) },
-          ...(latest && !busy && prompt.text.trim() ? [{ id: "regenerate", label: "Regenerate response", icon: <RefreshCw size={15} />, run: () => act(() => chatApi.regenerate(chat, runId)) }] : []),
+          ...(latest && !busy && !props.limited && prompt.text.trim() ? [{ id: "regenerate", label: "Regenerate response", icon: <RefreshCw size={15} />, run: () => act(() => chatApi.regenerate(chat, runId)) }] : []),
           pinEntry(botKey, runId, "bot"),
-          { id: "fork", label: "Fork conversation from here", icon: <GitFork size={15} />, disabled: busy,
-            run: () => act(async () => props.openFork(await chatApi.fork(chat, runId))) },
+          ...(props.limited ? [] : [{ id: "fork", label: "Fork conversation from here", icon: <GitFork size={15} />, disabled: busy,
+            run: () => act(async () => props.openFork(await chatApi.fork(chat, runId))) }]),
           { kind: "separator", id: "sep" },
           { id: "id", label: "Copy message ID", icon: <Hash size={15} />, run: () => act(() => copy(botKey)) },
         ];

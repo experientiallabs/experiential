@@ -16,7 +16,7 @@ export function TurnFiles({ turn, conversationId, previous }: { turn: Turn; conv
   const summary = created === files.length ? `${files.length === 1 ? "1 file" : `${files.length} files`} created`
     : created === 0 ? `${files.length === 1 ? "1 file" : `${files.length} files`} changed`
     : `${created} created, ${files.length - created} changed`;
-  return <section className="crew-card crew-turn-files" aria-label="Files from this turn">
+  return <section className="crew-card crew-turn-files" aria-label="Changed this turn">
     <p className="crew-card-meta">{summary}</p>
     <ul>{shown.map((file) => {
       const slash = file.path.lastIndexOf("/");

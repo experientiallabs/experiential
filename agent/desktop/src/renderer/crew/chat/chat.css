@@ -120,3 +120,12 @@
 .crew-file-chip:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-quote { display: block; margin-bottom: 6px; padding: 4px 8px; border-radius: 6px; background: var(--color-hover); font-size: 13px; line-height: 18px;
   color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Fork and side question panel beside the chat */
+.crew-fork { display: flex; width: clamp(320px, 40%, 520px); flex: none; flex-direction: column; border-left: 1px solid var(--color-line); background: var(--color-surface);
+  animation: crew-panel-in 200ms cubic-bezier(.22, 1, .36, 1); }
+.crew-fork .crew-transcript { padding: 0 16px; }
+.crew-fork .crew-transcript-column { padding-top: 16px; }
+.crew-fork-head { display: flex; align-items: center; gap: 8px; height: 56px; flex: none; padding: 0 12px 0 16px; border-bottom: 1px solid var(--color-line); }
+@keyframes crew-panel-in { from { opacity: 0; transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) { .crew-fork { animation: none; } }

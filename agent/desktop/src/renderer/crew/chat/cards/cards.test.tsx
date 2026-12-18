@@ -81,7 +81,7 @@ it("lists the files a turn created or changed, hiding dot folders", () => {
   expect(html).toContain("Show in folder");
   const view = { conversationId: "c", turns: [first, second] } as unknown as CrewView;
   const entry = messageRenderers.entries().find((item) => item.id === "card-turn-files");
-  expect(entry && "event" in entry ? renderToStaticMarkup(<CrewViewContext.Provider value={view}>{entry.render({ event: second.events[2]!, turn: second, running: false, view })}</CrewViewContext.Provider>) : "").toContain("Files from this turn");
+  expect(entry && "event" in entry ? renderToStaticMarkup(<CrewViewContext.Provider value={view}>{entry.render({ event: second.events[2]!, turn: second, running: false, view })}</CrewViewContext.Provider>) : "").toContain("Changed this turn");
   expect(messageRenderers.entries().filter((item) => "tool" in item).map((item) => "tool" in item && item.tool)).toEqual(expect.arrayContaining(["request_secret", "request_sign_in", "suggest_connector", "show_notice"]));
 });
 

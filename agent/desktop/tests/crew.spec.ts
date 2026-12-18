@@ -91,7 +91,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     const handoff = page.getByRole("region", { name: "Handed to Orin" });
     await expect(handoff).toContainText("Find three facts about the launch market.", { timeout: 30_000 });
     await expect(handoff).toContainText("Orin's findings: the market is growing.", { timeout: 30_000 });
-    await expect(handoff).toContainText("done");
+    await expect(handoff).toContainText("Done");
     await expect(page.getByText("I'll draft the plan next.", { exact: false })).toBeVisible({ timeout: 30_000 });
     const [lead, teammate] = gateway.completions().slice(before);
     expect(lead!.model).toBe("experiential-large");

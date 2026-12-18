@@ -1,0 +1,87 @@
+import { useMemo, useState } from "react";
+import { ChevronDown, Copy, Download, Eraser, Pencil, Pin, PinOff, Search, Settings2, Square, SquarePlus, Users, Coins } from "lucide-react";
+import { messageKey } from "../../../crew-chat-branches.js";
+import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
+import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
+import { creditsLabel } from "../../components/TurnView.js";
+import { useModelName } from "../../components/ModelPicker.js";
+import { useCrewView } from "../view.js";
+import { delegations } from "../crew-events.js";
+import { Menu, MOD, useMenu, type MenuEntry } from "./Menu.js";
+import { promptOf, replyText } from "./message-model.js";
+import { requestChat } from "./commands-bus.js";
+import { chatApi, problemText, useConversation } from "./useConversation.js";
+
+/**
+ * The chat's part of the window header: the bot or channel (click for its menu, double-click a bot
+ * to rename it), the pinned message, teammates at work, Stop, and the model it answers on.
+ */
+export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
+  bot?: CrewBot; channel?: CrewChannel; lead?: CrewBot; turns: Turn[]; editProfile(): void;
+}) {
+  const view = useCrewView();
+  const modelName = useModelName();
+  const conversationId = view.conversationId;
+  const runs = useMemo(() => turns.map((turn) => turn.id), [turns]);
+  const { meta, path } = useConversation(conversationId, runs);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState("");
+  const pill = useMenu(), pin = useMenu();
+  const chat = view.selected!;
+  const activity = view.activity(chat);
+  const running = view.state.active.find((run) => run.conversationId === conversationId);
+  const working = !!running || activity.queued;
+  const report = (error: unknown) => view.report(problemText(error));
+  const shown = new Set(path);
+  const credits = turns.filter((turn) => shown.has(turn.id)).flatMap((turn) => turn.events).reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0);
+  const runningTurn = running ? turns.find((turn) => turn.id === running.runId) : undefined;
+  const teammates = runningTurn ? delegations(runningTurn.events).filter((item) => item.status === "working").length : 0;
+  const pinned = meta.pinned ? turns.find((turn) => turn.id === meta.pinned!.runId) : undefined;
+  const pinnedText = pinned ? (meta.pinned!.side === "user" ? promptOf(pinned).text : replyText(pinned.events)) : "";
+
+  async function rename() {
+    setRenaming(false);
+    const next = name.trim();
+    if (!bot || !next || next === bot.name) return;
+    try { await window.desktop.crew.saveBot(bot.id, { name: next, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color }); await view.refresh(); }
+    catch (error) { report(error); }
+  }
+  const entries: MenuEntry[] = [
+    { id: "find", label: "Find in conversation", icon: <Search size={15} />, shortcut: `${MOD}F`, run: () => requestChat({ type: "find" }) },
+    { id: "fresh", label: "Start fresh", hint: "Messages stay visible; the bot starts a new session", icon: <SquarePlus size={15} />, shortcut: `${MOD}⇧K`, disabled: working, run: () => requestChat({ type: "start-fresh" }) },
+    { id: "compact", label: "Compact context", icon: <Eraser size={15} />, disabled: working || !turns.length, run: () => requestChat({ type: "compact" }) },
+    { kind: "separator", id: "s1" },
+    { id: "copy", label: "Copy as Markdown", icon: <Copy size={15} />, disabled: !turns.length,
+      run: () => void chatApi.markdown(conversationId!).then((text) => window.desktop.copyText(text)).then(() => view.report("Copied the conversation as Markdown."), () => view.report("Couldn't copy. Use Download instead.")) },
+    { id: "download", label: "Download as .md", icon: <Download size={15} />, disabled: !turns.length, run: () => void chatApi.saveMarkdown(conversationId!).catch(report) },
+    { kind: "separator", id: "s2" },
+    { id: "usage", label: `Usage: ${creditsLabel(credits)}`, hint: "Credits this conversation used", icon: <Coins size={15} />, run: () => void window.desktop.openCredits().catch(report) },
+    ...(bot ? [{ id: "rename", label: "Rename", icon: <Pencil size={15} />, run: () => { setName(bot.name); setRenaming(true); } }] : []),
+    { id: "edit", label: bot ? "Edit profile" : "Edit channel", icon: <Settings2 size={15} />, run: editProfile },
+  ];
+
+  return <>
+    {renaming && bot ? <input className="crew-rename" aria-label="Rename bot" autoFocus value={name} maxLength={40}
+      onChange={(event) => setName(event.target.value)} onBlur={() => void rename()}
+      onKeyDown={(event) => { if (event.key === "Enter") void rename(); else if (event.key === "Escape") setRenaming(false); }} />
+      : <button type="button" className="crew-head-pill" aria-label={`${bot?.name ?? channel?.name} menu`} aria-expanded={!!pill.anchor} title={bot ? "Double-click to rename" : undefined}
+        onClick={(event) => pill.toggle(event.currentTarget)} onDoubleClick={() => { if (bot) { pill.close(); setName(bot.name); setRenaming(true); } }}>
+        {bot ? <BotAvatar bot={bot} size={22} state={avatarState(activity)} /> : <ChannelAvatar size={22} state={avatarState(activity)} />}
+        <span className="truncate text-[13px] font-semibold">{bot?.name ?? channel?.name}</span>
+        {bot?.role && <span className="hidden truncate text-[12px] text-muted min-[980px]:inline">{bot.role}</span>}
+        <ChevronDown size={13} className="flex-none text-muted" aria-hidden="true" />
+      </button>}
+    {teammates > 0 && <span className="crew-head-status"><Users size={13} className="mr-1 inline" aria-hidden="true" />Teammates working</span>}
+    <span className="ml-auto flex shrink-0 items-center gap-1">
+      {pinned && <button type="button" className="crew-head-button" aria-label="Pinned message" aria-expanded={!!pin.anchor} onClick={(event) => pin.toggle(event.currentTarget)}><Pin size={14} /></button>}
+      {lead && <span className="crew-head-status hidden min-[1100px]:inline" title={lead.model}>{channel ? `${lead.name} · ` : ""}{modelName(lead.model)}</span>}
+      {working && <button type="button" className="crew-head-button" title="Stop this turn" onClick={() => void window.desktop.stop(conversationId!).catch(report)}><Square size={11} className="fill-current" strokeWidth={0} />Stop</button>}
+    </span>
+    {pill.anchor && <Menu label={`${bot?.name ?? channel?.name} menu`} anchor={pill.anchor} close={pill.close} entries={entries} />}
+    {pin.anchor && meta.pinned && <Menu label="Pinned message" anchor={pin.anchor} close={pin.close} align="end" entries={[
+      { kind: "heading", id: "text", label: pinnedText.replace(/\s+/g, " ").slice(0, 120) || "Pinned message" },
+      { id: "jump", label: "Jump to the pinned message", icon: <Pin size={15} />, run: () => requestChat({ type: "reveal", key: messageKey(meta.pinned!.runId, meta.pinned!.side) }) },
+      { id: "unpin", label: "Unpin", icon: <PinOff size={15} />, run: () => void chatApi.pin(conversationId!, null).catch(report) },
+    ]} />}
+  </>;
+}

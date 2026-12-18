@@ -3,17 +3,18 @@ import { X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewRoster, DesktopState, SkillRef, Turn } from "../../shared.js";
 import { mergeTurns } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
-import { ChatComposer } from "../components/ChatComposer.js";
 import { BrandMark } from "../components/BrandMark.js";
 import { AccountMenu } from "../components/AccountMenu.js";
 import { SettingsHost } from "../components/SettingsDialog.js";
 import { AccountUsagePanel } from "../components/AccountUsagePanel.js";
-import { useConnectors, ToolReview } from "../components/Connectors.js";
+import { useConnectors } from "../components/Connectors.js";
 import { WelcomeScreen } from "../components/WelcomeScreen.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { BotEditor, ChannelEditor } from "./Editors.js";
 import { CrewSidebar, chatConversation } from "./CrewSidebar.js";
-import { CrewTurn } from "./CrewThread.js";
+import { CrewChat as ChatView } from "./chat/CrewChat.js";
+import { ChatHeading } from "./chat/ChatHeading.js";
+import type { ComposerHandle } from "./composer/CrewComposer.js";
 import { BotProfile, ChannelProfile } from "./CrewProfile.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
@@ -40,7 +41,6 @@ export function CrewApp() {
   const [selected, setSelected] = useState<CrewChat | null>(null);
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
   const [speakers, setSpeakers] = useState<Record<string, Record<string, string>>>({});
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ kind: "bot"; bot: CrewBot | null } | { kind: "channel"; channel: CrewChannel | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */
@@ -49,8 +49,7 @@ export function CrewApp() {
   const [checking, setChecking] = useState(true);
   const [completedRuns, setCompletedRuns] = useState(0);
   const connectors = useConnectors();
-  const composer = useRef<HTMLTextAreaElement>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const composer = useRef<ComposerHandle>(null);
   const runCount = useRef(0);
   const conversationId = chatConversation(roster, selected);
   const bot = selected?.kind === "bot" ? roster.bots.find((entry) => entry.id === selected.id) : undefined;
@@ -62,7 +61,6 @@ export function CrewApp() {
   const startingHere = !!selected && sending.has(chatKey(selected));
   const review = connectors.reviewFor(conversationId);
   const files = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files")?.files ?? [];
-  const prompt = selected ? drafts[chatKey(selected)] ?? "" : "";
   const canSend = state.connected && !running && !queued && !startingHere && !signingIn && !!lead;
   const defaultModel = state.models.find((model) => model.id === "experiential-large")?.id ?? state.models[0]?.id ?? "";
   const preview = useFilePreview(conversationId);
@@ -113,19 +111,14 @@ export function CrewApp() {
   useEffect(() => {
     if (selected && openRecord?.unread && !running) void window.desktop.crew.markRead(selected).then(() => window.desktop.crew.roster()).then(setRoster).catch(() => {});
   }, [selected, openRecord?.unread, running]);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [turns]);
-
-  function setPrompt(value: string) {
-    if (selected) setDrafts((current) => ({ ...current, [chatKey(selected)]: value }));
-  }
   const report = useCallback((problem: string) => setError(problem), []);
-  async function send(skill?: SkillRef) {
-    if (!selected || (!prompt.trim() && !skill) || !canSend) return;
-    const chat = selected, key = chatKey(chat), text = prompt;
-    setSending((current) => new Set(current).add(key)); setError(null); setPrompt("");
-    try { await window.desktop.crew.send(chat, text, skill); await refresh(); }
+  /** Runs one of the bot's skills from its profile. */
+  async function send(skill: SkillRef) {
+    if (!selected || !canSend) return;
+    const chat = selected, key = chatKey(chat);
+    setSending((current) => new Set(current).add(key)); setError(null);
+    try { await window.desktop.crew.send(chat, "", skill); await refresh(); }
     catch (failure) {
-      setDrafts((current) => ({ ...current, [key]: current[key] || text }));
       const problem = message(failure);
       if (problem !== "Stopped before it started.") setError(problem);
     } finally { setSending((current) => { const next = new Set(current); next.delete(key); return next; }); }
@@ -157,8 +150,8 @@ export function CrewApp() {
   }, [roster, state.active, state.queued, connectors.reviews]);
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
-    refresh: () => refresh(), insert: (text: string) => { setPrompt(prompt ? `${prompt}${/\s$/.test(prompt) ? "" : " "}${text}` : text); composer.current?.focus(); },
-  }), [roster, state, selected, bot, channel, conversationId, turns, connectors.reviews, activity, select, report, refresh, prompt]);
+    refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text),
+  }), [roster, state, selected, bot, channel, conversationId, turns, connectors.reviews, activity, select, report, refresh]);
 
   // The first other chat that waits for the user, so its request is one click away.
   const waiting = connectors.reviews.find((entry) => entry.conversationId !== conversationId);
@@ -185,10 +178,9 @@ export function CrewApp() {
   const heading = <>
     <span className="shrink-0 text-[13px] text-muted">Crew</span>
     {(bot || channel) && <><span aria-hidden="true" className="text-line-strong">/</span>
-      {bot ? <BotAvatar bot={bot} size={22} state={avatarState(activity({ kind: "bot", id: bot.id }))} /> : <ChannelAvatar size={22} state={avatarState(activity({ kind: "channel", id: channel!.id }))} />}
-      <span className="truncate text-[13px] font-semibold">{bot?.name ?? channel?.name}</span>
-      {bot?.role && <span className="truncate text-xs text-muted">{bot.role}</span>}
-      <span className="ml-auto flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
+      <ChatHeading bot={bot} channel={channel} lead={lead} turns={turns}
+        editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
+      <span className="flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
     </>}
   </>;
   const notices = <>
@@ -212,34 +204,18 @@ export function CrewApp() {
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
-          : <>
-            <div className="min-h-0 flex-1 overflow-y-auto px-7">
-              <div className="mx-auto max-w-[760px] space-y-8 py-8">
-                {!turns.length && <div className="mx-auto max-w-[560px] pt-[10vh] text-center">
-                  <div className="mb-5 flex justify-center">{bot ? <BotAvatar bot={bot} size={72} /> : <ChannelAvatar size={72} />}</div>
-                  <h1 className="text-[26px] font-medium tracking-[-0.035em]">{bot ? `Say hi to ${bot.name}` : `${channel?.name ?? "Channel"} is ready`}</h1>
-                  <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : `${lead?.name ?? "The lead"} reads your message and hands parts of the work to the others, who work at the same time on their own models.`}</p>
-                </div>}
-                {turns.map((turn) => <CrewTurn key={turn.id} turn={turn} speaker={channel ? speakerOf(turn.id) : bot} bots={roster.bots}
-                  running={state.active.some((run) => run.runId === turn.id)} answer={setPrompt} />)}
-                <div ref={bottom} />
-              </div>
-            </div>
-            <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
+          : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
+            starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={status} openFile={preview.open} composerRef={composer}
+            notice={<>
               {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect your bots to their models."}</p>}
               {waitingChat && <button className="mb-3 text-xs text-accent" onClick={() => select("leadId" in waitingChat ? { kind: "channel", id: waitingChat.id } : { kind: "bot", id: waitingChat.id })}>
                 {`${waitingChat.name} is waiting for your approval`}</button>}
-              <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send()} running={running || queued}
-                onStop={() => { if (conversationId) void window.desktop.stop(conversationId).catch((failure) => setError(message(failure))); }}
-                sendDisabled={!prompt.trim() || !canSend} placeholder={bot ? `Message ${bot.name}...` : `Message ${channel?.name ?? "the channel"}...`}
-                above={review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
-                tools={<span className="flex min-w-0 items-center gap-1">
-                  {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
-                  <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>
-                </span>}
-                status={status} />
-            </div>
-          </>}
+            </>}
+            empty={<div className="mx-auto max-w-[560px] pt-[10vh] text-center">
+              <div className="mb-5 flex justify-center">{bot ? <BotAvatar bot={bot} size={64} /> : <ChannelAvatar size={64} />}</div>
+              <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{bot ? `Say hi to ${bot.name}` : `${channel?.name ?? "Channel"} is ready`}</h1>
+              <p className="mt-3 text-[13px] leading-5 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : `${lead?.name ?? "The lead"} reads your message and hands parts of the work to the others, who work at the same time on their own models.`}</p>
+            </div>} />}
       </DesktopLayout>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
         extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view) }))} />
