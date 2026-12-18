@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, Copy, Download, Eraser, Pencil, Pin, PinOff, Search, Settings2, Square, SquarePlus, Users, Coins } from "lucide-react";
+import { Braces, ChevronDown, Copy, Download, Eraser, Pencil, Pin, PinOff, Search, Settings2, Square, SquarePlus, Users, Coins } from "lucide-react";
 import { messageKey } from "../../../crew-chat-branches.js";
 import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
@@ -7,6 +7,7 @@ import { creditsLabel } from "../../components/TurnView.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
 import { delegations } from "../crew-events.js";
+import { Inspector } from "./Inspector.js";
 import { Menu, MOD, useMenu, type MenuEntry } from "./Menu.js";
 import { promptOf, replyText } from "./message-model.js";
 import { requestChat } from "./commands-bus.js";
@@ -25,6 +26,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
   const runs = useMemo(() => turns.map((turn) => turn.id), [turns]);
   const { meta, path } = useConversation(conversationId, runs);
   const [renaming, setRenaming] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
   const [name, setName] = useState("");
   const pill = useMenu(), pin = useMenu();
   const chat = view.selected!;
@@ -52,12 +54,14 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
     { id: "compact", label: "Compact context", icon: <Eraser size={15} />, disabled: working || !turns.length, run: () => requestChat({ type: "compact" }) },
     { kind: "separator", id: "s1" },
     { id: "copy", label: "Copy as Markdown", icon: <Copy size={15} />, disabled: !turns.length,
-      run: () => void chatApi.markdown(conversationId!).then((text) => window.desktop.copyText(text)).then(() => view.report("Copied the conversation as Markdown."), () => view.report("Couldn't copy. Use Download instead.")) },
+      run: () => void chatApi.markdown(conversationId!).then((text) => window.desktop.copyText(text)).then(() => requestChat({ type: "toast", text: "Copied as Markdown" }), () => view.report("Couldn't copy. Use Download instead.")) },
     { id: "download", label: "Download as .md", icon: <Download size={15} />, disabled: !turns.length, run: () => void chatApi.saveMarkdown(conversationId!).catch(report) },
     { kind: "separator", id: "s2" },
     { id: "usage", label: `Usage: ${creditsLabel(credits)}`, hint: "Credits this conversation used", icon: <Coins size={15} />, run: () => void window.desktop.openCredits().catch(report) },
     ...(bot ? [{ id: "rename", label: "Rename", icon: <Pencil size={15} />, run: () => { setName(bot.name); setRenaming(true); } }] : []),
     { id: "edit", label: bot ? "Edit profile" : "Edit channel", icon: <Settings2 size={15} />, run: editProfile },
+    { kind: "separator", id: "s3" },
+    { id: "inspect", label: "Inspector", hint: "Raw run events of this chat", icon: <Braces size={15} />, disabled: !turns.length, run: () => setInspecting(true) },
   ];
 
   return <>
@@ -77,6 +81,7 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
       {lead && <span className="crew-head-status hidden min-[1100px]:inline" title={lead.model}>{channel ? `${lead.name} · ` : ""}{modelName(lead.model)}</span>}
       {working && <button type="button" className="crew-head-button" title="Stop this turn" onClick={() => void window.desktop.stop(conversationId!).catch(report)}><Square size={11} className="fill-current" strokeWidth={0} />Stop</button>}
     </span>
+    {inspecting && <Inspector turns={turns} close={() => setInspecting(false)} />}
     {pill.anchor && <Menu label={`${bot?.name ?? channel?.name} menu`} anchor={pill.anchor} close={pill.close} entries={entries} />}
     {pin.anchor && meta.pinned && <Menu label="Pinned message" anchor={pin.anchor} close={pin.close} align="end" entries={[
       { kind: "heading", id: "text", label: pinnedText.replace(/\s+/g, " ").slice(0, 120) || "Pinned message" },

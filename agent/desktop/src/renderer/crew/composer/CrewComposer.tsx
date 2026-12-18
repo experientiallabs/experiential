@@ -8,6 +8,7 @@ import { emptyDraft, readDraft, writeDraft, type Draft } from "./drafts.js";
 import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Trigger } from "./keys.js";
 import { AttachmentTray, QueueList, SuggestList, type Suggestion } from "./pieces.js";
 import { builtinCommands, type CommandContext } from "./commands.js";
+import { chatPreferences } from "../chat/preferences.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -37,15 +38,13 @@ export interface CrewComposerProps {
   editLast(): boolean;
   command: CommandContext;
   above?: ReactNode;
+  /** A suggested next message, shown faded in the empty field; Tab uses it. */
+  suggestion?: string | null;
+  dismissSuggestion?(): void;
   accessories?: ReactNode;
   status?: ReactNode;
 }
 
-const SEND_KEY = "crew-send-key";
-/** "enter": Enter sends; "mod-enter": ⌘/Ctrl+Enter sends and Enter starts a new line. */
-export function sendKeySetting(): "enter" | "mod-enter" {
-  try { return localStorage.getItem(SEND_KEY) === "mod-enter" ? "mod-enter" : "enter"; } catch { return "enter"; }
-}
 
 export function CrewComposer(props: CrewComposerProps) {
   const { draftKey, conversationId, working, running, blocked, queue } = props;
@@ -85,7 +84,7 @@ export function CrewComposer(props: CrewComposerProps) {
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
   const placeholder = blocked ?? (attaching ? "Attaching files..." : draft.goal ? `Describe what ${props.name} should finish`
-    : draft.reply ? "Reply..." : running ? `${props.name} is working. Enter sends this into the running turn` : working ? `${props.name} is working. Enter queues this` : `Message ${props.name}`);
+    : draft.reply ? "Reply..." : props.suggestion && !working ? `${props.suggestion}  (Tab)` : running ? `${props.name} is working. Enter sends this into the running turn` : working ? `${props.name} is working. Enter queues this` : `Message ${props.name}`);
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
     setAttaching((count) => count + 1); setProblem(null);
@@ -172,8 +171,12 @@ export function CrewComposer(props: CrewComposerProps) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setIndex((current) => (current + (event.key === "ArrowDown" ? 1 : -1) + suggestions.length) % suggestions.length); return; }
       if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); suggestions[index]?.run(); return; }
     }
+    if (event.key === "Tab" && !draft.text && props.suggestion && !working && !event.shiftKey) {
+      event.preventDefault(); setText(props.suggestion, props.suggestion.length); props.dismissSuggestion?.(); return;
+    }
     if (event.key === "Escape") {
       if (trigger) { event.preventDefault(); setTrigger(null); return; }
+      if (!draft.text && props.suggestion) { event.preventDefault(); props.dismissSuggestion?.(); return; }
       if (draft.reply) { event.preventDefault(); setDraft((current) => ({ ...current, reply: null })); return; }
       if (running && !draft.text) { event.preventDefault(); props.stop(); return; }
       element.blur();
@@ -185,7 +188,7 @@ export function CrewComposer(props: CrewComposerProps) {
     }
     const mod = event.metaKey || event.ctrlKey;
     if (event.key === "Enter") {
-      const sendKey = sendKeySetting();
+      const sendKey = chatPreferences().sendKey;
       if (mod) { event.preventDefault(); void submit(working ? (running ? "queue" : "auto") : "auto"); return; }
       if (event.shiftKey || sendKey === "mod-enter") {
         if (sendKey === "mod-enter" && !event.shiftKey) {

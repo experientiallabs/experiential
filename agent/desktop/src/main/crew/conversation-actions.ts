@@ -53,6 +53,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
   let queueWrite: Promise<unknown> = Promise.resolve();
   const pending = new Map<string, Pending>();
   const endings = new Map<string, (() => void)[]>();
+  const suggestions = new Map<string, { runId: string; text: string | null }>();
   let emit: (name: string, payload?: unknown) => void = () => {};
 
   const conversationOf = (chat: CrewChat): string => {
@@ -369,6 +370,27 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       const { turns, path } = await history(id);
       const shown = new Set(path);
       return { ...latestContext(turns.filter((turn) => shown.has(turn.id))), window: null };
+    },
+    suggest: async (_ctx, chatValue) => {
+      const chat = chatValue as CrewChat;
+      const id = conversationOf(chat);
+      if (service.isWorking(id)) return null;
+      const { turns, path } = await history(id);
+      const last = turns.find((turn) => turn.id === path.at(-1));
+      if (!last) return null;
+      const cached = suggestions.get(id);
+      if (cached?.runId === last.id) return cached.text;
+      const words = runWords(last);
+      if (!words.bot) return null;
+      const gateway = await service.gatewayConnection();
+      const roster = crew.roster();
+      const model = (chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : roster.bots.find((bot) => bot.id === roster.channels.find((channel) => channel.id === chat.id)?.leadId))?.model;
+      const text = (await gatewayText(gateway, model ?? "experiential-small", [
+        { role: "system", content: "Suggest the single most likely next message the user will send, under 15 words, in their voice. Reply with the message only, no quotes. If nothing fits, reply with nothing." },
+        { role: "user", content: `User: ${words.user.slice(-4000)}\n\nAssistant: ${words.bot.slice(-8000)}` },
+      ], AbortSignal.timeout(20_000))).replace(/^["']|["']$/g, "").split("\n")[0]!.trim().slice(0, 200) || null;
+      suggestions.set(id, { runId: last.id, text });
+      return text;
     },
     pickFiles: async () => {
       const paths = await deps.openPaths();

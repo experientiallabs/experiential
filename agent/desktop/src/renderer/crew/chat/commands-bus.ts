@@ -3,7 +3,8 @@ import { useEffect, useRef } from "react";
 /** Requests the window header and menus make of the open chat. */
 export type ChatRequest =
   | { type: "find" | "start-fresh" | "compact" | "focus" }
-  | { type: "reveal"; key: string };
+  | { type: "reveal"; key: string }
+  | { type: "toast"; text: string };
 type Listener = (request: ChatRequest) => void;
 const listeners = new Set<Listener>();
 

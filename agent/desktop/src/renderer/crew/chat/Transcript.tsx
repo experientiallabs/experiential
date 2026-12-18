@@ -4,6 +4,7 @@ import { messageKey, siblings } from "../../../crew-chat-branches.js";
 import type { ConversationMeta } from "../../../crew-chat-types.js";
 import type { CrewBot, CrewChat, Turn } from "../../../shared.js";
 import { BotMessage } from "./BotMessage.js";
+import { MessageBoundary } from "./MessageBoundary.js";
 import type { MenuEntry } from "./Menu.js";
 import { narration } from "./activity/steps.js";
 import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
@@ -92,19 +93,20 @@ export function Transcript(props: TranscriptProps) {
       return true;
     },
     scrollToEnd,
-    reveal: (key) => {
-      const [runId] = key.split(":");
-      if (runId && !shown.some((turn) => turn.id === runId)) setLimit(Infinity);
-      requestAnimationFrame(() => {
-        const element = scroller.current?.querySelector<HTMLElement>(`[data-message="${CSS.escape(key)}"]`);
-        if (!element) return;
-        follow.current = false;
-        element.scrollIntoView({ block: "center" });
-        element.dataset.flash = "";
-        setTimeout(() => { delete element.dataset.flash; }, 1200);
-      });
-    },
+    reveal: (key) => reveal(key),
   }));
+  function reveal(key: string) {
+    const [runId] = key.split(":");
+    if (runId && !shown.some((turn) => turn.id === runId)) setLimit(Infinity);
+    requestAnimationFrame(() => {
+      const element = scroller.current?.querySelector<HTMLElement>(`[data-message="${CSS.escape(key)}"]`);
+      if (!element) return;
+      follow.current = false;
+      element.scrollIntoView({ block: "center" });
+      element.dataset.flash = "";
+      setTimeout(() => { delete element.dataset.flash; }, 1200);
+    });
+  }
 
   // Reaching the top loads the next window of earlier messages, keeping the reader's place.
   const top = useRef<HTMLDivElement>(null);
@@ -158,7 +160,7 @@ export function Transcript(props: TranscriptProps) {
   };
 
   let previousTime: number | null = null;
-  return <div className="relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
+  return <div className="crew-transcript-wrap relative flex min-h-0 flex-1 flex-col"><div ref={scroller} className="crew-transcript" role="log" aria-label="Conversation"
     onScroll={(event) => {
       const element = event.currentTarget;
       const end = element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK;
@@ -205,13 +207,18 @@ export function Transcript(props: TranscriptProps) {
           {fresh && <div className="crew-fresh-divider" role="separator" title="Messages above this line aren't sent to the bot">
             {meta.summaries[runId] ? "Earlier context summarized" : "Fresh start"}</div>}
           {unread && <div className="crew-new-divider" role="separator">New</div>}
-          <article className="crew-row-gap space-y-4" data-testid="turn" aria-label={`Message ${position + 1}`}>
+          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={`Message ${position + 1}`}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {(prompt.text || prompt.attachments.length > 0) && <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
-              react={react(userKey, runId)} openFile={props.openFile} />}
+              react={react(userKey, runId)} openFile={props.openFile} openQuote={(quote) => {
+                const line = quote.split("\n")[0]!.slice(0, 80);
+                const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
+                if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
+                else report("Source unavailable or changed.");
+              }} />}
             <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               model={prompt.model}
               running={running} segments={segmentsOf(turn)} raw={raw.has(runId)}
@@ -221,7 +228,7 @@ export function Transcript(props: TranscriptProps) {
               pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}
               versions={versionsOf(runId, "bot")} copy={() => copy(reply)} reply={() => props.reply(reply)} react={react(botKey, runId)}
               menu={botMenu} openFork={props.openFork} />
-          </article>
+          </article></MessageBoundary>
         </Fragment>;
       })}
       {props.after}

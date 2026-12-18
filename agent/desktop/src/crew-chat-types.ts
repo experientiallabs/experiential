@@ -133,6 +133,8 @@ export interface ChatApi {
   /** Saves Markdown to a file the user picks. False when they cancel. */
   saveMarkdown(conversationId: string, runId?: string): Promise<boolean>;
   context(conversationId: string): Promise<ContextUse>;
+  /** A short next message the user might send after the latest reply, or null. One small model call per reply. */
+  suggest(chat: CrewChat): Promise<string | null>;
   /** Opens a file picker and stages the chosen files. */
   pickFiles(): Promise<AttachmentRef[]>;
   /** Stages bytes the user dropped or pasted. */

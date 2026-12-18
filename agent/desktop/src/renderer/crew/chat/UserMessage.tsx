@@ -39,7 +39,7 @@ function BubbleEditor({ initial, save, cancel }: { initial: string; save(text: s
 }
 
 /** The user's message of one run: bubble, attachments, versions, reactions and actions. */
-export function UserMessage({ runId, text, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote }: {
+export function UserMessage({ runId, text, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote, openQuote }: {
   runId: string;
   text: string;
   attachments: string[];
@@ -55,6 +55,8 @@ export function UserMessage({ runId, text, attachments, ts, pinned, reactions, v
   react(reaction: string): void;
   openFile(path: string): void;
   steeredNote?: string;
+  /** Jumps to where a quoted passage came from. */
+  openQuote?(quote: string): void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -73,7 +75,8 @@ export function UserMessage({ runId, text, attachments, ts, pinned, reactions, v
     </div>}
     {editing ? <BubbleEditor initial={text} cancel={() => setEditing(false)} save={(next) => { setEditing(false); edit(next); }} />
       : text && <div className="crew-bubble" data-clipped={long && !expanded ? "" : undefined}>
-        {quote && <span className="crew-quote" title={quote}>{quote}</span>}
+        {quote && (openQuote ? <button type="button" className="crew-quote" title="Go to source" onClick={() => openQuote(quote)}>{quote}</button>
+          : <span className="crew-quote" title={quote}>{quote}</span>)}
         {body}
       </div>}
     {!editing && long && <button type="button" className="mt-1 text-[12px] text-muted hover:text-ink" onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show full message"}</button>}

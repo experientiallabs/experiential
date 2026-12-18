@@ -13,10 +13,12 @@ import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
 import { ApprovalCard, APPROVAL_BLOCKED_PLACEHOLDER, FilePane, PendingCards, QuestionCard, closeFilePane, openFilePane, useFilePaneTarget } from "./cards/index.js";
 import { FindBar } from "./FindBar.js";
+import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
 import { promptOf } from "./message-model.js";
 import { Transcript, type TranscriptHandle } from "./Transcript.js";
 import { useChatRequests } from "./commands-bus.js";
+import { useChatPreferences } from "./preferences.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import "./cards/register.js";
 
@@ -59,6 +61,10 @@ export function CrewChat(props: CrewChatProps) {
   const [spoken, setSpoken] = useState("");
   const [seenBefore, setSeenBefore] = useState<string | null>(null);
   const filePath = useFilePaneTarget(conversationId);
+  const preferences = useChatPreferences();
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(null), 4000); return () => clearTimeout(timer); }, [toast]);
   const name = view.bot?.name ?? view.channel?.name ?? "the bot";
   const reviews = view.reviews.filter((entry) => entry.conversationId === conversationId);
   const pathKey = path.join(",");
@@ -73,6 +79,14 @@ export function CrewChat(props: CrewChatProps) {
     if (!loaded || running || !lastRun || meta.lastSeen === lastRun) return;
     void chatApi.seen(conversationId, lastRun).catch(() => {});
   }, [loaded, running, lastRun, conversationId, meta.lastSeen]);
+  // One suggested next message per reply, when the user turned suggestions on.
+  useEffect(() => {
+    setSuggestion(null);
+    if (!preferences.suggestReplies || working || !lastRun) return;
+    let current = true;
+    void chatApi.suggest(chat).then((text) => { if (current) setSuggestion(text); }, () => {});
+    return () => { current = false; };
+  }, [preferences.suggestReplies, working, lastRun, conversationId]);
   // Screen readers hear how each turn ended.
   const previousActive = useRef<string | null>(null);
   useEffect(() => {
@@ -102,6 +116,7 @@ export function CrewChat(props: CrewChatProps) {
     else if (request.type === "start-fresh") act(() => startFresh(""));
     else if (request.type === "compact") act(() => chatApi.compact(chat));
     else if (request.type === "reveal") transcript.current?.reveal(request.key);
+    else if (request.type === "toast") setToast(request.text);
   });
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -175,7 +190,7 @@ export function CrewChat(props: CrewChatProps) {
   const review = props.review;
 
   return <div className="flex min-h-0 flex-1">
-    <div ref={column} className="flex min-w-0 flex-1 flex-col">
+    <div ref={column} className="crew-chat-column flex min-w-0 flex-1 flex-col" data-blank={!path.length && !working && !finding ? "" : undefined}>
       {finding && <FindBar conversationId={conversationId} root={column} close={() => { setFinding(false); props.composerRef.current?.focus(); }}
         onSearch={setSearchAll} openBranch={(runId) => act(() => chatApi.switchBranch(conversationId, runId))} />}
       <div className="px-7"><div className="mx-auto max-w-[760px]"><PendingCards conversationId={conversationId} botName={name} /></div></div>
@@ -188,7 +203,7 @@ export function CrewChat(props: CrewChatProps) {
           act(() => window.desktop.decideTool(review.id, "allow-once"));
           return true;
         }}
-        renderActivity={(turn, isRunning) => <TurnActivity turn={turn} running={isRunning} speaker={props.speakerOf(turn.id)} bots={view.roster.bots} queuedCount={queuedCount} hiddenTools={hiddenTools} />}
+        renderActivity={(turn, isRunning) => preferences.toolActivity && <TurnActivity turn={turn} running={isRunning} speaker={props.speakerOf(turn.id)} bots={view.roster.bots} queuedCount={queuedCount} hiddenTools={hiddenTools} />}
         renderCards={toolCards}
         renderEnding={(turn, latest, later) => {
           const prompt = promptOf(turn);
@@ -203,8 +218,10 @@ export function CrewChat(props: CrewChatProps) {
         after={running && activeRunId ? <div className="mt-6"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
           speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} /></div>
           : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? "Queued messages wait for you." : ""}</p>} />
+      {toast && <div className="crew-toast" role="status">{toast}</div>}
+      <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
-      <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
+      <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
         {props.notice}
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? "the channel"}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
@@ -215,6 +232,7 @@ export function CrewChat(props: CrewChatProps) {
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
             decide={(decision) => window.desktop.decideTool(review.id, decision)} />}
           accessories={composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
+          suggestion={suggestion} dismissSuggestion={() => setSuggestion(null)}
           status={props.status} />
       </div>
     </div>

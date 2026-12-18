@@ -129,3 +129,15 @@
 .crew-fork-head { display: flex; align-items: center; gap: 8px; height: 56px; flex: none; padding: 0 12px 0 16px; border-bottom: 1px solid var(--color-line); }
 @keyframes crew-panel-in { from { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { .crew-fork { animation: none; } }
+
+/* A blank conversation: the welcome and the message box sit together in the middle. */
+.crew-chat-column[data-blank] > .crew-transcript-wrap { flex: 0 1 auto; margin-top: auto; }
+.crew-chat-column[data-blank] > .crew-transcript-wrap .crew-transcript-column { padding-bottom: 0; }
+.crew-chat-column[data-blank] > .crew-transcript-wrap .crew-transcript-column > div { padding-top: 0; }
+.crew-chat-column[data-blank] > .crew-dock { max-width: 680px; margin-bottom: auto; }
+.crew-quote-button { position: fixed; z-index: 40; translate: -50% calc(-100% - 6px); display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 12px; color: var(--color-ink); box-shadow: 0 3px 10px rgb(0 0 0 / .15); animation: crew-fade 100ms ease-out; }
+.crew-quote-button:hover:not(:disabled) { background: var(--color-hover); }
+button.crew-quote { cursor: pointer; text-align: left; width: 100%; }
+button.crew-quote:hover { color: var(--color-ink); }
+.crew-dialog.crew-inspector { width: min(880px, calc(100% - 48px)); }
