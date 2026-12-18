@@ -1,4 +1,4 @@
-import { FileText, ImageOff, Settings } from "lucide-react";
+import { FileText, ImageOff } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { GithubRefInfo } from "../../../../crew-chat-web-types.js";
 import { openSettings, settingsSections as builtInSections } from "../../../components/SettingsDialog.js";
@@ -94,7 +94,7 @@ export function SettingsLink({ href, children }: { href: string; children: React
   const section = name ? resolveSettingsSection(name, builtIn, extra) : null;
   if (!section) return <span className="md-link-inert" title="This settings page does not exist">{children}</span>;
   return <button type="button" className="md-link md-settings-link" title="Open in Settings" onClick={(event) => openSettings(section, event.currentTarget)}>
-    <Settings size={12} aria-hidden />{children}
+    {children}
   </button>;
 }
 

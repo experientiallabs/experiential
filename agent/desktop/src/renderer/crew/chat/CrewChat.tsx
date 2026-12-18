@@ -98,8 +98,8 @@ export function CrewChat(props: CrewChatProps) {
     previousActive.current = activeRunId;
     if (!ended || ended === activeRunId) return;
     const turn = turns.find((entry) => entry.id === ended);
-    // The reply's opening words are read once, then the live region empties so it never repeats the log.
-    if (turn) setSpoken(announcement(turn, props.speakerOf(ended)?.name ?? name) ?? "");
+    // The outcome only: the reply itself is in the log (role="log"), so it is never read twice.
+    if (turn) setSpoken((announcement(turn, props.speakerOf(ended)?.name ?? name) ?? "").replace(/: [\s\S]*$/, ""));
   }, [activeRunId, turns]);
   useEffect(() => { if (!spoken) return; const timer = setTimeout(() => setSpoken(""), 1500); return () => clearTimeout(timer); }, [spoken]);
   useEffect(() => { if (reviews.length) setSpoken(`${props.speakerOf(activeRunId ?? "")?.name ?? name} needs your approval`); }, [reviews.length]);

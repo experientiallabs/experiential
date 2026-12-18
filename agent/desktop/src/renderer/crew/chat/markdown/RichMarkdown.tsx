@@ -1,5 +1,5 @@
 import katex from "katex";
-import { Children, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from "react";
+import { Children, isValidElement, memo, useMemo, useRef, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -147,10 +147,19 @@ const Block = memo(function Block({ text, plugins }: { text: string; plugins: Pl
  */
 export const RichMarkdown = memo(function RichMarkdown({ content, streaming, conversationId, botNames, onInsert, onOpenFile }: RichMarkdownProps) {
   const names = (botNames ?? []).join("\u0000");
+  // Renderers stay the same functions while the callbacks change identity, so cards (a drawn diagram,
+  // a preview's view) keep their state across parent renders.
+  const callbacks = useRef({ onInsert, onOpenFile });
+  callbacks.current = { onInsert, onOpenFile };
+  const canInsert = Boolean(onInsert);
+  const canOpen = Boolean(onOpenFile);
   const plugins = useMemo<Plugins>(() => ({
     remark: [remarkGfm, [remarkMath, { singleDollarTextMath: true }], [remarkInline, { botNames: names ? names.split("\u0000") : [], paths: true }]],
-    components: components({ onInsert, onOpenFile }),
-  }), [names, onInsert, onOpenFile]);
+    components: components({
+      onInsert: canInsert ? (text) => callbacks.current.onInsert?.(text) : undefined,
+      onOpenFile: canOpen ? (path) => callbacks.current.onOpenFile?.(path) : undefined,
+    }),
+  }), [names, canInsert, canOpen]);
   const view = useMemo(() => streaming ? splitBlocks(content) : { blocks: [content], open: null }, [content, streaming]);
   return <div className="md-root" data-testid="rich-markdown" data-conversation={conversationId ?? undefined} aria-busy={streaming || undefined}>
     {view.blocks.map((block, index) => <Block key={index} text={block} plugins={plugins} />)}

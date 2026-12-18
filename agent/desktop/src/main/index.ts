@@ -15,6 +15,7 @@ import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { conversationActions } from "./crew/conversation-actions.js";
+import { HtmlPreviews } from "./crew/chat/web.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 
 const ORIGIN = "exp-code://app";
@@ -32,6 +33,7 @@ const appTitle = variant === "crew" ? "exp-code Crew" : "exp-code";
 const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
+const htmlPreviews = new HtmlPreviews();
 let service: DesktopService;
 let connectors: DesktopConnectors;
 let loginController: AbortController | null = null;
@@ -61,15 +63,17 @@ async function openWindow(): Promise<void> {
   isolated.setPermissionCheckHandler(() => false);
   const assets: Record<string, [string, string]> = {
     "/index.html": ["index.html", "text/html"], "/app.js": [variant === "crew" ? "crew.js" : "app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
-    "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
+    "/diagrams.js": ["diagrams.js", "text/javascript"], "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
   };
   isolated.protocol.handle("exp-code", async (request) => {
     const url = new URL(request.url);
+    // Crew's HTML previews: pages the window handed over, served under their own no-script, no-network policy.
+    if (url.host === "preview") return htmlPreviews.response(request);
     const asset = url.host === "app" ? assets[url.pathname] : undefined;
     if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
       "content-type": asset[1],
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src exp-code://preview",
       "X-Content-Type-Options": "nosniff",
     } });
   });
@@ -185,6 +189,8 @@ if (ownsLock) void app.whenReady().then(async () => {
       openSettings: () => emit({ type: "open-settings" }),
       workingDirectory: (id) => service.store.workingDirectory(id),
       approvals: service.approvals,
+      previews: htmlPreviews,
+      githubToken: () => connectors.githubToken(),
       updateBot: async (botId, patch) => {
         const bot = crew.roster().bots.find((entry) => entry.id === botId);
         if (!bot) throw new Error("This bot no longer exists.");
