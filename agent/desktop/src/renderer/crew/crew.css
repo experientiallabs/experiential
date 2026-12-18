@@ -21,22 +21,21 @@
 @import "./screen/cross.css";
 @import "./browser/browser.css";
 .crew-avatar {
-  --avatar: light-dark(#168a49, #b6f7c8);
-  --avatar-ink: light-dark(#ffffff, #0a0a0a);
+  --avatar: var(--avatar-green);
   position: relative; display: grid; place-items: center; flex: none; border-radius: 999px;
   background: var(--avatar); color: var(--avatar-ink); font-weight: 650; letter-spacing: -.02em; user-select: none;
 }
-.crew-avatar[data-color="blue"] { --avatar: light-dark(#2563c9, #a9c8ff); }
-.crew-avatar[data-color="violet"] { --avatar: light-dark(#6d4bc4, #cbb8ff); }
-.crew-avatar[data-color="amber"] { --avatar: light-dark(#a35d00, #ffd28a); }
-.crew-avatar[data-color="rose"] { --avatar: light-dark(#be3455, #ffb3c4); }
-.crew-avatar[data-color="slate"] { --avatar: light-dark(#4b5563, #cfd5dd); }
-.crew-avatar[data-color="teal"] { --avatar: light-dark(#0f7c78, #9fe8e1); }
-.crew-avatar[data-color="coral"] { --avatar: light-dark(#b8452a, #ffbfa8); }
-.crew-avatar[data-color="cyan"] { --avatar: light-dark(#0a7491, #a3e4f5); }
-.crew-avatar[data-color="pink"] { --avatar: light-dark(#b02f87, #ffb8e6); }
-.crew-avatar[data-color="lime"] { --avatar: light-dark(#4f7a00, #d2f28a); }
-.crew-avatar[data-color="indigo"] { --avatar: light-dark(#4a50c8, #bfc3ff); }
+.crew-avatar[data-color="blue"] { --avatar: var(--avatar-blue); }
+.crew-avatar[data-color="violet"] { --avatar: var(--avatar-violet); }
+.crew-avatar[data-color="amber"] { --avatar: var(--avatar-amber); }
+.crew-avatar[data-color="rose"] { --avatar: var(--avatar-rose); }
+.crew-avatar[data-color="slate"] { --avatar: var(--avatar-slate); }
+.crew-avatar[data-color="teal"] { --avatar: var(--avatar-teal); }
+.crew-avatar[data-color="coral"] { --avatar: var(--avatar-coral); }
+.crew-avatar[data-color="cyan"] { --avatar: var(--avatar-cyan); }
+.crew-avatar[data-color="pink"] { --avatar: var(--avatar-pink); }
+.crew-avatar[data-color="lime"] { --avatar: var(--avatar-lime); }
+.crew-avatar[data-color="indigo"] { --avatar: var(--avatar-indigo); }
 .crew-avatar > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .crew-avatar[data-crop="rounded"] { border-radius: 22%; }
 .crew-avatar[data-crop="square"] { border-radius: 0; }
@@ -259,8 +258,6 @@
 @media (max-width: 960px) { .crew-map-hint { display: none; } .crew-map-composer { width: calc(100% - 200px); left: 24px; translate: none; } }
 /* confirm */
 .crew-confirm { width: min(420px, calc(100% - 48px)); }
-.button.danger { background: var(--color-danger); color: var(--color-on-accent); border-color: var(--color-danger); padding: 11px 16px; font-size: 13px; }
-.button.danger:hover { filter: brightness(.94); }
 /* departments: map card actions, pause, hand-offs */
 .crew-map-card { cursor: pointer; }
 .crew-map-model { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--color-muted); }

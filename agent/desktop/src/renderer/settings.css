@@ -42,8 +42,7 @@
 .settings-status[data-connected] i { background: var(--color-accent); }
 .settings-value { overflow-wrap: anywhere; color: var(--color-ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 .settings-kbd { flex: none; padding: 2px 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; color: var(--color-ink-soft); font: 12px var(--font-sans); }
-.settings-sheet .button { padding: 6px 12px; border-radius: 6px; white-space: nowrap; }
-.settings-sheet .button.primary { padding: 8px 12px; font-size: 12px; }
+.settings-sheet .button { white-space: nowrap; }
 .settings-archive-list li, .settings-skill-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
 .settings-archive-list li + li, .settings-skill-list li + li { border-top: 1px solid var(--color-line); }
 .settings-archive-list .settings-thread strong { font-size: 13px; }

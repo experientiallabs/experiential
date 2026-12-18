@@ -1,0 +1,68 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { IconButton } from "./IconButton.js";
+import { useUiText } from "./text.js";
+
+/** How long a notice stays: the undo window. */
+export const TOAST_MS = 6000;
+/** At most this many at once; the oldest leaves first. */
+export const TOAST_LIMIT = 3;
+
+export interface ToastOptions { undo?(): void | Promise<unknown>; action?: { label: string; run(): void } }
+export interface ToastItem extends ToastOptions { id: number; text: string }
+type Push = (text: string, options?: ToastOptions) => number;
+
+const ToastContext = createContext<{ push: Push; dismiss(id: number): void } | null>(null);
+
+/** Adds a toast to a list, keeping only the newest `TOAST_LIMIT`. */
+export function addToast(current: readonly ToastItem[], next: ToastItem): ToastItem[] {
+  return [...current.slice(-(TOAST_LIMIT - 1)), next];
+}
+
+/**
+ * The one transient notice ("Archived Nova. Undo"): bottom-start, above the composer (the palette opens
+ * at the top, so they never meet), 340px at most, surface card with the popover shadow, 6 seconds,
+ * paused while hovered or focused. Wrap the app once; call `useToast()` anywhere below it.
+ */
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const words = useUiText();
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const next = useRef(1);
+  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const dismiss = useCallback((id: number) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+  const arm = useCallback((id: number) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.set(id, setTimeout(() => dismiss(id), TOAST_MS));
+  }, [dismiss]);
+  const push = useCallback<Push>((text, options = {}) => {
+    const id = next.current++;
+    setToasts((current) => addToast(current, { id, text, ...options }));
+    arm(id);
+    return id;
+  }, [arm]);
+  useEffect(() => () => { for (const timer of timers.current.values()) clearTimeout(timer); }, []);
+  const hold = (id: number) => clearTimeout(timers.current.get(id));
+  return <ToastContext.Provider value={{ push, dismiss }}>
+    {children}
+    <div className="ui-toasts" aria-live="polite">
+      {toasts.map((toast) => <div key={toast.id} role="status" className="ui-toast"
+        onPointerEnter={() => hold(toast.id)} onPointerLeave={() => arm(toast.id)} onFocus={() => hold(toast.id)} onBlur={() => arm(toast.id)}>
+        <span className="ui-toast-text">{toast.text}</span>
+        {toast.undo && <button type="button" className="ui-toast-action" onClick={() => { dismiss(toast.id); void toast.undo!(); }}>{words.undo}</button>}
+        {toast.action && <button type="button" className="ui-toast-action" onClick={() => { dismiss(toast.id); toast.action!.run(); }}>{toast.action.label}</button>}
+        <IconButton label={words.dismiss} size={24} icon={<X size={14} />} onClick={() => dismiss(toast.id)} />
+      </div>)}
+    </div>
+  </ToastContext.Provider>;
+}
+
+/** Shows a toast; returns its id for `dismiss`. Throws outside a ToastProvider so a missing provider fails loudly. */
+export function useToast(): { push: Push; dismiss(id: number): void } {
+  const context = useContext(ToastContext);
+  if (!context) throw new Error("useToast needs a ToastProvider above it.");
+  return context;
+}

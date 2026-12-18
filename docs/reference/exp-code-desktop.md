@@ -789,6 +789,10 @@ The renderer lives in `agent/desktop/src/renderer/`, the Electron host in
 `agent/desktop/src/main/`, and the narrow IPC contract in `agent/desktop/src/shared.ts`.
 The runner, authentication, gateway selection, and model discovery are reused from `agent/src/`.
 Changes to chat presentation currently belong in this copy independently of other clients.
+Shared controls (buttons, dialogs, menus, tabs, toasts, form controls, avatars, model names, credits,
+approval cards, the media viewer) and the design tokens they use live in `agent/desktop/src/renderer/ui/`
+and `style.css`; `ui/UI.md` lists each one. `EXP_UI_GALLERY=1 npm --prefix agent/desktop run test:e2e -- ui-gallery`
+renders them all headless in light, dark and at 780px for review.
 
 ## Verification
 

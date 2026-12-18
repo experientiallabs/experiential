@@ -24,12 +24,13 @@ function wellFormed(svg: string) {
 }
 
 describe("avatar colors", () => {
-  it("mirrors crew.css exactly, all twelve colors", () => {
+  it("mirrors the avatar palette tokens in style.css exactly, all twelve colors, and crew.css uses them", () => {
+    const tokens = readFileSync(fileURLToPath(new URL("../../style.css", import.meta.url)), "utf8");
     const css = readFileSync(fileURLToPath(new URL("../crew.css", import.meta.url)), "utf8");
     for (const color of crewColors) {
       const { light, dark } = avatarColors[color];
-      const line = color === "green" ? `--avatar: light-dark(${light}, ${dark})` : `[data-color="${color}"] { --avatar: light-dark(${light}, ${dark}); }`;
-      expect(css).toContain(line);
+      expect(tokens).toContain(`--avatar-${color}: light-dark(${light}, ${dark});`);
+      expect(css).toContain(color === "green" ? "--avatar: var(--avatar-green);" : `[data-color="${color}"] { --avatar: var(--avatar-${color}); }`);
     }
   });
 
