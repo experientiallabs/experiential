@@ -52,7 +52,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 |---|---|---|
 | `sidebarSections` (`sidebar.ts`) | `render(view)` | Sidebar, below Bots and Channels. `Section` from `CrewSidebar.tsx` gives the same heading. |
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
-| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. | `openProfileTab(id)` from the same file shows the right panel and opens a tab (or `"about"`).
+| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel; `openProfileTab(id)` from the same file shows the panel and opens a tab (or `"about"`). |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |
 | `settingsSections` (`settings.ts`) | `label`, `render(view)` | Settings, after the app's own sections. |
