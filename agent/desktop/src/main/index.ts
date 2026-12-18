@@ -183,6 +183,15 @@ if (ownsLock) void app.whenReady().then(async () => {
         await shell.openExternal(url);
       },
       openSettings: () => emit({ type: "open-settings" }),
+      workingDirectory: (id) => service.store.workingDirectory(id),
+      saveCopyPath: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
+        return result.canceled ? null : result.filePath ?? null;
+      },
+      saveFileAs: async (defaultName) => {
+        const result = await dialog.showSaveDialog(window!, { title: "Save", defaultPath: join(app.getPath("downloads"), defaultName) });
+        return result.canceled ? null : result.filePath ?? null;
+      },
       savePath: async (defaultName) => {
         const result = await dialog.showSaveDialog(window!, { title: "Save as Markdown", defaultPath: join(app.getPath("downloads"), defaultName), filters: [{ name: "Markdown", extensions: ["md"] }] });
         return result.canceled ? null : result.filePath ?? null;
