@@ -2,6 +2,7 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
+import { browserPacks } from "./areas/browser.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
@@ -12,6 +13,7 @@ export const th: Messages = {
   ...autoChatPacks["th"],
   ...queuePacks["th"],
   ...p6MediaPacks["th"],
+  ...browserPacks["th"],
   ...chatSlotsPacks["th"],
   ...dedupePacks["th"],
   ...knowledgePanesPacks["th"],

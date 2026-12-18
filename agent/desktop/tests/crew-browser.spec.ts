@@ -270,7 +270,7 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     await from.selectOption({ label: "Firefox · default-release" });
     await dialog.getByRole("textbox").fill("github.com");
     await dialog.getByRole("button", { name: "Import" }).click();
-    await expect(dialog.getByText("Imported 1 cookies for github.com.")).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("Imported 1 cookie for github.com.")).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath("browser-import-firefox-light.png") });
     if (process.platform === "darwin") {
       await dialog.getByRole("button", { name: "Done" }).click();
@@ -279,7 +279,7 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
       await dialog.getByRole("combobox").selectOption({ label: "Safari · Default" });
       await dialog.getByRole("textbox").fill("example.org");
       await dialog.getByRole("button", { name: "Import" }).click();
-      await expect(dialog.getByText("Imported 1 cookies for example.org.")).toBeVisible({ timeout: 15_000 });
+      await expect(dialog.getByText("Imported 1 cookie for example.org.")).toBeVisible({ timeout: 15_000 });
     }
     expect(errors).toEqual([]);
   } finally {

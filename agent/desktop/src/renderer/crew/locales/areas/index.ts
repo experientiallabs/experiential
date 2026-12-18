@@ -13,4 +13,5 @@ import { p6MediaEn } from "./p6-media.js";
 import { knowledgePanesEn } from "./knowledge-panes.js";
 /** Every area's English text. Merged into `en`; each translated pack has its own copy of these keys. */
 import { knowledgeEn } from "./knowledge.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn } as const;
+import { browserEn } from "./browser.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn } as const;

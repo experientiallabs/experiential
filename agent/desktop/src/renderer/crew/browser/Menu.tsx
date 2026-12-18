@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Check, Minus, MoreHorizontal, Plus } from "lucide-react";
 import { PAGE_SIZES, ZOOM_LEVELS, type PanelState } from "../../../main/crew/browser/api.js";
+import { useT } from "../locales/use-locale.js";
 import { browserApi } from "./state.js";
 
 export interface MenuActions {
@@ -81,44 +82,46 @@ export function MenuItem({ children, onSelect, disabled, checked }: { children: 
 
 /** The browser's More menu: page size, zoom, typing, pointing, sign-ins, views and recovery. */
 export function MoreMenu({ botId, state, holds, actions }: { botId: string; state: PanelState | null; holds: boolean; actions: MenuActions }) {
+  const t = useT();
   const zoom = state?.zoom ?? 1;
   const levels = ZOOM_LEVELS as readonly number[];
   const index = levels.indexOf(zoom);
   const setZoom = (value: number | undefined) => { if (value !== undefined) void browserApi.setZoom(botId, value).catch(() => {}); };
   const running = state?.status === "running";
-  return <Popover label="More browser actions" icon={<MoreHorizontal size={15} />}>{(close) => {
+  return <Popover label={t("browser.menu.more")} icon={<MoreHorizontal size={15} />}>{(close) => {
     const run = (action: () => void) => () => { close(); action(); };
     return <>
-      <div className="bb-menu-label" id={`bb-size-${botId}`}>Page size</div>
+      <div className="bb-menu-label" id={`bb-size-${botId}`}>{t("browser.menu.pageSize")}</div>
       <div role="group" aria-labelledby={`bb-size-${botId}`}>
-        {PAGE_SIZES.map((size) => <MenuItem key={size.id} checked={(state?.size ?? "desktop") === size.id} disabled={!running} onSelect={run(() => actions.setSize(size.id))}>{size.label}</MenuItem>)}
+        {PAGE_SIZES.map((size) => <MenuItem key={size.id} checked={(state?.size ?? "desktop") === size.id} disabled={!running} onSelect={run(() => actions.setSize(size.id))}>{t(`browser.menu.size.${size.id}`)}</MenuItem>)}
       </div>
-      <div className="bb-menu-zoom" role="group" aria-label="Zoom">
-        <span className="flex-1">Zoom</span>
-        <button type="button" role="menuitem" className="icon-button" aria-label="Zoom out" disabled={!holds || index <= 0} onClick={() => setZoom(levels[index - 1])}><Minus size={13} /></button>
-        <button type="button" role="menuitem" className="bb-zoom-value" aria-label="Reset zoom" title={holds ? "Reset to 100%" : "Take control to zoom"} disabled={!holds || zoom === 1} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
-        <button type="button" role="menuitem" className="icon-button" aria-label="Zoom in" disabled={!holds || index >= levels.length - 1} onClick={() => setZoom(levels[index + 1])}><Plus size={13} /></button>
+      <div className="bb-menu-zoom" role="group" aria-label={t("browser.menu.zoom")}>
+        <span className="flex-1">{t("browser.menu.zoom")}</span>
+        <button type="button" role="menuitem" className="icon-button" aria-label={t("browser.menu.zoomOut")} disabled={!holds || index <= 0} onClick={() => setZoom(levels[index - 1])}><Minus size={13} /></button>
+        <button type="button" role="menuitem" className="bb-zoom-value" aria-label={t("browser.menu.resetZoom")} title={holds ? t("browser.menu.resetTitle") : t("browser.menu.takeToZoom")} disabled={!holds || zoom === 1} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+        <button type="button" role="menuitem" className="icon-button" aria-label={t("browser.menu.zoomIn")} disabled={!holds || index >= levels.length - 1} onClick={() => setZoom(levels[index + 1])}><Plus size={13} /></button>
       </div>
       <hr />
-      <MenuItem disabled={!running} onSelect={run(actions.typeText)}>Type or paste text...</MenuItem>
-      <MenuItem disabled={!running} onSelect={run(actions.typeSecret)}>Type a password or code...</MenuItem>
-      <MenuItem disabled={!running} onSelect={run(actions.point)}>Point at page...</MenuItem>
-      <MenuItem onSelect={run(actions.importSignIn)}>Import a sign-in...</MenuItem>
+      <MenuItem disabled={!running} onSelect={run(actions.typeText)}>{t("browser.menu.typeText")}</MenuItem>
+      <MenuItem disabled={!running} onSelect={run(actions.typeSecret)}>{t("browser.menu.typeSecret")}</MenuItem>
+      <MenuItem disabled={!running} onSelect={run(actions.point)}>{t("browser.menu.point")}</MenuItem>
+      <MenuItem onSelect={run(actions.importSignIn)}>{t("browser.menu.import")}</MenuItem>
       <hr />
-      <MenuItem onSelect={run(actions.popOut.toggle)}>{actions.popOut.open ? "Close the floating view" : "Pop out (picture in picture)"}</MenuItem>
-      <MenuItem onSelect={run(actions.maximize.toggle)}>{actions.maximize.open ? "Restore size" : "Maximize (fill the app window)"}</MenuItem>
-      <MenuItem onSelect={run(actions.fullScreen)}>Full screen (whole display)</MenuItem>
+      <MenuItem onSelect={run(actions.popOut.toggle)}>{actions.popOut.open ? t("browser.menu.closeFloating") : t("browser.menu.popOut")}</MenuItem>
+      <MenuItem onSelect={run(actions.maximize.toggle)}>{actions.maximize.open ? t("browser.live.restore") : t("browser.live.maximize")}</MenuItem>
+      <MenuItem onSelect={run(actions.fullScreen)}>{t("browser.menu.fullScreen")}</MenuItem>
       <hr />
-      <MenuItem onSelect={run(actions.reconnect)}>Reconnect view</MenuItem>
-      <MenuItem onSelect={run(actions.restart)}>Restart browser...</MenuItem>
-      {actions.exportSteps && <MenuItem onSelect={run(actions.exportSteps)}>Export steps...</MenuItem>}
-      <MenuItem onSelect={run(() => void browserApi.openFolder(botId))}>Open downloads folder</MenuItem>
+      <MenuItem onSelect={run(actions.reconnect)}>{t("browser.menu.reconnect")}</MenuItem>
+      <MenuItem onSelect={run(actions.restart)}>{t("browser.menu.restart")}</MenuItem>
+      {actions.exportSteps && <MenuItem onSelect={run(actions.exportSteps)}>{t("browser.menu.export")}</MenuItem>}
+      <MenuItem onSelect={run(() => void browserApi.openFolder(botId))}>{t("browser.menu.downloads")}</MenuItem>
     </>;
   }}</Popover>;
 }
 
 /** A small modal with one field: typed text, or a password or code that never leaves the page. */
 export function TypeDialog({ secret, close, send }: { secret: boolean; close: () => void; send: (text: string) => Promise<void> }) {
+  const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState("");
@@ -129,17 +132,17 @@ export function TypeDialog({ secret, close, send }: { secret: boolean; close: ()
     setBusy(true); setProblem("");
     try { await send(value); setValue(""); ref.current?.close(); } catch (error) { setProblem((error as Error).message); setBusy(false); }
   }
-  const title = secret ? "Type a password or code into the selected field" : "Type into the selected page field";
+  const title = secret ? t("browser.type.secretTitle") : t("browser.type.title");
   return <dialog ref={ref} className="bb-dialog" aria-label={title} onClose={close}>
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <h2>{title}</h2>
-      {secret ? <input className="bb-input" type="password" autoComplete="off" aria-label="Password or code" autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
-        : <textarea className="bb-input" aria-label="Text for the page" placeholder="Type or paste text" rows={4} autoFocus value={value} onChange={(event) => setValue(event.target.value)} />}
-      {secret && <p className="bb-note">It goes only to the page. The app does not keep, log or show it.</p>}
+      {secret ? <input className="bb-input" type="password" autoComplete="off" aria-label={t("browser.type.secretLabel")} autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
+        : <textarea className="bb-input" aria-label={t("browser.type.label")} placeholder={t("browser.type.placeholder")} rows={4} autoFocus value={value} onChange={(event) => setValue(event.target.value)} />}
+      {secret && <p className="bb-note">{t("browser.type.secretNote")}</p>}
       {problem && <p role="alert" className="bb-problem">{problem}</p>}
       <div className="bb-dialog-actions">
-        <button type="button" className="button" onClick={() => ref.current?.close()}>Cancel</button>
-        <button type="submit" className="button primary" disabled={!value || busy}>Type</button>
+        <button type="button" className="button" onClick={() => ref.current?.close()}>{t("common.cancel")}</button>
+        <button type="submit" className="button primary" disabled={!value || busy}>{t("browser.type.submit")}</button>
       </div>
     </form>
   </dialog>;
