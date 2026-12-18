@@ -80,7 +80,8 @@ test("Crew chat slots: a file of the bot's Library opens beside the chat and is 
     await idle(page);
 
     await openProfileTab(page, "Library");
-    const opener = page.locator(".files-lib-row").filter({ hasText: "notes.md" });
+    // The file shows under "Changed in this chat" and in the folder list; both open the same pane.
+    const opener = page.locator(".files-lib-row").filter({ hasText: "notes.md" }).first();
     await opener.click();
     const pane = page.getByRole("complementary", { name: "notes.md" });
     await expect(pane.getByText("Ship on Friday.")).toBeVisible();
@@ -141,6 +142,8 @@ test("Crew chat slots: a room's empty line, /schedule in the slash menu and its 
     await row.click();
     await expect(box(page)).toHaveValue(/^\/schedule ?$/);
     await box(page).fill("/schedule Post the standup notes");
+    await expect(box(page)).toHaveValue("/schedule Post the standup notes");
+    await expect(menu).toHaveCount(0);
     await box(page).press("Enter");
     const dialog = page.getByRole("dialog", { name: "Schedule a message" });
     await expect(dialog.getByRole("textbox", { name: "Message for Launch team" })).toHaveValue("Post the standup notes");

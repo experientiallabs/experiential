@@ -18,6 +18,8 @@ export function Menu({ entries, anchor, label, close, align = "start", placement
 }) {
   const list = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(document.activeElement);
+  // A menu opened inside a modal dialog lives in that dialog's top layer, or the dialog would cover it.
+  const layer = useRef<Element>(opener.current?.closest("dialog[open]") ?? document.body);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const typed = useRef({ text: "", at: 0 });
   const items = () => [...list.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not([disabled])") ?? []];
@@ -48,7 +50,10 @@ export function Menu({ entries, anchor, label, close, align = "start", placement
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("blur", blur);
       window.removeEventListener("resize", blur);
-      if (opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
+      // Back to the opener only when focus went nowhere: an item that moved focus (Rename's field) keeps it.
+      const now = document.activeElement;
+      const lost = !now || now === document.body || list.current?.contains(now);
+      if (lost && opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
     };
   }, []);
 
@@ -88,7 +93,7 @@ export function Menu({ entries, anchor, label, close, align = "start", placement
         {entry.shortcut && <kbd className="crew-chat-kbd">{entry.shortcut}</kbd>}
       </button>;
     })}
-  </div>, document.body);
+  </div>, layer.current);
 }
 
 /** Open/close state for a menu anchored to its trigger button or a pointer position. */
