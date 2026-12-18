@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { RunEvent } from "../../../../shared.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
-import { formatCredits } from "../shell/api.js";
+import { Button, formatCredits } from "../../../ui/index.js";
 import { formatMoment, formatPercent } from "./format.js";
 import { classifyLimit, type LimitError } from "./limit.js";
 import { allowanceFor, refreshUsage, useAccountUsage } from "./usage.js";
@@ -47,8 +47,8 @@ function LimitCardBody({ limit, view }: { limit: LimitError; view: CrewView }) {
       {problem && <p role="alert" className="insights-danger">{t("insights.limit.openFailed")}</p>}
     </div>
     <div className="insights-limit-actions">
-      <button type="button" className="button" disabled={checking} onClick={() => void retry()}>{t(checking ? "insights.limit.checking" : "insights.limit.retry")}</button>
-      <button type="button" className="button primary" onClick={() => { setProblem(false); void window.desktop.openCredits().catch(() => setProblem(true)); }}>{t("insights.limit.openCredits")}</button>
+      <Button size="sm" disabled={checking} onClick={() => void retry()}>{t(checking ? "insights.limit.checking" : "insights.limit.retry")}</Button>
+      <Button size="sm" variant="primary" onClick={() => { setProblem(false); void window.desktop.openCredits().catch(() => setProblem(true)); }}>{t("insights.limit.openCredits")}</Button>
     </div>
   </section>;
 }

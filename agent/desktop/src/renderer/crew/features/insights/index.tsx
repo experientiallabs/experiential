@@ -5,7 +5,7 @@ import { composerAccessories } from "../../slots/composer.js";
 import { headerActions } from "../../slots/header.js";
 import { eventRenderer, messageRenderers } from "../../slots/messages.js";
 import { classifyLimit } from "./limit.js";
-import { overlays } from "../../slots/overlays.js";
+import { windowNotices } from "../../slots/notices.js";
 import { settingsSections } from "../../slots/settings.js";
 import type { SettingsSectionEntry } from "../../slots/types.js";
 import { ChatUsageChip, UsageRing } from "./ChatUsage.js";
@@ -21,4 +21,4 @@ messageRenderers.register(eventRenderer({ id: "insights-limit", event: "error",
   replaces: (event) => event.type === "error" && classifyLimit(event) !== null }));
 headerActions.register({ id: "insights-chip", order: 20, render: (view) => <ChatUsageChip view={view} /> });
 composerAccessories.register({ id: "insights-ring", order: 90, render: ({ view }) => <UsageRing view={view} /> });
-overlays.register({ id: "insights-storage", order: 20, render: () => <StorageNotice /> });
+windowNotices.register({ id: "insights-storage", order: 20, render: () => <StorageNotice /> });
