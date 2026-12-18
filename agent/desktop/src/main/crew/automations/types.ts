@@ -255,8 +255,8 @@ export interface Wait {
   problem?: string;
 }
 
-/** Limits on runs nobody watches: an automation's, a wait's or a check-back's. */
-export const UNATTENDED_LIMITS = { maxMinutes: 240, maxRequests: 400, maxDenials: 5 } as const;
+/** Limits on runs nobody watches live in ./unattended.ts (the one implementation). */
+export { UNATTENDED_LIMITS } from "./unattended.js";
 export const WAIT_LIMITS = { perBot: 10, total: 50, minHours: 1 / 60, maxHours: 168 } as const;
 /** Missed occurrences newer than this run late on catch-up; older ones are only logged. */
 export const CATCH_UP_WINDOW_MS = 12 * 60 * 60 * 1000;
