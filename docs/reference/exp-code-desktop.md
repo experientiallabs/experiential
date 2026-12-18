@@ -224,6 +224,24 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   a run ends; **Stop** withdraws it. The sidebar shows which chats are working, queued, waiting for a
   tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
   a link above the message box opens the next chat that waits.
+- **The chat.** While a bot works, **Enter** sends your message into the running turn (steering) and
+  **⌘/Ctrl+Enter** queues it for after the turn; the arrow beside Send also offers **Restart turn**.
+  Queued messages can be edited, deleted or sent into the turn; **Stop** keeps them until you send the
+  next one. Hover a message (or right-click it) to reply, copy, react, pin, see the Markdown source,
+  download it, edit your message (a new version with 1/2 arrows), regenerate the reply, or fork the
+  conversation from it. Edits, versions and fresh starts move the point the model continues from in
+  the conversation's transcript, so the model sees only the version on screen. **⌘F** finds text in
+  the chat (other versions are listed under it). The bot's menu in the header copies or downloads the
+  chat as Markdown, starts fresh, compacts older messages into a summary, shows the credits it used,
+  and opens an inspector of the raw run events. Type **/** at the start of a message for commands
+  (`/goal`, `/fork`, `/btw` for a side question kept out of the chat, `/new`, `/compact`, `/context`,
+  `/setup`, `/refine`, `/swarm`) and the bot's skills; **@** mentions a channel's members. Attach
+  files with **+**, drop or paste them; a paste of 900 characters or 12 lines becomes an attached file.
+  Replies render tables (search, sort, CSV), highlighted code, math, links with a preview card on hover,
+  and remote images only after **Load image**. Bots can ask for a key (saved privately in the chat's
+  folder), a sign-in, or a connector through cards in the chat. Settings → Chat chooses the send key,
+  suggested replies (off by default; one small model call per reply) and whether each turn's steps show.
+  The chat's state beside its runs (versions, pins, reactions, queue) is kept in `crew/chat/`.
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
