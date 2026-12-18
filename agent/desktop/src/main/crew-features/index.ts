@@ -1,6 +1,7 @@
 import { skills } from "./skills.js";
 import { board } from "./board.js";
 import type { CrewFeature } from "./types.js";
+import { memory } from "./memory.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -10,4 +11,5 @@ import type { CrewFeature } from "./types.js";
 export const crewFeatures: readonly CrewFeature[] = [
   skills,
   board,
+  memory,
 ];
