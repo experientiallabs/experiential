@@ -3,7 +3,6 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { teamFilesDir, writeBytesAtomic } from "./knowledge-io.js";
 import { describeDiff, diffSentences } from "./meetings-diff.js";
 import { currentVersion, describeHistory, emptyPlan, planFile, restorePlan, writePlan, type PlanDocument } from "./meetings-plan.js";
-import { audioSeconds, synthesizeSpeech } from "./meetings-speech.js";
 import { slugify, type MeetingEntry, type MeetingNotes, type MeetingStore } from "./meetings-store.js";
 import { clock } from "./meetings-transcribe.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
@@ -82,29 +81,10 @@ async function teamText(ctx: CrewFeatureContext, path: unknown, label: string): 
   return readFile(full, "utf8");
 }
 
-/** Where a spoken file goes in a working folder: `save_as` (made `.mp3`) or a name from the words. */
-export function speechTarget(saveAs: unknown, text: string, folder: "speech" | "voice-notes", at = new Date()): string {
-  if (typeof saveAs === "string" && saveAs.trim()) {
-    const clean = saveAs.trim().replace(/\\/g, "/");
-    return /\.mp3$/i.test(clean) ? clean : `${clean.replace(/\.[a-z0-9]{1,5}$/i, "")}.mp3`;
-  }
-  const stamp = at.toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  return `${folder}/${stamp}-${slugify(text.split(/\s+/).slice(0, 6).join(" "))}.mp3`;
-}
 
 const NOTE_ID = { type: "string", description: "The note's id, from meeting_notes_list." };
 
 export function meetingTools(plan: CrewRunPlan, ctx: CrewFeatureContext, deps: MeetingToolDeps): CrewTool[] {
-  const speak = async (args: Record<string, unknown>, folder: "speech" | "voice-notes", signal: AbortSignal) => {
-    const text = typeof args.text === "string" ? args.text : "";
-    const { bytes, model } = await synthesizeSpeech(await ctx.app.gateway(), text, { signal });
-    const root = await ctx.app.workingDirectory(plan.conversationId);
-    const target = speechTarget(args.save_as, text, folder);
-    const full = await insideFolder(root, target, "save_as");
-    await writeBytesAtomic(full, bytes);
-    const length = audioSeconds(bytes);
-    return { path: relative(root, full).split(sep).join("/"), length, model };
-  };
   const tools: CrewTool[] = [
     {
       name: "meeting_notes_list",
@@ -190,26 +170,6 @@ export function meetingTools(plan: CrewRunPlan, ctx: CrewFeatureContext, deps: M
         const before = await side(args.before_text, args.before_file, "before");
         const after = await side(args.after_text, args.after_file, "after");
         return describeDiff(diffSentences(before.text, after.text), { before: before.label, after: after.label });
-      },
-    },
-    {
-      name: "generate_speech",
-      description: "Speak text in a voice into an MP3 file in your working folder (not sent to the user). Answers the file's path and its length in seconds.",
-      parameters: { type: "object", properties: { text: { type: "string" }, save_as: { type: "string", description: "Path in your working folder; .mp3 is added." } }, required: ["text"], additionalProperties: false },
-      readOnly: false, approval: "never",
-      run: async (args, call) => {
-        const made = await speak(args, "speech", call.signal);
-        return `Saved ${made.path}${made.length === null ? "" : ` (${made.length.toFixed(1)} s)`} with ${made.model}.`;
-      },
-    },
-    {
-      name: "send_voice_note",
-      description: "Send the user a voice note: a short message spoken aloud, shown with your reply. Write it as speakable words, exactly as it should be said: no lists, links or Markdown.",
-      parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-      readOnly: false, approval: "never",
-      run: async (args, call) => {
-        const made = await speak({ text: args.text }, "voice-notes", call.signal);
-        return `Voice note ${made.path}${made.length === null ? "" : ` (${made.length.toFixed(1)} s)`}.`;
       },
     },
   ];

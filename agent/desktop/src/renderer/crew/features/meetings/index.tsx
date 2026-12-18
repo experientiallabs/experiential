@@ -7,7 +7,7 @@ import { profileTabs } from "../../slots/profile-tabs.js";
 import { sidebarSections } from "../../slots/sidebar.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
-import { MeetingNotesCard, MeetingReadCard, VoiceNoteCard } from "./MeetingCards.js";
+import { MeetingNotesCard, MeetingReadCard } from "./MeetingCards.js";
 import { MeetingsPage } from "./MeetingsPage.js";
 import { PlanTab } from "./PlanTab.js";
 import { recorder } from "./recorder.js";
@@ -58,5 +58,4 @@ overlays.register({ id: "meetings", render: (view) => <MeetingsOverlay key="meet
 headerActions.register({ id: "meetings-recording", order: 10, render: () => <RecordingIndicator key="meetings-recording" /> });
 messageRenderers.register(toolRenderer({ id: "meetings-post", tool: "post_meeting_notes", render: ({ tool }) => <MeetingNotesCard tool={tool} /> }));
 messageRenderers.register(toolRenderer({ id: "meetings-read", tool: "meeting_notes_read", render: ({ tool }) => <MeetingReadCard tool={tool} /> }));
-messageRenderers.register(toolRenderer({ id: "meetings-voice-note", tool: "send_voice_note", render: ({ tool, view }) => <VoiceNoteCard tool={tool} view={view} /> }));
 profileTabs.register({ id: "meetings-plan", label: "Plan", appliesTo: ["channel"], render: ({ channel }) => channel ? <PlanTab key={channel.id} channelId={channel.id} /> : null });

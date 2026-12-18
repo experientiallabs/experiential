@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { AUDIO_EXTENSIONS as HOST_EXTENSIONS, AUDIO_MAX_BYTES as HOST_MAX } from "../../../../main/crew-features/meetings.js";
-import { MeetingNotesCard, VoiceNoteCard } from "./MeetingCards.js";
+import { MeetingNotesCard } from "./MeetingCards.js";
 import { parseLine } from "./MeetingsPage.js";
 import { MAX_RECORDING_MS, nextStep, PAUSE_MS, PIECE_MAX_MS, PIECE_MIN_MS, SILENCE_STOP_MS } from "./recorder.js";
 import { AUDIO_EXTENSIONS, AUDIO_MAX_BYTES, clock, shortDate } from "./state.js";
@@ -42,10 +42,3 @@ it("renders the notes card from what the bot wrote", () => {
   expect(html).toContain("Open note");
 });
 
-it("renders a voice note with Play once it is made", () => {
-  const view = { conversationId: "c" } as unknown as CrewView;
-  const html = renderToStaticMarkup(<VoiceNoteCard view={view} tool={{ name: "send_voice_note", done: true, error: false, output: "Voice note voice-notes/a.mp3 (3.4 s).", args: { text: "Hello team." } }} />);
-  expect(html).toContain("Hello team.");
-  expect(html).toContain("0:03");
-  expect(html).toContain("Play");
-});

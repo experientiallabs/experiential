@@ -1,6 +1,5 @@
 import type { MeetingEntry } from "../../../../main/crew-features/meetings-store.js";
 import type { ToolView } from "../../../events.js";
-import type { CrewView } from "../../slots/types.js";
 import { clock, meetingsApi, meetingsPage, message, shortDate, useMeetings } from "./state.js";
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "") : [];
@@ -61,19 +60,3 @@ export function MeetingReadCard({ tool }: { tool: ToolView }) {
   </section>;
 }
 
-/** A voice note a bot sent: the words, its length, and Play (in the system player). */
-export function VoiceNoteCard({ tool, view }: { tool: ToolView; view: CrewView }) {
-  const match = /^Voice note (\S+\.mp3)(?: \(([\d.]+) s\))?/.exec(tool.output);
-  const words = typeof tool.args.text === "string" ? tool.args.text : "";
-  if (tool.error) return <section className="meetings-card" aria-label="Voice note"><p className="meetings-meta">Could not make the voice note: {tool.output}</p></section>;
-  const open = (show: boolean) => {
-    if (!match || !view.conversationId) return;
-    void meetingsApi.openVoiceNote(view.conversationId, match[1]!, show).catch((error) => view.report(message(error)));
-  };
-  return <section className="meetings-card" aria-label="Voice note">
-    <header><strong>Voice note</strong>{match?.[2] && <span className="meetings-meta">{clock(Number(match[2]) * 1000)}</span>}</header>
-    <p className="meetings-card-summary">{words}</p>
-    {!tool.done ? <p className="meetings-meta">Recording the voice note...</p>
-      : match && <footer><button type="button" className="button" onClick={() => open(false)}>Play</button><button type="button" className="button" onClick={() => open(true)}>Show in folder</button></footer>}
-  </section>;
-}

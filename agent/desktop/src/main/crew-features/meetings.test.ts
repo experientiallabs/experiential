@@ -7,7 +7,7 @@ import type { CrewRunPlan } from "../crew.js";
 import { teamFilesDir } from "./knowledge-io.js";
 import { meetings, resetMeetingsState, type MeetingsApi } from "./meetings.js";
 import { MeetingStore, noteFile, transcriptOf } from "./meetings-store.js";
-import { speechTarget, transcriptPage, TRANSCRIPT_PAGE_LINES } from "./meetings-tools.js";
+import { transcriptPage, TRANSCRIPT_PAGE_LINES } from "./meetings-tools.js";
 import type { CrewFeatureContext, CrewTool } from "./types.js";
 
 let root: string;
@@ -191,11 +191,6 @@ describe("helpers", () => {
     expect(() => transcriptPage(transcript, 3)).toThrow("The transcript has 2 pages.");
   });
 
-  it("names speech files", () => {
-    expect(speechTarget("intro", "x", "speech")).toBe("intro.mp3");
-    expect(speechTarget("a/b.wav", "x", "speech")).toBe("a/b.mp3");
-    expect(speechTarget(undefined, "Good morning team, quick update", "voice-notes", new Date("2026-12-17T09:30:00Z"))).toBe("voice-notes/2026-12-17-09-30-00-good-morning-team-quick-update.mp3");
-  });
 
   it("drops index entries whose file was deleted outside the app", async () => {
     let index = { version: 1 as const, notes: [] as never[] };

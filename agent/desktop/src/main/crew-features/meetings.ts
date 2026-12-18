@@ -12,7 +12,7 @@ import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 /**
  * Meeting notes: record this Mac's microphone or import a recording, transcribe it through the
  * gateway, keep it as a Markdown note in the team folder, and have a bot write the notes. Also the
- * channel plan (`room_plan`), `what_changed`, and the speech tools.
+ * channel plan (`room_plan`), `what_changed`.
  */
 
 export const AUDIO_MAX_BYTES = 100 * 1024 * 1024;
@@ -50,7 +50,6 @@ export interface MeetingsApi {
   planRead(channelId: string): Promise<PlanDocument>;
   planWrite(channelId: string, text: string, expected: number): Promise<PlanDocument>;
   planRestore(channelId: string, version: number): Promise<PlanDocument>;
-  openVoiceNote(conversationId: string, path: string, show: boolean): Promise<void>;
 }
 
 /** Live state of the feature: one per app (the feature host makes one context per feature). */
@@ -218,12 +217,6 @@ export const meetings = defineCrewFeature<MeetingsApi>({
       const next = restorePlan(doc, version, "You");
       if (next !== doc) await savePlan(ctx, next);
       return next;
-    },
-    openVoiceNote: async (ctx, conversationId, path, show) => {
-      if (typeof conversationId !== "string" || !ctx.chatFor(conversationId)) throw new Error("That chat no longer exists.");
-      const full = await insideFolder(await ctx.app.workingDirectory(conversationId), path, "The voice note");
-      if (extension(full) !== "mp3") throw new Error("That is not a voice note.");
-      await (show === true ? ctx.app.reveal(full) : ctx.app.openPath(full));
     },
   },
   instructions: () => [
