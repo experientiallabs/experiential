@@ -249,8 +249,20 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   or put a picture in the message box to edit it. Settings > Images and video picks the image and
   video models (bots and avatars use them; a bot's Voice tab can override them) and how many per
   reply. Paste, drop or attach pictures to a message: they are saved in the chat's `attachments/`
-  folder and named to the bot (10 per message, 10 MB each). A bot's Voice tab also generates its
-  picture from a description through the image model, or takes an uploaded one.
+  folder and named to the bot (10 per message, 10 MB each). Clips (MP4 or WebM, 100 MB) play on
+  request from their chip, and four stills sampled from each go with it, since models read pictures.
+  When the bot's own model cannot see pictures, the message goes to one that can (Settings > Images
+  and video > Messages with pictures) and the reply says so. Bots can set a picture's detail, pass up
+  to four reference pictures, make a looping GIF, save working files where they choose (shown small
+  in a row under the reply), quote a clip's price before making it, and show a file or a small
+  interactive widget (sandboxed: no app, file or network access). Each clip's cost (the gateway's
+  charge, else the catalog's published per-second price) counts against a daily clip limit in credits;
+  the first clip carries a one-time note about it. Images and clips are refused in runs a person did
+  not start (triggers, schedules). The settings' Test buttons make a real short call: voice speaks a
+  line and hears it back, images make one small picture, clips ask the clips service without making
+  one. A bot's Voice tab also generates its picture from a description through the image model, or
+  takes an uploaded one, cropped and drawn as a circle, a rounded square or a square. The sidebar shows
+  a call in progress.
 - **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
   app's data folder; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.

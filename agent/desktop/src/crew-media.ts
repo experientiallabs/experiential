@@ -258,7 +258,7 @@ export interface CallRecord {
 export interface VoiceNote { id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number }
 
 /** Clip spending: today's total (local day) and the first clip ever made, which carries the one-time notice. */
-export interface ClipSpend { day: string; usd: number; firstClip: { conversationId: string; toolId: string } | null; counted: string[] }
+export interface ClipSpend { day: string; usd: number; firstClip: { conversationId: string; runId: string; toolId: string } | null; counted: string[] }
 /** The local calendar day, `2026-12-17`. */
 export const localDay = (at = new Date()) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 

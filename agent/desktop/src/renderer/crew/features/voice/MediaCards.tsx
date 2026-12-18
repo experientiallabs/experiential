@@ -5,6 +5,7 @@ import type { Turn } from "../../../../shared.js";
 import type { ToolView } from "../../../events.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
+import { useCrewFeatureEvent } from "../../view.js";
 import { blobUrl, problemText, useMediaSettings, voiceApi } from "./api.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
 
@@ -136,7 +137,7 @@ export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: Too
   }
   return <div className="crew-media-group">{items.map((item) =>
     item.kind === "image" ? <ImageMedia key={item.path} view={view} item={item} />
-      : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} firstClip={firstClip === toolId} />
+      : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} firstClip={firstClip === `${turn.id}:${toolId}`} />
         : item.kind === "audio" ? <AudioMedia key={item.path} view={view} item={item} />
           : <TranscriptMedia key={item.path} item={item} />)}</div>;
 }
@@ -178,10 +179,13 @@ export function AttachedFileCard({ tool, running, view }: { tool: ToolView; runn
 let firstClipId: string | null | undefined;
 function useFirstClip(): string | null {
   const [id, setId] = useState<string | null>(firstClipId ?? null);
+  const [version, setVersion] = useState(0);
+  // The host counts a run's clips when it ends, then says so.
+  useCrewFeatureEvent("voice", "clips", () => { firstClipId = undefined; setVersion((value) => value + 1); });
   useEffect(() => {
-    if (firstClipId !== undefined) return;
-    void voiceApi.clipSpend().then((spend) => { firstClipId = spend.firstClip?.toolId ?? null; setId(firstClipId); }, () => {});
-  }, []);
+    if (firstClipId !== undefined) { setId(firstClipId); return; }
+    void voiceApi.clipSpend().then((spend) => { firstClipId = spend.firstClip ? `${spend.firstClip.runId}:${spend.firstClip.toolId}` : null; setId(firstClipId); }, () => {});
+  }, [version]);
   return id;
 }
 /** Rereads the first clip after a run that may have made it. */

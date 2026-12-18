@@ -193,7 +193,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
     },
     model: (plan, ctx) => pictureModel(host, plan, ctx),
     onRunEnd: async (run, ctx) => {
-      await countClips(ctx, run.conversationId, run.runId).catch(() => {});
+      if (await countClips(ctx, run.conversationId, run.runId).catch(() => false)) ctx.emit("clips");
       if (BrowserWindow.getFocusedWindow() || !Notification.isSupported() || run.status === "aborted") return;
       const bot = run.chat.kind === "bot" ? ctx.roster().bots.find((entry) => entry.id === run.chat.id) : undefined;
       const channel = run.chat.kind === "channel" ? ctx.roster().channels.find((entry) => entry.id === run.chat.id) : undefined;

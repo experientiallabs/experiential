@@ -3,7 +3,8 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
-import { startFakeGateway, type FakeGateway, type RecordedRequest } from "../../src/testing/fake-gateway.js";
+import { startFakeGateway, type FakeGateway, type FakeTurn, type PostAnswer, type RecordedRequest } from "../../src/testing/fake-gateway.js";
+type FakeTurnList = FakeTurn[];
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
 const CHAT = ["experiential-large", "experiential-small"];
@@ -279,6 +280,104 @@ test("Crew voice: a voice note card, and an approval answered aloud on a call", 
     await page.getByRole("button", { name: /^Call with Nova, / }).click();
     await expect(page.getByRole("dialog", { name: "Call with Nova" })).toContainText("Allowed: Write file by voice");
     await page.screenshot({ path: testInfo.outputPath("call-sheet-approval-light.png") });
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew media: working files, a widget, a clip with its cost and the first-clip note, a quote, real setting tests, a cropped avatar, call presence", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-voice-"));
+  const audio = join(root, "speech.wav");
+  const clip = wav(1, 3);
+  await writeFile(audio, clip);
+  const gateway = await startFakeGateway([], MODELS);
+  serveMedia(gateway, () => "Testing one two three");
+  gateway.setModels([...MODELS, { id: "veo-3", object: "model", created: 0, owned_by: "exp" }]);
+  gateway.setRead("/api/v1/models", { data: [...LISTING.data, { id: "veo-3", architecture: { input_modalities: ["text"], output_modalities: ["video"] } }] });
+  gateway.setRead("/api/models/veo-3/providers", { model_id: "m", slug: "veo-3", providers: [{ unit_prices: { kind: "video_second", rates: { "": 50_000_000 } } }] });
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(64)]);
+  const job = { id: "video_0123abcd", object: "video", status: "completed", progress: 100, error: null };
+  const media = (request: RecordedRequest): PostAnswer | null => {
+    if (request.path === "/v1/videos" && request.method === "POST") return { status: 200, body: job };
+    if (request.path === `/v1/videos/${job.id}/content`) return { status: 200, raw: mp4, contentType: "video/mp4" };
+    if (request.path === `/v1/videos/${job.id}` || request.path === "/v1/videos") return { status: 200, body: request.path === "/v1/videos" ? { object: "list", data: [] } : job };
+    return null;
+  };
+  gateway.onPost((request) => media(request) ?? (request.path === "/v1/audio/speech" ? { status: 200, raw: SPEECH, contentType: "audio/wav" }
+    : request.path === "/v1/audio/transcriptions" ? { status: 200, body: { text: "Testing one two three" } }
+      : request.path.startsWith("/v1/images/") ? { status: 200, body: { created: 0, data: [{ b64_json: png(96, [200, 120, 40]).toString("base64") }] } } : { status: 200, body: {} }));
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, audio);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    const input = page.getByRole("textbox", { name: "Message" });
+    const send = async (text: string, turns: FakeTurnList, done: string) => {
+      gateway.script(turns);
+      await input.fill(text);
+      await input.press("Enter");
+      await expect.poll(async () => { await allowIfAsked(page); return page.getByTestId("markdown").getByText(done).count(); }, { timeout: 30_000 }).toBe(1);
+    };
+
+    // A working file shows small in the strip under the reply, not as a card.
+    await send("Make a logo file", [{ calls: [{ name: "generate_image", arguments: { prompt: "A round logo", save_as: "art/logo.png", quality: "low" } }] }, { text: "Saved art/logo.png." }], "Saved art/logo.png.");
+    const strip = page.getByRole("region", { name: "Working files" });
+    await expect(strip).toContainText("1 working file");
+    await expect(strip.getByRole("button", { name: "Open logo.png" })).toBeVisible();
+    expect(bodies(gateway, "/v1/images/generations").at(-1)).toMatchObject({ quality: "low" });
+
+    // A widget runs in its sandbox.
+    await send("Show a counter", [{ calls: [{ name: "show_widget", arguments: { title: "Counter", html: "<p id='v'>Count 0</p><script>document.getElementById('v').textContent = 'Count ' + (1 + 2);</script>" } }] }, { text: "There is your counter." }], "There is your counter.");
+    await expect(page.frameLocator("iframe[title=Counter]").getByText("Count 3")).toBeVisible();
+
+    // A quote makes nothing; a clip shows its estimated cost and, once, what clips cost.
+    await send("How much is a clip?", [{ calls: [{ name: "generate_video", arguments: { prompt: "Waves at dusk", quote: true } }] }, { text: "That is the price." }], "That is the price.");
+    await expect(page.getByText(/^About \$0\.20 for /)).toBeVisible();
+    expect(gateway.requests.filter((entry) => entry.path === "/v1/videos" && entry.method === "POST")).toHaveLength(0);
+    await send("Make the clip", [{ calls: [{ name: "generate_video", arguments: { prompt: "Waves at dusk" } }] }, { text: "Here is the clip." }], "Here is the clip.");
+    const card = page.getByRole("figure", { name: /Generated clip/ });
+    await expect(card).toContainText("about 20 credits");
+    await expect(card).toContainText("Clips cost credits.");
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.invoke("voice", "clipSpend") as { usd: number }).usd)).toBeCloseTo(0.2);
+    await page.screenshot({ path: testInfo.outputPath("clip-and-widget-light.png") });
+
+    // The settings' tests make real short calls through the gateway.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
+    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice" }).click();
+    const speechBefore = bodies(gateway, "/v1/audio/speech").length;
+    await page.getByRole("button", { name: "Test" }).click();
+    await expect(page.getByText(/^Works: aura-2 said "Testing one two three\." and nova-3 heard "Testing one two three"\.$/)).toBeVisible();
+    expect(bodies(gateway, "/v1/audio/speech").length).toBe(speechBefore + 1);
+    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Images and video" }).click();
+    await page.getByRole("button", { name: "Test" }).first().click();
+    await expect(page.getByText(/^Works: gpt-image-2 made a test picture/)).toBeVisible();
+    await page.getByRole("button", { name: "Test" }).last().click();
+    await expect(page.getByText("Works: the clips service answered and veo-3 is available. No clip was made.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // An uploaded picture is cropped and drawn in the chosen shape everywhere.
+    await page.getByRole("tab", { name: "Voice" }).click();
+    await page.locator(".crew-voice-tab").getByLabel("Upload a picture").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: png(200, [30, 160, 90]) });
+    const crop = page.getByRole("dialog", { name: "Crop the picture" });
+    await crop.getByRole("slider", { name: "Zoom" }).fill("2");
+    await crop.getByRole("radio", { name: "Rounded" }).check();
+    await page.screenshot({ path: testInfo.outputPath("avatar-crop-light.png") });
+    await crop.getByRole("button", { name: "Use picture" }).click();
+    await expect(crop).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Crew" }).locator('.crew-avatar[data-shape="rounded"] img').first()).toBeVisible();
+
+    // A call shows in the sidebar while it is on, and the latency probe records its turn.
+    await feedMicrophone(page, clip);
+    gateway.script([{ text: "Hello from the call." }]);
+    await page.getByRole("button", { name: "Call Nova" }).click();
+    const presence = page.getByRole("region", { name: "On a call" });
+    await expect(presence).toContainText("Nova");
+    await expect.poll(() => bodies(gateway, "/v1/audio/speech").map((body) => body.input), { timeout: 30_000 }).toContain("Hello from the call.");
+    expect(await page.evaluate(() => (window as unknown as { __crewVoiceProbe: { between(a: string, b: string): number | null } }).__crewVoiceProbe.between("turn-ended", "sent"))).toBeGreaterThanOrEqual(0);
+    await presence.getByRole("button", { name: "Hang up on Nova" }).click();
+    await expect(presence).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });

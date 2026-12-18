@@ -25,21 +25,22 @@ export async function clipSpend(ctx: CrewFeatureContext): Promise<ClipSpend> {
  * Adds the clips one run made to today's spending: each clip's cost as the gateway reported it,
  * else as estimated from the catalog's published price. A tool call is counted once.
  */
-export async function countClips(ctx: CrewFeatureContext, conversationId: string, runId: string): Promise<void> {
+export async function countClips(ctx: CrewFeatureContext, conversationId: string, runId: string): Promise<boolean> {
   const turn = (await ctx.history(conversationId)).find((entry) => entry.id === runId);
-  if (!turn) return;
+  if (!turn) return false;
   const videos = new Set(turn.events.flatMap((event) => event.type === "tool_start" && event.name === "generate_video" ? [event.id] : []));
-  const ends = turn.events.filter((event): event is Extract<RunEvent, { type: "tool_end" }> => event.type === "tool_end" && videos.has(event.id) && !event.isError);
-  if (!ends.length) return;
+  const ends = turn.events.filter((event): event is Extract<RunEvent, { type: "tool_end" }> => event.type === "tool_end" && videos.has(event.id) && !event.isError && (event.media ?? []).some((item) => item.kind === "video"));
+  if (!ends.length) return false;
   const spend = await clipSpend(ctx);
   for (const end of ends) {
     const key = `${runId}:${end.id}`;
     if (spend.counted.includes(key)) continue;
     spend.counted = [...spend.counted, key].slice(-500);
     spend.usd += (end.media ?? []).reduce((sum, item) => sum + (item.costUsd ?? 0), 0);
-    spend.firstClip ??= { conversationId, toolId: end.id };
+    spend.firstClip ??= { conversationId, runId, toolId: end.id };
   }
   await ctx.writeJson("clips.json", spend);
+  return true;
 }
 
 /** The voice feature's media additions to a run: quality, the person-only gate and the clip budget. */
@@ -59,7 +60,7 @@ export async function runMedia(host: VoiceHost, plan: CrewRunPlan, ctx: CrewFeat
  */
 export async function pictureModel(host: VoiceHost, plan: CrewRunPlan, ctx: CrewFeatureContext): Promise<string | undefined> {
   if (!(host.attached.get(plan.conversationId) ?? []).length) return undefined;
-  const models = await fetchGatewayModels(await ctx.gateway()).catch(() => []);
+  const models = await fetchGatewayModels(await ctx.gateway(), { fetch: host.fetchImpl }).catch(() => []);
   if (models.find((model) => model.id === plan.speaker.model)?.vision === true) return undefined;
   const settings = await host.settings(ctx);
   const seeing = models.filter((model) => model.vision === true).map((model) => model.id);

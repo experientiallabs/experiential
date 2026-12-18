@@ -24,7 +24,7 @@ const fetchImpl = (async (url: string, init: RequestInit) => {
   const body = init.body instanceof FormData ? Object.fromEntries([...init.body.entries()].map(([key, value]) => [key, typeof value === "string" ? value : `file:${(value as File).type}`]))
     : init.body ? JSON.parse(String(init.body)) : undefined;
   requests.push({ url, method: init.method ?? "GET", body, headers: init.headers as Record<string, string> });
-  if (url.endsWith("/v1/models")) return Response.json({ data: ["experiential-large", "aura-2", "nova-3", "tts-1"].map((id) => ({ id })) });
+  if (url.endsWith("/v1/models")) return Response.json({ data: [...["experiential-large", "aura-2", "nova-3", "tts-1"].map((id) => ({ id })), { id: "seeing-1", supports_image_input: true }] });
   if (url.endsWith("/api/v1/models")) return Response.json({ data: [{ id: "gpt-image-2", architecture: { input_modalities: ["text"], output_modalities: ["image"] } }] });
   if (url.endsWith("/audio/speech")) return new Response(WAV, { headers: { "content-type": "audio/wav" } });
   if (url.endsWith("/audio/transcriptions")) return Response.json({ text: " hello there " });
@@ -159,7 +159,7 @@ it("counts each clip's cost once against today's budget, and remembers the first
   await feature.handlers!.saveSettings!(ctx, { videoDailyCredits: 300 });
   await feature.onRunEnd!({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, runId: "run-1", status: "complete" }, ctx);
   await feature.onRunEnd!({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, runId: "run-1", status: "complete" }, ctx);
-  expect(await feature.handlers!.clipSpend!(ctx)).toMatchObject({ usd: 1.5, firstClip: { conversationId: nova.conversationId, toolId: "t1" } });
+  expect(await feature.handlers!.clipSpend!(ctx)).toMatchObject({ usd: 1.5, firstClip: { conversationId: nova.conversationId, runId: "run-1", toolId: "t1" } });
   expect((await feature.media!(planFor(nova), ctx))?.videoBudgetUsd).toBe(1.5);
 });
 
@@ -171,4 +171,23 @@ it("keeps a widget's page for the chat to show in a sandbox", async () => {
   const id = /Widget ([0-9a-f-]{36}) shown/.exec(said)![1]!;
   expect(await feature.handlers!.widget!(ctx, id)).toEqual({ title: "Timer", height: 720, html: "<p>0:00</p>" });
   await expect(tool.run({ title: "Big", html: "x".repeat(210 * 1024) }, { plan: planFor(roster.bots[0]!), signal: new AbortController().signal })).rejects.toThrow(/200 KB/);
+});
+
+it("sends a message with pictures to a model that sees them, and keeps stills of an attached clip with it", async () => {
+  const feature = createVoiceFeature(new VoiceHost(fetchImpl));
+  const ctx = context();
+  const nova = roster.bots[0]!;
+  expect(await feature.model!(planFor(nova), ctx)).toBeUndefined();
+  const mp4 = new Uint8Array([0, 0, 0, 24, ...Buffer.from("ftypisom"), 0, 0, 0, 0]);
+  const clip = await feature.handlers!.attachImage!(ctx, nova.conversationId, "Demo.mp4", mp4) as string;
+  expect(clip).toMatch(/^attachments\/demo-[0-9a-f]{6}\.mp4$/);
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
+  const stills = await feature.handlers!.attachFrames!(ctx, nova.conversationId, clip, [png, png]) as string[];
+  expect(stills).toHaveLength(2);
+  expect(await feature.handlers!.attachedImages!(ctx, nova.conversationId)).toEqual([clip]);
+  expect(feature.instructions!(planFor(nova), ctx)).toContain(`${clip} (a clip; stills from it: ${stills.join(", ")})`);
+  expect(await feature.model!(planFor(nova), ctx)).toBe("seeing-1");
+  expect(ctx.emit).toHaveBeenCalledWith("picture-model", { conversationId: nova.conversationId, model: "seeing-1" });
+  await feature.handlers!.detachImage!(ctx, nova.conversationId, clip);
+  expect(await feature.handlers!.attachedImages!(ctx, nova.conversationId)).toEqual([]);
 });

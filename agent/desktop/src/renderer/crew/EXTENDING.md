@@ -20,6 +20,7 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `handlers` | Renderer-callable actions, `(ctx, ...args) => result`. Arguments are `unknown`: check them. |
 | `tools(plan, ctx)` | Tools the run's bots may call (`CrewTool`), served over the run's host pipe; teammates get them too. |
 | `instructions(plan, ctx)` | Text appended to the run's standing instructions. |
+| `model(plan, ctx)` | A model for this run instead of the speaker's own (the last feature naming one wins). |
 | `media(plan, ctx)` | Default media models and speech voice for the run's media tools (`RunSpec.media`); later features win per field. |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
@@ -29,7 +30,10 @@ like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conv
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
 (to the renderer), `send(chat, prompt)` (starts a run as if the user typed it), `gateway()` (the
 signed-in gateway's base URL, key and trace headers, for host-side model calls such as voice) and
-`workingDirectory(conversationId)` (a chat's folder).
+`workingDirectory(conversationId)` (a chat's folder) and `history(conversationId)` (its runs and
+events). `plan.origin` says whether a person or a feature (`ctx.send`) started the run. A feature may
+show a sandboxed page in the chat at `exp-code://frame/<feature id>/<uuid>`, served from
+`<dataDir>/frames/<uuid>.html` with no network and no access to the app.
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
