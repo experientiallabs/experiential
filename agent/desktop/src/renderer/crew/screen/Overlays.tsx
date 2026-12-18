@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight, Hand, X } from "lucide-react";
 import type { ComputerControlState, FrameRecord, PointRegion } from "../../../main/crew/computer/api.js";
+import { HandOffBar } from "./HandOff.js";
 import { useLivePreview } from "./ScreenView.js";
 import { clock, computerApi, screenOverlay, useComputer, useFrameUrl, useFrames, useScreenOverlay } from "./state.js";
 
@@ -120,23 +121,16 @@ export function ScreenOverlayHost() {
   }
 }
 
-const handOffTitles = { sign_in: "Sign-in needed.", check: "A human check is needed.", payment: "Payment details needed.", approval: "Your approval is needed.", other: "Over to you." } as const;
-
 /** While the user has the screen: a bar that says so, with Hand back. And any bot's request to take over. */
 export function ControlBar() {
   const { overview } = useComputer();
   const control: ComputerControlState | undefined = overview?.control;
   if (!control || (!control.taken && !control.handOffs.length)) return null;
   const request = control.handOffs[0];
+  if (request) return <HandOffBar key={request.id} request={request} taken={control.taken} />;
   return <div className="screen-control-bar" role="status" aria-label="Screen control">
     <Hand size={14} aria-hidden />
-    {request ? <span className="min-w-0 flex-1 truncate"><strong>{handOffTitles[request.kind ?? "other"]}</strong> {request.botName}: {request.reason}</span>
-      : <span className="min-w-0 flex-1 truncate">You have the screen. Bots wait until you hand it back.</span>}
-    {request && !control.taken && <>
-      <button type="button" className="button" onClick={() => void computerApi.declineHandOff(request.id)}>Not now</button>
-      <button type="button" className="button primary" onClick={() => void computerApi.take()}>Take over</button>
-    </>}
-    {request && control.taken && <button type="button" className="button primary" onClick={() => void computerApi.completeHandOff(request.id)}>Done, hand back</button>}
-    {!request && <button type="button" className="button primary" onClick={() => void computerApi.handBack()}>Hand back</button>}
+    <span className="min-w-0 flex-1 truncate">You have the screen. Bots wait until you hand it back.</span>
+    <button type="button" className="button primary" onClick={() => void computerApi.handBack()}>Hand back</button>
   </div>;
 }
