@@ -62,7 +62,8 @@ export interface CrewRoster { bots: CrewBot[]; channels: CrewChannel[] }
 export type CrewBotDraft = Pick<CrewBot, "name" | "role" | "personality" | "model" | "color"> & { avatar?: CrewAvatar };
 export type CrewChannelDraft = Pick<CrewChannel, "name" | "leadId" | "memberIds"> & Partial<Pick<CrewChannel, "instructions" | "folder" | "responder">>;
 export type CrewChatKind = "bot" | "channel";
-export type CrewChat = { kind: CrewChatKind; id: string };
+/** A bot or channel; `thread` names one of its other conversations (its main one when absent). */
+export type CrewChat = { kind: CrewChatKind; id: string; thread?: string };
 /** Sidebar flags the user sets on a bot or a channel. `hidden` applies to bots. */
 export interface CrewFlags { pinned?: boolean; hidden?: boolean }
 /** The name a bot goes by when its lead delegates to it or a message mentions it: lowercase words joined by hyphens. */

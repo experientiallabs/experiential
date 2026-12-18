@@ -183,6 +183,9 @@ if (ownsLock) void app.whenReady().then(async () => {
         return crew.send(chat, prompt);
       },
       history: (id) => service.store.history(id),
+      newConversation: (project) => service.store.newConversation(project, []),
+      forkConversation: (id) => service.changeConversation(id, "fork"),
+      deleteConversation: (id) => service.changeConversation(id, "delete"),
       stop: (id) => service.stop(id),
       working: (id) => service.isWorking(id),
       gateway: async () => {

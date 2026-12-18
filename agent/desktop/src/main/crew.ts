@@ -31,6 +31,8 @@ export interface CrewTurnRequest {
   /** Lets the member hand work to the other members through the subagent tool. */
   delegate?: boolean;
   skill?: SkillRef;
+  /** One of the channel's threads (a conversation the feature keeps); the channel's own when absent. */
+  conversationId?: string;
 }
 
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
@@ -57,7 +59,9 @@ export interface CrewHooks {
   extend(plan: CrewRunPlan): Promise<RunAdditions>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
   /** Takes a channel message instead of the default single run (a feature that runs rounds); false leaves it to the roster. */
-  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<boolean>;
+  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean>;
+  /** The bot or channel a conversation the roster does not list belongs to (a channel's thread). */
+  owner?(conversationId: string): CrewChat | null;
 }
 
 const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
@@ -98,7 +102,9 @@ export class CrewRosterStore {
     const bot = this.bots.find((entry) => entry.conversationId === conversationId);
     if (bot) return { kind: "bot", id: bot.id };
     const channel = this.channels.find((entry) => entry.conversationId === conversationId);
-    return channel ? { kind: "channel", id: channel.id } : null;
+    if (channel) return { kind: "channel", id: channel.id };
+    // A channel's other threads belong to the feature that keeps them.
+    return this.hooks?.owner?.(conversationId) ?? null;
   }
 
   /** One change at a time, each saved before the next starts. */
@@ -306,8 +312,14 @@ export class CrewRosterStore {
     });
   }
 
+  /** Which bot answered each run of a channel and of its threads (run ids are unique). */
   speakers(channelId: string): Record<string, string> {
-    return { ...this.speakerLog[this.channel(checkedId(channelId)).conversationId] };
+    const channel = this.channel(checkedId(channelId));
+    const merged: Record<string, string> = {};
+    for (const [conversationId, runs] of Object.entries(this.speakerLog)) {
+      if (conversationId === channel.conversationId || this.chatFor(conversationId)?.id === channel.id) Object.assign(merged, runs);
+    }
+    return merged;
   }
 
   /** The connected accounts whose tools this bot may use, by connector. */
@@ -337,7 +349,9 @@ export class CrewRosterStore {
     // A channel message goes to the feature that runs the channel's rounds, when one is registered.
     if (chat?.kind === "channel" && this.hooks?.dispatch) {
       const channel = this.channel(checkedId(chat.id));
-      if (await this.hooks.dispatch(channel, prompt, skill)) return this.host.store.get(channel.conversationId);
+      const thread = chat.thread === undefined || chat.thread === channel.conversationId ? undefined : checkedId(chat.thread);
+      if (thread !== undefined && this.chatFor(thread)?.id !== channel.id) throw new Error("This thread no longer exists.");
+      if (await this.hooks.dispatch(channel, prompt, skill, thread)) return this.host.store.get(thread ?? channel.conversationId);
     }
     const plan = this.plan(chat, prompt);
     const base: RunAdditions = plan.channel
@@ -358,7 +372,9 @@ export class CrewRosterStore {
     const speaker = members.find((bot) => bot.id === request.speakerId);
     if (!speaker) throw new Error("This bot is not a member of the channel.");
     const teammates = members.filter((bot) => bot !== speaker);
-    const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt: request.prompt, speaker, channel, teammates };
+    const conversationId = request.conversationId === undefined ? channel.conversationId : checkedId(request.conversationId);
+    if (conversationId !== channel.conversationId && this.chatFor(conversationId)?.id !== channel.id) throw new Error("This thread no longer exists.");
+    const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id, ...(conversationId === channel.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt: request.prompt, speaker, channel, teammates };
     return this.start(plan, { instructions: request.instructions, ...(request.delegate ? { agents: channelAgents(channel, teammates) } : {}) }, request.skill);
   }
 

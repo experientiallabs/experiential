@@ -29,6 +29,9 @@ export interface CrewFeatureApp {
   stop?(conversationId: string): Promise<void>;
   working?(conversationId: string): boolean;
   gateway?(): Promise<CrewGateway | null>;
+  newConversation?(project?: string): Promise<Conversation>;
+  forkConversation?(conversationId: string): Promise<Conversation>;
+  deleteConversation?(conversationId: string): Promise<void>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -89,6 +92,10 @@ export class CrewFeatureHost implements CrewHooks {
       stop: async (id) => { await this.app.stop?.(id); },
       working: (id) => this.app.working?.(id) ?? false,
       gateway: async () => this.app.gateway ? this.app.gateway() : null,
+      newConversation: (project) => { if (!this.app.newConversation) throw new Error("Conversations are unavailable."); return this.app.newConversation(project); },
+      forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
+      deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
+      saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -138,11 +145,18 @@ export class CrewFeatureHost implements CrewHooks {
   }
 
   /** Hands a channel message to the first feature that takes it. */
-  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<boolean> {
+  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean> {
     for (const feature of this.features) {
-      if (feature.dispatch && await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}) }, this.context(feature))) return true;
+      if (feature.dispatch && await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}), ...(thread ? { thread } : {}) }, this.context(feature))) return true;
     }
     return false;
+  }
+  owner(conversationId: string): CrewChat | null {
+    for (const feature of this.features) {
+      const chat = feature.owner?.(conversationId, this.context(feature));
+      if (chat) return chat;
+    }
+    return null;
   }
 
   /** The instructions and tools every feature adds to this run. */

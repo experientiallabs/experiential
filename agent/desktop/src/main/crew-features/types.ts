@@ -1,5 +1,5 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
+import type { Conversation, CrewBot, CrewChannel, CrewChannelDraft, CrewChat, CrewChatKind, CrewRoster, SkillRef, Turn } from "../../shared.js";
 import type { CrewRunPlan, CrewTurnRequest } from "../crew.js";
 
 export type { CrewRunPlan, CrewTurnRequest };
@@ -35,6 +35,13 @@ export interface CrewFeatureContext {
   working(conversationId: string): boolean;
   /** The signed-in gateway, or null before sign-in. Models are reached only through it. */
   gateway(): Promise<CrewGateway | null>;
+  /** A new conversation (in a project folder, or a private one), for a feature that keeps threads. */
+  newConversation(project?: string): Promise<Conversation>;
+  /** A copy of a conversation with its turns so far. */
+  forkConversation(conversationId: string): Promise<Conversation>;
+  deleteConversation(conversationId: string): Promise<void>;
+  /** Creates (id null) or changes a channel, with the roster's own checks. */
+  saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -93,7 +100,9 @@ export interface CrewFeature {
    * rounds feature): resolve true once the message is taken (its first run launched, or queued).
    * False leaves it to the roster. The first feature that takes it wins.
    */
-  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef }, ctx: CrewFeatureContext): Promise<boolean> | boolean;
+  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef; thread?: string }, ctx: CrewFeatureContext): Promise<boolean> | boolean;
+  /** The channel (and thread) a conversation the feature keeps belongs to, so its runs reach hooks and unread marks. */
+  owner?(conversationId: string, ctx: CrewFeatureContext): CrewChat | null;
   /** Any conversation was deleted, Crew's or not. */
   onConversationDeleted?(conversationId: string, ctx: CrewFeatureContext): void | Promise<void>;
 }
