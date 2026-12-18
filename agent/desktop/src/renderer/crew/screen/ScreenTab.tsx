@@ -1,0 +1,69 @@
+import { useEffect, useState } from "react";
+import type { ActivityEntry, ComputerExtension, ComputerPlace } from "../../../main/crew/computer/api.js";
+import type { CrewBot } from "../../../shared.js";
+import { extensionOf, useCrewFeatureEvent } from "../view.js";
+import { PermissionRows } from "./PermissionRows.js";
+import { SandboxPanel } from "./SandboxPanel.js";
+import { ScreenView } from "./ScreenView.js";
+import { clock, COMPUTER, computerApi, useComputer, useFrames } from "./state.js";
+
+export const placeOf = (bot: CrewBot | undefined): ComputerPlace => extensionOf<ComputerExtension>(bot, COMPUTER)?.place ?? "off";
+
+const places: { id: ComputerPlace; title: string; line: string }[] = [
+  { id: "off", title: "No computer", line: "Files, the shell, connectors and the browser only" },
+  { id: "mac", title: "This Mac", line: "Sees and uses your screen; asks before each kind of action" },
+  { id: "sandbox", title: "Private sandbox", line: "An isolated Linux container on this Mac" },
+];
+const outcomeWords: Record<ActivityEntry["outcome"], string> = { done: "", failed: "Failed", stopped: "Stopped", paused: "Paused for you" };
+
+/** A bot's Screen tab: where it works, the screen and its controls, and its recent computer actions. */
+export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: string) => void }) {
+  const { overview, reload, problem } = useComputer();
+  const [current, setCurrent] = useState(overview);
+  useEffect(() => setCurrent(overview), [overview]);
+  const frames = useFrames(bot.conversationId);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const loadActivity = () => void computerApi.activity().then((list) => setActivity(list.filter((entry) => entry.botId === bot.id).slice(0, 6)), () => {});
+  useEffect(loadActivity, [bot.id]);
+  useCrewFeatureEvent(COMPUTER, "control", loadActivity);
+  const saved = placeOf(bot);
+  // Shown at once; the roster catches up a moment later.
+  const [chosen, setChosen] = useState<ComputerPlace | null>(null);
+  useEffect(() => setChosen(null), [saved]);
+  const place = chosen ?? saved;
+  async function choose(next: ComputerPlace) {
+    setChosen(next);
+    try { await computerApi.setPlace(bot.id, next); } catch (error) { setChosen(null); report((error as Error).message); }
+  }
+  if (!current) return <p className="text-xs text-muted">{problem || "Loading..."}</p>;
+  const macReady = current.permissions.supported && current.permissions.screen === "granted" && current.permissions.accessibility;
+  return <>
+    <section aria-label={`Where ${bot.name} works`}>
+      <h3>Where {bot.name} works</h3>
+      <div className="screen-places" role="radiogroup" aria-label={`Where ${bot.name} works`}>
+        {places.map((entry) => <label key={entry.id} className="screen-place" data-checked={place === entry.id || undefined}>
+          <input type="radio" name={`place-${bot.id}`} value={entry.id} checked={place === entry.id} onChange={() => void choose(entry.id)} />
+          <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{entry.title}</span><span className="block text-[11px] leading-4 text-muted">{entry.line}</span></span>
+        </label>)}
+      </div>
+    </section>
+    {place === "mac" && <section aria-label="Computer access">
+      {!current.settings.enabled && <div className="screen-callout">
+        <span className="min-w-0 flex-1 text-xs">Computer use is off for the app.</span>
+        <button type="button" className="button" onClick={() => void computerApi.setSettings({ enabled: true }).then(setCurrent, (error: Error) => report(error.message))}>Turn on</button>
+      </div>}
+      {!macReady && <PermissionRows overview={current} changed={(next) => { setCurrent(next); void reload(); }} />}
+    </section>}
+    {place === "sandbox" && <SandboxPanel botId={bot.id} botName={bot.name} />}
+    {(place === "mac" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
+      chat={{ kind: "bot", id: bot.id }} canPoint={current.settings.enabled} />}
+    {activity.length > 0 && <section aria-label="Recent computer actions">
+      <h3>Recent actions</h3>
+      <ol className="screen-activity">{activity.map((entry) => <li key={entry.id}>
+        <span className="min-w-0 flex-1 truncate">{entry.action}{entry.target ? <span className="text-muted"> · {entry.target}</span> : null}</span>
+        {outcomeWords[entry.outcome] && <span className="text-muted" data-outcome={entry.outcome}>{outcomeWords[entry.outcome]}</span>}
+        <time className="text-muted">{clock(entry.at)}</time>
+      </li>)}</ol>
+    </section>}
+  </>;
+}

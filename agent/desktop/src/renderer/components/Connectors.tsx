@@ -96,7 +96,7 @@ function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (dec
 
 /** The one argument a person needs to judge a local request: the command, file, address or query. */
 export function requestTarget(args: Record<string, unknown> | undefined): string | null {
-  for (const key of ["command", "path", "file_path", "url", "query", "pattern"]) {
+  for (const key of ["command", "path", "file_path", "url", "query", "pattern", "target"]) {
     const value = args?.[key];
     if (typeof value === "string" && value.trim()) return value.trim();
   }
@@ -108,7 +108,8 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
   const providerName = review.provider === "local" ? null : review.providerName ?? review.provider;
-  const target = review.provider === "local" ? requestTarget(review.arguments) : null;
+  // Crew features name what their action touches (a computer click names the button) in `target`.
+  const target = review.provider === "local" || review.provider.startsWith("crew-") ? requestTarget(review.arguments) : null;
   async function decide(decision: ToolDecision) {
     if (deciding) return;
     setDeciding(true);
