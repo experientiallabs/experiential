@@ -200,6 +200,7 @@ if (ownsLock) void app.whenReady().then(async () => {
           return result.canceled || !result.filePath ? null : result.filePath;
         },
         confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
+        history: (id) => service.store.history(id),
       },
     }).start();
   }
