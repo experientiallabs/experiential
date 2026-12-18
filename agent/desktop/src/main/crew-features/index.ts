@@ -1,6 +1,7 @@
 import { skills } from "./skills.js";
 import { board } from "./board.js";
 import { memory } from "./memory.js";
+import { meetings } from "./meetings.js";
 import type { CrewFeature } from "./types.js";
 
 /**
@@ -12,4 +13,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   skills,
   board,
   memory,
+  meetings,
 ];
