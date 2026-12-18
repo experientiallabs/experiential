@@ -280,7 +280,7 @@ export class CrewRosterStore {
     for (const [id, entry] of [...this.removing]) { clearTimeout(entry.timer); await this.purge(id); }
   }
 
-  /** An archived bot leaves the sidebar and starts no work; restoring it brings it back as it was. */
+  /** An archived bot leaves the sidebar and starts no work; restoring it brings it back as it was (paused or not). */
   async archiveBot(id: string, archived: unknown): Promise<void> {
     if (typeof archived !== "boolean") throw new Error("Invalid change.");
     const bot = this.bot(checkedId(id));
@@ -288,7 +288,7 @@ export class CrewRosterStore {
       const leads = this.channels.filter((channel) => channel.leadId === bot.id);
       if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead before archiving it.`);
     }
-    await this.update({ kind: "bot", id: bot.id }, (record) => { record.archivedAt = archived ? Date.now() : null; if (!archived) record.paused = false; });
+    await this.update({ kind: "bot", id: bot.id }, (record) => { record.archivedAt = archived ? Date.now() : null; });
     if (archived) await this.scheduler?.halt(bot.id); else this.scheduler?.wake();
     this.host.changed?.();
   }
@@ -521,11 +521,10 @@ export class CrewRosterStore {
     return this.host.store.setConnectors(bot.conversationId, accounts.filter((account) => ids.includes(account.id)));
   }
 
-  /** Who answers a message now, and where. Throws when no one can (an archived bot, a missing thread). */
+  /** Who answers a message now, and where. Throws when no one can (a missing bot, channel or thread). */
   plan(chat: CrewChat, prompt: string): CrewRunPlan {
     if (chat?.kind === "bot") {
       const { bot, conversationId } = this.thread(chat);
-      if (bot.archivedAt !== null) throw new Error(`${bot.name} is archived. Restore it to send a message.`);
       return { chat: { kind: "bot", id: bot.id, ...(conversationId === bot.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt, speaker: bot, teammates: [] };
     }
     if (chat?.kind !== "channel") throw new Error("Choose a bot or a channel.");
@@ -542,6 +541,7 @@ export class CrewRosterStore {
   async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
     const plan = this.plan(chat, prompt);
+    if (plan.speaker.archivedAt !== null) throw new Error(`${plan.speaker.name} is archived. Restore it to send a message.`);
     return this.scheduler ? this.scheduler.submit(plan, skill) : this.start(plan, skill);
   }
 

@@ -3,6 +3,9 @@ import { X } from "lucide-react";
 import { crewColors, type CrewBot, type CrewBotDraft, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
+import { botTemplates, nextFreeName, templateCategories } from "./gallery/templates.js";
+import { AvatarPicker } from "./settings-panel/AvatarPicker.js";
+import { useCrewView } from "./view.js";
 
 function CrewDialog({ title, close, submit, busy, action, children }: {
   title: string; close: () => void; submit: () => Promise<void>; busy: boolean; action: string; children: ReactNode;
@@ -38,15 +41,38 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
     ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, avatar: bot.avatar }
     : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0] });
   const [busy, setBusy] = useState(false);
+  const [template, setTemplate] = useState("");
+  const { roster } = useCrewView();
   const set = (change: Partial<CrewBotDraft>) => setDraft((current) => ({ ...current, ...change }));
+  // A template fills who the bot is; a name the person typed themselves is kept.
+  function startFrom(name: string) {
+    const previous = botTemplates.find((entry) => entry.name === template);
+    const chosen = botTemplates.find((entry) => entry.name === name);
+    setTemplate(name);
+    if (!chosen) return;
+    const keepName = draft.name.trim() && draft.name !== (previous && nextFreeName(previous.name, roster.bots));
+    set({
+      name: keepName ? draft.name : nextFreeName(chosen.name, roster.bots), role: chosen.role, personality: chosen.personality, color: chosen.color,
+      settings: { ...draft.settings, replyStyle: chosen.replyStyle },
+    });
+  }
   async function submit() {
     setBusy(true);
     try { saved(await window.desktop.crew.saveBot(bot?.id ?? null, draft)); }
     finally { setBusy(false); }
   }
   return <CrewDialog title={bot ? `Edit ${bot.name}` : "New bot"} action={bot ? "Save" : "Create bot"} close={close} submit={submit} busy={busy}>
+    {!bot && <label className="crew-field">Start from
+      <select value={template} onChange={(event) => startFrom(event.target.value)}>
+        <option value="">Blank bot</option>
+        {templateCategories.map((category) => <optgroup key={category} label={category}>
+          {botTemplates.filter((entry) => entry.category === category).map((entry) => <option key={entry.name} value={entry.name}>{entry.name} ({entry.role})</option>)}
+        </optgroup>)}
+      </select>
+    </label>}
     <div className="flex items-center gap-4">
-      <BotAvatar bot={{ name: draft.name || "?", color: draft.color, avatar: draft.avatar }} size={48} />
+      <AvatarPicker bot={{ name: draft.name, color: draft.color }} value={draft.avatar ?? { kind: "initial" }}
+        onChange={(avatar, color) => set(color ? { avatar, color } : { avatar })} />
       <label className="crew-field flex-1">Name<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Nova" /></label>
     </div>
     <label className="crew-field">Role<input value={draft.role} maxLength={80} onChange={(event) => set({ role: event.target.value })} placeholder="Engineer, researcher, writer..." /></label>

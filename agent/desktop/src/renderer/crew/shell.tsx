@@ -1,0 +1,87 @@
+import { createContext, useContext } from "react";
+import type { CrewBot, CrewChat, CrewChannel, CrewQueueItem } from "../../shared.js";
+import type { CrewActivity } from "./slots/types.js";
+
+/** Pages of the right-hand panel for a bot. */
+export type CrewPanelTab = "activity" | "threads" | "library" | "about";
+
+/** What a bot or channel row shows beside its activity. */
+export interface CrewChatStatus extends CrewActivity {
+  paused: boolean;
+  archived: boolean;
+  /** The last turn ended with an error. */
+  failed: boolean;
+  /** What the bot is doing right now, such as "Running a command"; null when idle. */
+  step: string | null;
+  /** Messages waiting to start for this chat. */
+  waiting: number;
+  /** When the chat last changed (epoch ms), for the row's time label. */
+  updatedAt: number | null;
+}
+
+/**
+ * The Crew window's own actions, beside `CrewView` (which slot entries of other features use).
+ * Sidebar, palette, panels and dialogs read it with `useCrewShell()`.
+ */
+export interface CrewShell {
+  /** Waiting messages, oldest first. */
+  queue: CrewQueueItem[];
+  status(chat: CrewChat): CrewChatStatus;
+  /** The conversation a chat opens: a bot's thread, its main conversation, or a channel's. */
+  conversationOf(chat: CrewChat): string | null;
+  openPalette(): void;
+  openShortcuts(): void;
+  openGallery(): void;
+  openArchived(): void;
+  /** Opens a bot's settings in the right panel, at a section (`identity`, `instructions`, `model`, `permissions`, `folder`, `limits`). */
+  openSettings(botId: string, section?: string): void;
+  /** Shows the right panel at a tab for the open bot. */
+  openPanel(tab: CrewPanelTab): void;
+  newBot(): void;
+  newChannel(): void;
+  /** Creates a thread with a bot and opens it. */
+  newThread(botId: string): Promise<void>;
+  /** A channel's editor, or a bot's settings. */
+  edit(chat: CrewChat): void;
+  /** Removes a bot with a few seconds to undo. */
+  removeBot(bot: CrewBot): void;
+  removeChannel(channel: CrewChannel): void;
+  /** A short notice at the bottom of the window, with an optional Undo. */
+  toast(text: string, undo?: () => void | Promise<unknown>): void;
+  /** Runs a host action: shows its error, then rereads the roster and the queue. */
+  run(action: () => Promise<unknown>): Promise<void>;
+  toggleSidebar(): void;
+  /** Focuses the message box. */
+  focusComposer(): void;
+  /** The record whose name is being edited in place in the sidebar (bot or channel id, or thread conversation id). */
+  renaming: string | null;
+  setRenaming(id: string | null): void;
+}
+
+export const CrewShellContext = createContext<CrewShell | null>(null);
+
+export function useCrewShell(): CrewShell {
+  const shell = useContext(CrewShellContext);
+  if (!shell) throw new Error("useCrewShell is available inside the Crew window.");
+  return shell;
+}
+
+/** Same chat: same kind and id, and the same thread (a bot's main conversation has none). */
+export function sameChat(a: CrewChat | null | undefined, b: CrewChat | null | undefined): boolean {
+  return !!a && !!b && a.kind === b.kind && a.id === b.id && (a.thread ?? null) === (b.thread ?? null);
+}
+
+/** "now", "5m", "3h", "Tue", "Mar 4": a compact time label for rows. */
+export function shortTime(at: number | null, now = Date.now()): string {
+  if (!at) return "";
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
+  const date = new Date(at);
+  if (minutes < 7 * 24 * 60) return date.toLocaleDateString(undefined, { weekday: "short" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/** Whether the platform's command key is Cmd (macOS) or Ctrl. */
+export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);

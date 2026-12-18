@@ -138,6 +138,23 @@ describe("Crew run scheduler", () => {
     expect(changes.at(-1)).toEqual([]);
   });
 
+  it("holds an archived bot's waiting messages until it is restored, and refuses new ones", async () => {
+    const store = await setup();
+    const nova = await store.saveBot(null, bot("Nova"));
+    await store.setFlags({ kind: "bot", id: nova.id }, { paused: true });
+    await store.send({ kind: "bot", id: nova.id }, "later");
+    await store.archiveBot(nova.id, true);
+    await settle();
+    expect(runs.list()).toMatchObject([{ reason: "paused", prompt: "later" }]);
+    await expect(store.send({ kind: "bot", id: nova.id }, "now")).rejects.toThrow(/archived/);
+    await store.archiveBot(nova.id, false);
+    await settle();
+    expect(started).toEqual([]);
+    await store.setFlags({ kind: "bot", id: nova.id }, { paused: false });
+    await settle();
+    expect(started.map((run) => run.prompt)).toEqual(["later"]);
+  });
+
   it("drops a removed bot's waiting messages", async () => {
     const store = await setup();
     const nova = await store.saveBot(null, bot("Nova"));

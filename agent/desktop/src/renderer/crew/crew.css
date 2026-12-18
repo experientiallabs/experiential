@@ -1,4 +1,9 @@
 /* Crew: a team of bots in a chat app. Built from the app's own tokens; colors only tell bots apart. */
+@import "./sidebar/sidebar.css";
+@import "./palette/palette.css";
+@import "./settings-panel/settings-panel.css";
+@import "./bot-panel/bot-panel.css";
+@import "./gallery/gallery.css";
 .crew-avatar {
   --avatar: light-dark(#168a49, #b6f7c8);
   --avatar-ink: light-dark(#ffffff, #0a0a0a);
@@ -90,3 +95,12 @@
 .crew-starter { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 16px; text-align: left; }
 .crew-starter strong { font-size: 13px; }
 .crew-starter > span, .crew-starter-role { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
+
+.crew-toasts { position: fixed; z-index: 60; left: 50%; top: 68px; translate: -50% 0; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100% - 32px)); }
+.crew-toast { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--color-ink); color: var(--color-on-ink); font-size: 13px; box-shadow: 0 12px 40px rgb(0 0 0 / .18); animation: crew-toast-in .16s ease-out; }
+.crew-toast .icon-button { color: inherit; opacity: .7; }
+.crew-toast .icon-button:hover { background: transparent; opacity: 1; color: inherit; }
+.crew-toast-undo { padding: 4px 8px; border-radius: 6px; font-weight: 600; color: inherit; }
+.crew-toast-undo:hover { background: color-mix(in srgb, var(--color-on-ink) 14%, transparent); }
+@keyframes crew-toast-in { from { opacity: 0; translate: 0 -6px; } }
+@media (prefers-reduced-motion: reduce) { .crew-toast { animation: none; } }

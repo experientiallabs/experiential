@@ -34,8 +34,11 @@ connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `appro
 Crew's own data) and `run(args, { plan, signal })` returning text. `plan` (`CrewRunPlan`) names
 the chat, the conversation, the answering bot (`speaker`), the channel and the teammates.
 
-Runs are concurrent: up to `EXP_CODE_DESKTOP_MAX_RUNS` (default 6) conversations work at once, one
-run per conversation; later starts wait in a queue. Hooks for different chats can interleave.
+Runs are concurrent: one run per conversation, each bot up to its parallel thread limit, and up to
+`EXP_CODE_DESKTOP_MAX_RUNS` (default 6) for the app. `ctx.send` goes through Crew's run scheduler
+(`main/crew/runs.ts`): when the bot is paused, its conversation is answering or the bot has no free
+slot, the message waits in the saved queue and the returned conversation has no new run yet. Hooks
+for different chats can interleave.
 
 ## Renderer side
 
@@ -63,14 +66,17 @@ name, listener)` and `extensionOf<T>(record, id)`.
 
 ## Data model
 
-`roster.json` is versioned (`version: 2`). To change its format, add a migration to
+`roster.json` is versioned (`version: 3`). To change its format, add a migration to
 `rosterMigrations` in `main/crew-roster.ts` and bump `ROSTER_VERSION`; never edit a released one.
 Feature data does not need a roster migration: it lives in `extensions[<feature id>]` on each bot
 and channel (at most about 200 KB per record) and changes shape through `migrateExtension`.
 Larger or many-record data belongs in the feature's own files under `ctx.dataDir`.
 
 Bots: `name`, `role`, `personality`, `model`, `color`, `avatar` (`initial` or an `image` data
-URL), `pinned`, `hidden`, `unread`, `conversationId`, `extensions`. Voice settings, for example,
+URL), `pinned`, `hidden`, `unread`, `paused`, `archivedAt`, `conversationId` (the main conversation),
+`threads` (its other conversations), `settings` (reasoning effort, backup models, thread limit,
+reply style, tool approval mode, working folder), `extensions`. A `CrewChat` for a bot may name a
+`thread`. Records are in sidebar order. Voice settings, for example,
 belong in a voice feature's `extensions.voice`. Channels: `name`, `leadId`, `memberIds` (up to
 seven), `instructions` (shared by every member), `folder` (a project folder or a private one,
 fixed at creation), `responder` (`lead`, `mentioned` or `auto`), `pinned`, `unread`,

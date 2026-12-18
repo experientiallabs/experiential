@@ -207,10 +207,27 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 
 - **Bots.** Each bot is a named exp-code agent with a role, a personality (standing instructions it reads
   before every message), a model from your catalog, a color, and its own conversation and temporary
-  folder. Message a bot like a contact. Its profile shows its personality, the connected
-  accounts it may use, its skills (the skills of its conversation), and the files it wrote. Right-click
-  a bot (or use its **...** button) to edit, duplicate, pin or hide it; hidden bots keep working in
-  their channels and are listed under the sidebar's hidden count.
+  folder. Message a bot like a contact. Its side panel has **Activity** (what it is doing, its waiting
+  messages), **Threads** (all its conversations), **Library** (files it wrote, its skills, and the
+  connected accounts it may use) and **About**. **Threads**: a bot can hold many conversations; start
+  one from the bot's menu, the **+** menu or Cmd/Ctrl+Shift+N (new threads work in the bot's working
+  folder), rename, archive, delete or make one the bot's main conversation.
+- **Sidebar.** Search filters bots, channels and threads. The **+** menu creates a bot, a thread, a
+  channel, a bot from the ready-made gallery, or opens archived bots. Pinned bots also show as tiles at
+  the top; drag rows to reorder (Alt+Up/Down with the keyboard). Each row shows what the bot is doing
+  (its current step, waiting for approval, queued, paused, failed), when it last changed, and an
+  unread dot. Right-click a bot (or use its **...** button) to pin, mark unread, start a thread, rename,
+  edit, duplicate, copy its conversation ID, pause or stop it, pause every bot, hide, archive or delete
+  it. Deleting can be undone for six seconds; archived bots start no work and come back from
+  **Archived bots**.
+- **Bot settings.** The gear in a bot's panel opens its settings, saved as you edit: name, role, color
+  and picture (a color and initial, or an uploaded picture you frame); standing instructions and reply
+  style; model, reasoning effort and up to three backup models (used in order when the model is
+  overloaded, down or rate limited); whether tools ask before their first use in each conversation or
+  run without asking; the working folder for new threads; how many of its threads run at once; and
+  rules every bot reads.
+- **Command palette and shortcuts.** Cmd/Ctrl+K finds bots, channels, conversations and commands;
+  Cmd/Ctrl+/ (or ?) lists every keyboard shortcut.
 - **Channels.** A channel is a group chat with a lead bot and up to seven members, shared instructions
   every member reads, and its own folder: a project folder you choose when you create it, or a private
   one. **Who answers** decides which member replies: the lead; whoever you @mention (else the lead);
@@ -219,13 +236,19 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   instructions, in the channel's folder, with the chat's tools and the accounts of every member.
   The chat shows each hand-off as it runs, with the teammate's answer, and the combined reply.
   Delegating asks for approval like any other tool the first time in a chat.
-- **Working at the same time.** Bots and channels run concurrently, one run per chat, up to six at once
-  (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message past the limit waits in a queue and starts when
-  a run ends; **Stop** withdraws it. The sidebar shows which chats are working, queued, waiting for a
+- **Working at the same time.** Bots and channels run concurrently, one run per conversation. Each bot
+  runs up to its parallel thread limit of conversations at once (its threads and its turns in
+  channels; 1 to 16, default min(16, max(3, memory / 2 GB))), and the app runs up to six at once
+  (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message that cannot start yet waits, with the reason shown
+  above the message box: the bot is paused, the conversation is still answering, or the bot has no free
+  slot. Waiting messages are saved (they survive **Stop** and a restart), start as soon as they can (several
+  for one conversation start together as one turn), and can be sent into the running turn (**Send now**)
+  or removed. Pausing a bot stops its work and holds its messages until you resume it. The sidebar shows which chats are working, queued, waiting for a
   tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
   a link above the message box opens the next chat that waits.
-- **Storage.** Bots and channels are kept in `crew/roster.json` (versioned and migrated on start) in the
-  app's data folder; their conversations are ordinary conversations of the app, with the bot's or
+- **Storage.** Bots, channels and the rules for every bot are kept in `crew/roster.json` (versioned and
+  migrated on start; the file's order is the sidebar's) in the app's data folder, waiting messages in
+  `crew/queue.json`; their conversations are ordinary conversations of the app, with the bot's or
   channel's name as the title. Rosters saved with teams open as channels.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.

@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import type { Conversation } from "../../../shared.js";
+import { botThreads, filterThreads, oneLine, queueActions, queueReasonText, recentThreads, threadChat, threadLimitOf } from "./model.js";
+
+const conversation = (id: string, title: string, updatedAt: number, archived = false) =>
+  ({ id, title, updatedAt, workspace: "/tmp", runs: [], ...(archived ? { archived } : {}) }) as Conversation;
+const bot = { id: "b1", conversationId: "main", threads: ["t1", "t2", "t3", "t4"] };
+const conversations = [
+  conversation("main", "Hello", 10), conversation("t1", "Research plan", 30), conversation("t2", "Old notes", 5, true),
+  conversation("t3", "Inbox triage", 50), conversation("t4", "", 20),
+];
+
+describe("queue wording", () => {
+  it("says why each message waits", () => {
+    expect(queueReasonText({ reason: "paused" }, "Ada", 4)).toBe("Waiting: Ada is paused");
+    expect(queueReasonText({ reason: "busy" }, "Ada", 4)).toBe("Waiting for the current reply");
+    expect(queueReasonText({ reason: "limit" }, "Ada", 4)).toBe("Waiting for a free slot (4 threads at once)");
+    expect(queueReasonText({ reason: "limit" }, "Ada", 1)).toBe("Waiting for a free slot (1 thread at once)");
+    expect(queueReasonText({ reason: "limit" }, "Ada", null)).toBe("Waiting for a free slot");
+    expect(queueReasonText({ reason: "failed", problem: "The model is down." }, "Ada", 4)).toBe("Could not start: The model is down.");
+    expect(queueReasonText({ reason: "failed" }, "Ada", 4)).toBe("Could not start: something went wrong");
+  });
+  it("offers Send now while busy or at the limit, Retry when it failed", () => {
+    expect(queueActions({ reason: "busy" })).toEqual({ sendNow: true, retry: false });
+    expect(queueActions({ reason: "limit" })).toEqual({ sendNow: true, retry: false });
+    expect(queueActions({ reason: "paused" })).toEqual({ sendNow: false, retry: false });
+    expect(queueActions({ reason: "failed" })).toEqual({ sendNow: false, retry: true });
+  });
+  it("puts a message on one short line", () => {
+    expect(oneLine("  two\n lines  ")).toBe("two lines");
+    expect(oneLine("abcdefghij", 5)).toBe("abcd…");
+  });
+  it("uses the bot's own thread limit before the app's", () => {
+    expect(threadLimitOf({ settings: { threadLimit: 2 } } as never, 6)).toBe(2);
+    expect(threadLimitOf({ settings: { threadLimit: null } } as never, 6)).toBe(6);
+    expect(threadLimitOf(undefined, null)).toBeNull();
+  });
+});
+
+describe("thread list", () => {
+  it("puts the main thread first, then threads newest first, archived apart", () => {
+    const { open, archived } = botThreads(bot, conversations);
+    expect(open.map((row) => row.conversationId)).toEqual(["main", "t3", "t1", "t4"]);
+    expect(open[0]).toMatchObject({ title: "Main", main: true, chat: { kind: "bot", id: "b1" } });
+    expect(open.find((row) => row.conversationId === "t4")?.title).toBe("New thread");
+    expect(archived.map((row) => row.conversationId)).toEqual(["t2"]);
+  });
+  it("keeps a thread whose conversation has not loaded yet", () => {
+    expect(botThreads({ ...bot, threads: ["gone"] }, conversations).open.map((row) => row.conversationId)).toEqual(["main", "gone"]);
+  });
+  it("opens the main conversation without a thread", () => {
+    expect(threadChat(bot, "main")).toEqual({ kind: "bot", id: "b1" });
+    expect(threadChat(bot, "t1")).toEqual({ kind: "bot", id: "b1", thread: "t1" });
+  });
+  it("filters by every word of the query", () => {
+    const { open } = botThreads(bot, conversations);
+    expect(filterThreads(open, "  ").length).toBe(4);
+    expect(filterThreads(open, "PLAN res").map((row) => row.conversationId)).toEqual(["t1"]);
+    expect(filterThreads(open, "main").map((row) => row.conversationId)).toEqual(["main"]);
+  });
+  it("lists recent conversations that are not working", () => {
+    const { open } = botThreads(bot, conversations);
+    expect(recentThreads(open, (row) => row.conversationId === "t3", 2).map((row) => row.conversationId)).toEqual(["t1", "t4"]);
+  });
+});

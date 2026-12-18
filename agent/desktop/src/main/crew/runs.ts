@@ -78,7 +78,8 @@ export class CrewRuns implements CrewScheduler {
   }
   /** Why a planned message cannot start now, or null. `ahead` are the messages before it. */
   private hold(plan: CrewRunPlan, ahead: readonly CrewQueueItem[]): CrewQueueReason | null {
-    if (plan.speaker.paused) return "paused";
+    // An archived bot holds its messages like a paused one; restoring it lets them start.
+    if (plan.speaker.paused || plan.speaker.archivedAt !== null) return "paused";
     if (this.busy(plan.conversationId) || ahead.some((item) => item.conversationId === plan.conversationId)) return "busy";
     if (this.answering(plan.speaker.id) >= this.roster.threadLimit(plan.speaker)) return "limit";
     return null;

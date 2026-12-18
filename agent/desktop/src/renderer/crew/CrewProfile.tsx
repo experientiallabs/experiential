@@ -27,7 +27,8 @@ function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot
   </div>;
 }
 
-function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
+/** A chat's skills with Manage. */
+export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
   const [managing, setManaging] = useState(false);
   return <section aria-label="Skills">
     <div className="flex items-center"><h3>Skills</h3><button className="skill-manage ml-auto" aria-haspopup="dialog" aria-label="Manage skills" onClick={() => setManaging(true)}>Manage</button></div>
@@ -43,7 +44,8 @@ function Files({ files, openFile }: { files: { path: string }[]; openFile: (path
   </section>;
 }
 
-function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {
+/** The connectors a bot may use, each with a Use switch. */
+export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {
   const chosen = new Set(conversation?.connectors?.map((choice) => choice.id) ?? []);
   async function toggle(id: ConnectorId, on: boolean) {
     const next = [...chosen].filter((entry) => entry !== id);

@@ -1,0 +1,33 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CrewBot, DesktopState } from "../../../shared.js";
+import { CrewShellContext, type CrewChatStatus, type CrewShell } from "../shell.js";
+import type { CrewView } from "../slots/types.js";
+import { CrewViewContext } from "../view.js";
+import { CrewSidebar } from "./CrewSidebar.js";
+
+const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
+const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
+  id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, paused: false,
+  archivedAt: null, conversationId: `${id}-main`, threads: [], createdAt: 0, extensions: {},
+  settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" } }, ...extra,
+});
+
+beforeEach(() => { vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} }); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it("renders pinned faces, rows in host order with their state, threads, and skips archived bots", () => {
+  const bots = [bot("w", "Wren", { role: "Writer" }), bot("n", "Nova", { pinned: true, threads: ["t1"] }), bot("a", "Ash", { archivedAt: 1 })];
+  const view = { roster: { bots, channels: [] }, state: { conversations: [{ id: "t1", title: "Pricing", workspace: "/", updatedAt: 0, runs: [] }] } as unknown as DesktopState,
+    selected: { kind: "bot", id: "n", thread: "t1" }, conversationId: "t1", turns: [], reviews: [],
+    activity: () => idle, select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn() } satisfies CrewView;
+  const shell = { status: (chat) => chat.id === "n" && !chat.thread ? { ...idle, working: true, step: "Running a command" } : idle, renaming: null } as Partial<CrewShell> as CrewShell;
+  const html = renderToStaticMarkup(<CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewSidebar /></CrewShellContext.Provider></CrewViewContext.Provider>);
+  expect(html).toContain('aria-label="Crew"');
+  expect(html).toContain('aria-label="Pinned: Nova"');
+  expect(html.indexOf('aria-label="Wren"')).toBeLessThan(html.indexOf('aria-label="Nova, working"'));
+  expect(html).toContain("Running a command");
+  expect(html).toContain("Writer");
+  expect(html).toContain('aria-label="Pricing"');
+  expect(html).not.toContain("Ash");
+});

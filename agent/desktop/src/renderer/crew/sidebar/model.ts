@@ -1,0 +1,101 @@
+import type { Conversation, CrewBot, CrewChannel, CrewChatKind, CrewMove, CrewRoster } from "../../../shared.js";
+import type { CrewChatStatus } from "../shell.js";
+
+/** The second line of a row: what needs the person first, then what the bot is doing, then who it is. */
+export function rowLine(status: CrewChatStatus, fallback: string): string {
+  if (status.awaitingApproval) return "Waiting for approval";
+  if (status.working) return status.step || "Working";
+  if (status.queued) return "Queued";
+  if (status.waiting > 0) return `${status.waiting} waiting`;
+  if (status.paused) return "Paused";
+  if (status.failed) return "Failed";
+  return fallback;
+}
+
+/** The words a row's accessible name adds to the record's name ("Nova, working"). */
+export function rowLabelSuffix(status: CrewChatStatus): string {
+  if (status.awaitingApproval) return ", waiting for your approval";
+  if (status.working) return ", working";
+  if (status.queued || status.waiting > 0) return ", queued";
+  if (status.paused) return ", paused";
+  return status.unread ? ", new reply" : "";
+}
+
+/** One of a bot's conversations as the sidebar lists it. */
+export interface ThreadEntry { id: string; title: string; main: boolean }
+
+/** A bot's conversations: the main one first ("Main"), then its threads, archived ones left out. */
+export function threadsOf(bot: CrewBot, conversations: readonly Conversation[]): ThreadEntry[] {
+  const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
+  const rest = bot.threads.filter((id) => id !== bot.conversationId && !byId.get(id)?.archived)
+    .map((id) => ({ id, title: byId.get(id)?.title.trim() || "New thread", main: false }));
+  return [{ id: bot.conversationId, title: "Main", main: true }, ...rest];
+}
+
+/** What a search leaves: matching bots and channels, and for each bot the threads whose titles match. */
+export interface SearchResult { bots: Set<string>; channels: Set<string>; threads: Map<string, Set<string>> }
+
+const normalize = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Filters the roster by a query over bot names and roles, channel names, and conversation titles.
+ * A bot that matches only by a thread stays listed with that thread. Null for an empty query.
+ */
+export function searchRoster(roster: CrewRoster, conversations: readonly Conversation[], query: string): SearchResult | null {
+  const words = normalize(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const hit = (...texts: (string | undefined)[]) => {
+    const haystack = normalize(texts.filter(Boolean).join(" "));
+    return words.every((word) => haystack.includes(word));
+  };
+  const title = new Map(conversations.map((conversation) => [conversation.id, conversation.title]));
+  const result: SearchResult = { bots: new Set(), channels: new Set(), threads: new Map() };
+  for (const bot of roster.bots) {
+    const threads = new Set(threadsOf(bot, conversations).filter((entry) => !entry.main && hit(entry.title)).map((entry) => entry.id));
+    if (threads.size) result.threads.set(bot.id, threads);
+    if (threads.size || hit(bot.name, bot.role) || hit(title.get(bot.conversationId))) result.bots.add(bot.id);
+  }
+  for (const channel of roster.channels) if (hit(channel.name, title.get(channel.conversationId))) result.channels.add(channel.id);
+  return result;
+}
+
+/** Bots the sidebar lists, in the host's order: not archived; hidden ones only when shown. */
+export function listedBots(bots: readonly CrewBot[]): { visible: CrewBot[]; hidden: CrewBot[]; archived: CrewBot[] } {
+  const active = bots.filter((bot) => bot.archivedAt === null);
+  return { visible: active.filter((bot) => !bot.hidden), hidden: active.filter((bot) => bot.hidden), archived: bots.filter((bot) => bot.archivedAt !== null) };
+}
+
+/** Alt+Up/Down: the move that swaps a row with its neighbour in the list it is shown in; null at an end. */
+export function stepMove(kind: CrewChatKind, ids: readonly string[], id: string, delta: -1 | 1): CrewMove | null {
+  const index = ids.indexOf(id);
+  const target = ids[index + delta];
+  if (index < 0 || target === undefined) return null;
+  return { kind, id, target, edge: delta < 0 ? "before" : "after" };
+}
+
+/** Which half of a row the pointer is over. */
+export function dropEdge(top: number, height: number, y: number): "before" | "after" {
+  return y < top + height / 2 ? "before" : "after";
+}
+
+/** The move a drop makes; null when the row would land where it already is. */
+export function dropMove(kind: CrewChatKind, ids: readonly string[], id: string, target: string, edge: "before" | "after"): CrewMove | null {
+  const from = ids.indexOf(id), to = ids.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return null;
+  if (edge === "before" && to === from + 1) return null;
+  if (edge === "after" && to === from - 1) return null;
+  return { kind, id, target, edge };
+}
+
+/** The position a moved row ends at (1-based), for the screen reader announcement. */
+export function positionAfter(ids: readonly string[], move: CrewMove): number {
+  const rest = ids.filter((id) => id !== move.id);
+  const at = rest.indexOf(move.target);
+  return (move.edge === "before" ? at : at + 1) + 1;
+}
+
+/** A channel's subtitle: its lead and members by name. */
+export function channelMembers(channel: CrewChannel, bots: readonly CrewBot[]): string {
+  const name = (id: string) => bots.find((bot) => bot.id === id)?.name;
+  return [name(channel.leadId), ...channel.memberIds.filter((id) => id !== channel.leadId).map(name)].filter(Boolean).join(", ");
+}
