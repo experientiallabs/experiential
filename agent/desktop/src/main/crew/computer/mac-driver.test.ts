@@ -61,3 +61,16 @@ it("sends input as Quartz events through osascript, and types by pasting with th
   await driver.openUrl("https://example.com/", signal);
   expect(open.mock.calls.map(([args]) => args)).toEqual([["-a", "Notes"], ["https://example.com/"]]);
 });
+
+it("sends input through the native helper when the build has one, typing without the clipboard", async () => {
+  const mac = apis();
+  const sent: Record<string, unknown>[] = [];
+  const helper = { status: { status: "running", restarts: 0, problem: null }, input: vi.fn(async (action: Record<string, unknown>) => { sent.push(action); }) };
+  const script = vi.fn(async () => "ok");
+  const driver = new MacComputerDriver(mac.value, script, async () => {}, helper as never);
+  await driver.type("héllo", new AbortController().signal);
+  await driver.click({ x: 3, y: 4 }, "left", 1, new AbortController().signal);
+  expect(sent).toEqual([{ kind: "type", text: "héllo" }, { kind: "click", x: 3, y: 4, button: "left", count: 1 }]);
+  expect(script).not.toHaveBeenCalled();
+  expect(mac.clipboard()).toBe("the user's clipboard");
+});

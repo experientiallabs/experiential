@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { NativeHelper } from "../native/helper.js";
 import type { CapturedFrame, ComputerDriver, ComputerPermissions, MouseButton, ParsedKeys, Point, ScreenAccess, Size } from "./types.js";
 
 /** The Electron main-process APIs the macOS driver uses, injected so the driver loads without Electron. */
@@ -70,7 +71,7 @@ export function osascript(args: string[], signal: AbortSignal, timeoutMs = 10_00
     });
   });
 }
-function openCommand(args: string[], signal: AbortSignal): Promise<void> {
+export function openCommand(args: string[], signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile("/usr/bin/open", args, { signal, timeout: 15_000 }, (error) => {
       if (signal.aborted) reject(new Error("Computer action stopped."));
@@ -85,7 +86,15 @@ const pauseMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)
 export class MacComputerDriver implements ComputerDriver {
   readonly kind = "mac" as const;
   constructor(private readonly apis: MacApis, private readonly script: (args: string[], signal: AbortSignal) => Promise<string> = osascript,
-    private readonly open: (args: string[], signal: AbortSignal) => Promise<void> = openCommand) {}
+    private readonly open: (args: string[], signal: AbortSignal) => Promise<void> = openCommand,
+    /** The native helper, when this build has one: faster input and typing without the clipboard. */
+    private readonly helper: NativeHelper | null = null) {}
+
+  /** Whether input goes through the native helper (its watchdog restarts it), else through osascript. */
+  private get native(): boolean {
+    const status = this.helper?.status.status;
+    return status === "running" || status === "starting" || status === "restarting" || status === "stopped" && this.helper?.status.problem === null;
+  }
 
   async permissions(): Promise<ComputerPermissions> {
     const status = this.apis.systemPreferences.getMediaAccessStatus("screen");
@@ -119,7 +128,9 @@ export class MacComputerDriver implements ComputerDriver {
     const size = source.thumbnail.getSize();
     return format === "png" ? { data: source.thumbnail.toPNG(), mimeType: "image/png", ...size } : { data: source.thumbnail.toJPEG(72), mimeType: "image/jpeg", ...size };
   }
-  private input(action: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+  private async input(action: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+    signal.throwIfAborted();
+    if (this.helper && this.native) { await this.helper.input(action); signal.throwIfAborted(); return "ok"; }
     return this.script(["-l", "JavaScript", "-e", INPUT_SCRIPT, JSON.stringify(action)], signal);
   }
   async click(at: Point, button: MouseButton, count: number, signal: AbortSignal) { await this.input({ kind: "click", x: at.x, y: at.y, button, count }, signal); }
@@ -132,6 +143,7 @@ export class MacComputerDriver implements ComputerDriver {
    * and any script. The user's clipboard text is put back afterwards.
    */
   async type(text: string, signal: AbortSignal) {
+    if (this.helper && this.native) { await this.input({ kind: "type", text }, signal); return; }
     const previous = await this.apis.clipboard.readText();
     await this.apis.clipboard.writeText(text);
     try {

@@ -39,6 +39,33 @@ the chat, the conversation, the answering bot (`speaker`), the channel and the t
 Runs are concurrent: up to `EXP_CODE_DESKTOP_MAX_RUNS` (default 6) conversations work at once, one
 run per conversation; later starts wait in a queue. Hooks for different chats can interleave.
 
+## Native helper (macOS)
+
+`main/crew/native/` wraps one small helper process the build compiles from our own Swift source
+(`src/native/macos/crew-helper.swift`, Apple frameworks only, built by `scripts/build.mjs` with the
+system `swiftc`; a build without it still works and reports the helper as missing). Features share
+it through `nativeHelper()`; it starts on first use.
+
+```ts
+import { nativeHelper, onModifierHold, onModifierTaps } from "../crew/native/index.js";
+
+const helper = nativeHelper();
+// Held keys from any app: down after holdMs (default 300 ms, exactly these keys), up on release.
+const off = onModifierHold(helper, ["control", "option"], { down: () => start(), up: () => finish() }, { holdMs: 250 });
+onModifierTaps(helper, "control", 3, () => toggleRecording());   // triple-tap one key
+helper.status;               // { status: "running" | "starting" | "restarting" | "stopped" | "unavailable", restarts, problem }
+helper.onState((state) => {}); helper.onFlags((held) => {});
+await helper.permissions();  // { accessibility, screen } as macOS reports them for this app
+await helper.pointer();      // { x, y } in screen points
+await helper.input({ kind: "click", x, y, button: "left", count: 1 }); // also move, drag, scroll, key, type
+```
+
+Reading held keys needs no permission; `input` needs Accessibility and fails with a message when
+it is missing. A watchdog pings the helper every 5 s and restarts it with backoff when it exits or
+stops answering, at most 5 times a minute. Linux has no helper (`status` is `unavailable`).
+`EXP_CODE_DESKTOP_NATIVE_HELPER=off` turns it off. Tests construct `new NativeHelper({ path, spawn })`
+with a fake process (see `native/helper.test.ts`).
+
 ## Renderer side
 
 Each slot is a registry in `renderer/crew/slots/`; register entries at the top level of the
