@@ -1,5 +1,6 @@
 import { useState, type DragEvent, type MouseEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, FileCode2, FileText, Folder, TriangleAlert } from "lucide-react";
+import { EmptyState } from "../../../ui/index.js";
 import type { Snapshot } from "./api.js";
 import { SKILL_DRAG, hasSkills } from "./finder-drop.js";
 import { isSkillLocation, nextSelection, scopeLabel, skillKeyOf, type Row, type SortKey } from "./finder-model.js";
@@ -53,9 +54,7 @@ export function FinderCanvas(props: CanvasProps) {
   }
 
   if (!rows.length) return <div className="skill-finder-empty" data-empty="">
-    <Folder size={36} strokeWidth={1.25} aria-hidden="true" data-empty="" />
-    <p data-empty="">{query ? t("knowledge.skills.canvas.noMatch") : t("knowledge.skills.canvas.empty")}</p>
-    {!query && writable && <p className="text-xs text-muted" data-empty="">{t("knowledge.skills.canvas.emptyHint")}</p>}
+    <EmptyState layout="page" icon={<Folder size={32} strokeWidth={1.25} />}>{query ? t("knowledge.skills.canvas.noMatch") : t("knowledge.skills.canvas.empty")}</EmptyState>
   </div>;
 
   const keys = rows.map((row) => row.key);
@@ -84,9 +83,8 @@ export function FinderCanvas(props: CanvasProps) {
 
   if (view === "icons") return <div className="skill-finder-tiles" role="listbox" aria-multiselectable="true" aria-label={t("knowledge.skills.canvas.skills")}>
     {rows.map((row) => <div key={row.key} role="option" className="skill-finder-tile" {...common(row)}>
-      <span className="relative">{row.files.length > 1 ? <FileCode2 size={40} strokeWidth={1.25} aria-hidden="true" /> : <FileText size={40} strokeWidth={1.25} aria-hidden="true" />}
-        {row.warnings.length > 0 && <TriangleAlert size={14} className="skill-finder-badge" aria-label={t("knowledge.skills.canvas.warnings")} />}</span>
-      {name(row)}
+      {row.files.length > 1 ? <FileCode2 size={40} strokeWidth={1.25} aria-hidden="true" /> : <FileText size={40} strokeWidth={1.25} aria-hidden="true" />}
+      <span className="skill-finder-tile-name">{name(row)}{row.warnings.length > 0 && <TriangleAlert size={12} className="skill-finder-warn" aria-label={t("knowledge.skills.canvas.warnings")} />}</span>
     </div>)}
   </div>;
 
@@ -107,7 +105,7 @@ export function FinderCanvas(props: CanvasProps) {
             {!row.reviewed && <span className="skill-finder-meta">{t("knowledge.skills.needsReview")}</span>}</span>
             <span className="skill-finder-description">{row.description}</span></span>
         </span>
-        <span role="gridcell" className="truncate text-muted" title={scopeLabel(row, snapshot)}>{scopeLabel(row, snapshot)}</span>
+        <span role="gridcell" className="truncate text-muted" title={row.source ?? scopeLabel(row, snapshot)}>{scopeLabel(row, snapshot)}</span>
         <span role="gridcell">{!row.readOnly && <SkillSwitch on={row.on} label={switchLabel(row.on, row.name, !!row.forLocation)} toggle={(on) => props.toggle(row, on)} />}</span>
       </div>
       {expanded.has(row.key) && row.files.map((path) => <div key={path} className="skill-finder-file" onClick={(event) => { click(event, row); props.openFile(row, path); }}>
