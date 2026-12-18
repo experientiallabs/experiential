@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const vi: Messages = {
+  ...chatSlotsPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",

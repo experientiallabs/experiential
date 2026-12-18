@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const th: Messages = {
+  ...chatSlotsPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",

@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const id: Messages = {
+  ...chatSlotsPacks["id"],
   "common.back": "Kembali",
   "common.cancel": "Batal",
   "common.continue": "Lanjutkan",

@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const ja: Messages = {
+  ...chatSlotsPacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",

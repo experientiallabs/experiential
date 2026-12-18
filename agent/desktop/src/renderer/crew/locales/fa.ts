@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const fa: Messages = {
+  ...chatSlotsPacks["fa"],
   "common.back": "بازگشت",
   "common.cancel": "لغو",
   "common.continue": "ادامه",

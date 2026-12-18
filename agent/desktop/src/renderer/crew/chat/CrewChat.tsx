@@ -3,7 +3,11 @@ import { crewAgentName, type CrewBot, type CrewChat as CrewChatRef, type SkillSu
 import type { ChatSendOptions } from "../../../crew-chat-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { messageRenderers } from "../slots/messages.js";
-import { composerAccessories, composerAddons, composerBanners } from "../slots/composer.js";
+import { composerAccessories, composerAddons, composerBanners, composerChips } from "../slots/composer.js";
+import { closeSidePane, sidePanes, useSidePane } from "../slots/side-panes.js";
+import { slashCommands } from "../slots/slash.js";
+import type { ComposerChipItem } from "../slots/types.js";
+import { SidePaneFrame } from "./SidePaneFrame.js";
 import { useCrewView } from "../view.js";
 import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
@@ -65,6 +69,12 @@ export function CrewChat(props: CrewChatProps) {
   const [seenBefore, setSeenBefore] = useState<string | null>(null);
   const filePath = useFilePaneTarget(conversationId);
   const activityOpen = useActivityPanelOpen(conversationId);
+  const side = useSidePane(conversationId);
+  const sidePane = side ? sidePanes.entries().find((entry) => entry.id === side.id) : undefined;
+  // One pane beside the chat at a time: a feature's pane, the file pane or the Activity panel.
+  useEffect(() => { if (side) { closeFilePane(); closeActivityPanel(); } }, [side?.nonce]);
+  useEffect(() => { if (filePath || activityOpen) closeSidePane(conversationId); }, [filePath, activityOpen]);
+  const chips = useFeatureChips(chat, view);
   const preferences = useChatPreferences();
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -248,13 +258,21 @@ export function CrewChat(props: CrewChatProps) {
           addons={(field) => composerAddons.entries().map((addon) => addon.render ? <Fragment key={addon.id}>{addon.render({ chat, view, ...field })}</Fragment> : null)}
           idlePlaceholder={composerAddons.entries().reduce<string | undefined>((found, addon) => found ?? addon.placeholder?.({ chat, view }), undefined)}
           mentionMenu={!(chat.kind === "channel" && composerAddons.entries().some((addon) => addon.mentions))}
+          chips={chips} extraCommands={slashCommands.entries().flatMap((source) => source.commands({ chat, view }))}
           suggestion={suggestion} dismissSuggestion={() => setSuggestion(null)}
           status={props.status} />
       </div>
     </div>
     {filePath && <FilePane conversationId={conversationId} path={filePath} onClose={closeFilePane} />}
+    {side && sidePane && <SidePaneFrame key={`${conversationId}:${side.nonce}`} pane={sidePane}
+      props={{ chat, conversationId, payload: side.payload, view, close: () => closeSidePane(conversationId) }} />}
     {activityOpen && <ActivityPanel conversationId={conversationId} turns={turns} close={closeActivityPanel} />}
     {fork && <ForkPanel fork={fork} chat={chat} speaker={lead} close={() => setFork(null)} report={report} />}
   </div>;
 }
 
+
+/** Every chip source's chips for the open chat; the sources are fixed at load, so the hooks run in one order. */
+function useFeatureChips(chat: CrewChatRef, view: ReturnType<typeof useCrewView>): ComposerChipItem[] {
+  return composerChips.entries().flatMap((source) => source.use({ chat, view }));
+}

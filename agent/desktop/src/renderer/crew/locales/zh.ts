@@ -1,6 +1,8 @@
 import type { Messages } from "./index.js";
+import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 
 export const zh: Messages = {
+  ...chatSlotsPacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",
