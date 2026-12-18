@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopState, RunEvent, RunEventType, ToolApproval, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
 
@@ -49,6 +49,34 @@ export interface ProfileTab {
 }
 /** A control beside the model name under the message box, such as a microphone. */
 export interface ComposerAccessory { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
+/**
+ * Something that works with the message box itself: a menu over the field (mentions), a mode the
+ * next message is sent in, or the field's placeholder for this chat.
+ */
+export interface ComposerAddon {
+  id: string;
+  order?: number;
+  /** The field's placeholder for this chat; the first addon that returns one wins. */
+  placeholder?(props: { chat: CrewChat; view: CrewView }): string | undefined;
+  /** Drawn above the box. `input` is the field; `value` and `setValue` its text. */
+  render?(props: ComposerAddonProps): ReactNode;
+}
+export interface ComposerAddonProps { chat: CrewChat; view: CrewView; input: RefObject<HTMLTextAreaElement | null>; value: string; setValue(value: string): void }
+/** What a turn decoration reads. */
+export interface TurnProps { turn: Turn; running: boolean; view: CrewView }
+/** Marks around one turn of the transcript: rows above or below it, its prompt hidden, its text rewritten. */
+export interface TurnDecoration {
+  id: string;
+  order?: number;
+  /** Leaves out the user bubble, for a turn that no person typed (a bot woke another bot). */
+  hidePrompt?(props: TurnProps): boolean;
+  /** Rewrites the reply's text before it is drawn (hides a control block, for example). */
+  text?(text: string, props: TurnProps): string;
+  above?(props: TurnProps): ReactNode;
+  below?(props: TurnProps): ReactNode;
+}
+/** Rows of the open chat's transcript that belong to no turn (a skipped member, a queued message), placed by time. */
+export interface TimelineSource { id: string; order?: number; rows(view: CrewView): readonly { key: string; at: number; node: ReactNode }[] }
 /** A control in the window's header, right of the chat's name. */
 export interface HeaderAction { id: string; order?: number; render(view: CrewView): ReactNode }
 /** A section of Settings, after the app's own. */

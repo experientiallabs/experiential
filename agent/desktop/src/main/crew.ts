@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_ID, CREW_FEATURE_ID, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewRoster, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, crewResponders, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewRoster, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker } from "./crew-prompts.js";
 import { checkedBot, checkedFolder, ID, isExtensions, MAX_CHANNEL_MEMBERS, migrateRoster, ROSTER_VERSION, text } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
@@ -19,6 +19,18 @@ export interface CrewRunPlan {
   channel?: CrewChannel;
   /** The bots the speaker may delegate to. */
   teammates: CrewBot[];
+}
+
+/** One member's turn in a channel, started by the feature that runs the channel's rounds. */
+export interface CrewTurnRequest {
+  channelId: string;
+  speakerId: string;
+  prompt: string;
+  /** The member's standing instructions for this turn. */
+  instructions: string;
+  /** Lets the member hand work to the other members through the subagent tool. */
+  delegate?: boolean;
+  skill?: SkillRef;
 }
 
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
@@ -44,6 +56,8 @@ export interface CrewHooks {
   /** Instructions and tools features add to one run. */
   extend(plan: CrewRunPlan): Promise<RunAdditions>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
+  /** Takes a channel message instead of the default single run (a feature that runs rounds); null leaves it to the roster. */
+  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef): Promise<Conversation | null>;
 }
 
 const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
@@ -199,7 +213,7 @@ export class CrewRosterStore {
     if (!memberIds.length) throw new Error("Add at least one member besides the lead.");
     if (memberIds.length > MAX_CHANNEL_MEMBERS) throw new Error(`A channel has at most ${MAX_CHANNEL_MEMBERS} members besides its lead.`);
     const responder = draft.responder ?? current?.responder ?? "lead";
-    if (!["lead", "mentioned", "auto"].includes(responder)) throw new Error("Choose who answers in the channel.");
+    if (!crewResponders.includes(responder)) throw new Error("Choose who answers in the channel.");
     const folder = checkedFolder(draft.folder ?? current?.folder);
     if (current && JSON.stringify(folder) !== JSON.stringify(current.folder)) throw new Error("A channel keeps the folder it was created with. Create another channel to work in another folder.");
     return { name, leadId, memberIds, instructions: text(draft.instructions ?? current?.instructions ?? "", 4000, "Instructions", false), folder, responder };
@@ -320,10 +334,35 @@ export class CrewRosterStore {
 
   async send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation> {
     if (typeof prompt !== "string") throw new Error("Invalid message.");
+    // A channel message goes to the feature that runs the channel's rounds, when one is registered.
+    if (chat?.kind === "channel" && this.hooks?.dispatch) {
+      const handled = await this.hooks.dispatch(this.channel(checkedId(chat.id)), prompt, skill);
+      if (handled) return handled;
+    }
     const plan = this.plan(chat, prompt);
     const base: RunAdditions = plan.channel
       ? { instructions: channelInstructions(plan.channel, plan.speaker, plan.teammates), agents: channelAgents(plan.channel, plan.teammates) }
       : { instructions: botInstructions(plan.speaker) };
+    return (await this.start(plan, base, skill)).conversation;
+  }
+
+  /**
+   * One turn of one member in a channel, for a feature that runs the channel's rounds: the member
+   * answers with `instructions` as its standing instructions and, with `delegate`, may hand work to
+   * the other members through the subagent tool.
+   */
+  async runTurn(request: CrewTurnRequest): Promise<{ conversation: Conversation; runId: string }> {
+    const channel = this.channel(checkedId(request?.channelId));
+    if (typeof request.prompt !== "string" || typeof request.instructions !== "string") throw new Error("Invalid message.");
+    const members = [channel.leadId, ...channel.memberIds].flatMap((id) => this.bots.filter((bot) => bot.id === id));
+    const speaker = members.find((bot) => bot.id === request.speakerId);
+    if (!speaker) throw new Error("This bot is not a member of the channel.");
+    const teammates = members.filter((bot) => bot !== speaker);
+    const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt: request.prompt, speaker, channel, teammates };
+    return this.start(plan, { instructions: request.instructions, ...(request.delegate ? { agents: channelAgents(channel, teammates) } : {}) }, request.skill);
+  }
+
+  private async start(plan: CrewRunPlan, base: RunAdditions, skill?: SkillRef): Promise<{ conversation: Conversation; runId: string }> {
     if (plan.channel) {
       // The speaker's run lends its tools to its teammates, so the channel gets every member's accounts.
       const chosen = new Map<ConnectorId, ConnectorSelection>();
@@ -336,14 +375,14 @@ export class CrewRosterStore {
       ...(extra.instructions ? { instructions: `${base.instructions}\n\n${extra.instructions}` } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
     };
-    const conversation = await this.host.send(plan.conversationId, prompt, plan.speaker.model, skill, additions);
-    const runId = conversation.runs.at(-1);
+    const conversation = await this.host.send(plan.conversationId, plan.prompt, plan.speaker.model, skill, additions);
+    const runId = conversation.runs.at(-1) ?? "";
     if (plan.channel && runId && ID.test(runId)) {
       await this.change(async () => {
         (this.speakerLog[plan.conversationId] ??= {})[runId] = plan.speaker.id;
         await writeJson(join(this.root, "speakers.json"), this.speakerLog);
       });
     }
-    return conversation;
+    return { conversation, runId };
   }
 }

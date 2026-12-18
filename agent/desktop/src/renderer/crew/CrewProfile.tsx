@@ -8,7 +8,7 @@ import { useModelName } from "../components/ModelPicker.js";
 import { profileTabs } from "./slots/profile-tabs.js";
 import { useCrewView } from "./view.js";
 
-const responderText = { lead: "The lead answers every message", mentioned: "A member you @mention answers; otherwise the lead", auto: "A member you @mention answers; otherwise whoever answered last" } as const;
+const responderText = { lead: "The lead answers every message", everyone: "Every member answers in turn", mentioned: "Only the members you @mention answer", auto: "A member you @mention answers; otherwise the best fit" } as const;
 
 /** The profile panel: About, then the tabs Crew features add for this kind of chat. */
 function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; label: string; about: ReactNode }) {

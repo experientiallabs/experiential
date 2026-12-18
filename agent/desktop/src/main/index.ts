@@ -182,6 +182,13 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
         return crew.send(chat, prompt);
       },
+      history: (id) => service.store.history(id),
+      stop: (id) => service.stop(id),
+      working: (id) => service.isWorking(id),
+      gateway: async () => {
+        const gateway = desktopGateway(process.env, await credentials.read());
+        return gateway ? { baseUrl: gateway.baseUrl, apiKey: gateway.apiKey } : null;
+      },
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

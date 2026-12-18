@@ -33,11 +33,11 @@ export interface CrewBot {
   extensions: CrewExtensions;
 }
 /**
- * Who answers a message in a channel. `lead`: the lead, who delegates to the others. `mentioned`:
- * the first member named with @, else the lead. `auto`: the member named with @, else the member
- * who answered last, else the lead.
+ * Who answers a message in a channel. `lead`: the lead, who delegates to the others. `everyone`:
+ * every member in turn. `mentioned`: only the members named with @ (nobody otherwise). `auto`: the
+ * members named with @, else the member a small routing model picks, else the lead.
  */
-export const crewResponders = ["lead", "mentioned", "auto"] as const;
+export const crewResponders = ["lead", "everyone", "mentioned", "auto"] as const;
 export type CrewResponder = typeof crewResponders[number];
 /** Where a channel's bots work: a project folder of the user's, or a private folder of the app's. */
 export type CrewFolder = { kind: "private" } | { kind: "project"; path: string };

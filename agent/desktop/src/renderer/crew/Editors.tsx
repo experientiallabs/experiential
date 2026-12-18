@@ -68,8 +68,9 @@ export function BotEditor({ bot, models, promotionStatus, defaultModel, close, s
 
 const responders = [
   { value: "lead", label: "The lead", hint: "The lead answers every message and hands work to the others." },
-  { value: "mentioned", label: "Whoever is mentioned", hint: "A member you @mention answers; otherwise the lead." },
-  { value: "auto", label: "Automatic", hint: "A member you @mention answers; otherwise whoever answered last, else the lead." },
+  { value: "everyone", label: "Everyone", hint: "Every member answers in turn unless you @mention someone." },
+  { value: "mentioned", label: "Only who I @mention", hint: "Nobody answers a message that mentions no one." },
+  { value: "auto", label: "Pick automatically", hint: "A small model picks the best-fit member; @mention someone to choose yourself." },
 ] as const;
 
 export function ChannelEditor({ channel, bots, close, saved }: {

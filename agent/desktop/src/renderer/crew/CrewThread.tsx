@@ -8,6 +8,7 @@ import { delegations, type Delegation } from "./crew-events.js";
 import { useModelName } from "../components/ModelPicker.js";
 import { creditsLabel } from "../components/TurnView.js";
 import { messageRenderers } from "./slots/messages.js";
+import { turnDecorations } from "./slots/turns.js";
 import { useCrewView } from "./view.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -51,9 +52,14 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
   const tools = view.tools.filter(([, tool]) => tool.name !== "subagent" && !toolCard(tool.name));
   const startedAt = turn.events[0]?.ts;
   const byAgent = new Map(bots.map((bot) => [crewAgentName(bot), bot]));
+  // Features mark a turn: rows above and below it, a prompt no person typed, a control block in the text.
+  const marks = turnDecorations.entries(), props = { turn, running, view: crew };
+  const hidePrompt = marks.some((mark) => mark.hidePrompt?.(props));
+  const text = marks.reduce((current, mark) => mark.text ? mark.text(current, props) : current, view.text);
   return <article className="space-y-5" data-testid="turn">
     {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
-    {view.prompt && <div className="crew-user-bubble">{view.prompt}</div>}
+    {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(props)}</Fragment> : null)}
+    {view.prompt && !hidePrompt && <div className="crew-user-bubble">{view.prompt}</div>}
     <div className="crew-message">
       {speaker ? <BotAvatar bot={speaker} size={34} state={running ? "working" : undefined} /> : <span className="w-[34px]" />}
       <div className="crew-message-body">
@@ -78,13 +84,14 @@ export function CrewTurn({ turn, speaker, bots, running, answer }: {
         {cards}
         {eventCards}
         {handoffs.map((item, index) => <Handoff key={`${item.callId}-${index}`} item={item} teammate={byAgent.get(item.agent.toLowerCase())} running={running} />)}
-        {view.text && <Markdown content={view.text} />}
-        {!view.text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">Thinking...</p>}
+        {text && <Markdown content={text} />}
+        {!text && running && !tools.length && !handoffs.length && <p className="text-sm text-muted">Thinking...</p>}
         {view.question && <div className="crew-activity p-3"><p className="text-sm">{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
         {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
         {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}
         {!running && view.cost > 0 && <p className="mt-1 text-[11px] text-muted" title={`$${view.cost.toFixed(4)}`}>Used {creditsLabel(view.cost)}</p>}
       </div>
     </div>
+    {marks.map((mark) => mark.below ? <Fragment key={`below-${mark.id}`}>{mark.below(props)}</Fragment> : null)}
   </article>;
 }

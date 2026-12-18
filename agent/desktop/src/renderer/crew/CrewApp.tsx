@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewRoster, DesktopState, SkillRef, Turn } from "../../shared.js";
 import { mergeTurns } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
@@ -19,7 +19,8 @@ import { CrewEmpty } from "./CrewEmpty.js";
 import { useFilePreview } from "./FilePreview.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
-import { composerAccessories } from "./slots/composer.js";
+import { composerAccessories, composerAddons } from "./slots/composer.js";
+import { timelineSources } from "./slots/turns.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
 import { settingsSections } from "./slots/settings.js";
@@ -29,10 +30,33 @@ import "./features/index.js";
 const emptyState: DesktopState = { projects: [], conversations: [], active: [], queued: [], limit: 1, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 const emptyRoster: CrewRoster = { bots: [], channels: [] };
 const chatKey = (chat: CrewChat) => `${chat.kind}:${chat.id}`;
+/** Turns and feature rows in one list, by time; a row placed at a turn's start comes before it. */
+function timeline(turns: Turn[], rows: readonly { key: string; at: number; node: ReactNode }[]): (Turn | { key: string; at: number; node: ReactNode })[] {
+  if (!rows.length) return turns;
+  const sorted = [...rows].sort((a, b) => a.at - b.at);
+  const result: (Turn | { key: string; at: number; node: ReactNode })[] = [];
+  let next = 0;
+  for (const turn of turns) {
+    const start = turn.events[0]?.ts ?? Number.POSITIVE_INFINITY;
+    while (next < sorted.length && sorted[next]!.at <= start) result.push(sorted[next++]!);
+    result.push(turn);
+  }
+  return [...result, ...sorted.slice(next)];
+}
 /** Errors from the host arrive wrapped by Electron's invoke; show only the message. */
 const message = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 const recordOf = (roster: CrewRoster, chat: CrewChat | null): CrewBot | CrewChannel | undefined =>
   !chat ? undefined : chat.kind === "bot" ? roster.bots.find((entry) => entry.id === chat.id) : roster.channels.find((entry) => entry.id === chat.id);
+
+/** What an empty channel says about who answers, by its responder rule. */
+function channelHint(channel: CrewChannel | undefined, lead: CrewBot | undefined): string {
+  switch (channel?.responder) {
+    case "everyone": return "Everyone responds unless you @mention specific bots.";
+    case "mentioned": return "Mention a bot with @ to bring them in.";
+    case "auto": return "A small model picks the best-fit bot for each message. @mention someone to choose them yourself.";
+    default: return `${lead?.name ?? "The lead"} responds and hands parts of the work to the others. @mention someone else to choose them instead.`;
+  }
+}
 
 export function CrewApp() {
   const [state, setState] = useState<DesktopState>(emptyState);
@@ -63,7 +87,8 @@ export function CrewApp() {
   const review = connectors.reviewFor(conversationId);
   const files = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files")?.files ?? [];
   const prompt = selected ? drafts[chatKey(selected)] ?? "" : "";
-  const canSend = state.connected && !running && !queued && !startingHere && !signingIn && !!lead;
+  // A channel takes messages while it works: its rounds queue them (the rooms feature).
+  const canSend = state.connected && (!!channel || (!running && !queued)) && !startingHere && !signingIn && !!lead;
   const defaultModel = state.models.find((model) => model.id === "experiential-large")?.id ?? state.models[0]?.id ?? "";
   const preview = useFilePreview(conversationId);
   const channelSpeakers = conversationId ? speakers[conversationId] ?? {} : {};
@@ -218,10 +243,11 @@ export function CrewApp() {
                 {!turns.length && <div className="mx-auto max-w-[560px] pt-[10vh] text-center">
                   <div className="mb-5 flex justify-center">{bot ? <BotAvatar bot={bot} size={72} /> : <ChannelAvatar size={72} />}</div>
                   <h1 className="text-[26px] font-medium tracking-[-0.035em]">{bot ? `Say hi to ${bot.name}` : `${channel?.name ?? "Channel"} is ready`}</h1>
-                  <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : `${lead?.name ?? "The lead"} reads your message and hands parts of the work to the others, who work at the same time on their own models.`}</p>
+                  <p className="mt-3 text-sm leading-6 text-muted">{bot ? `${bot.name} works on your computer in its own folder, on ${modelNamer(state.models)(bot.model)}.` : channelHint(channel, lead)}</p>
                 </div>}
-                {turns.map((turn) => <CrewTurn key={turn.id} turn={turn} speaker={channel ? speakerOf(turn.id) : bot} bots={roster.bots}
-                  running={state.active.some((run) => run.runId === turn.id)} answer={setPrompt} />)}
+                {timeline(turns, timelineSources.entries().flatMap((source) => source.rows(view))).map((item) => "node" in item ? <Fragment key={item.key}>{item.node}</Fragment>
+                  : <CrewTurn key={item.id} turn={item} speaker={channel ? speakerOf(item.id) : bot} bots={roster.bots}
+                    running={state.active.some((run) => run.runId === item.id)} answer={setPrompt} />)}
                 <div ref={bottom} />
               </div>
             </div>
@@ -231,8 +257,11 @@ export function CrewApp() {
                 {`${waitingChat.name} is waiting for your approval`}</button>}
               <ChatComposer inputRef={composer} value={prompt} onChange={setPrompt} onSubmit={() => void send()} running={running || queued}
                 onStop={() => { if (conversationId) void window.desktop.stop(conversationId).catch((failure) => setError(message(failure))); }}
-                sendDisabled={!prompt.trim() || !canSend} placeholder={bot ? `Message ${bot.name}...` : `Message ${channel?.name ?? "the channel"}...`}
-                above={review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
+                sendDisabled={!prompt.trim() || !canSend}
+                placeholder={composerAddons.entries().reduce<string | undefined>((found, addon) => found ?? addon.placeholder?.({ chat: selected, view }), undefined) ?? (bot ? `Message ${bot.name}...` : `Message ${channel?.name ?? "the channel"}...`)}
+                above={<>{review && <ToolReview key={review.id} review={review} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
+                  {composerAddons.entries().map((addon) => addon.render ? <Fragment key={addon.id}>{addon.render({ chat: selected, view, input: composer, value: prompt, setValue: setPrompt })}</Fragment> : null)}</>}
+                runningAction={channel && <button type="submit" aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:opacity-25" disabled={!prompt.trim() || !canSend}><ArrowUp aria-hidden size={18} strokeWidth={2.2} /></button>}
                 tools={<span className="flex min-w-0 items-center gap-1">
                   {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat: selected, view })}</Fragment>)}
                   <span className="truncate px-1 text-[11px] text-muted" title="Model">{channel ? `Lead: ${lead?.name ?? "none"} · ${lead ? modelNamer(state.models)(lead.model) : ""}` : bot ? modelNamer(state.models)(bot.model) : ""}</span>
