@@ -1,0 +1,169 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
+import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+
+const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
+type Banner = { title: string; body: string; closed: boolean };
+
+function environment(root: string, gateway: FakeGateway, extra: Record<string, string> = {}): Record<string, string> {
+  return { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+    ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+    EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
+    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", ...extra };
+}
+async function launch(root: string, gateway: FakeGateway, options: { args?: string[]; env?: Record<string, string>; connect?: boolean } = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  const saved = await holdTestCredentials(root);
+  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), ...options.args ?? []], env: environment(root, gateway, options.env) });
+  await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+  const page = await app.firstWindow();
+  if (options.connect !== false) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+  return { app, page };
+}
+const banners = (app: ElectronApplication) => app.evaluate(() => ((globalThis as Record<string, unknown>).__crewBanners as Banner[] | undefined ?? []).map(({ title, body, closed }) => ({ title, body, closed })));
+async function twoBots(page: Page) {
+  return page.evaluate(async () => {
+    const ada = await window.desktop.crew.saveBot(null, { name: "Ada", role: "Engineer", personality: "", model: "experiential-large", color: "green" });
+    const bo = await window.desktop.crew.saveBot(null, { name: "Bo", role: "Writer", personality: "", model: "experiential-large", color: "blue" });
+    return { ada: ada.id, bo: bo.id };
+  });
+}
+
+test("Crew shell: notifications, the dock badge, a spend cap that pauses a bot, and a link that opens a chat", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-shell-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
+    const page = await app.firstWindow();
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
+    const ids = await twoBots(page);
+    await page.reload();
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await sidebar.getByRole("button", { name: "Ada", exact: true }).click();
+    const input = page.getByRole("textbox", { name: "Message" });
+
+    // A run in the chat the person is looking at raises no banner.
+    // The test runner owns the system's focus, so the window reports focus as the person's would.
+    const setFocused = (focused: boolean) => app!.evaluate(({ BrowserWindow }, value) => { const window = BrowserWindow.getAllWindows()[0]!; window.isFocused = () => value; window.emit(value ? "focus" : "blur"); }, focused);
+    await setFocused(true);
+    gateway.script([{ text: "Hello from Ada.", cost: 0.01 }]);
+    await input.fill("Say hello"); await input.press("Enter");
+    await expect(page.getByText("Hello from Ada.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    expect(await banners(app)).toEqual([]);
+
+    // A run in another chat raises one banner; a click opens that chat.
+    await sidebar.getByRole("button", { name: "Bo", exact: true }).click();
+    await setFocused(false);
+    gateway.script([{ text: "Ada finished the report.", cost: 0.01, delayMs: 300 }]);
+    await page.evaluate((id) => window.desktop.crew.send({ kind: "bot", id }, "Write the report"), ids.ada);
+    await expect.poll(() => banners(app!), { timeout: 30_000 }).toEqual([{ title: "Ada", body: "Ada finished the report.", closed: false }]);
+    // The dock badge counts unread chats.
+    await expect.poll(() => app!.evaluate(({ app: electronApp }) => electronApp.getBadgeCount())).toBe(1);
+    await app.evaluate(() => (((globalThis as Record<string, unknown>).__crewBanners) as Array<{ click(): void }>)[0]!.click());
+    await expect(page.getByText("Ada finished the report.")).toBeVisible();
+    await expect.poll(() => app!.evaluate(({ app: electronApp }) => electronApp.getBadgeCount())).toBe(0);
+
+    // A 5-credit cap: a 6-credit reply crosses it, the bot pauses and the next message waits.
+    await page.evaluate((id) => window.desktop.crew.invoke("shell", "setCap", id, { credits: 5, period: "day" }), ids.ada);
+    gateway.script([{ text: "That was expensive.", cost: 0.06 }]);
+    await input.fill("Do the big job"); await input.press("Enter");
+    await expect(page.getByText("That was expensive.")).toBeVisible({ timeout: 30_000 });
+    const held = page.getByRole("status", { name: "Waiting messages" });
+    await expect(held).toContainText("Ada reached its spend cap");
+    const before = gateway.completions().length;
+    await input.fill("And one more"); await input.press("Enter");
+    await expect(held).toContainText("1 message waits");
+    expect(gateway.completions().length).toBe(before);
+    await page.getByRole("tab", { name: "Usage" }).click();
+    await expect(page.getByRole("meter", { name: "Spend cap for Ada" })).toHaveAttribute("aria-valuenow", "100");
+    await page.screenshot({ path: testInfo.outputPath("crew-cap-light.png") });
+    // Raising the cap sends the waiting message.
+    gateway.script([{ text: "Sent after the cap.", cost: 0.01 }]);
+    await page.evaluate((id) => window.desktop.crew.invoke("shell", "setCap", id, { credits: 50, period: "day" }), ids.ada);
+    await expect(page.getByText("Sent after the cap.")).toBeVisible({ timeout: 30_000 });
+    await expect(held).toHaveCount(0);
+
+    // A link focuses the window and opens the bot without sending anything.
+    const sent = gateway.completions().length;
+    await sidebar.getByRole("button", { name: "Ada", exact: true }).click();
+    await app.evaluate(({ app: electronApp }, url) => electronApp.emit("open-url", { preventDefault() {} }, url), `exp-crew://bot/${ids.bo}`);
+    await expect(page.getByRole("heading", { name: "Say hi to Bo" })).toBeVisible();
+    await app.evaluate(({ app: electronApp }) => electronApp.emit("open-url", { preventDefault() {} }, "exp-crew://bot/99999999-9999-4999-8999-999999999999"));
+    await expect(page.getByRole("alert")).toContainText("That bot is no longer here.");
+    expect(gateway.completions().length).toBe(sent);
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew shell: a login launch stays hidden, and so does a second hidden launch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-hidden-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    ({ app } = await launch(root, gateway, { args: ["--hidden"], env: { EXP_CODE_DESKTOP_ONBOARDING: "off" }, connect: false }));
+    const visible = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.isVisible()));
+    await new Promise((done) => setTimeout(done, 1500));
+    expect(await visible()).toEqual([false]);
+    // A second launch hands over to the first and exits; with --hidden it leaves the window hidden.
+    const executable = createRequire(import.meta.url)("electron") as unknown as string;
+    const second = spawn(executable, [resolve("."), "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off" }), stdio: "ignore" });
+    const code = await new Promise<number | null>((done) => second.once("exit", done));
+    expect(code).toBe(0);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(await visible()).toEqual([false]);
+    // A plain second launch shows it.
+    const third = spawn(executable, [resolve(".")], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off" }), stdio: "ignore" });
+    await new Promise((done) => third.once("exit", done));
+    await expect.poll(visible).toEqual([true]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew shell: first-run setup walks the name, a first bot and permissions, then opens its chat", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-onboarding-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    ({ app } = await launch(root, gateway));
+    const page = await app.firstWindow();
+    const dialog = page.getByRole("dialog", { name: "Welcome to Crew" });
+    await expect(dialog).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("crew-onboarding-name-light.png") });
+    await dialog.getByRole("textbox", { name: "What should your bots call you?" }).fill("Sam");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    const bot = page.getByRole("dialog", { name: "Your first bot" });
+    await bot.getByRole("textbox", { name: "Name" }).fill("Kit");
+    await bot.getByRole("textbox", { name: "Role" }).fill("Helper");
+    await page.screenshot({ path: testInfo.outputPath("crew-onboarding-bot-light.png") });
+    await bot.getByRole("button", { name: "Create bot" }).click();
+    const permissions = page.getByRole("dialog", { name: "Stay in the loop" });
+    await expect(permissions.getByRole("switch", { name: "Notifications" })).toBeChecked();
+    await page.screenshot({ path: testInfo.outputPath("crew-onboarding-permissions-light.png") });
+    await permissions.getByRole("button", { name: "Start chatting" }).click();
+    await expect(page.getByRole("heading", { name: "Say hi to Kit" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // The bots know the person's name.
+    gateway.script([{ text: "Hi Sam." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Hello"); await input.press("Enter");
+    await expect(page.getByText("Hi Sam.")).toBeVisible({ timeout: 30_000 });
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("The person you work for goes by Sam.");
+    // Setup does not come back.
+    await app.close(); app = undefined;
+    ({ app } = await launch(root, gateway));
+    await expect((await app.firstWindow()).getByText("Hi Sam.")).toBeVisible();
+    await expect((await app.firstWindow()).getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
