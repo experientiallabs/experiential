@@ -117,10 +117,8 @@ export function CrewApp() {
   useEffect(() => {
     const stop = window.desktop.onEvent((event) => {
       if (event.type === "connection-changed") void refresh().catch((failure) => setError(message(failure)));
-      if (event.type === "crew-roster") {
-        void window.desktop.crew.roster().then(setRoster, (failure) => setError(message(failure)));
-        void window.desktop.crew.settings().then(setCrewSettings, () => {});
-      }
+      // Titles of threads live on their conversations, so a roster change rereads the app state too.
+      if (event.type === "crew-roster") void refresh().catch((failure) => setError(message(failure)));
       if (event.type === "crew-queue") setQueue(event.items);
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
       if (event.type === "state") {

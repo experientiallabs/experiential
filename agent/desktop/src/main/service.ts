@@ -105,7 +105,9 @@ export class DesktopService {
     this.catalog = new DesktopModelCache(join(dirname(store.root), "model-cache"), () => this.emit({ type: "connection-changed" }), this.credits);
     this.limit = runLimit(env);
   }
-  listen(listener: RunListener): void { this.listeners.push(listener); }
+  /** Also lists conversations that have not run yet but belong to someone (Crew's new threads). */
+  listed: ((conversation: Conversation) => boolean) | null = null;
+    listen(listener: RunListener): void { this.listeners.push(listener); }
   private notify(action: (listener: RunListener) => void): void {
     for (const listener of this.listeners) {
       try { action(listener); } catch (error) { this.emit({ type: "error", message: (error as Error).message }); }
@@ -231,7 +233,9 @@ export class DesktopService {
     }
     // Local work may change while the gateway is responding.
     state.projects = [...this.store.projects];
-    state.conversations = this.store.savedConversations;
+    const saved = this.store.savedConversations;
+    const listed = this.listed;
+    state.conversations = listed ? [...saved, ...this.store.conversations.filter((entry) => !saved.includes(entry) && listed(entry))].sort((a, b) => b.updatedAt - a.updatedAt) : saved;
     Object.assign(state, this.slots());
     state.browserChats = this.browser?.activeChats ?? [];
     return state;

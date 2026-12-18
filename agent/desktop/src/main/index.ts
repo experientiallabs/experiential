@@ -174,6 +174,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     crew.scheduler = runs;
     service.listen({ ended: (run) => runs.ended(run.conversationId) });
     service.approvals.trusted = (id) => crew.trusts(id);
+    service.listed = (conversation) => crew.chatFor(conversation.id) !== null;
     app.on("before-quit", () => { void crew.flushRemovals(); });
     handle("desktop:crew-roster", () => crew.roster());
     handle("desktop:crew-save-bot", (id: string | null, draft: unknown) => crew.saveBot(id, draft));
