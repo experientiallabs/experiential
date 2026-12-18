@@ -265,3 +265,32 @@ fn a_sole_rung_silent_past_the_budget_still_times_out() {
         assert_eq!(settles[0]["failure"]["header_timeout"], json!("allowance"));
     });
 }
+
+#[test]
+fn low_balance_before_first_byte_advances_once_and_completes_on_backup() {
+    block_on(async {
+        let harness = Harness::new();
+        let rejected = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}"#;
+        let first = spawn_rung(vec![Answer::Rejected(rejected)]).await;
+        let second = spawn_rung(vec![Answer::Stream(&[TEXT_FRAME])]).await;
+        let route = [
+            wire("primary", &first.url, 0),
+            wire("backup", &second.url, 0),
+        ];
+        let (won, guard) = harness.run(&route, None, Duration::from_secs(10)).await;
+        let Won::Committed(committed) = finish(guard, won).await else {
+            panic!("the backup should serve after a balance rejection");
+        };
+        assert_eq!(committed.depth, 1);
+        drop(committed);
+        assert_eq!(first.accepted.lock().expect("lock").len(), 1);
+        assert_eq!(second.accepted.lock().expect("lock").len(), 1);
+        let story = harness.story().await;
+        assert_eq!(
+            story["starts"][1]["failure"]["failure_class"],
+            "provider_quota"
+        );
+        assert_eq!(story["settles"][0]["finalize"], false);
+        assert_eq!(story["settles"][1]["outcome"], "completed");
+    });
+}

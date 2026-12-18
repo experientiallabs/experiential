@@ -624,7 +624,9 @@ impl Failure {
         };
         // A relayed provider detail rebuilds the message from the durable
         // head below, so only a detail-free failure takes the caller wording.
-        let message = if self.failure_class == FailureClass::InvalidRequest
+        let message = if self.failure_class == FailureClass::ProviderQuota {
+            Cow::Borrowed("The model is temporarily unavailable. Please retry shortly.")
+        } else if self.failure_class == FailureClass::InvalidRequest
             && self.provider_detail.is_some()
         {
             Cow::Borrowed(self.safe_message.as_str())

@@ -381,6 +381,9 @@ pub(crate) fn classify_stream_error_with_raw_message(
     if contains_any(message_ref, REFUSAL_PHRASES) {
         return StreamErrorKind::Refusal(refusal_reason(code, message));
     }
+    if crate::rejection_shapes::anthropic_low_balance(message_ref) {
+        return StreamErrorKind::ProviderQuota;
+    }
     if INVALID_REQUEST_CODES.contains(&code_ref)
         || numeric_class == Some(FailureClass::InvalidRequest)
         || is_validation_code(code_ref)
