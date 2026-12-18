@@ -34,7 +34,7 @@ export interface MemoryOverview {
 }
 export interface TeamOverview { memory: FileRead; entries: MemoryEntry[]; capacity: MemoryCapacity }
 export interface AboutOverview { memory: FileRead; learned: MemoryEntry[] }
-export interface JournalView extends Omit<JournalRow, "before" | "after"> { addedLines: string[]; removedLines: string[] }
+export interface JournalView extends Omit<JournalRow, "before" | "after"> { change: "created" | "deleted" | "edited"; addedLines: string[]; removedLines: string[] }
 export type SaveResult = { ok: true; hash: string } | { ok: false; current: FileRead };
 
 export interface MemoryApi {
@@ -194,7 +194,7 @@ export const memory = defineCrewFeature<MemoryApi>({
     },
     journal: async (ctx, owner) => (await storeOf(ctx).journal(ownerOf(ctx, owner))).map(({ before, after, ...row }) => {
       const a = linesOf(before ?? ""), b = linesOf(after ?? "");
-      return { ...row, addedLines: b.filter((line) => !a.includes(line)).slice(0, 20), removedLines: a.filter((line) => !b.includes(line)).slice(0, 20) };
+      return { ...row, change: !row.undoable ? "edited" as const : before === null ? "created" as const : after === null ? "deleted" as const : "edited" as const, addedLines: b.filter((line) => !a.includes(line)).slice(0, 20), removedLines: a.filter((line) => !b.includes(line)).slice(0, 20) };
     }),
     undo: async (ctx, ownerValue, id) => {
       const owner = ownerOf(ctx, ownerValue);
