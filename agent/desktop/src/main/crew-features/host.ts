@@ -173,6 +173,12 @@ export class CrewFeatureHost implements CrewHooks {
     }
     return false;
   }
+  /** Whether a feature's spend cap keeps this message waiting. */
+  capped(plan: CrewRunPlan): boolean {
+    return this.features.some((feature) => {
+      try { return feature.capped?.(plan, this.context(feature)) === true; } catch (error) { this.report(feature.title, error as Error); return false; }
+    });
+  }
   /** Hands a channel message to the first feature that takes it. */
   async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean> {
     for (const feature of this.features) {

@@ -128,9 +128,16 @@ export interface CrewFeature {
   teammateInstructions?(plan: CrewRunPlan, teammate: CrewBot, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /**
    * Called before a message runs. Return true to keep the message instead (the feature sends it later
-   * with `ctx.send`): a paused or capped bot, for example. The send then returns the unchanged conversation.
+   * with `ctx.send`). The send then returns the unchanged conversation. A paused bot needs no feature:
+   * the run scheduler keeps its messages; a spend cap answers `capped` instead.
    */
   holdSend?(plan: CrewRunPlan, ctx: CrewFeatureContext): boolean | Promise<boolean>;
+  /**
+   * True when this message must wait for a spend cap: it waits in the run scheduler's one queue with
+   * the reason `cap` and starts on its own once no feature says so (the feature calls `ctx.app.queue.wake()`
+   * when its caps change). Called for every message the scheduler considers, so keep it fast and synchronous.
+   */
+  capped?(plan: CrewRunPlan, ctx: CrewFeatureContext): boolean;
   /**
    * Which tools this run may list and call (`allow`, `deny`, `scopes`) and its tool-call limit
    * (`maxToolCalls`), for the run's own tools, connectors and every feature's tools. All features'

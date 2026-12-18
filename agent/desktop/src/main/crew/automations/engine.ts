@@ -11,6 +11,8 @@ export interface EngineHost {
   now(): number;
   roster(): CrewRoster;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** The conversation's newest run id: a send that only queued (the bot is paused, busy or at its thread limit) adds none. */
+  lastRun?(conversationId: string): string | undefined;
   stop(conversationId: string): Promise<void>;
   working(conversationId: string): boolean;
   /** The snapshot changed: the page and chat cards reload. */
@@ -346,10 +348,12 @@ export class AutomationEngine {
         }
         if (prepared.note) prompt = `${prompt}\n\n${prepared.note}`;
       }
+      const before = this.host.lastRun?.(conversationId);
       const conversation = await this.host.send(run.chat, prompt);
       run.conversationId = conversation.id;
       const runId = conversation.runs.at(-1);
-      if (runId && !run.runId) this.adopt(conversationId, runId);
+      // A send the run scheduler queued returns the conversation as it was: the run is claimed when it starts (runStarted).
+      if (runId && runId !== before && !run.runId) this.adopt(conversationId, runId);
       const minutes = Math.min(automation?.timeoutMinutes ?? 60, budget?.maxMinutes ?? Infinity, UNATTENDED_LIMITS.maxMinutes);
       watched.timer = setTimeout(() => this.limit(watched, `Stopped after ${minutes} minutes, its run limit.`), minutes * 60_000);
       watched.timer.unref?.();

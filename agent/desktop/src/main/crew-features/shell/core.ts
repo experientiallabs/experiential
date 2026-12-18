@@ -18,7 +18,7 @@ import { SecretVault } from "./vault.js";
 export type HoldReason = "all-paused" | "paused" | "cap" | "app-cap" | "channel-cap";
 /** Why a chat would hold a new message now, and the cap behind it (see `CrewShell.holdFor`). */
 export interface ChatHold { reason: HoldReason; cap?: { credits: number; period: SpendCap["period"]; resetsAt: number | null } }
-/** A message sent to a paused or capped bot, kept until the bot may work again. */
+/** A message to a paused or capped bot, waiting in the run scheduler's queue until the bot may work again (`id` is the queue item's). */
 export interface HeldMessage { id: string; chat: CrewChat; botId: string; prompt: string; at: number; reason: HoldReason; skill?: SkillRef }
 export interface BotStatus { paused: boolean; hold: HoldReason | null; cap: CapStatus | null; notify: NotifyRule; spend: BotSpend; approvals: ApprovalLevel; commands: string[] }
 /** Everything the renderer shows of the shell, in one read. */
@@ -51,7 +51,6 @@ export class CrewShell {
   readonly notifier: CrewNotifier;
   readonly vault: SecretVault;
   private readonly keepAwake: KeepAwake;
-  private held: HeldMessage[] = [];
   /** Caps already announced, by `bot:<id>:<window start>` or `app:<window start>`: one notice per cap and window. */
   private announced = new Set<string>();
   /** Who answers each conversation's current run. */
@@ -59,7 +58,6 @@ export class CrewShell {
   private readonly runText = new Map<string, string>();
   private readonly asked = new Set<string>();
   private readonly seenApprovals = new Set<string>();
-  private readonly releasing = new Set<string>();
   private visibleChat: CrewChat | null = null;
   private rendererReady = false;
   private pendingLinks: Array<{ url: string; at: number }> = [];
@@ -87,8 +85,7 @@ export class CrewShell {
     this.ledger.load(await this.ctx.readJson("ledger.json", null));
     this.notifier.load(await this.ctx.readJson("feed.json", []));
     this.log.load(await this.ctx.readJson("log.json", []));
-    const held = await this.ctx.readJson<HeldMessage[]>("held.json", []);
-    this.held = Array.isArray(held) ? held.filter((entry) => entry && typeof entry.prompt === "string" && entry.chat) : [];
+    await this.migratePause();
     this.announced = new Set(await this.ctx.readJson<string[]>("caps.json", []));
     // Existing crews skip first-run setup.
     if (this.settings.onboardedAt === null && (this.ctx.roster().bots.length > 0 || this.platform.onboardingOff)) await this.saveSettings({ ...this.settings, onboardedAt: Date.now() });
@@ -96,7 +93,8 @@ export class CrewShell {
     this.platform.setApprovalPolicy((conversationId, request) => this.approves(conversationId, request));
     this.platform.onWindowFocus(() => { if (this.visibleChat) this.notifier.markRead(this.visibleChat); });
     if (this.platform.loginSupported()) this.platform.setOpenAtLogin(this.settings.startup.openAtLogin);
-    this.recheck = setInterval(() => { void this.release(); this.refreshShell(); }, RECHECK_MS);
+    // Caps reset with time: the queue looks again every minute.
+    this.recheck = setInterval(() => { this.release(); this.refreshShell(); }, RECHECK_MS);
     this.recheck.unref?.();
     this.refreshShell();
     this.log.add("info", "app", `Crew started (${this.platform.about().version}).`);
@@ -127,7 +125,6 @@ export class CrewShell {
     await this.ctx.writeJson("settings.json", next);
     this.settings = next;
   }
-  private saveHeld(): void { this.save("held.json", () => this.held, 0); }
   /** Tells the renderer to read the status again, and redraws the tray. */
   changed(): void {
     this.ctx.emit("changed");
@@ -149,12 +146,22 @@ export class CrewShell {
   private nameOf(chat: CrewChat): string { return this.record(chat)?.name ?? this.t("shell.someone"); }
   private botName(id: string): string { return this.ctx.roster().bots.find((bot) => bot.id === id)?.name ?? this.t("shell.removedBot"); }
 
-  // ---- Pausing, caps and held messages ----
+  // ---- Pausing, caps and waiting messages ----
+  // The one pause state is the roster's (a bot's `paused` flag, Pause every bot); waiting messages are
+  // the run scheduler's queue. The shell adds spend caps (`capped`, reason "cap" in that queue).
 
+  private bot(botId: string): CrewBot | undefined { return this.ctx.roster().bots.find((bot) => bot.id === botId); }
+  /** Every active bot is paused (Pause every bot). */
+  private allPaused(): boolean {
+    const active = this.ctx.roster().bots.filter((bot) => bot.archivedAt === null);
+    return active.length > 0 && active.every((bot) => bot.paused);
+  }
   /** Why the bot may not start new work now, or null. */
   holdReasonFor(botId: string, now = Date.now()): HoldReason | null {
-    if (this.settings.pausedAll) return "all-paused";
-    if (this.extension({ kind: "bot", id: botId }).paused) return "paused";
+    if (this.bot(botId)?.paused) return this.allPaused() && this.ctx.roster().bots.filter((bot) => bot.archivedAt === null).length > 1 ? "all-paused" : "paused";
+    return this.capReasonFor(botId, now);
+  }
+  private capReasonFor(botId: string, now = Date.now()): HoldReason | null {
     const cap = this.extension({ kind: "bot", id: botId }).cap;
     if (cap && this.ledger.capStatus(botId, cap, now).reached) return "cap";
     if (this.settings.appCap && this.ledger.capStatus(null, this.settings.appCap, now).reached) return "app-cap";
@@ -164,10 +171,6 @@ export class CrewShell {
   channelHoldReason(channelId: string, now = Date.now()): HoldReason | null {
     const cap = this.extension({ kind: "channel", id: channelId }).cap;
     return cap && this.ledger.channelCapStatus(channelId, cap, now).reached ? "channel-cap" : null;
-  }
-  /** Why this message may not run now: the answering bot's reason, else its channel's cap. */
-  private planHoldReason(chat: CrewChat, botId: string): HoldReason | null {
-    return this.holdReasonFor(botId) ?? (chat.kind === "channel" ? this.channelHoldReason(chat.id) : null);
   }
   /**
    * Why a new message to this bot or channel would be held now, with the cap behind it: what other
@@ -185,56 +188,57 @@ export class CrewShell {
     const status = reason === "channel-cap" ? this.ledger.channelCapStatus(chat.id, cap, now) : this.ledger.capStatus(reason === "cap" ? botId : null, cap, now);
     return { reason, cap: { credits: cap.credits, period: cap.period, resetsAt: status.resetsAt } };
   }
-  /** Keeps a message for a paused or capped bot instead of running it. True when it was kept. */
-  async hold(plan: CrewRunPlan): Promise<boolean> {
-    const reason = this.planHoldReason(plan.chat, plan.speaker.id);
-    const key = keyOf(plan.chat);
-    if (!reason) {
-      this.speakers.set(plan.conversationId, plan.speaker.id);
-      return false;
-    }
-    const entry: HeldMessage = { id: randomUUID(), chat: { kind: plan.chat.kind, id: plan.chat.id }, botId: plan.speaker.id, prompt: plan.prompt.slice(0, 100_000), at: Date.now(), reason, ...(plan.skill ? { skill: { ...plan.skill } } : {}) };
-    // A message let go by `release` that has to wait again goes back to the front.
-    this.held = this.releasing.has(key) ? [entry, ...this.held] : [...this.held, entry];
-    this.saveHeld();
-    this.log.add("info", "hold", `A message to ${plan.chat.kind} ${plan.chat.id} waits (${reason}).`);
-    this.changed();
-    return true;
+  /** True when a spend cap (the answering bot's, the app's, or its channel's) keeps this message waiting in the run scheduler's queue. */
+  capped(plan: CrewRunPlan): boolean {
+    return (this.capReasonFor(plan.speaker.id) ?? (plan.chat.kind === "channel" ? this.channelHoldReason(plan.chat.id) : null)) !== null;
   }
-  /** Sends the first waiting message of each chat whose bot may work again and that is not working now. */
-  async release(): Promise<number> {
-    const working = new Set(this.platform.working());
-    const sent = new Set<string>();
-    let released = 0;
-    for (const entry of [...this.held]) {
-      const key = keyOf(entry.chat);
-      const record = this.record(entry.chat);
-      if (!record) { this.held = this.held.filter((candidate) => candidate.id !== entry.id); this.saveHeld(); continue; }
-      if (sent.has(key) || working.has(record.conversationId) || this.releasing.has(key)) { sent.add(key); continue; }
-      sent.add(key);
-      // The bot that would have answered still may not work; the send decides again for a channel.
-      if (this.planHoldReason(entry.chat, entry.botId)) continue;
-      this.held = this.held.filter((candidate) => candidate.id !== entry.id);
-      this.saveHeld();
-      this.releasing.add(key);
-      try {
-        await this.ctx.send(entry.chat, entry.prompt, entry.skill);
-        released += 1;
-      } catch (error) {
-        // Still busy or unavailable: keep it first in line for the next try.
-        if (!this.held.some((candidate) => candidate.prompt === entry.prompt && keyOf(candidate.chat) === key)) this.held = [entry, ...this.held];
-        this.saveHeld();
-        this.log.add("warn", "hold", (error as Error).message);
-      } finally { this.releasing.delete(key); }
-    }
-    if (released) this.changed();
-    return released;
+  /** A run is about to start for this plan: who answers its conversation (for notices, approvals and Stop). */
+  planned(plan: CrewRunPlan): void {
+    this.speakers.set(plan.conversationId, plan.speaker.id);
   }
+  /** Messages waiting for a paused or capped bot, from the run scheduler's queue. */
+  private held(): HeldMessage[] {
+    return this.ctx.app.queue.list().flatMap((item) => {
+      if (item.reason !== "paused" && item.reason !== "cap") return [];
+      const chat = item.chat.kind === "channel" ? { kind: "channel" as const, id: item.chat.id } : { kind: "bot" as const, id: item.chat.id };
+      const reason = this.holdReasonFor(item.botId) ?? (chat.kind === "channel" ? this.channelHoldReason(chat.id) : null) ?? (item.reason === "cap" ? "cap" : "paused");
+      return [{ id: item.id, chat, botId: item.botId, prompt: item.prompt, at: item.since, reason, ...(item.skill ? { skill: item.skill } : {}) }];
+    });
+  }
+  /** Something that keeps messages waiting changed (a cap was raised or reset): the queue starts what it can. */
+  release(): void { this.ctx.app.queue.wake(); }
   async discardHeld(id: unknown): Promise<void> {
     if (typeof id !== "string") throw new Error("Choose a waiting message.");
-    this.held = this.held.filter((entry) => entry.id !== id);
-    this.saveHeld();
+    await this.ctx.app.queue.cancel(id);
     this.changed();
+  }
+  /**
+   * Moves an older version's own pause and held messages into the one pause state and queue, once:
+   * `extensions.shell.paused` becomes the bot's paused flag, the saved Pause every bot pauses every
+   * bot, and `held.json` joins the run scheduler's queue.
+   */
+  private async migratePause(): Promise<void> {
+    for (const bot of this.ctx.roster().bots) {
+      if (extensionOf(bot.extensions.shell).paused !== true) continue;
+      await this.ctx.app.pause.bot(bot.id, true);
+      await this.setExtension({ kind: "bot", id: bot.id }, (value) => { const next = { ...value }; delete next.paused; return next; });
+    }
+    if (this.settings.pausedAll) {
+      await this.ctx.app.pause.all(true);
+      await this.saveSettings({ ...this.settings, pausedAll: false });
+    }
+    const held = await this.ctx.readJson<HeldMessage[] | null>("held.json", null);
+    if (held === null) return;
+    const roster = this.ctx.roster();
+    const items = (Array.isArray(held) ? held : []).flatMap((entry) => {
+      const record = entry?.chat?.kind === "bot" ? roster.bots.find((bot) => bot.id === entry.chat.id) : roster.channels.find((channel) => channel.id === entry?.chat?.id);
+      if (!record || typeof entry.prompt !== "string" || typeof entry.botId !== "string") return [];
+      return [{ id: typeof entry.id === "string" ? entry.id : randomUUID(), chat: { kind: entry.chat.kind, id: entry.chat.id }, conversationId: record.conversationId, botId: entry.botId,
+        prompt: entry.prompt, ...(entry.skill ? { skill: entry.skill } : {}), reason: entry.reason === "paused" || entry.reason === "all-paused" ? "paused" as const : "cap" as const,
+        since: Number.isFinite(entry.at) ? entry.at : Date.now() }];
+    });
+    if (items.length) await this.ctx.app.queue.adopt(items);
+    await this.ctx.writeJson("held.json", null);
   }
   private async stopBot(botId: string): Promise<number> {
     const roster = this.ctx.roster();
@@ -246,27 +250,28 @@ export class CrewShell {
     await Promise.all(working.map((id) => this.platform.stop(id)));
     return working.length;
   }
-  /** Pauses a bot: stops what it is doing and keeps new messages until it is resumed. */
+  /** Pauses a bot (the roster's one pause): stops what it is doing; its messages wait until it is resumed. Resolves to how many runs stopped. */
   async setPaused(botId: unknown, paused: unknown): Promise<number> {
     if (typeof botId !== "string" || typeof paused !== "boolean") throw new Error("Choose a bot to pause or resume.");
-    await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (paused) next.paused = true; else delete next.paused; return next; });
-    this.log.add("info", "pause", `${paused ? "Paused" : "Resumed"} bot ${botId}.`);
+    if (!this.bot(botId)) throw new Error("This bot no longer exists.");
     const stopped = paused ? await this.stopBot(botId) : 0;
-    if (!paused) await this.release();
+    await this.ctx.app.pause.bot(botId, paused);
+    this.log.add("info", "pause", `${paused ? "Paused" : "Resumed"} bot ${botId}.`);
     this.changed();
     return stopped;
   }
+  /** Pause every bot (the roster's `pauseAll`), from settings, the tray or a menu. */
   async setPausedAll(paused: unknown): Promise<number> {
     if (typeof paused !== "boolean") throw new Error("Invalid pause.");
-    await this.saveSettings({ ...this.settings, pausedAll: paused });
-    this.log.add("info", "pause", paused ? "Paused every bot." : "Resumed every bot.");
     let stopped = 0;
     if (paused) {
       const crew = new Set([...this.ctx.roster().bots.map((bot) => bot.conversationId), ...this.ctx.roster().channels.map((channel) => channel.conversationId)]);
       const working = this.platform.working().filter((id) => crew.has(id));
       await Promise.all(working.map((id) => this.platform.stop(id)));
       stopped = working.length;
-    } else await this.release();
+    }
+    await this.ctx.app.pause.all(paused);
+    this.log.add("info", "pause", paused ? "Paused every bot." : "Resumed every bot.");
     this.changed();
     return stopped;
   }
@@ -275,7 +280,7 @@ export class CrewShell {
     const checked = checkedCap(cap);
     await this.setExtension({ kind: "bot", id: botId }, (value) => { const next = { ...value }; if (checked) next.cap = checked; else delete next.cap; return next; });
     this.log.add("info", "cap", checked ? `Bot ${botId} cap set to ${checked.credits} credits a ${checked.period}.` : `Bot ${botId} cap removed.`);
-    await this.release();
+    this.release();
     this.changed();
   }
   async setChannelCap(channelId: unknown, cap: unknown): Promise<void> {
@@ -283,7 +288,7 @@ export class CrewShell {
     const checked = checkedCap(cap);
     await this.setExtension({ kind: "channel", id: channelId }, (value) => { const next = { ...value }; if (checked) next.cap = checked; else delete next.cap; return next; });
     this.log.add("info", "cap", checked ? `Channel ${channelId} cap set to ${checked.credits} credits a ${checked.period}.` : `Channel ${channelId} cap removed.`);
-    await this.release();
+    this.release();
     this.changed();
   }
   /** The bot whose approval level covers this conversation's current run: the bot, or the channel member answering. */
@@ -341,10 +346,10 @@ export class CrewShell {
   async changeSettings(change: unknown): Promise<ShellSettings> {
     const before = this.settings;
     const next = applyChange(before, change);
-    if ((change as Record<string, unknown>).pausedAll !== undefined) { await this.setPausedAll(next.pausedAll); return this.settings; }
+    if ((change as Record<string, unknown>).pausedAll !== undefined) { await this.setPausedAll(next.pausedAll); return { ...this.settings, pausedAll: this.allPaused() }; }
     await this.saveSettings(next);
     if (next.startup.openAtLogin !== before.startup.openAtLogin && this.platform.loginSupported()) this.platform.setOpenAtLogin(next.startup.openAtLogin);
-    if (JSON.stringify(next.appCap) !== JSON.stringify(before.appCap)) await this.release();
+    if (JSON.stringify(next.appCap) !== JSON.stringify(before.appCap)) this.release();
     this.changed();
     return this.settings;
   }
@@ -387,7 +392,8 @@ export class CrewShell {
       case "events": this.runEvents(event.conversationId, event.runId, event.events); break;
       case "tool-review": this.approvalsChanged(); break;
       case "state": this.updatePower(); this.refreshShell(); break;
-      case "crew-roster": this.refreshShell(); break;
+      // A pause (the roster's flags) or a waiting message (the scheduler's queue) changes what the status shows.
+      case "crew-roster": case "crew-queue": this.changed(); break;
       case "error": this.log.add("error", "app", event.message); break;
       default: break;
     }
@@ -443,8 +449,8 @@ export class CrewShell {
     if (status === "error") this.log.add("error", "run", `Run ${runId} of ${chat.kind} ${chat.id} ended with an error.`);
     if (record) this.checkCaps(record.botId, record.chat.kind === "channel" ? record.chat.id : undefined);
     this.updatePower();
-    // The next waiting message of this chat may go now.
-    setTimeout(() => void this.release(), 50);
+    // A cap this run crossed or a reset may change what waits; the scheduler starts the rest itself.
+    setTimeout(() => this.release(), 50);
     this.refreshShell();
   }
   private approvalsChanged(): void {
@@ -498,7 +504,7 @@ export class CrewShell {
     const needsYou = new Set(this.platform.approvals().map((approval) => approval.conversationId));
     const model = {
       working: chats.filter((entry) => working.has(entry.conversationId)), unread: chats.filter((entry) => entry.unread),
-      needsYou: chats.filter((entry) => needsYou.has(entry.conversationId)).length, pausedAll: this.settings.pausedAll,
+      needsYou: chats.filter((entry) => needsYou.has(entry.conversationId)).length, pausedAll: this.allPaused(),
       keepAwake: this.settings.power.keepAwake, openAtLogin: this.settings.startup.openAtLogin, loginSupported: this.platform.loginSupported(),
     };
     const t = (key: string, vars?: Vars) => this.t(key, vars);
@@ -570,7 +576,7 @@ export class CrewShell {
     const bots: ShellStatus["bots"] = {};
     for (const bot of roster.bots) {
       const extension = this.extension({ kind: "bot", id: bot.id });
-      bots[bot.id] = { paused: extension.paused === true, hold: this.holdReasonFor(bot.id, now), cap: extension.cap ? this.ledger.capStatus(bot.id, extension.cap, now) : null,
+      bots[bot.id] = { paused: bot.paused, hold: this.holdReasonFor(bot.id, now), cap: extension.cap ? this.ledger.capStatus(bot.id, extension.cap, now) : null,
         notify: extension.notify ?? "all", spend: spend.get(bot.id)!, approvals: extension.approvals ?? "ask", commands: extension.commands ?? [] };
     }
     const channels: ShellStatus["channels"] = {};
@@ -579,10 +585,11 @@ export class CrewShell {
       channels[channel.id] = { notify: extension.notify ?? "all", cap: extension.cap ? this.ledger.channelCapStatus(channel.id, extension.cap, now) : null, hold: this.channelHoldReason(channel.id, now) };
     }
     return {
-      settings: this.settings, locale: this.locale, systemLocale: this.platform.systemLocale(), bots, channels,
+      // Pause every bot is the roster's state; the setting mirrors it for the switch and the tray.
+      settings: { ...this.settings, pausedAll: this.allPaused() }, locale: this.locale, systemLocale: this.platform.systemLocale(), bots, channels,
       appCap: this.settings.appCap ? this.ledger.capStatus(null, this.settings.appCap, now) : null,
       appSpend: { today: this.ledger.spent(null, periodStart("day", now)), month: this.ledger.spent(null, periodStart("month", now)), total: this.ledger.spent(null, 0) },
-      held: this.held.map((entry) => ({ ...entry })), feedUnread: this.notifier.unreadCount(),
+      held: this.held(), feedUnread: this.notifier.unreadCount(),
       keepingAwake: this.keepAwake.active, onBattery: this.platform.onBattery(), loginSupported: this.platform.loginSupported(),
       onboarding: { needed: this.settings.onboardedAt === null && roster.bots.length === 0 && !this.platform.onboardingOff, suggestedName: this.platform.systemUserName() },
     };
@@ -609,7 +616,7 @@ export class CrewShell {
     const slots = this.platform.slots();
     return diagnosticsBundle({
       app: { ...this.platform.about(), locale: this.locale }, settings: this.settings, roster: this.ctx.roster(), runs: this.ledger.recent(200), slots,
-      held: this.held.length, secrets: (await this.vault.list()).length, log: this.log.list(), power: { keepingAwake: this.keepAwake.active, onBattery: this.platform.onBattery() },
+      held: this.held().length, secrets: (await this.vault.list()).length, log: this.log.list(), power: { keepingAwake: this.keepAwake.active, onBattery: this.platform.onBattery() },
     });
   }
   async exportDiagnostics(): Promise<string | null> {

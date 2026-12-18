@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activePath, emptyMeta, newestLeaf } from "../../crew-chat-branches.js";
-import type { AttachmentRef, ChatApi, ChatSendOptions, ConversationMeta, ConversationQueue, QueuedMessage, RunLink, SendResult } from "../../crew-chat-types.js";
-import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewChat, SkillRef, Turn } from "../../shared.js";
-import type { CrewRosterStore, CrewSendOptions } from "../crew.js";
+import type { AttachmentRef, ChatApi, ChatSendOptions, ConversationMeta, RunLink, SendMode, SendResult } from "../../crew-chat-types.js";
+import { conversationQueue } from "../../crew-chat-queue.js";
+import type { Conversation, CrewChat, CrewSendMode, SkillRef, Turn } from "../../shared.js";
+import type { CrewRosterStore, CrewSendOptions, CrewSendOutcome } from "../crew.js";
 import { defineCrewFeature, type CrewFeature } from "../crew-features/types.js";
 import type { DesktopService } from "../service.js";
-import { checkedId, checkedText, writeJson } from "../storage.js";
+import { checkedId, checkedText } from "../storage.js";
 import { AttachmentStaging, STAGING_BYTES } from "./chat/attachments.js";
 import { activityPart, type ActivityDeps } from "./chat/activity.js";
 import { cardsPart, type CardDeps } from "./chat/cards.js";
@@ -18,11 +18,17 @@ import { webPart, type WebDeps } from "./chat/web.js";
 import { ConversationMetaStore } from "./chat/meta.js";
 import { continueFrom, sessionLeaf } from "./chat/session-file.js";
 import { findInTurns, latestContext, runWords, transcriptMarkdown } from "./chat/transcript.js";
+import { migrateChatQueues } from "./chat/queue-migration.js";
+import type { CrewRuns } from "./scheduler.js";
 
 /** The parts of the app the chat actions drive. Injected so they can be tested without Electron. */
 export interface ChatActionsDeps extends WebDeps, CardDeps, ActivityDeps {
-  service: Pick<DesktopService, "steer" | "stop" | "isWorking" | "listen" | "activeState" | "gatewayConnection" | "store" | "changeConversation">;
+  service: Pick<DesktopService, "stop" | "isWorking" | "listen" | "gatewayConnection" | "store" | "changeConversation">;
   crew: Pick<CrewRosterStore, "roster" | "send" | "chatFor">;
+  /** The run scheduler: its one queue holds the chat's waiting messages. */
+  runs: Pick<CrewRuns, "list" | "cancel" | "steer" | "resume" | "adopt">;
+  /** The staged attachments, shared with the scheduler, which delivers a waiting message's files when it starts. */
+  staging?: AttachmentStaging;
   /** `<app data>/crew/chat`. */
   root: string;
   /** Asks where to save a file; null when the user cancels. */
@@ -32,11 +38,12 @@ export interface ChatActionsDeps extends WebDeps, CardDeps, ActivityDeps {
 }
 
 type Pending = { parent: string | null; base?: string | null; kind?: RunLink["kind"] };
-const QUEUE_LIMIT = 50;
+/** How a chat send asks the scheduler to treat a working conversation: Enter (auto) goes into the running turn when it can. */
+const SCHEDULER_MODE: Record<SendMode, CrewSendMode> = { auto: "steer", steer: "steer", queue: "queue", restart: "restart" };
 
-/** The chat surface's host actions: steer, queue, branches, find, export and attachments (`ChatApi`). */
+/** The chat surface's host actions: steer, queue, branches, find, export and attachments (`ChatApi`). Its queue is the run scheduler's. */
 export function conversationActions(deps: ChatActionsDeps): CrewFeature {
-  const { service, crew } = deps;
+  const { service, crew, runs } = deps;
   const store = new ConversationMetaStore(join(deps.root, "conversations"));
   // Every change tells the renderer, so a branch switch or a pin shows at once.
   const metas = {
@@ -48,10 +55,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       return value;
     },
   };
-  const staging = new AttachmentStaging(join(deps.root, "staging"));
-  const queuesPath = join(deps.root, "queues.json");
-  let queues: Record<string, ConversationQueue> = {};
-  let queueWrite: Promise<unknown> = Promise.resolve();
+  const staging = deps.staging ?? new AttachmentStaging(join(deps.root, "staging"));
   const pending = new Map<string, Pending>();
   const endings = new Map<string, (() => void)[]>();
   const suggestions = new Map<string, { runId: string; text: string | null }>();
@@ -68,62 +72,47 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     }
     return record.conversationId;
   };
-  const running = (id: string) => service.activeState().some((run) => run.conversationId === id);
   const idle = (id: string) => {
     if (service.isWorking(id)) throw new Error("Wait for the bot to finish, or stop it first.");
   };
   const directory = (id: string) => service.store.directory(id);
-  const saveQueues = () => {
-    const snapshot = structuredClone(queues);
-    queueWrite = queueWrite.catch(() => {}).then(async () => { await mkdir(deps.root, { recursive: true, mode: 0o700 }); await writeJson(queuesPath, snapshot); });
-    return queueWrite;
-  };
-  const queueOf = (id: string): ConversationQueue => queues[id] ?? { items: [], paused: false };
-  const setQueue = async (id: string, queue: ConversationQueue) => {
-    if (queue.items.length) queues[id] = queue; else delete queues[id];
-    await saveQueues();
-    emit("queue", { conversationId: id });
-    return queueOf(id);
-  };
+  const queueOf = (id: string) => conversationQueue(runs.list(), id);
   const history = async (id: string): Promise<{ conversation: Conversation; turns: Turn[]; meta: ConversationMeta; path: string[] }> => {
     const conversation = service.store.get(id);
     const [turns, saved] = await Promise.all([service.store.history(id), metas.read(id)]);
     return { conversation, turns, meta: saved.meta, path: activePath(conversation.runs, saved.meta) };
   };
 
-  /** Starts a run now, recording where it sits among the conversation's branches. */
-  async function start(chat: CrewChat, text: string, options: { attachments?: AttachmentRef[]; paths?: string[]; model?: string; skill?: SkillRef; conversationId?: string }, link?: Pending): Promise<SendResult> {
+  /**
+   * Sends a message through the roster and its run scheduler: it starts now, goes into the running
+   * turn, or waits in the scheduler's queue with its staged files (delivered when it starts). `link`
+   * records where the run sits among the conversation's branches.
+   */
+  async function start(chat: CrewChat, text: string, options: { attachments?: AttachmentRef[]; paths?: string[]; model?: string; skill?: SkillRef; conversationId?: string; mode?: SendMode; sendId?: string }, link?: Pending): Promise<SendResult> {
     const id = options.conversationId ?? conversationOf(chat);
-    const conversation = service.store.get(id);
-    const delivered = options.attachments?.length ? await staging.deliver(options.attachments, await service.store.workingDirectory(id), !conversation.temporary) : [];
-    const paths = [...options.paths ?? [], ...delivered];
     if (link) pending.set(id, link);
-    const sendOptions: CrewSendOptions = { ...(paths.length ? { attachments: paths } : {}), ...(options.model ? { model: options.model } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}) };
+    const heard: { outcome: CrewSendOutcome } = { outcome: { delivered: "started" } };
+    const sendOptions: CrewSendOptions = {
+      mode: SCHEDULER_MODE[options.mode ?? "auto"],
+      ...(options.sendId ? { sendId: options.sendId } : {}),
+      ...(options.paths?.length ? { attachments: options.paths } : {}), ...(options.attachments?.length ? { staged: options.attachments } : {}),
+      ...(options.model ? { model: options.model } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+      outcome: (result) => { heard.outcome = result; },
+    };
     try {
       const result = await crew.send(chat, text, options.skill, sendOptions);
-      await Promise.all((options.attachments ?? []).map((ref) => staging.discard(ref.id).catch(() => {})));
-      return { delivered: "started", conversationId: result.id, runId: result.runs.at(-1) };
+      const { outcome } = heard;
+      // A message that did not start now leaves its branch link for the run that does.
+      if (outcome.delivered !== "started" && pending.get(id) === link) pending.delete(id);
+      switch (outcome.delivered) {
+        case "steered": return { delivered: "steered", conversationId: id };
+        case "queued": return { delivered: "queued", conversationId: id, id: outcome.id };
+        case "started": return { delivered: "started", conversationId: result.id, runId: result.runs.at(-1) };
+      }
     } catch (error) {
       if (pending.get(id) === link) pending.delete(id);
       throw error;
     }
-  }
-
-  async function enqueue(chat: CrewChat, id: string, text: string, options: ChatSendOptions): Promise<SendResult> {
-    const queue = queueOf(id);
-    if (queue.items.length >= QUEUE_LIMIT) throw new Error(`At most ${QUEUE_LIMIT} messages can wait for one chat.`);
-    const item: QueuedMessage = { id: randomUUID(), conversationId: id, chat, text, attachments: options.attachments ?? [], ...(options.model ? { model: options.model } : {}), createdAt: Date.now() };
-    await setQueue(id, { items: [...queue.items, item], paused: queue.paused && service.isWorking(id) ? queue.paused : false });
-    return { delivered: "queued", conversationId: id, id: item.id };
-  }
-
-  async function steerText(id: string, text: string, attachments: AttachmentRef[]): Promise<boolean> {
-    const conversation = service.store.get(id);
-    const paths = attachments.length ? await staging.deliver(attachments, await service.store.workingDirectory(id), !conversation.temporary) : [];
-    const note = paths.length ? `\n\n(Attached files, in the working directory: ${paths.join(", ")})` : "";
-    const steered = await service.steer(id, `${text}${note}`);
-    if (steered) await Promise.all(attachments.map((ref) => staging.discard(ref.id).catch(() => {})));
-    return steered;
   }
 
   const waitForEnd = (id: string) => new Promise<void>((resolve) => {
@@ -131,28 +120,12 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     endings.set(id, [...endings.get(id) ?? [], resolve]);
   });
 
-  async function runNext(id: string): Promise<void> {
-    const queue = queueOf(id);
-    const [next, ...rest] = queue.items;
-    if (!next || queue.paused || service.isWorking(id)) return;
-    await setQueue(id, { items: rest, paused: false });
-    try { await start(next.chat, next.text, { attachments: next.attachments, ...(next.model ? { model: next.model } : {}) }); }
-    catch (error) {
-      // The message goes back to the front, and the queue waits for the user.
-      await setQueue(id, { items: [next, ...queueOf(id).items], paused: true });
-      emit("send-failed", { conversationId: id, message: (error as Error).message });
-    }
-  }
-
-  const ended = async (id: string, runId: string, status: RunEndStatus) => {
+  const ended = async (id: string, runId: string) => {
     await metas.change(id, async (saved) => {
       (saved.session[runId] ??= {}).leaf = await sessionLeaf(directory(id)).catch(() => null);
     }).catch(() => {});
     emit("meta", { conversationId: id });
     for (const resolve of endings.get(id)?.splice(0) ?? []) resolve();
-    if (!queueOf(id).items.length) return;
-    if (status === "aborted") { await setQueue(id, { ...queueOf(id), paused: true }); return; }
-    await runNext(id);
   };
 
   const branchable = async (id: string, runId: string): Promise<{ base: string | null; parent: string | null }> => {
@@ -169,43 +142,32 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
   const handlers = {
     send: async (_ctx, chatValue, promptValue, optionsValue) => {
       const chat = chatValue as CrewChat;
-      const options = (optionsValue ?? {}) as ChatSendOptions;
+      const options = (optionsValue ?? {}) as ChatSendOptions & { sendId?: string };
       const attachments = options.attachments ?? [];
       const prompt = typeof promptValue === "string" ? promptValue : "";
       if (!prompt.trim() && !attachments.length && !options.skill) throw new Error("Write a message first.");
       const text = prompt.trim() || (attachments.length ? "See the attached files." : "");
       if (text) checkedText(text, 100_000, "Message");
-      const id = options.conversationId ? checkedId(options.conversationId) : conversationOf(chat);
-      const mode = options.mode ?? "auto";
-      // A working channel takes a plain message into its rounds (the rooms feature queues it there); steer and queue stay explicit.
-      if (!service.isWorking(id) || (chat.kind === "channel" && mode === "auto" && !options.conversationId)) return start(chat, text, options);
-      if (mode === "restart") {
-        await service.stop(id);
-        await waitForEnd(id);
-        return start(chat, text, options);
-      }
-      if ((mode === "auto" || mode === "steer") && running(id) && !options.skill && await steerText(id, text, attachments)) return { delivered: "steered", conversationId: id };
-      return enqueue(chat, id, text, options);
+      if (options.conversationId) checkedId(options.conversationId);
+      // One path for every message: the roster (a working channel's rounds take a plain message) and its run scheduler.
+      return start(chat, text, options);
     },
     queue: async (_ctx, id) => queueOf(checkedId(id)),
     removeQueued: async (_ctx, idValue, itemId) => {
       const id = checkedId(idValue);
-      const queue = queueOf(id);
       // Staged files stay for a day, so Undo can put the message back; the sweep removes them.
-      return setQueue(id, { ...queue, items: queue.items.filter((entry) => entry.id !== itemId) });
+      if (runs.list().some((item) => item.id === itemId && item.conversationId === id)) await runs.cancel(itemId as string);
+      return queueOf(id);
     },
     steerQueued: async (_ctx, idValue, itemId) => {
       const id = checkedId(idValue);
-      const queue = queueOf(id);
-      const item = queue.items.find((entry) => entry.id === itemId);
-      if (!item) throw new Error("This message already left the queue.");
-      if (!running(id) || !await steerText(id, item.text, item.attachments)) throw new Error("The bot finished its turn. The message stays in the queue.");
-      return setQueue(id, { ...queue, items: queue.items.filter((entry) => entry.id !== itemId) });
+      if (!runs.list().some((item) => item.id === itemId && item.conversationId === id)) throw new Error("This message already left the queue.");
+      await runs.steer(itemId as string);
+      return queueOf(id);
     },
     resumeQueue: async (_ctx, idValue) => {
       const id = checkedId(idValue);
-      await setQueue(id, { ...queueOf(id), paused: false });
-      await runNext(id);
+      runs.resume(id);
       return queueOf(id);
     },
     meta: async (_ctx, id) => (await metas.read(checkedId(id))).meta,
@@ -440,13 +402,9 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     async onReady(ctx) {
       emit = ctx.emit;
       await Promise.all(parts.map((part) => part.onReady?.(ctx)));
-      try {
-        const saved = JSON.parse(await readFile(queuesPath, "utf8")) as unknown;
-        if (saved && typeof saved === "object" && !Array.isArray(saved)) {
-          // A queue left by a closed app waits for the user rather than running on its own.
-          queues = Object.fromEntries(Object.entries(saved as Record<string, ConversationQueue>).map(([id, queue]) => [id, { ...queue, paused: true }]));
-        }
-      } catch { /* No queue yet, or a damaged one: nothing waits. */ }
+      // An older version kept its own queue (queues.json): its messages join the scheduler's queue once.
+      // A failure keeps the file, so the next start tries again.
+      await migrateChatQueues(join(deps.root, "queues.json"), crew, runs).catch(() => {});
       void staging.sweep().catch(() => {});
       service.listen({
         started: ({ conversationId: id, runId }) => {
@@ -463,11 +421,8 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
             saved.meta.active = runId;
           }).then(() => emit("meta", { conversationId: id }), () => {});
         },
-        ended: ({ conversationId, runId, status }) => { void ended(conversationId, runId, status); },
-        deleted: (id) => {
-          metas.forget(id);
-          if (queues[id]) { delete queues[id]; void saveQueues(); }
-        },
+        ended: ({ conversationId, runId }) => { void ended(conversationId, runId); },
+        deleted: (id) => { metas.forget(id); },
       });
     },
   };

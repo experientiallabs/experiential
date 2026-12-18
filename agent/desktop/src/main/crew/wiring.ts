@@ -13,6 +13,7 @@ import { CrewInbox } from "./inbox.js";
 import { CrewKeepWarm } from "./keep-warm.js";
 import { CrewPlacesStore } from "./places.js";
 import type { CrewRuns } from "./scheduler.js";
+import { setAvailability } from "../crew-features/rooms.js";
 import { CrewSearch } from "./search.js";
 import { CrewSoulStore, promptSections } from "./soul.js";
 import { CrewWatchdog } from "./watchdog.js";
@@ -44,6 +45,8 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
   const { root, crew, runs, service, emit, handle } = deps;
   const bot = (id: string): CrewBot | undefined => crew.roster().bots.find((entry) => entry.id === id);
 
+  // A bot at its thread limit is "busy" for a channel's rounds; their turns count toward the limit (crew.runTurn).
+  setAvailability((botId) => runs.atLimit(botId));
   const holds = new CrewHolds(root, (channelId) => emit({ type: "crew-holds", channelId }));
   await holds.load();
   crew.holding = holds;
@@ -214,5 +217,7 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
       return { status, text: await lastAnswer(conversationId) };
     },
     postInbox: async (item) => inbox.post({ ...item, kind: item.kind === "failed" ? "failed" : "messaged" }),
+    queue: { list: () => runs.list(), cancel: (id) => runs.cancel(id), adopt: (items) => runs.adopt(items), wake: () => runs.wake() },
+    pause: { bot: (botId, paused) => crew.setFlags({ kind: "bot", id: botId }, { paused }), all: (paused) => crew.pauseAll(paused) },
   };
 }

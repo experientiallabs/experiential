@@ -183,10 +183,25 @@ export interface CrewSendOptions {
   sendId?: string;
 }
 /**
- * Why a message waits instead of starting: its bot is paused, its conversation is still answering
- * (turns of one conversation never overlap), or its bot already runs as many threads as its limit allows.
+ * Why a message waits instead of starting: its bot is paused, its bot or channel reached a spend cap,
+ * the person stopped the conversation (its queue waits for the next send or Send next), its
+ * conversation is still answering (turns of one conversation never overlap), or its bot already runs
+ * as many threads as its limit allows.
  */
-export type CrewQueueReason = "paused" | "busy" | "limit" | "failed";
+export type CrewQueueReason = "paused" | "cap" | "stopped" | "busy" | "limit" | "failed";
+/** A file staged for a message in the app's private staging folder; copied into the conversation's folder when the message starts. */
+export interface CrewStagedFile {
+  /** Staging id, from the chat's `stageFiles`, `stageBytes` or `stagePaste`. */
+  id: string;
+  name: string;
+  bytes: number;
+  /** `image/png`, `text/plain`, ... as sniffed from the name. */
+  mimeType: string;
+  /** A pasted block of text: its line count, for the chip. */
+  lines?: number;
+  /** A small preview of an image (data URL), for the chip. */
+  thumbnail?: string;
+}
 /** A message waiting to start. Saved, so it survives Stop and a restart. */
 export interface CrewQueueItem {
   id: string;
@@ -202,6 +217,8 @@ export interface CrewQueueItem {
   model?: string;
   /** The message goes to a fork of the chat's conversation (`conversationId`). */
   fork?: boolean;
+  /** Staged files (the chat's attachment chips), delivered into the conversation's folder when the message starts. */
+  staged?: CrewStagedFile[];
   reason: CrewQueueReason;
   /** For `failed`: why the message could not start. */
   problem?: string;

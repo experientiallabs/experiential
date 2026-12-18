@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activePath } from "../../crew-chat-branches.js";
 import type { ConversationMeta, ConversationQueue, SendResult } from "../../crew-chat-types.js";
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewChat, RunEvent, Turn } from "../../shared.js";
+import type { Conversation, CrewChat, CrewQueueItem, RunEvent, Turn } from "../../shared.js";
+import type { CrewSendOptions } from "../crew.js";
 import type { CrewFeatureContext } from "../crew-features/types.js";
 import type { RunListener } from "../service.js";
 import { conversationActions, type ChatActionsDeps } from "./conversation-actions.js";
@@ -22,6 +23,9 @@ let steerResult: boolean;
 let entry: number;
 let service: { steer: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; changeConversation: ReturnType<typeof vi.fn> } & Record<string, unknown>;
 let crew: { send: ReturnType<typeof vi.fn> } & Record<string, unknown>;
+/** The run scheduler's queue, as the fake roster send fills it. */
+let waiting: CrewQueueItem[];
+let runs: { list: () => CrewQueueItem[]; cancel: ReturnType<typeof vi.fn>; steer: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn>; adopt: ReturnType<typeof vi.fn> };
 let ctx: CrewFeatureContext;
 let call: (name: string, ...args: unknown[]) => Promise<unknown>;
 
@@ -70,7 +74,7 @@ const lastLine = async (id = CONV) => JSON.parse((await readFile(sessionPath(dir
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "crew-actions-"));
   conversations = new Map([[CONV, { id: CONV, title: "Nova", workspace: join(root, "ws"), updatedAt: 0, runs: [], temporary: true }]]);
-  turns = new Map(); working = new Map(); listeners = []; steerResult = true; entry = 0;
+  turns = new Map(); working = new Map(); listeners = []; steerResult = true; entry = 0; waiting = [];
   await mkdir(join(root, "ws"), { recursive: true });
   await mkdir(join(root, "chat"), { recursive: true });
   service = {
@@ -98,11 +102,31 @@ beforeEach(async () => {
   };
   crew = {
     roster: () => ({ bots: [{ id: BOT, name: "Nova", model: "m", conversationId: CONV }], channels: [] }),
-    send: vi.fn(async (_chat: CrewChat, text: string, _skill: unknown, options: { conversationId?: string }) => simulateStart(options.conversationId ?? CONV, text)),
+    // The roster's send through the scheduler, in short: a working conversation steers (steer mode) or queues.
+    send: vi.fn(async (sent: CrewChat, text: string, _skill: unknown, options: CrewSendOptions) => {
+      const id = options.conversationId ?? CONV;
+      if (working.has(id)) {
+        if (options.mode === "steer" && await (service.steer as unknown as (id: string, text: string) => Promise<boolean>)(id, text)) { options.outcome?.({ delivered: "steered" }); return conversations.get(id)!; }
+        const item: CrewQueueItem = { id: randomUUID(), chat: sent, conversationId: id, botId: BOT, prompt: text, ...(options.staged ? { staged: options.staged } : {}), reason: "busy", since: Date.now() };
+        waiting.push(item);
+        options.outcome?.({ delivered: "queued", id: item.id });
+        return conversations.get(id)!;
+      }
+      const conversation = await simulateStart(id, text);
+      options.outcome?.({ delivered: "started" });
+      return conversation;
+    }),
     chatFor: (id: string) => (id === CONV ? chat : null),
   };
+  runs = {
+    list: () => structuredClone(waiting),
+    cancel: vi.fn(async (id: string) => { waiting = waiting.filter((item) => item.id !== id); }),
+    steer: vi.fn(async (id: string) => { waiting = waiting.filter((item) => item.id !== id); }),
+    resume: vi.fn(),
+    adopt: vi.fn(async (items: CrewQueueItem[]) => { waiting.push(...items); return items.length; }),
+  };
   const feature = conversationActions({
-    service, crew, root: join(root, "chat"), savePath: async () => null, openPaths: async () => [],
+    service, crew, runs, root: join(root, "chat"), savePath: async () => null, openPaths: async () => [],
     openExternal: async () => {}, openSettings: () => {}, workingDirectory: async () => join(root, "ws"), saveCopyPath: async () => null,
   } as unknown as ChatActionsDeps);
   ctx = {
@@ -114,57 +138,37 @@ beforeEach(async () => {
   await feature.onReady!(ctx);
   call = async (name, ...args) => feature.handlers![name]!(ctx, ...args);
 });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 5 }); });
 
 describe("send", () => {
-  it("starts a run when the bot is idle", async () => {
+  it("starts a run when the bot is idle, through the roster's send in steer mode", async () => {
     const result = await call("send", chat, " hello ") as SendResult;
     expect(result).toEqual({ delivered: "started", conversationId: CONV, runId: conversations.get(CONV)!.runs[0] });
-    expect(crew.send).toHaveBeenCalledWith(chat, "hello", undefined, {});
+    expect(crew.send).toHaveBeenCalledWith(chat, "hello", undefined, expect.objectContaining({ mode: "steer" }));
     await expect(call("send", chat, "   ")).rejects.toThrow(/Write a message first/);
   });
 
-  it("steers a running turn, and queues when the steer does not land", async () => {
+  it("reports a steer, a queued message, and passes staged files and the chosen send mode to the scheduler", async () => {
     await call("send", chat, "first");
     expect(await call("send", chat, "also this")).toEqual({ delivered: "steered", conversationId: CONV });
-    expect(service.steer).toHaveBeenCalledWith(CONV, "also this");
     steerResult = false;
-    const queued = await call("send", chat, "later", { mode: "auto" }) as SendResult;
-    expect(queued).toMatchObject({ delivered: "queued", conversationId: CONV });
-    expect((await queue()).items.map((item) => item.text)).toEqual(["later"]);
+    const file = { id: randomUUID(), name: "a.txt", bytes: 1, mimeType: "text/plain" };
+    const queued = await call("send", chat, "later", { mode: "auto", attachments: [file], sendId: "send-00000001" }) as SendResult;
+    expect(queued).toMatchObject({ delivered: "queued", conversationId: CONV, id: waiting[0]!.id });
+    expect(crew.send.mock.calls.at(-1)![3]).toMatchObject({ mode: "steer", staged: [file], sendId: "send-00000001" });
+    await call("send", chat, "after", { mode: "queue" });
+    expect(crew.send.mock.calls.at(-1)![3]).toMatchObject({ mode: "queue" });
+    await call("send", chat, "instead", { mode: "restart" });
+    expect(crew.send.mock.calls.at(-1)![3]).toMatchObject({ mode: "restart" });
+    // The chat's queue list is the scheduler's queue for this conversation.
+    expect((await queue()).items.map((item) => [item.text, item.reason, item.attachments.length])).toEqual([["later", "busy", 1], ["after", "busy", 0], ["instead", "busy", 0]]);
   });
 
-  it("queues in queue mode and runs the next message when the turn ends", async () => {
-    await call("send", chat, "first");
-    await call("send", chat, "second", { mode: "queue" });
-    await call("send", chat, "third", { mode: "queue" });
-    expect(service.steer).not.toHaveBeenCalled();
-    endRun(CONV);
-    await vi.waitFor(() => expect(crew.send).toHaveBeenCalledTimes(2));
-    expect(crew.send.mock.calls[1]![1]).toBe("second");
-    expect((await queue()).items.map((item) => item.text)).toEqual(["third"]);
-    endRun(CONV);
-    await vi.waitFor(() => expect(crew.send).toHaveBeenCalledTimes(3));
-    expect(await queue()).toEqual({ items: [], paused: false });
-  });
-
-  it("pauses the queue when the user stops the bot, and resumes it on request", async () => {
-    await call("send", chat, "first");
-    await call("send", chat, "second", { mode: "queue" });
-    endRun(CONV, "aborted");
-    await vi.waitFor(async () => expect((await queue()).paused).toBe(true));
-    expect(crew.send).toHaveBeenCalledTimes(1);
-    expect(await call("resumeQueue", CONV)).toEqual({ items: [], paused: false });
-    expect(crew.send).toHaveBeenCalledTimes(2);
-    expect(crew.send.mock.calls[1]![1]).toBe("second");
-  });
-
-  it("restarts: stops the turn, waits for it to end, then starts", async () => {
-    await call("send", chat, "first");
-    const result = await call("send", chat, "instead", { mode: "restart" }) as SendResult;
-    expect(service.stop).toHaveBeenCalledWith(CONV);
-    expect(result).toMatchObject({ delivered: "started" });
-    expect(crew.send.mock.calls.map((args) => args[1])).toEqual(["first", "instead"]);
+  it("shows a stopped queue as waiting for the person, and Send next resumes it in the scheduler", async () => {
+    waiting.push({ id: randomUUID(), chat, conversationId: CONV, botId: BOT, prompt: "second", reason: "stopped", since: 1 });
+    expect(await queue()).toMatchObject({ paused: true, items: [{ text: "second", reason: "stopped", createdAt: 1 }] });
+    await call("resumeQueue", CONV);
+    expect(runs.resume).toHaveBeenCalledWith(CONV);
   });
 });
 
@@ -176,20 +180,33 @@ describe("queue actions", () => {
   });
   const ids = async () => (await queue()).items.map((item) => item.id);
 
-  it("removes a queued message", async () => {
+  it("removes a queued message through the scheduler", async () => {
     const [first] = await ids();
     expect((await call("removeQueued", CONV, first) as ConversationQueue).items.map((item) => item.text)).toEqual(["b"]);
+    expect(runs.cancel).toHaveBeenCalledWith(first);
   });
 
-  it("moves a queued message into the running turn", async () => {
+  it("hands a queued message to the scheduler's steer", async () => {
     const [, second] = await ids();
     expect((await call("steerQueued", CONV, second) as ConversationQueue).items.map((item) => item.text)).toEqual(["a"]);
-    expect(service.steer).toHaveBeenCalledWith(CONV, "b");
-    steerResult = false;
-    const [first] = await ids();
-    await expect(call("steerQueued", CONV, first)).rejects.toThrow(/finished its turn/);
-    expect((await queue()).items).toHaveLength(1);
+    expect(runs.steer).toHaveBeenCalledWith(second);
     await expect(call("steerQueued", CONV, "missing")).rejects.toThrow(/already left the queue/);
+  });
+});
+
+describe("queue migration", () => {
+  it("moves an older version's queues.json into the scheduler's queue once", async () => {
+    const file = { id: randomUUID(), name: "a.txt", bytes: 1, mimeType: "text/plain" };
+    await writeFile(join(root, "chat", "queues.json"), JSON.stringify({ [CONV]: { paused: false, items: [
+      { id: randomUUID(), conversationId: CONV, chat, text: "kept", attachments: [file], model: "other", createdAt: 7 },
+      { id: randomUUID(), conversationId: CONV, chat: { kind: "bot", id: randomUUID() }, text: "of a removed bot", attachments: [], createdAt: 8 },
+    ] } }));
+    const { migrateChatQueues } = await import("./chat/queue-migration.js");
+    expect(await migrateChatQueues(join(root, "chat", "queues.json"), crew as never, runs as never)).toBe(1);
+    expect(waiting).toMatchObject([{ chat, conversationId: CONV, botId: BOT, prompt: "kept", staged: [file], model: "other", reason: "stopped", since: 7 }]);
+    expect(waiting[0]).not.toHaveProperty("fork");
+    await expect(readFile(join(root, "chat", "queues.json"))).rejects.toThrow();
+    expect(await migrateChatQueues(join(root, "chat", "queues.json"), crew as never, runs as never)).toBe(0);
   });
 });
 

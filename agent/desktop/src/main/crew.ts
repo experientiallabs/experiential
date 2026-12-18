@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
-import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
@@ -36,11 +36,19 @@ export interface CrewSendOptions extends CrewSendMode {
   conversationId?: string;
   /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
   origin?: "person" | "feature";
+  /** Files still in the chat's staging folder: copied into the conversation's folder when the message starts. */
+  staged?: CrewStagedFile[];
+  /** Hears what the scheduler did with the message (main only; not sent over IPC). */
+  outcome?(result: CrewSendOutcome): void;
 }
+/** What happened to a sent message: it started, went into the running turn, or waits in the queue (`id`). */
+export type CrewSendOutcome = { delivered: "started" } | { delivered: "steered" } | { delivered: "queued"; id: string };
 
 /** What a waiting message keeps for when it starts: its files, its model, and whether it goes to a fork. */
 export interface CrewStartExtras {
   attachments?: string[];
+  /** Staged files the scheduler delivers into the conversation's folder when the message starts. */
+  staged?: CrewStagedFile[];
   model?: string;
   /** The plan's conversation is a fork of the chat's; the scheduler keeps it when it plans again. */
   fork?: boolean;
@@ -79,6 +87,8 @@ export interface CrewScheduler {
   forget(match: { botId?: string; conversationId?: string }): Promise<void>;
   /** Something that holds messages changed (a bot was resumed or restored, or a limit rose). */
   wake(): void;
+  /** A channel turn a feature started outside the queue: it holds its member's thread slot until it ends. */
+  turnStarted?(conversationId: string, botId: string): () => void;
 }
 
 /** The parts of the app the roster drives. Injected so the roster can be tested without Electron. */
@@ -124,8 +134,10 @@ export interface CrewHooks {
   /** Instructions, recalled context, teammate instructions (by bot id) and tools features add to one run. */
   extend(plan: CrewRunPlan): Promise<RunAdditions & { teammateInstructions?: Record<string, string> }>;
   removed(kind: CrewChatKind, record: CrewBot | CrewChannel): Promise<void>;
-  /** True when a feature keeps this message instead of running it now (a paused bot, for example). */
+  /** True when a feature keeps this message instead of running it now. */
   hold?(plan: CrewRunPlan): Promise<boolean>;
+  /** True when a feature's spend cap keeps this message waiting in the run scheduler's queue (reason `cap`). */
+  capped?(plan: CrewRunPlan): boolean;
   /** Takes a channel message instead of the default single run (a feature that runs rounds); false leaves it to the roster. */
   dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean>;
   /** The bot or channel a conversation the roster does not list belongs to (a channel's thread). */
@@ -509,6 +521,8 @@ export class CrewRosterStore {
   }
   /** The most threads this bot runs at once. */
   threadLimit(bot: CrewBot): number { return bot.settings.threadLimit ?? defaultThreadLimit(); }
+  /** Whether a spend cap keeps this message waiting (the shell's bot, channel and app caps). */
+  capped(plan: CrewRunPlan): boolean { return this.hooks?.capped?.(plan) ?? false; }
   /** Every conversation the bot answers in directly: its main conversation and threads. */
   conversationsOf(bot: CrewBot): string[] { return [bot.conversationId, ...bot.threads]; }
   /** Whether tools in this conversation run without asking: its bot (or every member of its channel) allows it. */
@@ -714,9 +728,10 @@ export class CrewRosterStore {
   }
 
   /**
-   * Sends a message for a bot or channel. In order: a paused or capped bot keeps it (a feature's
-   * hold), a channel's rounds feature may take it (never a fork's), and otherwise it starts now or
-   * waits in the scheduler's queue for its bot. `options.attachments` are files already in the
+   * Sends a message for a bot or channel. In order: a feature may keep it (its hold), a channel's
+   * rounds feature may take it (never a fork's, nor while the answering bot is paused or capped), and
+   * otherwise it starts now or waits in the scheduler's queue for its bot (paused, capped, busy, at
+   * its thread limit). `options.attachments` are files already in the
    * conversation's working folder; `options.model` answers on another gateway model than the bot's;
    * `options.conversationId` sends in a fork of the chat's conversation.
    */
@@ -726,14 +741,16 @@ export class CrewRosterStore {
     if (plan.speaker.archivedAt !== null) throw new Error(`${plan.speaker.name} is archived. Restore it to send a message.`);
     if (options.conversationId !== undefined) plan.conversationId = this.forkOf(plan.conversationId, checkedId(options.conversationId));
     if (await this.hooks?.hold?.(plan)) return this.host.store.get(plan.conversationId);
-    if (chat?.kind === "channel" && this.hooks?.dispatch && options.conversationId === undefined) {
+    const waits = plan.speaker.paused || this.capped(plan);
+    if (chat?.kind === "channel" && this.hooks?.dispatch && options.conversationId === undefined && !waits) {
       const channel = this.channel(checkedId(chat.id));
       const thread = chat.thread === undefined || chat.thread === channel.conversationId ? undefined : checkedId(chat.thread);
       if (thread !== undefined && this.chatFor(thread)?.id !== channel.id) throw new Error("This thread no longer exists.");
       if (await this.hooks.dispatch(channel, prompt, skill, thread)) return this.host.store.get(thread ?? channel.conversationId);
     }
-    const start = { ...(options.attachments?.length ? { attachments: options.attachments } : {}), ...(options.model ? { model: options.model } : {}),
-      ...(options.conversationId !== undefined ? { fork: true } : {}) };
+    const start = { ...(options.attachments?.length ? { attachments: options.attachments } : {}), ...(options.staged?.length ? { staged: options.staged } : {}),
+      ...(options.model ? { model: options.model } : {}), ...(options.conversationId !== undefined ? { fork: true } : {}) };
+    if (!this.scheduler && start.staged) throw new Error("Attachments need the run scheduler.");
     return this.scheduler ? this.scheduler.submit(plan, skill, options, start) : this.start(plan, skill, start);
   }
 
@@ -752,8 +769,15 @@ export class CrewRosterStore {
     const conversationId = request.conversationId === undefined ? channel.conversationId : checkedId(request.conversationId);
     if (conversationId !== channel.conversationId && this.chatFor(conversationId)?.id !== channel.id) throw new Error("This thread no longer exists.");
     const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id, ...(conversationId === channel.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt: request.prompt, speaker, channel, teammates };
-    const conversation = await this.start(plan, request.skill, { base: { instructions: request.instructions, ...(request.delegate ? { agents: channelAgents(channel, teammates, speaker) } : {}) } });
-    return { conversation, runId: conversation.runs.at(-1) ?? "" };
+    // The turn holds its member's thread slot until its run ends, so the member's own messages and other rooms see it busy.
+    const release = this.scheduler?.turnStarted?.(conversationId, speaker.id);
+    try {
+      const conversation = await this.start(plan, request.skill, { base: { instructions: request.instructions, ...(request.delegate ? { agents: channelAgents(channel, teammates, speaker) } : {}) } });
+      return { conversation, runId: conversation.runs.at(-1) ?? "" };
+    } catch (error) {
+      release?.();
+      throw error;
+    }
   }
 
   /** The roster's own part of a run: who the speaker is, its channel or team, and the rules for every bot. */

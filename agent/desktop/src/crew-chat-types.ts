@@ -1,4 +1,4 @@
-import type { CrewChat } from "./crew-types.js";
+import type { CrewChat, CrewQueueReason, CrewStagedFile } from "./crew-types.js";
 import type { SkillRef } from "./shared.js";
 
 /**
@@ -11,18 +11,7 @@ import type { SkillRef } from "./shared.js";
 export type SendMode = "auto" | "steer" | "queue" | "restart";
 
 /** A file staged for the next message: copied into the conversation's folder when it is sent. */
-export interface AttachmentRef {
-  /** Staging id, from `stageFiles`, `stageBytes` or `stagePaste`. */
-  id: string;
-  name: string;
-  bytes: number;
-  /** `image/png`, `text/plain`, ... as sniffed from the name. */
-  mimeType: string;
-  /** A pasted block of text: its line count, for the chip. */
-  lines?: number;
-  /** A small preview of an image (data URL), for the chip. */
-  thumbnail?: string;
-}
+export type AttachmentRef = CrewStagedFile;
 
 export interface ChatSendOptions {
   mode?: SendMode;
@@ -49,9 +38,14 @@ export interface QueuedMessage {
   attachments: AttachmentRef[];
   model?: string;
   createdAt: number;
+  /** Why it has not started yet (the run scheduler's reason), and for `failed` what went wrong. */
+  reason: CrewQueueReason;
+  problem?: string;
+  /** The bot that will answer it. */
+  botId: string;
 }
 
-/** One conversation's queue. `paused`: the user stopped the bot, so the queue waits for them. */
+/** One conversation's queue, from the run scheduler. `paused`: the user stopped the bot, so the queue waits for them. */
 export interface ConversationQueue { items: QueuedMessage[]; paused: boolean }
 
 /** How one run of a conversation relates to the others. */
