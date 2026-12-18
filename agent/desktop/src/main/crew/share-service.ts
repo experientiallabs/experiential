@@ -3,11 +3,12 @@ import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { crewAgentName, type CrewBot, type CrewChat, type CrewColor, type SkillDraft } from "../../shared.js";
 import type { CrewFeatureContext } from "../crew-features/types.js";
+import { checkedInstallUrl } from "../crew-features/shell/deep-links.js";
 import { ControlError } from "./control.js";
 import { applyImport, buildCrewFile, planImport, pruneList, type ExportTarget, type ImportPlan, type ImportResult } from "./share-build.js";
 import { crewFileName, isCrewFileError, parseCrewFile, renderCrewFile, type CrewFile, type CrewFileKind } from "./share-format.js";
 import { readPrivateGitHubCrewFiles } from "./share-github.js";
-import { readCrewFileText, readCrewFolder, readGitHubCrewFiles, type FoundCrewFile } from "./share-sources.js";
+import { readCrewFileAtUrl, readCrewFileText, readCrewFolder, readGitHubCrewFiles, type FoundCrewFile } from "./share-sources.js";
 import { builtinTemplates } from "./templates.js";
 import { renderTranscript } from "./transcript.js";
 
@@ -33,7 +34,9 @@ export interface TemplateCard {
   savedAt?: number;
 }
 /** Where to read Crew files from. */
-export type ImportSource = { type: "file" } | { type: "folder" } | { type: "github"; url: string } | { type: "template"; id: string } | { type: "text"; text: string; label: string };
+export type ImportSource = { type: "file" } | { type: "folder" } | { type: "github"; url: string } | { type: "template"; id: string } | { type: "text"; text: string; label: string }
+  /** An https address from an install link (the shell checked it). */
+  | { type: "url"; url: string };
 /** A Crew file found in a source, kept in the app until it is reviewed or installed. */
 export interface ImportCandidate { token: string; label: string; kind: CrewFileKind; name: string; description: string; bots: number; channels: number }
 export interface InstallOutcome { result: Omit<ImportResult, "bots" | "channels"> & { bots: string[]; channels: string[] }; open: CrewChat | null }
@@ -175,6 +178,11 @@ export class ShareService {
         const saved = (await this.saved()).find((entry) => entry.id === source.id);
         if (!saved) throw new Error("This template no longer exists.");
         return this.remember([{ label: parseCrewFile(saved.markdown).name, text: saved.markdown }]);
+      }
+      case "url": {
+        const checked = typeof source.url === "string" ? checkedInstallUrl(source.url) : null;
+        if (!checked) throw new Error("Only https links to a public address can be installed.");
+        return this.remember(await readCrewFileAtUrl(checked, fetch, signal));
       }
       case "text":
         if (typeof source.text !== "string" || typeof source.label !== "string") throw new Error("Paste a Crew file.");

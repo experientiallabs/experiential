@@ -20,7 +20,7 @@ import { HtmlPreviews } from "./crew/chat/web.js";
 import { audioOnly, microphoneStatus, requestMicrophone } from "./crew-features/microphone.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
-import { attachCrewAppearance, savedWindowBounds, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
+import { attachCrewAppearance, savedWindowBounds, savedWindowFrame, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
 import { closeShareControl } from "./crew-features/share.js";
 import { closeBotApi } from "./crew-features/botapi.js";
 import { crewBotIdFor, crewHeadless, quitOnSignals } from "./crew/headless.js";
@@ -113,7 +113,8 @@ async function openWindow(): Promise<void> {
   });
   // Crew reopens where it was left, on a display that still exists.
   const bounds = variant === "crew" ? await savedWindowBounds() : {};
-  window = new BrowserWindow({ width: 1220, height: 840, ...bounds, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
+  const frame = variant === "crew" ? await savedWindowFrame() : {};
+  window = new BrowserWindow({ width: 1220, height: 840, ...bounds, ...frame, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: variant === "crew" },
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());

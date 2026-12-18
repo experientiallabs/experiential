@@ -7,6 +7,7 @@ import { runningShell } from "../shell/index.js";
 import { contextMenuItems, downloadName, type ContextItem } from "./context-menu.js";
 import { crewCommand } from "./index.js";
 import { attachAppearancePlatform } from "./platform.js";
+import { normalizedPrefs, type WindowFrame } from "./prefs.js";
 import { clampBounds, parseWindowState, WINDOW_FILE, type WindowState } from "./window-state.js";
 
 const text = (key: string, vars?: Record<string, string>) => translate(runningShell()?.locale ?? "en", key, vars);
@@ -25,6 +26,21 @@ export async function savedWindowBounds(): Promise<{ x?: number; y?: number; wid
   const area = screen.getDisplayMatching(saved).workArea;
   return clampBounds(saved, area);
 }
+/** The frame the Crew window was built with, once it is. */
+let frameInUse: WindowFrame | null = null;
+
+/**
+ * The window frame saved in the appearance settings, as options for the Crew window's constructor.
+ * On macOS "compact" hides the title bar behind a thin top bar with the window buttons inset; the
+ * system frame stays elsewhere (the chat surface is still drawn rounded). Call after `ready`.
+ */
+export async function savedWindowFrame(): Promise<{ titleBarStyle?: "hiddenInset"; trafficLightPosition?: { x: number; y: number } }> {
+  let saved: unknown = null;
+  try { saved = JSON.parse(await readFile(join(folder(), "prefs.json"), "utf8")); } catch { saved = null; }
+  frameInUse = normalizedPrefs(saved).windowFrame;
+  return frameInUse === "compact" && process.platform === "darwin" ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 12, y: 10 } } : {};
+}
+
 async function savedMaximized(): Promise<boolean> {
   try { return parseWindowState(JSON.parse(await readFile(join(folder(), WINDOW_FILE), "utf8")))?.maximized === true; } catch { return false; }
 }
@@ -60,6 +76,8 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
       registered = accelerator;
       return true;
     },
+    frameInUse: () => frameInUse,
+    restart: () => { app.relaunch(); app.quit(); },
   });
   app.on("will-quit", () => globalShortcut.unregisterAll());
 

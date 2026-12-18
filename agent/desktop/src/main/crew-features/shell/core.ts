@@ -527,6 +527,9 @@ export class CrewShell {
     this.log.add("info", "link", `Opened a ${link.kind} link.`);
     if ("open" in target) this.ctx.emit("open", target.open);
     else if ("settings" in target) this.ctx.emit("settings", target.settings ?? null);
+    // The window opens the import review or the app; a link never adds or runs anything itself.
+    else if ("install" in target) this.ctx.emit("install", target.install);
+    else if ("app" in target) this.ctx.emit("app", target.app);
     else {
       if (target.fallback) this.ctx.emit("open", target.fallback);
       this.ctx.emit("notice", this.t(target.fallback ? "link.threadGoneFallback" : target.problem, { name: target.fallback ? this.nameOf(target.fallback) : "" }));

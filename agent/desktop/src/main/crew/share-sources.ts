@@ -79,6 +79,11 @@ async function fetchText(url: string, fetcher: Fetch, signal: AbortSignal, accep
   const response = await fetcher(url, { signal, headers: { accept, "user-agent": "exp-code-crew" }, redirect: "error" });
   if (response.status === 404) throw new Error("GitHub has no public file at this address. Private repositories cannot be imported by link.");
   if (!response.ok) throw new Error(`GitHub answered ${response.status}. Try again later.`);
+  return boundedText(response);
+}
+
+/** A response's body as text, refused past 1 MB whatever its length header says. */
+async function boundedText(response: Response): Promise<string> {
   const length = Number(response.headers.get("content-length") ?? 0);
   if (length > MAX_FILE_BYTES) throw new Error("Crew files are at most 1 MB.");
   const reader = response.body?.getReader();
@@ -122,4 +127,23 @@ export async function readGitHubCrewFiles(link: string, fetcher: Fetch = fetch, 
   }
   if (!found.length) throw new Error(`${source.label} has no Crew files.`);
   return found;
+}
+
+/**
+ * Reads the Crew file at an https address an install link named: a GitHub link reads like the
+ * import dialog's, any other address is fetched once (no redirects, at most 1 MB, 15 seconds) and
+ * must be a Crew file. The caller checks the address first (`checkedInstallUrl`).
+ */
+export async function readCrewFileAtUrl(link: string, fetcher: Fetch = fetch, signal?: AbortSignal): Promise<FoundCrewFile[]> {
+  const url = new URL(link);
+  if (url.protocol !== "https:") throw new Error("Only https links can be installed.");
+  if (["github.com", "www.github.com", "raw.githubusercontent.com"].includes(url.hostname)) return readGitHubCrewFiles(link, fetcher, signal);
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await fetcher(url.href, { signal: bounded, headers: { accept: "text/markdown, text/plain", "user-agent": "exp-code-crew" }, redirect: "error" });
+  if (!response.ok) throw new Error(`${url.hostname} answered ${response.status}. Check the link and try again.`);
+  const text = await boundedText(response);
+  parseCrewFile(text);
+  const name = decodeURIComponent(url.pathname.split("/").filter(Boolean).at(-1) ?? url.hostname);
+  return [{ label: name.slice(0, 120), text }];
 }

@@ -9,11 +9,11 @@ const api = crewFeature<ShareApi>("share");
 const kindLabel = { bot: "Bot", channel: "Channel", team: "Team" } as const;
 
 /** Where to import from: a Crew file, a folder of them, or a public GitHub link. Several files: pick one. */
-export function ImportDialog({ close }: { close: () => void }) {
+export function ImportDialog({ found: initial, close }: { found?: ImportCandidate[]; close: () => void }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
-  const [found, setFound] = useState<ImportCandidate[] | null>(null);
+  const [found, setFound] = useState<ImportCandidate[] | null>(initial ?? null);
   async function read(source: ImportSource, label: string) {
     setBusy(label); setProblem("");
     try {

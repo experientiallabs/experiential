@@ -4,10 +4,10 @@ import { runningShell } from "../shell/index.js";
 import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
 import { checkAccelerator } from "./accelerator.js";
 import { appearancePlatform } from "./platform.js";
-import { applyPrefsChange, normalizedPrefs, type AppearancePrefs } from "./prefs.js";
+import { applyPrefsChange, frameNeedsRestart, normalizedPrefs, type AppearancePrefs, type WindowFrame } from "./prefs.js";
 import { parseTheme, sanitizeTheme, ThemeError, type CustomTheme } from "./theme.js";
 
-export type { AppearancePrefs, CustomTheme };
+export type { AppearancePrefs, CustomTheme, WindowFrame };
 
 export interface AppearanceStatus {
   prefs: AppearancePrefs;
@@ -16,6 +16,10 @@ export interface AppearanceStatus {
   /** Why the global shortcut is not working, as shown text; null when it is (or it is off). */
   shortcutProblem: string | null;
   platform: NodeJS.Platform;
+  /** The frame the window was built with (null when unknown). */
+  frameInUse: WindowFrame | null;
+  /** The chosen frame needs a restart to show ("Restart now"). */
+  frameNeedsRestart: boolean;
 }
 
 /** What Crew's appearance settings call in the host. */
@@ -26,6 +30,8 @@ export interface AppearanceApi {
   removeTheme(): Promise<AppearanceStatus>;
   /** Checks, registers and saves a global shortcut; null turns it off. Throws when it cannot be used. */
   setGlobalShortcut(accelerator: string | null): Promise<AppearanceStatus>;
+  /** Starts the app again, so a new window frame shows. */
+  restart(): Promise<void>;
 }
 
 /** Commands the app menu sends to the window. */
@@ -59,7 +65,8 @@ async function guarded<T>(action: () => Promise<T>): Promise<T> {
   try { return await action(); } catch (error) { throw localized(error); }
 }
 function status(): AppearanceStatus {
-  return { prefs, theme, shortcutProblem, platform: process.platform };
+  const frameInUse = appearancePlatform()?.frameInUse() ?? null;
+  return { prefs, theme, shortcutProblem, platform: process.platform, frameInUse, frameNeedsRestart: frameNeedsRestart(process.platform, prefs.windowFrame, frameInUse) };
 }
 async function save(ctx: CrewFeatureContext, next: AppearancePrefs): Promise<void> {
   const write = writing.then(() => ctx.writeJson(PREFS, next));
@@ -95,6 +102,11 @@ export const appearanceFeature = defineCrewFeature<AppearanceApi>({
       await save(ctx, next);
       if (spellcheckChanged) appearancePlatform()?.setSpellcheck(next.spellcheck);
       return status();
+    }),
+    restart: () => guarded(async () => {
+      const platform = appearancePlatform();
+      if (!platform) throw new Error("appearance.frame.unavailable");
+      platform.restart();
     }),
     importTheme: (ctx) => guarded(async () => {
       const platform = appearancePlatform();

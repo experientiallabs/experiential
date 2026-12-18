@@ -12,7 +12,7 @@ const listeners = new Set<() => void>();
 export function accept(next: AppearanceStatus | null): AppearanceStatus | null {
   if (!next) return status;
   status = next;
-  applyAppearance(next);
+  applyAppearance({ ...next, topBar: next.platform === "darwin" && next.frameInUse === "compact" });
   cacheAppearance(next);
   for (const listener of listeners) listener();
   return next;
