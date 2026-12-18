@@ -350,7 +350,7 @@ function CrewWindow() {
       </DesktopLayout>
       </div>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
-        extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} />
+        extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} hiddenSections={["archived"]} />
       {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}

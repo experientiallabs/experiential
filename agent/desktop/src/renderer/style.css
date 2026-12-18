@@ -341,12 +341,13 @@ summary::-webkit-details-marker { display: none; }
 #tool-request-arguments { max-height: min(26vh, 200px); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--color-line); padding: 8px 10px; font-size: 12px; color: var(--color-muted); }
 #tool-request-arguments pre { margin-top: 4px; white-space: pre-wrap; user-select: text; font: 11px/1.5 var(--font-mono); color: var(--color-ink); }
 .tool-review [role="alert"] { padding: 4px 10px; font-size: 12px; color: var(--color-danger); }
-.browser-access-switch { appearance: none; display: grid; align-items: center; width: 32px; height: 19px; padding: 2px; border: 1px solid var(--color-line-focus); border-radius: 20px; background: var(--color-surface-subtle); cursor: pointer; }
-.browser-access-switch::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--color-muted); }
-.browser-access-switch:checked { background: var(--color-accent); border-color: var(--color-accent); }
-.browser-access-switch:checked::after { justify-self: end; background: var(--color-on-accent); }
-.browser-access-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
-.browser-access-switch:disabled { opacity: .55; }
+/* The one switch (ui/Switch, 32x18); this class draws the same control for markup that has not moved to it yet. */
+.browser-access-switch { appearance: none; display: grid; flex: none; align-items: center; width: 32px; height: 18px; margin: 0; padding: 2px; border-radius: 9px; background: var(--color-line-focus); cursor: pointer; transition: background-color 120ms; }
+.browser-access-switch::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--color-surface); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.browser-access-switch:checked { background: var(--color-accent); }
+.browser-access-switch:checked::after { justify-self: end; }
+.browser-access-switch:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
+.browser-access-switch:disabled { opacity: .5; cursor: default; }
 
 /* UI pass: Files tab, step targets, approval target, skills manager, sidebar footer. */
 .tab-count { min-width: 16px; padding: 0 5px; border-radius: 4px; background: var(--color-accent-soft); color: var(--color-accent); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }

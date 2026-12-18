@@ -5,7 +5,9 @@ import { AppearancePicker } from "./AppearancePicker.js";
 import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { ConnectorSettings } from "./SettingsConnectors.js";
-import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SkillsSection } from "./SettingsSections.js";
+import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SettingsRow, SkillsSection } from "./SettingsSections.js";
+import { englishSheetText, SheetTextContext, useSheetText, type SheetText } from "./settings-text.js";
+import { Kbd, shortcutKeys, Switch } from "../ui/index.js";
 
 export const settingsSections = ["general", "account", "connectors", "skills", "archived", "about"] as const;
 export type SettingsSection = typeof settingsSections[number];
@@ -19,6 +21,8 @@ export interface ExtraSettingsSection { id: string; label: string; render: () =>
 export interface SettingsWords {
   title: string; search: string; noMatch: (query: string) => string; clear: string; advanced: string; advancedHint: string; advancedTag: string;
   sections: Partial<Record<SettingsSection, string>>;
+  /** The words inside the built-in sections; any left out stay English. */
+  text?: Partial<SheetText>;
 }
 const englishWords: SettingsWords = {
   title: "Settings", search: "Search settings", noMatch: (query) => `Nothing matches "${query}"`, clear: "Clear search",
@@ -83,6 +87,8 @@ export interface SettingsProps {
   onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void>;
   onOpenCredits: () => void;
   words?: SettingsWords;
+  /** Built-in sections this window has no use for (Crew keeps no archived conversations). */
+  hiddenSections?: readonly SettingsSection[];
 }
 
 let request: { section: SettingsSectionId; returnFocus: HTMLElement | null } | null = null;
@@ -120,7 +126,8 @@ export function SettingsDialog(props: SettingsProps) {
   const [query, setQuery] = useState("");
   const [anchor, setAnchor] = useState<string | null>(null);
   const labelOf = (id: SettingsSectionId) => words.sections[id as SettingsSection] ?? (sections as Record<string, { label: string }>)[id]?.label ?? props.extraSections?.find(extra => extra.id === id)?.label ?? id;
-  const all = [...settingsSections.map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: builtInRows[id], advanced: false })),
+  const text = useMemo<SheetText>(() => ({ ...englishSheetText, ...words.text }), [words.text]);
+  const all = [...settingsSections.filter((id) => !props.hiddenSections?.includes(id)).map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: builtInRows[id], advanced: false })),
     ...(props.extraSections ?? []).map((extra) => ({ id: extra.id as SettingsSectionId, label: extra.label, rows: extra.rows ?? [], advanced: extra.advanced === true }))];
   // Advanced mode off hides the technical sections, except the one open now.
   const ids: SettingsSectionId[] = all.filter((entry) => advanced || !entry.advanced || entry.id === section).map((entry) => entry.id);
@@ -182,7 +189,7 @@ export function SettingsDialog(props: SettingsProps) {
   }
 
   const label = labelOf(section);
-  return <dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop}
+  return <SheetTextContext.Provider value={text}><dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop}
     // React propagates a nested dialog's close (Manage skills) through the component tree; only this dialog's own close counts.
     onClose={event => { if (event.target === event.currentTarget) onClosed(); }}>
     <nav className="settings-nav" aria-labelledby="settings-title">
@@ -203,42 +210,36 @@ export function SettingsDialog(props: SettingsProps) {
             <span>{hit.row ?? labelOf(hit.id)}</span>
             <small>{hit.row ? labelOf(hit.id) : ""}{hit.advanced && !advanced ? `${hit.row ? " · " : ""}${words.advancedTag}` : ""}</small>
           </button></li>)}
-      </ul> : <div role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={navigate}>
+      </ul> : <div role="tablist" aria-orientation="vertical" aria-label={text.sectionList} onKeyDown={navigate}>
         {ids.map(id => {
           const name = labelOf(id);
           return <button key={id} type="button" role="tab" id={"settings-tab-" + id} aria-controls={"settings-panel-" + id} aria-selected={section === id}
-            tabIndex={section === id ? 0 : -1} onClick={() => onSection(id)} aria-describedby={id === "archived" ? "settings-archive-count" : undefined}>
+            tabIndex={section === id ? 0 : -1} onClick={() => onSection(id)} aria-describedby={id === "archived" && archivedCount > 0 ? "settings-archive-count" : undefined}>
             <span>{name}</span>
-            {id === "archived" && <span id="settings-archive-count" className="settings-nav-count" aria-hidden>{archivedCount}</span>}
+            {id === "archived" && archivedCount > 0 && <span id="settings-archive-count" className="settings-nav-count" aria-hidden>{archivedCount}</span>}
           </button>;
         })}
       </div>}
       <label className="settings-advanced" title={words.advancedHint}>
-        <input type="checkbox" role="switch" className="browser-access-switch" checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
+        <Switch checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
         <span>{words.advanced}</span>
       </label>
     </nav>
     <div className="settings-main">
       <header className="settings-main-header">
         <h3>{label}</h3>
-        <button type="button" className="icon-button" aria-label="Close settings" title="Close (Esc)" onClick={() => dialog.current?.close()}><X size={18} /></button>
+        <button type="button" className="icon-button" aria-label={text.close} title={text.close} onClick={() => dialog.current?.close()}><X size={18} /></button>
       </header>
       <div ref={content} className="settings-content" role="tabpanel" id={"settings-panel-" + section} aria-labelledby={"settings-tab-" + section}>
         <SectionBody {...props} />
       </div>
     </div>
-  </dialog>;
+  </dialog></SheetTextContext.Provider>;
 }
 
 function SectionBody(props: SettingsProps) {
   switch (props.section) {
-    case "general": return <>
-      <SettingsGroup><div className="settings-row"><AppearancePicker /></div></SettingsGroup>
-      <SettingsGroup title="Chrome"><div className="settings-row settings-row-stack"><BrowserAccessSetting /></div></SettingsGroup>
-      <SettingsGroup title="Keyboard">
-        <div className="settings-row"><div className="settings-row-copy"><div className="settings-row-title">Open settings</div></div><kbd className="settings-kbd">{navigator.platform.startsWith("Mac") ? "⌘ ," : "Ctrl ,"}</kbd></div>
-      </SettingsGroup>
-    </>;
+    case "general": return <GeneralSection />;
     case "account": return <AccountSection {...props} />;
     case "connectors": return <ConnectorSettings rows={props.connectors} signedIn={props.connected && !props.signingIn} problem={props.connectorProblem} />;
     case "skills": return <SkillsSection />;
@@ -246,4 +247,17 @@ function SectionBody(props: SettingsProps) {
     case "about": return <AboutSection />;
     default: return props.extraSections?.find(extra => extra.id === props.section)?.render() ?? null;
   }
+}
+
+function GeneralSection() {
+  const text = useSheetText();
+  return <>
+    <SettingsGroup><AppearancePicker /></SettingsGroup>
+    <SettingsGroup title={text.chrome}><BrowserAccessSetting /></SettingsGroup>
+    <SettingsGroup title={text.keyboard}>
+      <SettingsRow title={text.openSettings}>
+        <span className="settings-keys">{shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,").map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>
+      </SettingsRow>
+    </SettingsGroup>
+  </>;
 }
