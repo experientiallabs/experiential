@@ -9,7 +9,8 @@
 .crew-sb-clear { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--color-muted); }
 .crew-sb-clear:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-sb-new { flex: none; }
-.crew-sb-list { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; }
+/* The scrollbar overlays the list's right edge: keep the sections' + buttons out from under it. */
+.crew-sb-list { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; padding-right: 12px; scrollbar-gutter: stable; }
 .crew-sb-empty { padding: 4px 8px; font-size: 12px; color: var(--color-muted); }
 
 /* Pinned faces. */

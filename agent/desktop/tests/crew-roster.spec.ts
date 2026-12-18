@@ -384,7 +384,11 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await expect(page.getByText("Tea noted.")).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
         await page.keyboard.press("ControlOrMeta+Shift+K");
-        await expect(page.getByRole("separator").filter({ hasText: "Fresh start" })).toBeVisible();
+        // The next turn starts fresh, below a divider.
+        gateway.script([{ text: "Hello again." }]);
+        await message(page, "Hello");
+        await expect(page.getByRole("separator").filter({ hasText: "Fresh start" })).toBeVisible({ timeout: 30_000 });
+        expect(JSON.stringify(gateway.completions().at(-1)!.messages)).not.toContain("I like tea");
       },
       "new-channel": async () => {
         await page.keyboard.press("ControlOrMeta+Alt+N"); await expect(page.getByRole("dialog", { name: "New channel" })).toBeVisible();
