@@ -3,9 +3,9 @@ import type { CrewBot } from "../../shared.js";
 import type { CrewActivity } from "./slots/types.js";
 import { ShapeAvatar, type ShapeMotion } from "./avatars/ShapeAvatar.js";
 
-/** A bot's initial: the first letter of its name. */
+/** A bot's initial: the first letter of its name; none yet for an empty name (a plain tinted circle, never "?"). */
 export function initials(name: string): string {
-  return ([...name.trim()][0] ?? "?").toUpperCase();
+  return ([...name.trim()][0] ?? "").toUpperCase();
 }
 
 export type AvatarState = "working" | "queued" | "approval";

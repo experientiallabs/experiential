@@ -63,8 +63,7 @@ export function CrewSidebar(): JSX.Element {
 
   const result = useMemo(() => searchRoster(roster, view.state.conversations, query), [roster, view.state.conversations, query]);
   const { visible, hidden, archived } = listedBots(roster.bots);
-  // A pinned bot shows as its tile above the list, not twice.
-  const shownBots = result ? [...visible, ...hidden].filter((bot) => result.bots.has(bot.id)) : [...visible.filter((bot) => !bot.pinned), ...(showHidden ? hidden : [])];
+  const shownBots = result ? [...visible, ...hidden].filter((bot) => result.bots.has(bot.id)) : [...visible, ...(showHidden ? hidden : [])];
   const shownChannels = result ? roster.channels.filter((channel) => result.channels.has(channel.id)) : roster.channels;
   const botIds = shownBots.map((bot) => bot.id), channelIds = shownChannels.map((channel) => channel.id);
 

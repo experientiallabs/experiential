@@ -1,21 +1,13 @@
-/* Crew: gallery styles. */
-.crew-gallery { margin: auto; display: flex; flex-direction: column; width: min(920px, calc(100% - 32px)); height: min(720px, calc(100% - 48px)); overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); padding: 0; box-shadow: var(--shadow-overlay); }
-.crew-gallery:not([open]) { display: none; }
-.crew-gallery::backdrop { background: var(--color-scrim); }
-.crew-gallery-header { display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 12px; }
-.crew-gallery-header > div { flex: 1; }
-.crew-gallery-header h2 { font-size: 18px; font-weight: 600; letter-spacing: -.03em; }
-.crew-gallery-header p { margin-top: 2px; font-size: 12px; color: var(--color-muted); }
-.crew-gallery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 20px 12px; }
-.crew-gallery-search { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; max-width: 320px; border: 1px solid var(--color-line); border-radius: 6px; padding: 0 8px; background: var(--color-surface-subtle); color: var(--color-muted); }
-.crew-gallery-search:focus-within { border-color: var(--color-line-focus); }
-.crew-gallery-search input { flex: 1; min-width: 0; height: 30px; background: transparent; font-size: 12px; color: var(--color-ink); outline: none; }
-.crew-gallery-tabs { display: flex; flex-wrap: wrap; gap: 2px; }
-.crew-gallery-tabs button { border-radius: 6px; padding: 5px 10px; font-size: 12px; color: var(--color-muted); }
-.crew-gallery-tabs button:hover { background: var(--color-hover); color: var(--color-ink); }
-.crew-gallery-tabs button[aria-selected="true"] { background: var(--color-ink); color: var(--color-on-ink); }
-.crew-gallery-problem { padding: 0 20px 8px; font-size: 12px; color: var(--color-danger); }
-.crew-gallery-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-content: start; gap: 12px; padding: 4px 20px 20px; }
+/* Crew: the ready-made bots gallery, inside a wide ui/Dialog. */
+.crew-gallery.ui-dialog { height: min(720px, calc(100vh - 48px)); }
+.crew-gallery .ui-dialog-body { display: flex; flex-direction: column; padding-bottom: 0; }
+.crew-gallery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-bottom: 12px; }
+.crew-gallery-search { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; max-width: 320px; height: 32px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 0 8px; background: var(--color-surface); color: var(--color-muted); }
+.crew-gallery-search:focus-within { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
+.crew-gallery-search input { flex: 1; min-width: 0; background: transparent; font-size: 13px; color: var(--color-ink); outline: none; }
+.crew-gallery-search input::-webkit-search-cancel-button { display: none; }
+.crew-gallery-problem { padding-bottom: 8px; font-size: 12px; color: var(--color-danger); }
+.crew-gallery-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-content: start; gap: 12px; padding-bottom: 20px; }
 /* Cards sit inside the dialog's surface, so they are tints, not bordered boxes. */
 .crew-gallery-card { display: flex; flex-direction: column; gap: 8px; border-radius: 10px; padding: 16px; background: var(--color-surface-subtle); }
 .crew-gallery-card:hover { background: var(--color-hover); }
@@ -23,7 +15,4 @@
 .crew-gallery-card h3 { font-size: 13px; font-weight: 600; }
 .crew-gallery-role { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--color-muted); }
 .crew-gallery-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); }
-.crew-gallery-add { display: inline-flex; flex: none; align-items: center; gap: 4px; border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 4px 10px; font-size: 12px; background: var(--color-surface); }
-.crew-gallery-add:hover { background: var(--color-hover); }
-.crew-gallery-add:disabled { opacity: .5; }
 .crew-gallery-empty { grid-column: 1 / -1; padding: 24px 0; text-align: center; font-size: 12px; color: var(--color-muted); }

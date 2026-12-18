@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import type { CrewBotChange, CrewPromptSection, SkillSummary } from "../../../shared.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
@@ -99,13 +100,12 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
       <h3>{t("shellui.settings.row.setupIdeas")}</h3>
       {steps.length > 0 && <ul>
         {steps.map((step) => <li key={step.label}>
-          <button type="button" className="crew-settings-link"
-            onClick={() => step.target === "library" ? shell.openPanel("library") : open(step.target)}>{step.label}</button>
+          <button type="button" className="crew-overview-step"
+            onClick={() => step.target === "library" ? shell.openPanel("library") : open(step.target)}><span>{step.label}</span><ChevronRight size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
       {idle && <div className="crew-overview-setup-action">
-        <button type="button" className="button crew-settings-small" onClick={setUp}>{t("shellui.settings.row.setUpWithTheBot")}</button>
-        <span className="crew-settings-muted">{t("shellui.overview.setupHint")}</span>
+        <button type="button" className="crew-overview-step" title={t("shellui.overview.setupHint")} onClick={setUp}><span>{t("shellui.settings.row.setUpWithTheBot")}</span><ChevronRight size={14} aria-hidden="true" /></button>
       </div>}
     </div>}
     <List title={t("shellui.settings.row.does")} empty={t("shellui.overview.doesEmpty")} lines={does} />
