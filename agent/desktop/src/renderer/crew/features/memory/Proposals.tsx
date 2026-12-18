@@ -3,6 +3,7 @@ import type { Proposal } from "../../../../main/crew-features/memory.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { memoryApi, problemOf, when } from "./api.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button } from "../../../ui/index.js";
 
 /** One waiting change: what it says, who proposed it, and Accept / Edit / Dismiss. */
 export function ProposalRow({ proposal, done, compact }: { proposal: Proposal; done?: () => void; compact?: boolean }) {
@@ -27,9 +28,9 @@ export function ProposalRow({ proposal, done, compact }: { proposal: Proposal; d
     {proposal.quote && <p className="memory-meta memory-quote">“{proposal.quote}”</p>}
     {proposal.reason && <p className="memory-meta">{proposal.reason}</p>}
     <div className="memory-actions">
-      <button type="button" className="button memory-small memory-primary" disabled={busy} onClick={() => void act(() => memoryApi.acceptProposal(proposal.id, editing ?? undefined))}>{t(editing === null ? "knowledge.memory.accept" : "knowledge.memory.saveAccept")}</button>
-      {proposal.action === "save" && editing === null && <button type="button" className="button memory-small" disabled={busy} onClick={() => setEditing(proposal.text)}>{t("common.edit")}</button>}
-      <button type="button" className="button memory-small" disabled={busy} onClick={() => void act(() => memoryApi.dismissProposal(proposal.id))}>{t("knowledge.dismiss")}</button>
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => void act(() => memoryApi.acceptProposal(proposal.id, editing ?? undefined))}>{t(editing === null ? "knowledge.memory.accept" : "knowledge.memory.saveAccept")}</Button>
+      {proposal.action === "save" && editing === null && <Button size="sm" disabled={busy} onClick={() => setEditing(proposal.text)}>{t("common.edit")}</Button>}
+      <Button size="sm" disabled={busy} onClick={() => void act(() => memoryApi.dismissProposal(proposal.id))}>{t("knowledge.dismiss")}</Button>
     </div>
     {problem && <p role="alert" className="memory-problem">{problem}</p>}
   </div>;
