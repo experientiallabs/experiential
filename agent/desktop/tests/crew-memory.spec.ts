@@ -72,7 +72,8 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     expect(JSON.stringify(gateway.completions().at(-1)!.tools)).toContain("memory_update");
 
     // Forget in the Memory tab removes it; the following request no longer has it.
-    await page.getByRole("tab", { name: "Memory", exact: true }).click();
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Memory" }).click();
     const notes = page.getByRole("list", { name: "Notes" });
     await expect(notes).toContainText("Prefers tea over coffee");
     await page.screenshot({ path: testInfo.outputPath("crew-memory-tab-light.png") });
@@ -137,7 +138,8 @@ test("Crew memory: upkeep proposes a fact into About you, recall comes before th
     await expect.poll(async () => (await readFile(pending, "utf8").catch(() => "[]")).includes("\"botId\"")).toBe(true);
     const before = gateway.completions().length;
     gateway.script([{ text: JSON.stringify({ facts: [{ text: "Is vegetarian", quote: "I'm vegetarian", core: true, about_person: true }] }) }]);
-    await page.getByRole("tab", { name: "Memory", exact: true }).click();
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Memory" }).click();
     await page.getByRole("button", { name: "Tidy up now" }).click();
     const waiting = page.getByRole("region", { name: "Waiting for you" });
     await expect(waiting).toContainText("Is vegetarian", { timeout: 30_000 });
